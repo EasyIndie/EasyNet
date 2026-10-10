@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "task": "NATIVE-ENGINE-CLI-FACTS-1",
-  "status": "frozen",
+  "status": "facts-recorded-with-scope-exception",
   "scope": "official-inert-text-only",
   "branch": "codex/feature/self-hosted-byos-byoc",
   "base": "c504195aa9027d90bd927578a4b9c26dc54e6d82",
@@ -46,5 +46,26 @@
     "no transitive research beyond frozen metadata/source slots",
     "no workflow/other doc/contract/git mutations"
   ],
-  "expected": "facts-not-runtime-qualified; source identity and unknowns explicit"
+  "expected": "facts-not-runtime-qualified; source identity and unknowns explicit",
+  "transport_correction": {
+    "original_metadata_failed": 2,
+    "approved_additional_metadata": 2,
+    "transport": "gh api with require_escalated auto-review, same exact endpoints",
+    "cumulative_metadata_requests": 4,
+    "root_retention": "/tmp/easynet-native-cli-facts-owned",
+    "source_remaining": 4,
+    "rule": "preserve original failures; source path plan before fetch; no additional metadata or archive",
+    "release_response_bytes": 283399,
+    "oversize": "root response exceeds original metadata 131072B cap; retained evidence, not budget-conforming retrieval",
+    "retained_release_successor_cap_bytes": 393216
+  },
+  "completion": {
+    "evidence": "docs/planning/task-results/G0/native-engine-cli-facts.md",
+    "review": "docs/planning/task-results/G0/native-engine-admission-review.md",
+    "metadata_requests": 4,
+    "source_requests": 4,
+    "source_bytes": 9678,
+    "original_budget_conforming": false,
+    "runtime_qualified": false
+  }
 }

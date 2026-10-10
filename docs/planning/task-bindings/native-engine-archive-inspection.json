@@ -1,0 +1,210 @@
+{
+  "schema": 1,
+  "task": "NATIVE-ENGINE-ADMISSION-1",
+  "status": "archive-inspection-accepted-consumed",
+  "branch": "codex/feature/self-hosted-byos-byoc",
+  "role": "R",
+  "model": "gpt-6.1-sol",
+  "effort": "high",
+  "contract": {
+    "path": "docs/planning/poc/client-framework/native-engine-admission-contract.md",
+    "sha256": "a29754d27e6a9b783e2443ad737aed297df96d9fa1f7c627fa8dc2844a9cacf8"
+  },
+  "executor": "root; exact reviewed inert archive helper only; approved network escalation",
+  "source_runtime_permission": false,
+  "local_remaining": 0,
+  "guest_remaining": 0,
+  "archive_fetch": {
+    "attempts": 1,
+    "remaining": 0,
+    "failures_consume_attempt": true,
+    "url": "https://github.com/SagerNet/sing-box/releases/download/v1.14.2/sing-box-1.14.2-darwin-arm64.tar.gz",
+    "size": 29161521,
+    "sha256": "925c5382eca8492b0150f868a6db20b18290a38700e621724b3703fd453e032d",
+    "deadline_seconds": 60,
+    "maximum_bytes": 33554432,
+    "no_retries": true,
+    "https_only": true,
+    "redirects": "pre-follow helper validation: exact three transport_helper.redirect_hosts; HTTPS, no userinfo, port absent/443; <=3 redirects",
+    "transport": "direct exact URL; no metadata/discovery calls",
+    "owned_root": "/tmp/easynet-native-engine-archive-owned",
+    "root_mode": "0700",
+    "file_mode": "0600",
+    "adoption": false,
+    "archive_path": "/tmp/easynet-native-engine-archive-owned/sing-box-1.14.2-darwin-arm64.tar.gz",
+    "integrity_gate": "exact regular stable file, byte size and SHA256 before decompression"
+  },
+  "inspection": {
+    "remaining": 0,
+    "deadline_seconds": 60,
+    "extract": false,
+    "execute": false,
+    "stream_only": true,
+    "physical_header_count_max": 64,
+    "decompressed_bytes_max": 201326592,
+    "decompressed_count": "all bytes including headers/data/padding/trailer; streaming cap, single gzip eof/no unused data",
+    "allowed_member_types": [
+      "directory",
+      "regular"
+    ],
+    "reject": [
+      "malformed/truncated/checksum-invalid tar",
+      "unsupported extension/sparse headers",
+      "trailing payload",
+      "hardlink",
+      "symlink",
+      "device",
+      "FIFO",
+      "socket",
+      "absolute/empty/NUL/dot/dotdot/backslash path component",
+      "duplicate normalized path",
+      "parent/type conflict",
+      "setuid/setgid/sticky",
+      "group/world-writable",
+      "mode bits outside0777",
+      "nonzero directory payload",
+      "declared-size/aggregate overflow"
+    ],
+    "trailing_directory_slash_allowed": true,
+    "expected_vendor_basename": "sing-box-1.14.2-darwin-arm64",
+    "exact_members": [
+      {
+        "name": "sing-box-1.14.2-darwin-arm64",
+        "type": "directory",
+        "size": 0,
+        "mode": 493,
+        "uid": 501,
+        "gid": 20,
+        "sha256": null
+      },
+      {
+        "name": "sing-box-1.14.2-darwin-arm64/LICENSE",
+        "type": "regular",
+        "size": 791,
+        "mode": 420,
+        "uid": 501,
+        "gid": 20,
+        "sha256": "650d5e3b99a446fb38e820fa87a49562e0c79eab868fff58618ac487a58e554c"
+      },
+      {
+        "name": "sing-box-1.14.2-darwin-arm64/sing-box",
+        "type": "regular",
+        "size": 83818578,
+        "mode": 493,
+        "uid": 501,
+        "gid": 20,
+        "sha256": "d652879eed7e38b866fa980bc2e119dcdb13968fe5e6583670293a258686d0e7"
+      }
+    ],
+    "binary_member": "sing-box-1.14.2-darwin-arm64/sing-box",
+    "binary_sha256": "d652879eed7e38b866fa980bc2e119dcdb13968fe5e6583670293a258686d0e7",
+    "regular_member_hashes": "stream all regular members, no materialization; same decompressed cap",
+    "ownership": "report uid/gid only, never apply",
+    "parser_identity": "report exact logical/resolved tool path plus version and local inspector source SHA when present",
+    "manifest_path": "/tmp/easynet-native-engine-archive-owned/inspection-manifest.json",
+    "manifest_max_bytes": 8192,
+    "manifest_fields": [
+      "request/failure count",
+      "archive size/SHA256/stable identity",
+      "parser/tool identity",
+      "exact ordered members name/type/size/mode/uid/gid/regular SHA256",
+      "physical header count",
+      "decompressed byte count",
+      "denials/caps",
+      "complete consumption"
+    ],
+    "on_failure": "finite fail; retain exact owned evidence; no retry/reselection/extraction/runtime",
+    "physical_header_count_definition": "all512 header blocks including terminators/trailing zero padding, excluding member data/padding"
+  },
+  "accepted_retained_inputs": {
+    "ledger": {
+      "path": "/tmp/easynet-native-cli-facts-owned/retrieval-ledger.json",
+      "sha256": "21726a50841ad96cb8a8d18a453a4ec36d505d70a64f6cd1d300cffaf896d72c"
+    },
+    "cli_source_count": 4,
+    "cli_source_bytes": 9678,
+    "api_blob_match": true,
+    "selected_release_asset_facts_only": true,
+    "metadata_cumulative_attempts": 4,
+    "release_metadata_bytes": 283399,
+    "original_metadata_byte_cap": 131072,
+    "original_metadata_conforming": false,
+    "successor_retention_ceiling_bytes": 393216,
+    "original_budget_verified": false
+  },
+  "return_to_same_card": "root returns manifest path/SHA256; exact extraction disposition waits for review",
+  "implementation_status": {
+    "CLI": "planned; no execution",
+    "guardian": "planned; Darwin ownership/identity/supervisor topology source precondition",
+    "Q-B": "planned; fixed system sandbox tool identity/profile/inherited controls source precondition",
+    "GUI": "planned; no implementation or runtime grant",
+    "NE": "blocked separate provisioning/consent gates"
+  },
+  "prohibitions": [
+    "no new external metadata/source/transitive research",
+    "no extraction/Mach-O inspection/binary execution",
+    "no Swift/SDK/compiler/GUI/network experiments",
+    "no guest/new runtime attempt",
+    "no credentials/private Keychain/root/deployment/VPN/system changes",
+    "no commit/push/workflow/other document mutation"
+  ],
+  "report_caps": {
+    "contract_lines": 140,
+    "contract_bytes": 16384,
+    "binding_bytes": 8192,
+    "review_lines": 80,
+    "review_bytes": 8192
+  },
+  "preserved_gates": [
+    "real protocol clients",
+    "Q-NE/signing/provisioning/consent",
+    "all common lifecycle/GUI/guardian/effects tests",
+    "fullG0 and ADR disposition",
+    "G0-G6 and final main acceptance"
+  ],
+  "transport_helper": {
+    "path": "/tmp/easynet-native-engine-inspect.py",
+    "sha256": "9d2cf7ccda7f44d0ea164a315f381b9aaf183a68158477039b300630e56c9718",
+    "lines": 209,
+    "bytes": 10027,
+    "source_ceiling_lines": 210,
+    "source_ceiling_bytes": 12288,
+    "argv": [
+      "/usr/bin/python3",
+      "-I",
+      "-B",
+      "/tmp/easynet-native-engine-inspect.py"
+    ],
+    "source_only_review": "single whole-source R review accepted; no import/run by reviewer",
+    "before_invoke": "root rechecks exact regular helper source hash and contract-binding hash",
+    "allowed_counter_mutation": "consume archive_fetch.remaining and inspection.remaining to0 before network",
+    "redirect_hosts": [
+      "github.com",
+      "release-assets.githubusercontent.com",
+      "objects.githubusercontent.com"
+    ],
+    "redirect_count_max": 3,
+    "https_only": true,
+    "userinfo_forbidden": true,
+    "port": 443,
+    "proxy_inheritance": false,
+    "hard_stage_deadlines_seconds": [
+      60,
+      60
+    ],
+    "failure_report": "finite stdout refusal; retain owned partial evidence; no retry"
+  },
+  "accepted_manifest": {
+    "path": "docs/planning/task-results/G0/native-engine-archive-manifest.json",
+    "bytes": 1637,
+    "sha256": "5652d3e6eb3808ced4f1945d71df34c56872c6f0083616901a194b02bb1aa2f3",
+    "fetch_attempts": 1,
+    "fetch_failures": 0,
+    "physical_headers": 5,
+    "decompressed_bytes": 83822592,
+    "complete_consumption": true,
+    "extract": false,
+    "execute": false
+  },
+  "extraction_disposition": "future separate grant only: exact3 members to fresh exclusive0700 root; regular0600, ignore owner/mode, exact SHA/size then binary0700; binary cap83818578 independent of native artifact32MiB"
+}

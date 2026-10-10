@@ -354,3 +354,14 @@ workflow恢复disabled/inline空。只接受parser/renderer纯输入行为；引
 不提升G0总gate状态，不将纯harness当作GUI。后继为精确CLI/archive/进程语义与guardian/Q-B，
 然后实际GUI/engine共同矩阵；权限/NE profile/系统VPN、签名公证和A/B最终ADR保留。
 常规feature Tests38088804958 PASS；本次activation常规CI状态另行核对。
+
+2026-10-11 archive准入取证闭环：activation常规Tests38089484485 PASS。
+四份固定CLI源/API blob身份已核对；原两次沙箱DNS失败保留，root两次gh元数据查询计入累计4。
+release元数据283399B超原131072B限制，仍记不合规；仅接受目标asset事实，不冒充原卡预算通过。
+唯一惰性取证验证29161521B归档/925c…032d，未提取、未执行。
+精确3member及engine83818578B/d652…d0e7已记录到
+task-results/G0/native-engine-archive-manifest.json；inspector源以.txt证据保留，摘要不变。
+fetch/inspection/guest/local均0；exact extraction whitelist仅为后继必要条件，尚无提取许可。
+下一完整工作包是sandbox+guardian source/input：安全拓扑、候选profile、effects/API/工具身份
+和全部negative controls集中冻结，再独立审一个metadata+controls guest合同；不拆逐参数诊断。
+引擎83.8MB需固定路径大小例外，不能放宽旧native artifact32MiB。GUI/engine/NE/fullG0未完成。

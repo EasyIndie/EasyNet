@@ -1,0 +1,209 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import stat
+import sys
+import time
+import urllib.parse
+import urllib.request
+import zlib
+
+BINDING = Path('/Users/joker/Documents/EasyNet/docs/planning/task-bindings/native-engine-archive-inspection.json')
+ROOT = Path('/tmp/easynet-native-engine-archive-owned')
+HOSTS = {'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'}
+URL = 'https://github.com/SagerNet/sing-box/releases/download/v1.14.2/sing-box-1.14.2-darwin-arm64.tar.gz'
+
+
+def require(value):
+    if not value:
+        raise ValueError('archive-inspection')
+
+def identity(info):
+    return tuple(getattr(info, field) for field in ('st_dev', 'st_ino', 'st_uid', 'st_gid', 'st_mode', 'st_size', 'st_mtime_ns', 'st_ctime_ns'))
+
+
+class Redirect(urllib.request.HTTPRedirectHandler):
+    count = 0
+
+    def redirect_request(self, request, response, code, message, headers, url):
+        self.count += 1
+        require(self.count <= 3)
+        parsed = urllib.parse.urlsplit(url)
+        require(parsed.scheme == 'https' and parsed.hostname in HOSTS and not parsed.username
+                and not parsed.password and parsed.port in (None, 443))
+        return super().redirect_request(request, response, code, message, headers, url)
+
+
+def inspect(path, grant):
+    deadline = time.monotonic() + grant['deadline_seconds']
+    before = path.lstat()
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    stream = os.fdopen(fd, 'rb')
+    require(stat.S_ISREG(before.st_mode) and stat.S_IMODE(before.st_mode) == 0o600
+            and identity(os.fstat(fd)) == identity(before))
+    digest = hashlib.sha256()
+    while True:
+        require(time.monotonic() < deadline)
+        data = stream.read(65536)
+        if not data:
+            break
+        digest.update(data)
+    require(before.st_size == 29161521 and digest.hexdigest() == '925c5382eca8492b0150f868a6db20b18290a38700e621724b3703fd453e032d'
+            and identity(path.lstat()) == identity(before) and identity(os.fstat(fd)) == identity(before))
+    stream.seek(0)
+    def chunks():
+        nonlocal total
+        decoder = zlib.decompressobj(31)
+        while True:
+            require(time.monotonic() < deadline)
+            compressed = stream.read(65536)
+            if not compressed:
+                break
+            while compressed:
+                require(time.monotonic() < deadline)
+                data = decoder.decompress(compressed, 65536)
+                require(not decoder.unused_data)
+                compressed = decoder.unconsumed_tail
+                total += len(data)
+                require(total <= grant['decompressed_bytes_max'])
+                if data:
+                    yield data
+        require(decoder.eof and not decoder.unused_data)
+    total, buffer = 0, bytearray()
+    iterator = iter(chunks())
+    def read(size):
+        require(time.monotonic() < deadline and 0 <= size <= 65536)
+        while len(buffer) < size:
+            part = next(iterator, None)
+            if part is None:
+                break
+            buffer.extend(part)
+        result = bytes(buffer[:size])
+        del buffer[:size]
+        return result
+    def octal(raw):
+        raw = raw.strip(b'\x00 ')
+        require(bool(re.fullmatch(b'[0-7]+', raw)))
+        return int(raw, 8)
+    def field(raw):
+        head, separator, tail = raw.partition(b'\x00')
+        require(not separator or not tail.strip(b'\x00'))
+        return head.decode('utf-8', errors='strict')
+    members, seen, physical = [], {}, 0
+    try:
+        while True:
+            header = read(512)
+            require(len(header) == 512)
+            physical += 1
+            require(physical <= grant['physical_header_count_max'])
+            if header == bytes(512):
+                require(read(512) == bytes(512))
+                physical += 1
+                require(physical <= grant['physical_header_count_max'])
+                while True:
+                    tail = read(65536)
+                    if not tail:
+                        break
+                    require(len(tail) % 512 == 0 and not tail.strip(b'\x00'))
+                    physical += len(tail) // 512
+                    require(physical <= grant['physical_header_count_max'])
+                require(total % 512 == 0)
+                break
+            require(octal(header[148:156]) == sum(header[:148]) + 8 * 32 + sum(header[156:]))
+            require((header[257:263], header[263:265]) in ((b'ustar\x00', b'00'), (b'ustar ', b' \x00')))
+            name, prefix = field(header[:100]), field(header[345:500])
+            name = (prefix + '/' if prefix else '') + name
+            kind = header[156:157]
+            require(kind in (b'0', b'\x00', b'5') and not field(header[157:257]))
+            directory = kind == b'5'
+            require(directory or not name.endswith('/'))
+            name = name[:-1] if directory and name.endswith('/') else name
+            parts = name.split('/')
+            require(parts[0] == grant['expected_vendor_basename'] and name not in seen
+                    and all(p not in ('', '.', '..') and re.fullmatch(r'[A-Za-z0-9_.-]+', p) for p in parts))
+            mode, uid, gid, size = (octal(header[a:b]) for a, b in ((100, 108), (108, 116), (116, 124), (124, 136)))
+            require(mode <= 0o777 and mode & 0o022 == 0 and (not directory or size == 0)
+                    and size <= grant['decompressed_bytes_max'])
+            for index in range(1, len(parts)):
+                require('/'.join(parts[:index]) not in seen or seen['/'.join(parts[:index])] == 'directory')
+            require(directory or not any(p.startswith(name + '/') for p in seen))
+            item = {'name': name, 'type': 'directory' if directory else 'regular', 'size': size,
+                    'mode': mode, 'uid': uid, 'gid': gid, 'sha256': None}
+            digest, remaining = hashlib.sha256(), size
+            while remaining:
+                data = read(min(65536, remaining))
+                require(data and len(data) <= remaining)
+                digest.update(data)
+                remaining -= len(data)
+            padding = read((-size) % 512)
+            require(len(padding) == (-size) % 512 and not padding.strip(b'\x00'))
+            if not directory:
+                item['sha256'] = digest.hexdigest()
+            seen[name] = item['type']
+            members.append(item)
+        require(identity(path.lstat()) == identity(before) and identity(os.fstat(fd)) == identity(before))
+    finally:
+        stream.close()
+    return members, total, physical
+
+
+def main():
+    binding = json.loads(BINDING.read_bytes())
+    fetch = binding['archive_fetch']
+    require(fetch['url'] == URL and fetch['remaining'] == 1 and binding['inspection']['remaining'] == 1
+            and not ROOT.exists() and not ROOT.is_symlink())
+    ROOT.mkdir(mode=0o700)
+    root_info = ROOT.lstat()
+    require(stat.S_ISDIR(root_info.st_mode) and stat.S_IMODE(root_info.st_mode) == 0o700)
+    fetch['remaining'] = 0
+    binding['inspection']['remaining'] = 0
+    BINDING.write_text(json.dumps(binding, indent=2) + '\n')
+    signal.signal(signal.SIGALRM, lambda *_: require(False))
+    signal.setitimer(signal.ITIMER_REAL, fetch['deadline_seconds'])
+    deadline, digest, size = time.monotonic() + fetch['deadline_seconds'], hashlib.sha256(), 0
+    archive = ROOT / Path(fetch['archive_path']).name
+    fd = os.open(archive, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), Redirect())
+    with os.fdopen(fd, 'wb') as target, opener.open(fetch['url'], timeout=10) as response:
+        require(response.status == 200)
+        while True:
+            require(time.monotonic() < deadline)
+            data = response.read(65536)
+            if not data:
+                break
+            size += len(data)
+            require(size <= fetch['maximum_bytes'])
+            digest.update(data)
+            target.write(data)
+    require(size == fetch['size'] and digest.hexdigest() == fetch['sha256'])
+    signal.setitimer(signal.ITIMER_REAL, binding['inspection']['deadline_seconds'])
+    members, total, headers = inspect(archive, binding['inspection'])
+    signal.setitimer(signal.ITIMER_REAL, 0)
+    require(all(getattr(ROOT.lstat(), key) == getattr(root_info, key) for key in ('st_dev', 'st_ino', 'st_uid', 'st_gid', 'st_mode')))
+    manifest = {'schema': 1, 'result': 'inspected', 'archive_size': size, 'archive_sha256': digest.hexdigest(),
+                'fetch_attempts': 1, 'fetch_failures': 0, 'members': members, 'physical_headers': headers,
+                'header_count_definition': 'all512 blocks including terminators and trailing zero padding, excluding member data/padding',
+                'decompressed_bytes': total, 'complete_consumption': True, 'extract': False, 'execute': False,
+                'parser': {'logical_path': sys.executable, 'resolved_path': str(Path(sys.executable).resolve()),
+                           'version': sys.version.split()[0], 'inspector_sha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest()},
+                'archive_identity': {'device': archive.stat().st_dev, 'inode': archive.stat().st_ino,
+                                     'mode': stat.S_IMODE(archive.stat().st_mode), 'size': archive.stat().st_size}}
+    encoded = (json.dumps(manifest, indent=2) + '\n').encode()
+    require(len(encoded) <= binding['inspection']['manifest_max_bytes'])
+    path = ROOT / 'inspection-manifest.json'
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, 'wb') as target:
+        target.write(encoded)
+    print(json.dumps({'result': 'inspected', 'manifest': str(path), 'sha256': hashlib.sha256(encoded).hexdigest()}))
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        print('{"result":"failed","error":"archive-inspection"}')
+        sys.exit(1)
