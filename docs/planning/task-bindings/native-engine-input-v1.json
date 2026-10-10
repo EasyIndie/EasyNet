@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "task": "NATIVE-ENGINE-INPUT-1",
+  "status": "frozen",
+  "scope": "source-only",
+  "branch": "codex/feature/self-hosted-byos-byoc",
+  "base": "2ce1386a386f61b38725a7231ff279168be71ea0",
+  "contract": {
+    "path": "docs/planning/poc/client-framework/native-engine-config-contract.md",
+    "sha256": "52e0f315ecaeadb5a18d679197fd1aaa4d1c2c0ccc5793e59fb25e7f3f04df20"
+  },
+  "review": {
+    "path": "docs/planning/task-results/G0/native-engine-config-review.md",
+    "sha256": "cc0276471c98ca35b577d15c05ad24f55b6c6678dc4b6e88e9df81aec3ea0db6"
+  },
+  "allowed_writes": [
+    "docs/planning/poc/client-framework/native-lab/Lifecycle.swift",
+    "docs/planning/poc/client-framework/native-lab/Tests/LifecycleTests.swift"
+  ],
+  "initial_state": {
+    "docs/planning/poc/client-framework/native-lab/Lifecycle.swift": "absent",
+    "docs/planning/poc/client-framework/native-lab/Tests/LifecycleTests.swift": "absent"
+  },
+  "caps": {
+    "implementation_lines": 180,
+    "implementation_bytes": 12288,
+    "test_lines": 250,
+    "test_bytes": 16384
+  },
+  "local_remaining": 0,
+  "guest_remaining": 0,
+  "role": "C",
+  "model": "gpt-6-luna",
+  "effort": "medium",
+  "authorizations": [
+    "author exactly two Swift source files",
+    "inert source and whitespace checks only"
+  ],
+  "prohibitions": [
+    "no imports/tests/compiler/SDK/engine/GUI/network/credentials",
+    "no workflow/binding/contract/commit/push changes"
+  ],
+  "reviewed_by": "native_engine_config_review",
+  "source_input": "frozen",
+  "behavior": "unqualified"
+}
