@@ -86,3 +86,23 @@ unchanged;8,182B, SHA256
 Root may commit this immutable source checkpoint and supply planned guest1/local0 binding.
 Activation may change only ref, inline binding, its source-SHA fields and one-commit gate;
 same-package review must check those exact identities before any hosted execution.
+
+## Same-package guest and activation freeze
+
+Checkpoint `bd8aaf9341f5ed85d03d30a701980b87ead06957` and exact7-source manifest,
+both contracts, consumed old0 guard, pinned action and unchanged BASE independently checked.
+[Guest binding](../../task-bindings/native-input-validation-runtime.json) frozen by
+`native_input_validation_contract`; SHA256
+`3bf1434776d8de3b88589e9e597b6a73075fd9f208883b3ff8005a29e9e855fc`.
+Scope local0/guest1, job300s/driver180s/compile120s/pure14s; report64KiB/driver16KiB.
+Activation template permits only `if` equal to `github.event_name == 'push' &&
+github.event.head_commit.message == 'Run one native input validation
+bd8aaf9341f5ed85d03d30a701980b87ead06957'` (one continuous message string), checkout
+ref equal to that checkpoint and FROZEN_BINDING equal to single-quoted compact sorted
+JSON of this exact frozen binding. Driver manifest verifies the checked-out disabled
+workflow; activation workflow is separate and cannot replace a source digest.
+Root may push only this one trigger commit to the feature branch. No workflow_dispatch,
+rerun/retry/alternate image or old-grant reset. Failure or identity drift consumes and stops.
+Require full24 gate then tested/pure39/artifact/SDK/removed and GUI/engine/NE not-run.
+After the attempt close disabled/empty-inline state and record consumed0; success is pure
+input behavior acceptance only. This reviewer did not execute SDK/compiler/guest.
