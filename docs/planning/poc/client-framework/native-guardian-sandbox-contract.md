@@ -8,49 +8,51 @@ No local import/test/SDK/compiler/vendor/sandbox/network experiment, extraction,
 
 ## Evidence and finite retrieval closure
 
-Preserve hosted15.7.9/24G830/arm64/image20260907.0337.1, Xcode16.4/16F6, Swift6.1.2, SDK15.5,
-unsigned build and pure39 PASS from [input review](../../task-results/G0/native-input-validation-review.md).
+Preserve hosted15.7.9/24G830/arm64/image20260907.0337.1, Xcode16.4/16F6, Swift6.1.2, SDK15.5, unsigned build and pure39 PASS from [input review](../../task-results/G0/native-input-validation-review.md).
 All old grants remain0; disabled workflow remains pinned. GUI/engine/guardian/Q-B/NE/signing are unqualified.
-The accepted [archive](../../task-results/G0/native-engine-archive-manifest.json) has exactly3 members; engine83818578B
-SHA`d652879eed7e38b866fa980bc2e119dcdb13968fe5e6583670293a258686d0e7`; no extraction/runtime occurred.
-Body plan, before requests: Apple spawn/wait/process-birth declarations and sandbox-exec primary manual.
-Two official-domain queries located libproc but no exact primary sandbox manual; the unavailable manual slot
-was used for libproc declarations. Four exact Apple OSS raw bodies attempted once each: `xnu/main/bsd/sys/`
-`spawn.h`, `wait.h`, `proc_info.h`, and `xnu/main/libsyscall/wrappers/libproc/libproc.h`; all URLError,0 retained bytes.
-Queries2/2, bodies4/4 including failures, SDK public headers2/2; no alternate transport/ref/retry or further research.
-Ledger `/tmp/easynet-native-guardian-source-owned/ledger.json`, SHA
-`21123b17677b45b6d3aebf4dc41d25d5ced8ab4c80425c2c5b297353e48c2327`; body ceilings128KiB each/384KiB aggregate.
-Personal Xcode27 exact public `usr/include/spawn.h`8793B SHA`2d90f16beec60b2080553613234f004b58f384003feaa5eb809fe5e91b42b884`
-and `usr/include/sys/wait.h`10351B SHA`59742f1ebee76c58ce7c36a44f4ee7cbf4faa6edfaad7a32208190e193d76bf6`
-were read only under `/Applications/Xcode-27.0.0.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/`.
-They declare spawn/file actions/pgroup/sigmask (spawn:L60-114) and waitid/WNOWAIT/waitpid (wait:L170-174,247-249).
-These are **personal27 declarations**, not target15.5 qualification; no flags/kernel semantics inferred from declarations.
-[Apple OSS libproc](https://github.com/apple-oss-distributions/xnu/blob/main/libsyscall/wrappers/libproc/libproc.h)
-search excerpt proposes proc_pidinfo/listpgrppids; no retained body or target ABI claim. SDK/tool grammar gaps remain finite.
+The accepted [archive](../../task-results/G0/native-engine-archive-manifest.json) has exactly3 members; engine83818578B SHA`d652879eed7e38b866fa980bc2e119dcdb13968fe5e6583670293a258686d0e7`; no extraction/runtime occurred.
+Initial official queries2/2 and raw bodies4/4 (all URLError) remain consumed; personal public headers2/2 remain counted.
+Same-package repair additionally approved five exact personal SDK27 headers, each≤128KiB/aggregate≤512KiB:
+libproc.h7575B, sys/proc_info.h31262B, Security SecRequirement.h5719B/SecStaticCode.h10344B/SecCode.h29335B, total84235B.
+One separately approved exact Apple OSS [libproc.c](https://github.com/apple-oss-distributions/xnu/blob/main/libsyscall/wrappers/libproc/libproc.c)
+body28996B SHA`5c8a771427e04c5e1d55c4cdf5a077f3b52c5be4a091683b970084bfdda76df2` was fetched once via approved transport.
+Cumulative network:2queries,4failed initial bodies+1successful additional body; no alternate/ref/retry/kernel chase.
+Ledger `/tmp/easynet-native-guardian-source-owned/ledger.json` SHA`767b000e14c8a11fc444187d2088e1853c4f1104b125e385afdb63ee69e99a1e`
+retains exact full SDK paths/bytes/SHA and source request. SDK root is personal `/Applications/Xcode-27.0.0.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk`.
+All seven SDK declarations are personal27, **not target15.5 availability/ABI/kernel qualification**; failed budgets were not reset.
 
 ## Fixed safety topology and API predicates
 
 One compiled `Guardian.swift` executable has immutable supervisor, guardian, host-shim, echo and control-helper roles.
 Only the trusted build launcher selects roles; no role/executable/profile/argv/path comes from fixture text.
-Supervisor S is the independent, directly held child of build.capture; S directly spawns Guardian G as a new group leader.
-G survives host-shim H EOF/crash: G is never H's child and owns engine E spawn, readiness, signals, drain and wait.
-S directly owns H and echo; G directly owns E. H has the sole H→G control writer, G the sole reader; no S duplicate writer.
-S allocates E output pipes before G spawn, reserves inactive read duplicates for G-loss drain; G alone normally drains.
+Supervisor S is the independent, directly held child of build.capture; S directly spawns Guardian G as a new group leader. G survives host-shim H EOF/crash: G is never H's child and owns engine E spawn, readiness, signals, drain and wait.
+S directly owns H and echo; G directly owns E. H has the sole H→G control writer, G the sole reader; no S duplicate writer. S allocates E output pipes before G spawn, reserves inactive read duplicates for G-loss drain; G alone normally drains.
 S→G lease is separate: S death/lease EOF causes G teardown; H death/EOF also causes G teardown without S assistance.
-G and E share G's group. S holds G waitable until all owned work is absent, preventing leader PID/PGID reuse.
-G holds E waitable through signaling/drain; SIGCHLD remains default, no SIG_IGN/SA_NOCLDWAIT, no early poll/reap.
-S crash and G loss are separate controls; simultaneous loss of both surviving owners is outside this bounded topology.
+G and E share G's group. S holds G waitable until all owned work is absent, preventing leader PID/PGID reuse. G holds E waitable through signaling/drain; SIGCHLD remains default, no SIG_IGN/SA_NOCLDWAIT, no early poll/reap. S crash and G loss are separate controls; simultaneous loss of both surviving owners is outside this bounded topology.
 No recursive supervisor, daemon, background engine, arbitrary child, management agent or automatic restart is permitted.
-Candidates: absolute `posix_spawn`, attr SETPGROUP+pgroup0 for G, inherited G pgroup for E, SETSIGMASK/SETSIGDEF,
-START_SUSPENDED for E registration before release; S validates/acks E birth/group, then G sends owned SIGCONT.
+Candidates: absolute `posix_spawn`, attr SETPGROUP+pgroup0 for G, inherited G pgroup for E, SETSIGMASK/SETSIGDEF, START_SUSPENDED for E registration before release; S validates/acks E birth/group, then G sends owned SIGCONT.
 file-actions dup2/close/addfchdir_np; CLOEXEC-default plus explicit FD allowlist, never spawnp/shell/PATH lookup.
-Read-only birth candidate: proc_pidinfo(PROC_PIDTBSDINFO) exact struct length, PID/PPID/UID/PGID/start sec+usec;
-cross-check getpgid/getsid and bounded proc_listpgrppids inventory≤8 entries. Unavailable/short/drift is identity refusal.
+Source interface: `import Darwin`, `import Security`; direct imported proc_bsdinfo(), PROC_PIDTBSDINFO, proc_pidinfo,
+proc_listpgrppids, getpgid/getsid only; no @_silgen_name, re-declared C function, raw guessed struct/offset/bridge header.
+libproc.h:L94-96/proc_info.h:L59-82,723-724 define declaration/fields; its header warns these interfaces may change.
+Use MemoryLayout<proc_bsdinfo>.size (no guessed fixed size); require size≤Int32.max and return exactly Int32(size).
+Call proc_pidinfo(pid,Int32(PROC_PIDTBSDINFO),UInt64(0), &importedInfo,Int32(size)) with errno=0 immediately before call.
+Read pbi_pid/ppid/uid/pgid/start_tvsec/start_tvusec/status from the imported struct; validate exact PID/UID/group,
+positive birth seconds/usec<1000000 and expected parent before registration; log raw status, never invent SZOMB's number.
+Any original birth still present is reap_unproved irrespective of status; require rc0+errnoESRCH plus getpgid=-1/ESRCH
+for the absence branch, otherwise fail. libproc.c:L101-109 forwards bytes, converts kernel -1 to0 and retains errno;
+**which kernel cases produce ESRCH remains target-conditional**, not inferred here. No source chase is needed to implement refusal.
+proc_listpgrppids returns PID count, not bytes (libproc.c:L76-84 divides proc_listpids bytes by sizeof(int)); error may be0
+with errno retained (L46-59). Use one zeroed9-slot imported pid_t buffer, buffersize=Int32(9*MemoryLayout<pid_t>.stride),
+errno reset; require rc0..8/errno0, reject rc≥9/negative/error, zero/negative/duplicate PID and missing held leader.
+Do not use NULL sizing or grow/retry. Cross-check each returned PID's full birth/group and getpgid; two exact equal
+inventories≥10ms apart, all members registered. Kernel truncation/race semantics remain conditional; full-buffer result
+cannot PASS. Freeze mocks for count-vs-bytes/error0/8/9/duplicates/short/birth-present and actual bounded inventory controls.
+If Darwin does not export these names, future target compile fails; return a precise bridge-scope gap, never invent ABI.
 Use waitid(P_PID,WEXITED|WNOHANG|WNOWAIT) for non-reaping terminal observation; EINTR retries only within deadline.
 G normal teardown signals its held direct E with kill(E,TERM/KILL), verifies birth/group and no descendants;
 G never KILLs its own group before E wait/reap. S emergency kill(-heldPGID,TERM/KILL) requires direct waitable G
-and exact registered group/birth manifest. Unexpected descendants fail and S reclaims the held group. kill(pid,0) is not ownership.
-Fresh PID observations alone do not close TOCTOU: the unreaped direct-child relation reserves the numeric identity.
+and exact registered group/birth manifest. Unexpected descendants fail and S reclaims the held group. kill(pid,0) is not ownership. Fresh PID observations alone do not close TOCTOU: the unreaped direct-child relation reserves the numeric identity.
 Only after drain/identity/group predicates close may waitpid(directPID,...) reap; ECHILD/EPERM/ambiguous identity fails.
 S on G loss: TERM2s/KILL2s to held group, concurrent drain, close owned FDs, waitpid(G), observe every registered E birth absent.
 G loss reparents E: S cannot claim waitpid(E) success. Record `reap_owner=guardian|os_orphan|unproved` separately.
@@ -58,8 +60,7 @@ Explicit lab safety disposition: normal E requires G's successful waitpid; G-los
 not survivor wait. S retains G unreaped while signaling/draining; original E PID+birth must have been registered/acked.
 After bounded TERM/KILL, original birth must be absent: either a complete proc_pidinfo result shows a different birth
 (PID reuse implies the original PID was released), or proc_pidinfo(errno reset) and getpgid both report ESRCH.
-Require two concordant observations≥10ms apart before final G wait; zombie/SZOMB, EPERM, short/error/unknown or
-unregistered E fails `reap_unproved`, even when group is absent. Do not signal a reused PID; keep the held group reservation.
+Require two concordant observations≥10ms apart before final G wait; original birth present, EPERM, short/error/unknown or unregistered E fails `reap_unproved`, even when group is absent. Do not signal a reused PID; keep the held group reservation.
 Target API/absence semantics and forced G-loss control must validate this predicate; this accepted source tradeoff is not live evidence.
 S drains reserved readers only after terminal G observation; G-loss byte accounting is explicitly a lower bound,
 never normal output/readiness PASS. All descriptors close and exact root/ports/registered identities must still be reclaimed.
@@ -71,11 +72,9 @@ No negative helper deliberately leaves a live unowned descendant; engine is neve
 
 Use existing FixtureSpec/config renderer unchanged; generation1..3 and runToken32 lowercase hex are controller-owned.
 Control is ASCII NDJSON≤512B/frame,≤16 frames/case, exact keys `{v,run,generation,op}`; v1, op start/cancel/stop.
-Reject duplicates/extra keys, invalid integer, stale/foreign run/generation, repeated start; EOF is teardown, not idle success.
-G→H/S evidence uses exact versioned fields, state idle/starting/ready/stopping/failed and finite error enum:
+Reject duplicates/extra keys, invalid integer, stale/foreign run/generation, repeated start; EOF is teardown, not idle success. G→H/S evidence uses exact versioned fields, state idle/starting/ready/stopping/failed and finite error enum:
 invalid_fixture/identity/profile/denial/spawn/readiness/overflow/timeout/cancelled/cleanup/reap_unproved.
-Ready requires SOCKS5 greeting+IPv4 CONNECT127.0.0.1:echo_port+HTTP exact active nonce, never a log/listen/spawn.
-Fixed engine argv: version --name --disable-color; check -c CONFIG -D WORK --disable-color;
+Ready requires SOCKS5 greeting+IPv4 CONNECT127.0.0.1:echo_port+HTTP exact active nonce, never a log/listen/spawn. Fixed engine argv: version --name --disable-color; check -c CONFIG -D WORK --disable-color;
 run -c CONFIG -D WORK --disable-color. Require exact1.14.2 newline/version exit0; check exit0 is not effects proof.
 No HUP/reload/stdin/-C/merge/extras/userconfig. Construct env from empty: owned HOME/TMPDIR, fixed LANG/LC_ALL=C,
 PATH=/usr/bin:/bin only if needed by trusted tool; no SUDO_*, proxies, DYLD_*, XDG_*, inherited config or credentials.
@@ -119,8 +118,7 @@ E adds process-exec for its exact engine literal to permit sandbox-exec's initia
 E is exec'd through a second exact sandbox-exec -f EPROFILE; inherited G restrictions and E narrowing must both pass.
 H shim: no network/work-write/process-fork/exec; echo: only echo bind/inbound, no outbound/fork/exec.
 Dependencies are explicit OS runtime exceptions, not arbitrary external roots: forbid HOME,/tmp,/Users,/Library,
-root filesystem read, blanket network/127/8, DNS, Mach lookup, GUI resources and external writes.
-System dependency read roots above are broad candidates needing effects review; decoy inside an allowed runtime root
+root filesystem read, blanket network/127/8, DNS, Mach lookup, GUI resources and external writes. System dependency read roots above are broad candidates needing effects review; decoy inside an allowed runtime root
 must be readable (exception), sibling decoy outside must be denied. No “all outside reads denied” claim across exceptions.
 No inherited preopened decoy FD/socket allowed: close all except0/1/2 and enumerated control/lease/status pipes;
 inject decoy FD control proves closure and inherited policy. Sandbox cannot undo already-open capability by assertion.
@@ -153,11 +151,22 @@ one metadata+control suite≤180s → conditional exact extraction/version/check
 No second driver: extend build.py one closed qualification pair, reuse capture/identity/inventory; preserve original21/full24/pure39.
 Trusted bootstrap admits `/usr/bin/sandbox-exec` only as a system-vendor candidate: canonical non-link regular root-owned,
 not group/world writable, streaming size≤8MiB/hash/stat stable; platform fingerprint exact and Apple code signature valid
-via Security SecStaticCodeCheckValidity with reviewed Apple anchor requirement. No pre-existing target hash is invented.
+using exact SecRequirement text `anchor apple` (strict Apple code); `anchor apple generic` permits the broader Apple-issued
+signing ecosystem and is forbidden here. No unobserved identifier/TeamID/certificate fingerprint is invented.
+SecRequirementCreateWithString + SecStaticCodeCreateWithPath use kSecCSDefaultFlags; require errSecSuccess/non-nil outputs.
+SecStaticCodeCheckValidity uses SecCSFlags(kSecCSStrictValidate | kSecCSCheckAllArchitectures), the compiled requirement,
+errSecSuccess only; no executable/resource skipping, no kSecCSAllowNetworkAccess/fast flags, no fallback requirement.
+Then SecCodeCopySigningInformation uses kSecCSSigningInformation; require success/non-nil dictionary and exact types:
+identifier CFString, bounded1..128 ASCII bytes; unique CFData1..64B (record CDHash hex); mainExecutable CFURL equals canonical
+/usr/bin/sandbox-exec; flags CFNumber exact nonnegative UInt32. Record optional platformIdentifier as nonnegative UInt32/null,
+never equate an invented platform value with Apple ownership. Missing/wrong-type/oversize fields fail identity.
+Validity is the signer predicate; identifier/unique metadata alone does not validate a signature; ad-hoc/unsigned fails anchor.
+Check immutable root-owned tool stat/hash before and after these APIs (SecStaticCode.h:L128-139 requires unchanged code).
+Security declarations/flags are SecRequirement:L76-88, SecStaticCode:L128-196, SecCode:L333-528; target syntax/availability
+still needs the single exact compile/control gate. No pre-existing target tool hash is invented.
 Collect bounded usage≤8KiB and exact target tool signature/CDHash/size/SHA; no version flag assumed. Compile helper API availability
 and parse exact profiles as one aggregate control. Unsupported grammar/dependency/identity/effect → finite failed package, E not-run.
-First accepted observed fingerprint is scoped to that one guest; record `identity_mode=trusted-vendor-bootstrap`, never “pre-pinned”.
-Same-package R must approve this bootstrap and exact final sources/controls before any guest grant; runtime results require R review.
+First accepted observed fingerprint is scoped to that one guest; record `identity_mode=trusted-vendor-bootstrap`, never “pre-pinned”. Same-package R must approve this bootstrap and exact final sources/controls before any guest grant; runtime results require R review.
 If strict policy requires pre-pinned target bytes instead, stop at this complete metadata+controls preparation; no self-authorized snapshot.
 
 ## Next unique source card and preserved gates
@@ -166,7 +175,6 @@ Next ready card `NATIVE-GUARDIAN-SANDBOX-SOURCE-1` I/medium authors only Guardia
 build.py, Tests/GuardianTests.swift and Tests/test_build.py at binding caps; no Host/Lifecycle/plist/workflow edits.
 Guardian.swift contains supervisor/guardian/fake/echo/H-shim dispatch, typed wire codec, process owner, profile emitter and finite report.
 GuardianTests.swift owns pure injected-API faults/control matrix; test_build.py covers admission/bootstrap/inventory and exact count.
-Validation now/source: AST only, exact pins/caps/links and git diff --check, no import/compile/test. One R reviews complete source
-and all32 rows once; then separate exact local-fake1 and guest1 bindings may be proposed. No new facts agent or parameter loop.
+Validation now/source: AST only, exact pins/caps/links and git diff --check, no import/compile/test. One R reviews complete source and all32 rows once; then separate exact local-fake1 and guest1 bindings may be proposed. No new facts agent or parameter loop.
 GUI actual visible Button/event/render proof, own-window negatives, paid-org signing/notarization, missing NE profile/entitlements/
 consent, real clients, final A/B ADR disposition, completeG0 and G0–G6/final-main gates remain mandatory.
