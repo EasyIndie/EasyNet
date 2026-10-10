@@ -332,3 +332,14 @@ C又未维护累计计数；已停止，全部7份byte/SHA/Git blob核对，未�
 后继必须先统一补齐精确源清单与工具计数，再集中审查配置/GUI效果/guardian隔离包；
 不得复活旧guest额度或用headless替代真实UI。常规关闭提交Tests38053098239 PASS，
 native工作流38053098259 SKIPPED。12:42–12:57准备成本窗口与失败数据另存，截止后收尾另计。
+
+2026-10-11 续推：`native-engine-config-contract.md` 已集中审查冻结输入，
+tagged TCP 路由使用 route/outbound，不能以 nonterminal direct action 替代。
+默认 DNS、真实 registry/匹配行为留给精确 CLI check 和实际正负网络谓词，不声称源码证明。
+`22ca06d` 接受 source-only parser/renderer 与有限输出测试：Luna 同卡两次修复，
+独立 R 最终接受；未编译/执行，behavior unqualified，所有旧额度保持0。
+下一完整工作包复用 build helper，冻结两 Swift 源码的独立编译/纯测试 grant，
+通过后再进入 CLI/guardian/Q-B/真实 GUI；签名、公证、NE profile/系统 VPN 和最终 ADR 均保留。
+12:57–21:43Z 全链路观察见 metrics/native-engine-input-usage.json，缓存96.34%，
+403819非缓存输入/64861输出，无同范围单会话对照，不宣称多代理胜出。
+后继合同曾遇账号用量上限，恢复同一包；未启动新 runner，G0任务总体状态未提升。
