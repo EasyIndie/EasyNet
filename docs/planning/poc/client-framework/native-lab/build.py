@@ -20,6 +20,9 @@ P = "docs/planning/poc/client-framework/native-lab"
 FILES = {f"{P}/Host.swift": 8192, f"{P}/Info.plist": 4096,
          f"{P}/build.py": 65536, f"{P}/Tests/test_build.py": 65536,
          ".github/workflows/g0-client-native-build.yml": 8192}
+INPUT_FILES = {**FILES, f"{P}/Lifecycle.swift": 12288, f"{P}/Tests/LifecycleTests.swift": 16384}
+INPUT_CONTRACT = "docs/planning/poc/client-framework/native-input-validation-contract.md"
+INPUT_PAIR = ("one-fixture-compile-test-only", "native-input-hosted-v1")
 DEV = Path("/Applications/Xcode_16.4.app/Contents/Developer")
 SWIFT = DEV / "Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc"
 SDK = DEV / "Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.5.sdk"
@@ -74,12 +77,16 @@ def sources(repo, binding, deadline=float("inf")):
         require(bool(re.fullmatch(r"[0-9a-f]{" + str(size) + r"}", binding.get(name, "")))
                 and set(binding[name]) != {"0"}, "source-mismatch")
     require(binding.get("checkout") == binding["feature"], "source-mismatch")
+    pair = (binding.get("grant"), binding.get("qualification"))
+    fixture = pair == INPUT_PAIR
+    require(not (pair[0] == INPUT_PAIR[0] or pair[1] == INPUT_PAIR[1]) or fixture, "source-mismatch")
+    files = INPUT_FILES if fixture else FILES
     manifest = binding.get("sources", {})
-    require(set(manifest) == set(FILES), "source-mismatch")
+    require(set(manifest) == set(files), "source-mismatch")
     require(digest(json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode())
             == binding["manifest"], "source-mismatch")
     verified = {}
-    for name, maximum in FILES.items():
+    for name, maximum in files.items():
         checkpoint(deadline)
         item = manifest[name]
         require(set(item) == {"sha256", "size", "mode", "type"}
@@ -91,6 +98,11 @@ def sources(repo, binding, deadline=float("inf")):
             == binding["workflow"], "source-mismatch")
     contract = regular(repo / "docs/planning/poc/client-framework/native-build-contract.md", 40960, deadline=deadline)
     require(digest(contract) == binding["contract"], "source-mismatch")
+    if fixture:
+        value = binding.get("input_contract")
+        require(isinstance(value, str) and bool(re.fullmatch(r"[0-9a-f]{64}", value))
+                and set(value) != {"0"}, "source-mismatch")
+        require(digest(regular(repo / INPUT_CONTRACT, 16384, 0o644, deadline)) == value, "source-mismatch")
     return verified
 
 
@@ -638,11 +650,39 @@ def cleanup(root, owner, inode, expected, deadline=float("inf")):
     root.rmdir()
 
 
+def pure_record(text, record):
+    """Accept only the finite pure-fixture record; retain no rejected output."""
+    def pairs(items):
+        obj = {}
+        for key, value in items:
+            require(key not in obj, "pure-test")
+            obj[key] = value
+        return obj
+    def invalid(_):
+        raise Reject("pure-test")
+    try:
+        require(record.get("bytes", [None, None])[1] == 0
+                and type(record["bytes"][0]) is int and 0 <= record["bytes"][0] <= 1024
+                and len(text.encode("utf-8")) <= 1024, "pure-test")
+        obj = json.loads(text, object_pairs_hook=pairs, parse_constant=invalid)
+        require(isinstance(obj, dict) and set(obj) == {"schema", "result", "tests", "failed_case"}
+                and type(obj["schema"]) is int and obj["schema"] == 1
+                and type(obj["tests"]) is int and 0 <= obj["tests"] <= 39, "pure-test")
+        require((obj["result"] == "passed" and obj["tests"] == 39 and obj["failed_case"] is None)
+                or (obj["result"] == "failed" and isinstance(obj["failed_case"], str)
+                    and obj["failed_case"] in ("parse", "structure", "ports", "nonce", "refusal",
+                                              "size", "endpoints", "whitespace")), "pure-test")
+        return obj
+    except (ValueError, TypeError, KeyError, IndexError, UnicodeError, RecursionError):
+        raise Reject("pure-test") from None
+
+
 def result():
     return {"schema": 1, "phase": "compile", "result": "rejected", "error": "source-mismatch",
             "feature": None, "workflow": None, "contract": None, "manifest": None,
             "run_token": None, "baseline": {}, "compiler": None, "sdk": None, "sources": {},
             "sdk_metadata": None, "sdk_metadata_stage": "not-run",
+            "pure_test": None, "pure-test-executed": False,
             "driver_jobs": None, "artifact": None, "artifact_predicate": "not-run", "commands": [], "generated": None, "cleanup": "not-created",
             "primary-error": "none", "artifact_build_mismatches": None, "artifact_sdk_version": None,
             "external-effects": "trusted-vendor-not-denied", "candidate-executed": False,
@@ -672,14 +712,15 @@ def build_owned(repo, binding, cancel):
     try:
         require(isinstance(binding, dict), "source-mismatch")
         diagnostic = binding.get("grant") == "one-driver-jobs-only"
+        fixture = (binding.get("grant"), binding.get("qualification")) == INPUT_PAIR
         require((diagnostic and binding.get("qualification") == "sdk-driver-jobs-hosted19-v1")
                 or (binding.get("grant") == "one-compile-only"
-                    and binding.get("qualification") == "sdk-producer-hosted21-v1"), "identity")
-        out["phase"] = "driver-jobs" if diagnostic else "compile"
+                    and binding.get("qualification") == "sdk-producer-hosted21-v1") or fixture, "identity")
+        out["phase"] = "fixture-compile-test" if fixture else "driver-jobs" if diagnostic else "compile"
         data = sources(Path(repo), binding, whole - 4)
         out.update({name: binding[name] for name in ("feature", "workflow", "contract", "manifest")})
         out["sources"] = {name: digest(value) for name, value in data.items()}
-        require((diagnostic or binding.get("grant") == "one-compile-only") and binding.get("python_verified") is True,
+        require((fixture or diagnostic or binding.get("grant") == "one-compile-only") and binding.get("python_verified") is True,
                 "identity")  # Trusted pre-import launcher must independently enforce both.
         token = uuid.uuid4().hex
         parent = Path("/private/tmp")
@@ -692,13 +733,17 @@ def build_owned(repo, binding, cancel):
         for name in ("src", "tmp", "module-cache", "app", "result", "app/EasyNetNativeLab.app",
                      "app/EasyNetNativeLab.app/Contents", "app/EasyNetNativeLab.app/Contents/MacOS"):
             (root / name).mkdir(mode=0o700)
-        for name, target in (("Host.swift", root / "src/Host.swift"),
-                             ("Info.plist", root / "app/EasyNetNativeLab.app/Contents/Info.plist")):
+        staged = [("Tests/LifecycleTests.swift" if fixture else "Host.swift", root / "src/Host.swift",
+                   16384 if fixture else 8192),
+                  ("Info.plist", root / "app/EasyNetNativeLab.app/Contents/Info.plist", 8192)]
+        if fixture:
+            staged.append(("Lifecycle.swift", root / "src/Lifecycle.swift", 12288))
+        for name, target, maximum in staged:
             fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
             with os.fdopen(fd, "wb") as stream:
                 stream.write(data[f"{P}/{name}"])
             checkpoint(whole - 4, cancel)
-            require(digest(regular(target, 8192, 0o600, whole - 4)) == digest(data[f"{P}/{name}"]), "source-mismatch")
+            require(digest(regular(target, maximum, 0o600, whole - 4)) == digest(data[f"{P}/{name}"]), "source-mismatch")
         expected = inventory(root, sorted(p.name for p in root.iterdir()), whole - 4)
         env = environment(root)
         def run(argv, budget=14):
@@ -743,6 +788,8 @@ def build_owned(repo, binding, cancel):
              str(root / "module-cache"), "-module-name", "EasyNetNativeLab", "-framework", "SwiftUI",
              "-framework", "AppKit", "-framework", "Foundation", str(root / "src/Host.swift"),
              "-o", str(executable)]
+        if fixture:
+            argv.insert(-2, str(root / "src/Lifecycle.swift"))
         planned = run(argv + (["-driver-print-jobs"] if diagnostic else []), 120)
         if diagnostic:
             require(expected is not None, "cleanup")
@@ -750,18 +797,45 @@ def build_owned(repo, binding, cancel):
             checkpoint(whole - 4, cancel)
             out.update(result="planned", error="none", driver_jobs=observations)
             return out
+        if fixture:
+            require(expected is not None, "cleanup")
         out["artifact_predicate"] = "file-preflight"
         try:
             regular(executable, 32 * 1024 * 1024, deadline=whole - 4)
         except (Reject, OSError):
             raise Reject("artifact") from None
         os.chmod(executable, 0o700, follow_symlinks=False)
+        artifact_info = executable.lstat() if fixture else None
         out["artifact"] = artifact(executable, root / "app/EasyNetNativeLab.app/Contents/Info.plist", whole - 4, out)
         out["generated"] = digest(json.dumps(inventory(root, ["tmp", "module-cache", "app"], whole - 4),
                                             sort_keys=True, separators=(",", ":")).encode())
         expected = inventory(root, sorted(p.name for p in root.iterdir()), whole - 4)
         checkpoint(whole - 4, cancel)
-        out.update(result="compiled", error="none")
+        if fixture:
+            require(expected is not None, "cleanup")
+            accepted_entry = next(item for item in expected if item["path"] == str(executable.relative_to(root)))
+            expected = adoption(root, expected, whole - 4)
+            try:
+                require(executable.lstat().st_ino == accepted_entry["inode"] == artifact_info.st_ino
+                        and executable.lstat().st_dev == artifact_info.st_dev, "artifact")
+                accepted = regular(executable, 32 * 1024 * 1024, 0o700, whole - 4)
+                require(executable.lstat().st_ino == accepted_entry["inode"]
+                        and len(accepted) == out["artifact"]["size"]
+                        and digest(accepted) == out["artifact"]["sha256"], "artifact")
+            except (OSError, Reject) as exc:
+                raise Reject("timeout" if isinstance(exc, Reject) and exc.code == "timeout" else "artifact") from None
+            try:
+                text = run([str(executable)])
+            except Reject as exc:
+                raise Reject("pure-test" if exc.code in ("tool-unavailable", "identity") else exc.code) from None
+            record = out["commands"][-1]
+            require(all(record.get(key) is True for key in ("reaped", "drained", "fd_closed")), "cleanup")
+            out["pure-test-executed"] = True
+            out["pure_test"] = pure_record(text, record)
+            require(out["pure_test"]["result"] == "passed", "pure-test")
+            require(expected is not None, "cleanup")
+            expected = adoption(root, expected, whole - 4)
+        out.update(result="tested" if fixture else "compiled", error="none")
     except Reject as exc:
         out.update(result="rejected" if exc.code in ("source-mismatch", "identity", "flags") else "failed",
                    error=exc.code)
@@ -782,6 +856,7 @@ def emit(out):
     encoded = json.dumps(out, sort_keys=True, separators=(",", ":"))
     if len(encoded.encode()) > 16384:
         phase = out.get("phase")
+        pure_executed = out.get("pure-test-executed") is True
         predicate = out.get("artifact_predicate")
         if predicate not in ("not-run", "file-preflight", "file-mode-bounds", "header-length",
                              "header-fields", "command-header", "command-length", "build-length",
@@ -792,7 +867,8 @@ def emit(out):
         mismatches = out.get("artifact_build_mismatches")
         sdk_version = out.get("artifact_sdk_version")
         out = result()
-        out["phase"] = "driver-jobs" if phase == "driver-jobs" else "compile"
+        out["phase"] = phase if phase in ("compile", "driver-jobs", "fixture-compile-test") else "compile"
+        out["pure-test-executed"] = pure_executed
         if (isinstance(mismatches, dict) and set(mismatches) == {"platform", "minimum", "sdk", "length"}
                 and all(type(value) is bool for value in mismatches.values())):
             out["artifact_build_mismatches"] = mismatches

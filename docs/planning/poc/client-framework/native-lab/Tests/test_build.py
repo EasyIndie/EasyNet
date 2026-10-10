@@ -754,6 +754,157 @@ os.killpg(os.getpgrp(),signal.SIGKILL)
             self.assertNotIn("hostile", json.dumps(out))
             self.assertNotIn("VersionMap", json.dumps(out))
 
+    def input_manifest(self):
+        binding = self.manifest()
+        executable, plist = self.binary()
+        binary = executable.read_bytes()
+        (self.root / f"{b.P}/Info.plist").write_bytes(plist.read_bytes())
+        for name, value in (("Lifecycle.swift", b"inert lifecycle"),
+                            ("Tests/LifecycleTests.swift", b"inert pure fixture".ljust(10000, b" "))):
+            path = self.root / b.P / name
+            path.write_bytes(value)
+            path.chmod(0o644)
+        for name in b.INPUT_FILES:
+            path = self.root / name
+            binding["sources"][name] = {"type": "regular", "mode": 0o644,
+                "sha256": b.digest(path.read_bytes()), "size": path.stat().st_size}
+        contract = self.root / b.INPUT_CONTRACT
+        contract.write_bytes(b"accepted input fixture contract")
+        contract.chmod(0o644)
+        binding.update(grant=b.INPUT_PAIR[0], qualification=b.INPUT_PAIR[1], python_verified=True,
+            input_contract=b.digest(contract.read_bytes()),
+            manifest=b.digest(json.dumps(binding["sources"], sort_keys=True, separators=(",", ":")).encode()))
+        return binding, binary
+
+    def input_build(self, binding, binary, text=None, scenario="success", stderr=0):
+        calls = []
+        valid = {"schema": 1, "result": "passed", "tests": 39, "failed_case": None}
+        text = json.dumps(valid) if text is None else text
+        def owned_path(value):
+            return self.root if value == "/private/tmp" else Path(value)
+        def metadata(*_):
+            if scenario == "sdk":
+                raise b.Reject("sdk-metadata")
+            return {"sdkroot-qualified": True}
+        def fake_capture(argv, root, env, whole, budget, records, cancel):
+            records.append({"reaped": True, "drained": True, "fd_closed": True, "bytes": [0, 0]})
+            if budget == 120:
+                calls.append(("compile", list(argv)))
+                self.assertEqual(env["SDKROOT"], str(self.root))
+                self.assertEqual((root / "src/Host.swift").read_bytes(),
+                                 (self.root / b.P / "Tests/LifecycleTests.swift").read_bytes())
+                self.assertEqual((root / "src/Lifecycle.swift").read_bytes(), b"inert lifecycle")
+                self.assertEqual((root / "src/Host.swift").stat().st_mode & 0o777, 0o600)
+                self.assertEqual((root / "src/Lifecycle.swift").stat().st_mode & 0o777, 0o600)
+                expected = ["inert compiler", "-parse-as-library", "-emit-executable", "-swift-version", "6", "-Onone",
+                    "-target", "arm64-apple-macosx15.0", "-sdk", str(self.root), "-module-cache-path",
+                    str(root / "module-cache"), "-module-name", "EasyNetNativeLab", "-framework", "SwiftUI",
+                    "-framework", "AppKit", "-framework", "Foundation", str(root / "src/Host.swift"),
+                    str(root / "src/Lifecycle.swift"), "-o",
+                    str(root / "app/EasyNetNativeLab.app/Contents/MacOS/EasyNetNativeLab")]
+                self.assertEqual(argv, expected)
+                Path(argv[-1]).write_bytes(b"bad artifact" if scenario == "artifact" else binary)
+                return ""
+            if len(argv) == 1:
+                calls.append(("pure", list(argv)))
+                self.assertEqual(budget, 14)
+                self.assertEqual(env["SDKROOT"], str(self.root))
+                self.assertEqual(argv, [str(root / "app/EasyNetNativeLab.app/Contents/MacOS/EasyNetNativeLab")])
+                records[-1]["bytes"] = [len(text.encode()), stderr]
+                if scenario in ("nonzero", "timeout", "overflow", "spawn", "cancelled"):
+                    raise b.Reject("tool-unavailable" if scenario == "nonzero" else scenario)
+                if scenario == "cleanup":
+                    (root / "src/Host.swift").write_bytes(b"changed staged fixture")
+                return text
+            self.assertNotIn("SDKROOT", env)
+            return {"-productVersion": b.BASE["os"], "-buildVersion": b.BASE["build"],
+                "-m": b.BASE["arch"], "-version": b.BASE["xcode"],
+                "--show-sdk-version": b.BASE["sdk_version"]}[argv[-1]]
+        with patch.object(b, "Path", side_effect=owned_path), \
+             patch.object(b, "identity", return_value=({"path": "inert compiler"}, self.root)), \
+             patch.object(b, "read_sdk_metadata", side_effect=metadata), \
+             patch.object(b, "capture", side_effect=fake_capture) as capture, \
+             patch.object(b.subprocess, "Popen") as spawn, \
+             patch.dict(os.environ, ImageOS=b.BASE["image_os"], ImageVersion=b.BASE["image_version"], SDKROOT="hostile"):
+            out = b.build(self.root, binding)
+        spawn.assert_not_called()
+        self.assertFalse(out["candidate-executed"])
+        self.assertEqual(tuple(out[key] for key in ("gui", "engine", "ne")), ("not-run",) * 3)
+        self.assertNotIn("hostile", json.dumps(out))
+        self.assertLess(len(json.dumps(out).encode()), 16384)
+        return out, calls, capture.call_count
+
+    def test_input_grants_sources_and_preflight(self):
+        binding, binary = self.input_manifest()
+        self.assertEqual(set(b.sources(self.root, binding)), set(b.INPUT_FILES))
+        for grant, qualification in ((b.INPUT_PAIR[0], None), (None, b.INPUT_PAIR[1]),
+                ("one-compile-only", b.INPUT_PAIR[1]), (b.INPUT_PAIR[0], "sdk-producer-hosted21-v1")):
+            with patch.object(b, "capture") as capture, patch.object(b.Path, "mkdir") as mkdir:
+                out = b.build(self.root, dict(binding, grant=grant, qualification=qualification))
+            self.assertEqual((out["error"], out["cleanup"]), ("identity", "not-created"))
+            capture.assert_not_called()
+            mkdir.assert_not_called()
+        for bad in (dict(binding, input_contract="0" * 64),
+                    dict(binding, grant="one-compile-only", qualification="sdk-producer-hosted21-v1"),
+                    dict(binding, sources={k: v for k, v in binding["sources"].items() if k in b.FILES})):
+            out, calls, count = self.input_build(bad, binary)
+            self.assertEqual((out["error"], out["cleanup"], calls, count), ("source-mismatch", "not-created", [], 0))
+        path = self.root / b.P / "Lifecycle.swift"
+        path.write_bytes(b"changed source")
+        out, calls, count = self.input_build(binding, binary)
+        self.assertEqual((out["error"], calls, count), ("source-mismatch", [], 0))
+        binding, binary = self.input_manifest()
+        out, calls, count = self.input_build(binding, binary, scenario="sdk")
+        self.assertEqual((out["error"], out["cleanup"], calls, count), ("sdk-metadata", "removed", [], 5))
+
+    def test_input_exact_compile_and_pure_success(self):
+        binding, binary = self.input_manifest()
+        out, calls, count = self.input_build(binding, binary)
+        self.assertEqual((out["phase"], out["result"], out["error"], out["cleanup"]),
+                         ("fixture-compile-test", "tested", "none", "removed"))
+        self.assertEqual(([name for name, _ in calls], count), (["compile", "pure"], 7))
+        self.assertTrue(out["pure-test-executed"])
+        self.assertEqual(out["pure_test"], {"schema": 1, "result": "passed", "tests": 39, "failed_case": None})
+        self.assertEqual(out["artifact_predicate"], "passed")
+        self.assertFalse((self.root / ("easynet-qb-build-" + out["run_token"])).exists())
+        overflow = dict(out, sources={"large": "x" * 20000})
+        with contextlib.redirect_stdout(io.StringIO()) as stream:
+            b.emit(overflow)
+        emitted = json.loads(stream.getvalue())
+        self.assertEqual((emitted["phase"], emitted["pure_test"], emitted["pure-test-executed"], emitted["error"]),
+                         ("fixture-compile-test", None, True, "overflow"))
+        self.assertLess(len(stream.getvalue().encode()), 16384)
+
+    def test_input_records_artifacts_and_cleanup_refusals(self):
+        binding, binary = self.input_manifest()
+        valid = {"schema": 1, "result": "passed", "tests": 39, "failed_case": None}
+        records = ["", "[]", "{}", "null", "{", json.dumps(valid) + "{}",
+            '{"schema":1,"schema":1,"result":"passed","tests":39,"failed_case":null}',
+            json.dumps(valid).replace("null", "NaN"), json.dumps(valid).replace("null", "1e999"),
+            " " * 1025, json.dumps(dict(valid, extra=True))]
+        records += [json.dumps(dict(valid, **changes)) for changes in
+            ({"schema": True}, {"tests": True}, {"tests": 38}, {"tests": 40}, {"tests": -1},
+             {"result": "unknown"}, {"failed_case": "parse"}, {"result": "failed", "failed_case": "unknown"})]
+        for text in records:
+            with self.subTest(text=text[:80]):
+                out, calls, count = self.input_build(binding, binary, text)
+                self.assertEqual((out["error"], out["cleanup"], out["pure_test"]), ("pure-test", "removed", None))
+                self.assertTrue(out["pure-test-executed"])
+                self.assertEqual(([name for name, _ in calls], count), (["compile", "pure"], 7))
+        failure = dict(valid, result="failed", tests=0, failed_case="parse")
+        out, _, _ = self.input_build(binding, binary, json.dumps(failure))
+        self.assertEqual((out["error"], out["pure_test"]), ("pure-test", failure))
+        for scenario in ("artifact", "nonzero", "timeout", "overflow", "spawn", "cancelled", "cleanup", "success"):
+            out, calls, count = self.input_build(binding, binary, scenario=scenario, stderr=1 if scenario == "success" else 0)
+            expected = "pure-test" if scenario in ("success", "nonzero") else scenario
+            self.assertEqual(out["error"], expected)
+            self.assertEqual(([name for name, _ in calls], count),
+                             (["compile"], 6) if scenario == "artifact" else (["compile", "pure"], 7))
+            self.assertEqual(out["cleanup"], "retained" if scenario == "cleanup" else "removed")
+            self.assertEqual(out["pure-test-executed"], scenario in ("success", "cleanup"))
+            if scenario == "cleanup":
+                self.assertEqual(out["primary-error"], "cleanup")
+
     def test_missing_binding_is_finite_and_no_build(self):
         with patch.object(b, "build", side_effect=AssertionError("build must not run")):
             with contextlib.redirect_stdout(io.StringIO()) as stream:
@@ -776,6 +927,8 @@ if __name__ == "__main__":
     fields = {"command", "exit", "deadline", "bytes", "drained", "fd_closed", "reaped", "cancelled",
               "group_observation", "ownership", "primary_error", "group_stage", "group_errno"}
     names = {
+        'test_input_grants_sources_and_preflight', 'test_input_exact_compile_and_pure_success',
+        'test_input_records_artifacts_and_cleanup_refusals',
         'test_sdk_metadata_preflight', 'test_sdkroot_conditional_compile',
         'test_driver_jobs_parser_and_grant', 'test_source_identity_and_tampering', 'test_unfrozen_and_extra_manifest',
         'test_links_modes_and_bounds', 'test_environment_is_constructed',
