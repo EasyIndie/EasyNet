@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "task": "NATIVE-ENGINE-CLI-FACTS-1",
+  "status": "frozen",
+  "scope": "official-inert-text-only",
+  "branch": "codex/feature/self-hosted-byos-byoc",
+  "base": "c504195aa9027d90bd927578a4b9c26dc54e6d82",
+  "role": "C",
+  "model": "gpt-6-luna",
+  "effort": "medium",
+  "contract": {
+    "path": "docs/planning/poc/client-framework/native-gui-engine-contract.md",
+    "sha256": "fc2e1b63e7a2a9b6eddbac39ccd77438e721b83ec8e3af227a67327160b0400a"
+  },
+  "allowed_writes": [
+    "docs/planning/task-results/G0/native-engine-cli-facts.md"
+  ],
+  "report_caps": {
+    "lines": 90,
+    "bytes": 12288
+  },
+  "metadata_urls": [
+    "https://api.github.com/repos/SagerNet/sing-box/contents/cmd/sing-box?ref=v1.14.2",
+    "https://api.github.com/repos/SagerNet/sing-box/releases/tags/v1.14.2"
+  ],
+  "retrieval_caps": {
+    "metadata_count": 2,
+    "metadata_each_bytes": 131072,
+    "source_count": 4,
+    "source_each_bytes": 131072,
+    "source_total_bytes": 393216
+  },
+  "selection": "After directory metadata, record complete <=4 source path list before any body fetch. No reselection resetting counters. Select CLI root, run, check, version files if present. Each response and failure consumes one slot.",
+  "retention": "Retain exact responses and monotone ledger under /tmp/easynet-native-cli-facts-owned. Record path/url/bytes/sha256 and Git blob identity; distinguish API-published from locally computed identity.",
+  "questions": [
+    "Exact v1.14.2 root flags, run/check/version argv and config-path flags",
+    "Foreground ownership, signal/cancel/Close/wait behavior directly shown; transitive unknowns explicit",
+    "Exact darwin-arm64 archive release asset URL/size/API digest or absent; no binary download",
+    "Whether facts support next CLI/archive/guardian isolation contract; gaps finite"
+  ],
+  "local_remaining": 0,
+  "guest_remaining": 0,
+  "prohibitions": [
+    "no binary/archive execution or download",
+    "no imports/SDK/compiler/runtime/GUI/network experiments/credentials",
+    "no transitive research beyond frozen metadata/source slots",
+    "no workflow/other doc/contract/git mutations"
+  ],
+  "expected": "facts-not-runtime-qualified; source identity and unknowns explicit"
+}
