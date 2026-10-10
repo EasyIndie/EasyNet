@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "task": "NATIVE-ENGINE-INPUT-1",
-  "status": "frozen",
+  "status": "source-reviewed",
   "scope": "source-only",
   "branch": "codex/feature/self-hosted-byos-byoc",
   "base": "2ce1386a386f61b38725a7231ff279168be71ea0",
@@ -42,5 +42,20 @@
   ],
   "reviewed_by": "native_engine_config_review",
   "source_input": "frozen",
-  "behavior": "unqualified"
+  "behavior": "unqualified",
+  "completion": {
+    "review": "docs/planning/task-results/G0/native-engine-input-source-review.md",
+    "reviewed_by": "native_engine_input_review",
+    "behavior": "unqualified",
+    "sources": {
+      "docs/planning/poc/client-framework/native-lab/Lifecycle.swift": {
+        "sha256": "6f7e8f5fec4ed984e6f24a97137962b40e7b42a9642d7c306132a8eeea59cee1",
+        "size": 5321
+      },
+      "docs/planning/poc/client-framework/native-lab/Tests/LifecycleTests.swift": {
+        "sha256": "ae7494e92b1f1771bfcd65a827b20db8715ae3fea0547cd5ec403a5e89e8ba41",
+        "size": 8873
+      }
+    }
+  }
 }
