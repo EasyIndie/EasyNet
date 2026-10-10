@@ -106,3 +106,15 @@ rerun/retry/alternate image or old-grant reset. Failure or identity drift consum
 Require full24 gate then tested/pure39/artifact/SDK/removed and GUI/engine/NE not-run.
 After the attempt close disabled/empty-inline state and record consumed0; success is pure
 input behavior acceptance only. This reviewer did not execute SDK/compiler/guest.
+
+## Final evidence and closure: accepted pure-input qualification
+
+Run38089484457/job114322791485: full24 PASS, one compile/one harness, pure39 PASS.
+Finite [hosted records](native-input-hosted-records.json)9,670B; SHA256
+`b94384e85d25674b3954a31211acd2277ad9e92eba3c191df0c5aa1cd75a8553`.
+Checkpoint/source/manifest/contract/workflow/BASE and qualified SDK15.5 all match.
+All11 commands exit0/drained/reaped/FDclosed; artifact passed162,608B, SHA256
+`b41fbdb035dcfe9e53975069210b7c044f696d9332a16846676526d49918a9a6`.
+Cleanup removed; candidate=false, GUI/engine/NE not-run. No guardian/engine/GUI claim.
+Runtime consumed local0/guest0, old0 unchanged; workflow disabled/inline empty checked.
+Closure commit/push accepted; no new run grant. FullG0/engine/Q-B/Q-NE/final gates remain.

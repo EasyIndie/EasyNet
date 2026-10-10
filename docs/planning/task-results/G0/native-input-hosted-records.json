@@ -1,0 +1,305 @@
+{
+  "schema": 1,
+  "run": 38089484457,
+  "job": 114322791485,
+  "records": [
+    {
+      "phase": "synthetic",
+      "record": {
+        "captures": {},
+        "errors": 0,
+        "failed_cases": [],
+        "failures": 0,
+        "fixture_cleanup": "passed",
+        "result": "passed",
+        "schema": 1,
+        "skipped": 0,
+        "tests": 24
+      }
+    },
+    {
+      "phase": "fixture-compile-test",
+      "record": {
+        "artifact": {
+          "sha256": "b41fbdb035dcfe9e53975069210b7c044f696d9332a16846676526d49918a9a6",
+          "size": 162608
+        },
+        "artifact_build_mismatches": {
+          "length": false,
+          "minimum": false,
+          "platform": false,
+          "sdk": false
+        },
+        "artifact_predicate": "passed",
+        "artifact_sdk_version": {
+          "major": 15,
+          "minor": 5,
+          "patch": 0
+        },
+        "baseline": {
+          "arch": "arm64",
+          "build": "24G830",
+          "image_os": "macos15",
+          "image_version": "20260907.0337.1",
+          "os": "15.7.9",
+          "sdk_version": "15.5",
+          "xcode": "Xcode 16.4\nBuild version 16F6"
+        },
+        "candidate-executed": false,
+        "cleanup": "removed",
+        "commands": [
+          {
+            "bytes": [
+              7,
+              0
+            ],
+            "cancelled": false,
+            "command": 0,
+            "deadline": 14,
+            "drained": true,
+            "exit": 0,
+            "fd_closed": true,
+            "group_errno": "none",
+            "group_observation": "not-requested",
+            "group_stage": "none",
+            "ownership": "released",
+            "primary_error": "none",
+            "reaped": true
+          },
+          {
+            "bytes": [
+              7,
+              0
+            ],
+            "cancelled": false,
+            "command": 1,
+            "deadline": 14,
+            "drained": true,
+            "exit": 0,
+            "fd_closed": true,
+            "group_errno": "none",
+            "group_observation": "not-requested",
+            "group_stage": "none",
+            "ownership": "released",
+            "primary_error": "none",
+            "reaped": true
+          },
+          {
+            "bytes": [
+              6,
+              0
+            ],
+            "cancelled": false,
+            "command": 2,
+            "deadline": 14,
+            "drained": true,
+            "exit": 0,
+            "fd_closed": true,
+            "group_errno": "none",
+            "group_observation": "not-requested",
+            "group_stage": "none",
+            "ownership": "released",
+            "primary_error": "none",
+            "reaped": true
+          },
+          {
+            "bytes": [
+              30,
+              0
+            ],
+            "cancelled": false,
+            "command": 3,
+            "deadline": 14,
+            "drained": true,
+            "exit": 0,
+            "fd_closed": true,
+            "group_errno": "none",
+            "group_observation": "not-requested",
+            "group_stage": "none",
+            "ownership": "released",
+            "primary_error": "none",
+            "reaped": true
+          },
+          {
+            "bytes": [
+              5,
+              0
+            ],
+            "cancelled": false,
+            "command": 4,
+            "deadline": 14,
+            "drained": true,
+            "exit": 0,
+            "fd_closed": true,
+            "group_errno": "none",
+            "group_observation": "not-requested",
+            "group_stage": "none",
+            "ownership": "released",
+            "primary_error": "none",
+            "reaped": true
+          },
+          {
+            "bytes": [
+              99,
+              0
+            ],
+            "cancelled": false,
+            "command": 5,
+            "deadline": 14,
+            "drained": true,
+            "exit": 0,
+            "fd_closed": true,
+            "group_errno": "none",
+            "group_observation": "not-requested",
+            "group_stage": "none",
+            "ownership": "released",
+            "primary_error": "none",
+            "reaped": true
+          },
+          {
+            "bytes": [
+              104,
+              0
+            ],
+            "cancelled": false,
+            "command": 6,
+            "deadline": 14,
+            "drained": true,
+            "exit": 0,
+            "fd_closed": true,
+            "group_errno": "none",
+            "group_observation": "not-requested",
+            "group_stage": "none",
+            "ownership": "released",
+            "primary_error": "none",
+            "reaped": true
+          },
+          {
+            "bytes": [
+              97,
+              30
+            ],
+            "cancelled": false,
+            "command": 7,
+            "deadline": 14,
+            "drained": true,
+            "exit": 0,
+            "fd_closed": true,
+            "group_errno": "none",
+            "group_observation": "not-requested",
+            "group_stage": "none",
+            "ownership": "released",
+            "primary_error": "none",
+            "reaped": true
+          },
+          {
+            "bytes": [
+              26525,
+              0
+            ],
+            "cancelled": false,
+            "command": 8,
+            "deadline": 14,
+            "drained": true,
+            "exit": 0,
+            "fd_closed": true,
+            "group_errno": "none",
+            "group_observation": "not-requested",
+            "group_stage": "none",
+            "ownership": "released",
+            "primary_error": "none",
+            "reaped": true
+          },
+          {
+            "bytes": [
+              0,
+              0
+            ],
+            "cancelled": false,
+            "command": 9,
+            "deadline": 120,
+            "drained": true,
+            "exit": 0,
+            "fd_closed": true,
+            "group_errno": "none",
+            "group_observation": "not-requested",
+            "group_stage": "none",
+            "ownership": "released",
+            "primary_error": "none",
+            "reaped": true
+          },
+          {
+            "bytes": [
+              61,
+              0
+            ],
+            "cancelled": false,
+            "command": 10,
+            "deadline": 14,
+            "drained": true,
+            "exit": 0,
+            "fd_closed": true,
+            "group_errno": "none",
+            "group_observation": "not-requested",
+            "group_stage": "none",
+            "ownership": "released",
+            "primary_error": "none",
+            "reaped": true
+          }
+        ],
+        "compiler": {
+          "hash_path": "/Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift-frontend",
+          "path": "/Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc",
+          "sha256": "bf77cc8826cd1a74f1a9734c5c63a182bd26b9472682b58f01e435cc064e1bc8",
+          "size": 356421520,
+          "version": "Apple Swift version 6.1.2 (swiftlang-6.1.2.1.2 clang-1700.0.13.5)\nTarget: arm64-apple-macosx15.0"
+        },
+        "contract": "cd87d361f29ad214e571a510c88c276e145dcab04a1860612a61186d570f7fcd",
+        "driver_jobs": null,
+        "engine": "not-run",
+        "error": "none",
+        "external-effects": "trusted-vendor-not-denied",
+        "feature": "bd8aaf9341f5ed85d03d30a701980b87ead06957",
+        "generated": "d59ff16e729bc2dd6c53a2e741360e123f2125f133861c9298302c04b2d93eeb",
+        "gui": "not-run",
+        "manifest": "901ef69833d9f6dc639543cc811c65b7c9609c344e0eab8db1b1c33d23e985b9",
+        "ne": "not-run",
+        "phase": "fixture-compile-test",
+        "primary-error": "none",
+        "pure-test-executed": true,
+        "pure_test": {
+          "failed_case": null,
+          "result": "passed",
+          "schema": 1,
+          "tests": 39
+        },
+        "result": "tested",
+        "run_token": "dda6b1bdf8724490aa0740d7488a2c6f",
+        "schema": 1,
+        "sdk": {
+          "path": "/Applications/Xcode_16.4.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.5.sdk",
+          "version": "15.5"
+        },
+        "sdk_metadata": {
+          "CanonicalName": "macosx15.5",
+          "MaximumDeploymentTarget": "15.5.99",
+          "Version": "15.5.0",
+          "sdkroot-qualified": true,
+          "sha256": "58a133735f0a55a624a1703067059f6e78925e51725ec6e1f966072e142c9c42",
+          "size": 6953
+        },
+        "sdk_metadata_stage": "qualified",
+        "sources": {
+          ".github/workflows/g0-client-native-build.yml": "b1eb2b458a7ab384c039ad6813420979e6b1c155333ac72164f5cfd5e3827225",
+          "docs/planning/poc/client-framework/native-lab/Host.swift": "189c478947d08115be289b553f23203d6f2bcf3cbc9001c4256bcb5b857d9a32",
+          "docs/planning/poc/client-framework/native-lab/Info.plist": "54d00a6f0939fa213658c54fd1d138aa7ae1f68c1471ba3d4c35abc6b2f31aaf",
+          "docs/planning/poc/client-framework/native-lab/Lifecycle.swift": "6f7e8f5fec4ed984e6f24a97137962b40e7b42a9642d7c306132a8eeea59cee1",
+          "docs/planning/poc/client-framework/native-lab/Tests/LifecycleTests.swift": "ae7494e92b1f1771bfcd65a827b20db8715ae3fea0547cd5ec403a5e89e8ba41",
+          "docs/planning/poc/client-framework/native-lab/Tests/test_build.py": "91a107e46d3623eed594450b37ad3db4b8ff30b8c0bb81b952401523e96b08f5",
+          "docs/planning/poc/client-framework/native-lab/build.py": "0d0c031a3eafa5999b37cfb89b30bbbe698e77d85763e9586ed54d6ac468fa77"
+        },
+        "workflow": "b1eb2b458a7ab384c039ad6813420979e6b1c155333ac72164f5cfd5e3827225"
+      }
+    }
+  ]
+}

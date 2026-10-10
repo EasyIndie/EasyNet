@@ -46,7 +46,7 @@
   "completion": {
     "review": "docs/planning/task-results/G0/native-engine-input-source-review.md",
     "reviewed_by": "native_engine_input_review",
-    "behavior": "unqualified",
+    "behavior": "pure39-hosted-pass; engine-unqualified",
     "sources": {
       "docs/planning/poc/client-framework/native-lab/Lifecycle.swift": {
         "sha256": "6f7e8f5fec4ed984e6f24a97137962b40e7b42a9642d7c306132a8eeea59cee1",
@@ -56,6 +56,7 @@
         "sha256": "ae7494e92b1f1771bfcd65a827b20db8715ae3fea0547cd5ec403a5e89e8ba41",
         "size": 8873
       }
-    }
+    },
+    "hosted_evidence": "docs/planning/task-results/G0/native-input-hosted-records.json"
   }
 }

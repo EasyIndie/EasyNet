@@ -343,3 +343,14 @@ tagged TCP 路由使用 route/outbound，不能以 nonterminal direct action 替
 12:57–21:43Z 全链路观察见 metrics/native-engine-input-usage.json，缓存96.34%，
 403819非缓存输入/64861输出，无同范围单会话对照，不宣称多代理胜出。
 后继合同曾遇账号用量上限，恢复同一包；未启动新 runner，G0任务总体状态未提升。
+
+2026-10-11 native input 验证闭环：source checkpoint `bd8aaf9`、activation `df63b35`，
+hosted run38089484457 SUCCESS。本地及 guest full24 合成测试PASS，唯一实际编译通过，
+实际纯 Swift harness39断言PASS；artifact162608B/SHA256
+`b41fbdb035dcfe9e53975069210b7c044f696d9332a16846676526d49918a9a6`，
+原Mach-O/SDK谓词通过，11command清理证据完整，owned-root removed。
+记录见 task-results/G0/native-input-hosted-records.json；guest/local均consumed0，
+workflow恢复disabled/inline空。只接受parser/renderer纯输入行为；引擎配置语义仍unqualified。
+不提升G0总gate状态，不将纯harness当作GUI。后继为精确CLI/archive/进程语义与guardian/Q-B，
+然后实际GUI/engine共同矩阵；权限/NE profile/系统VPN、签名公证和A/B最终ADR保留。
+常规feature Tests38088804958 PASS；本次activation常规CI状态另行核对。

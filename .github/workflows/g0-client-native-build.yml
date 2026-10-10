@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   compile:
-    if: ${{ github.event_name == 'push' && github.event.head_commit.message == 'Run one native input validation bd8aaf9341f5ed85d03d30a701980b87ead06957' }}
+    if: ${{ false }}
     runs-on: macos-15
     timeout-minutes: 5
     steps:
@@ -20,7 +20,7 @@ jobs:
           lfs: false
       - name: Verify immutable sources, synthetic gate, then one fixture compile and test
         env:
-          FROZEN_BINDING: '{"action":"actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1","activation_message":"Run one native input validation bd8aaf9341f5ed85d03d30a701980b87ead06957","baseline":{"arch":"arm64","build":"24G830","image_os":"macos15","image_version":"20260907.0337.1","os":"15.7.9","sdk_version":"15.5","xcode":"Xcode 16.4\nBuild version 16F6"},"checkout":"bd8aaf9341f5ed85d03d30a701980b87ead06957","compile_seconds":120,"consumed_binding_sha256":"bd6d2f00d50ddbbeeda696edd927b682c0faf1afaf16cc9c54ca94058633c693","contract":"cd87d361f29ad214e571a510c88c276e145dcab04a1860612a61186d570f7fcd","driver_report_max_bytes":16384,"driver_seconds":180,"expected":{"cleanup":"removed","engine":"not-run","gui":"not-run","ne":"not-run","pure_assertions":39,"result":"tested","synthetic_tests":24},"feature":"bd8aaf9341f5ed85d03d30a701980b87ead06957","grant":"one-fixture-compile-test-only","guest_remaining":1,"input_contract":"f1e5c761ca236100d7597a7ab9def510cc0fbd8413b3c0bc86933cb6c6edf3a4","job_seconds":300,"local_remaining":0,"manifest":"901ef69833d9f6dc639543cc811c65b7c9609c344e0eab8db1b1c33d23e985b9","pure_seconds":14,"python_trust":"fresh-vendor-system-entry-/usr/bin/python3-isolated-no-bytecode","python_verified":true,"qualification":"native-input-hosted-v1","report_max_bytes":65536,"reviewed_by":"native_input_validation_contract","schema":1,"sources":{".github/workflows/g0-client-native-build.yml":{"mode":420,"sha256":"b1eb2b458a7ab384c039ad6813420979e6b1c155333ac72164f5cfd5e3827225","size":5778,"type":"regular"},"docs/planning/poc/client-framework/native-lab/Host.swift":{"mode":420,"sha256":"189c478947d08115be289b553f23203d6f2bcf3cbc9001c4256bcb5b857d9a32","size":880,"type":"regular"},"docs/planning/poc/client-framework/native-lab/Info.plist":{"mode":420,"sha256":"54d00a6f0939fa213658c54fd1d138aa7ae1f68c1471ba3d4c35abc6b2f31aaf","size":631,"type":"regular"},"docs/planning/poc/client-framework/native-lab/Lifecycle.swift":{"mode":420,"sha256":"6f7e8f5fec4ed984e6f24a97137962b40e7b42a9642d7c306132a8eeea59cee1","size":5321,"type":"regular"},"docs/planning/poc/client-framework/native-lab/Tests/LifecycleTests.swift":{"mode":420,"sha256":"ae7494e92b1f1771bfcd65a827b20db8715ae3fea0547cd5ec403a5e89e8ba41","size":8873,"type":"regular"},"docs/planning/poc/client-framework/native-lab/Tests/test_build.py":{"mode":420,"sha256":"91a107e46d3623eed594450b37ad3db4b8ff30b8c0bb81b952401523e96b08f5","size":57853,"type":"regular"},"docs/planning/poc/client-framework/native-lab/build.py":{"mode":420,"sha256":"0d0c031a3eafa5999b37cfb89b30bbbe698e77d85763e9586ed54d6ac468fa77","size":44935,"type":"regular"}},"status":"frozen","target":"macos-15-arm64","task":"NATIVE-INPUT-VALIDATION-HOSTED-1","workflow":"b1eb2b458a7ab384c039ad6813420979e6b1c155333ac72164f5cfd5e3827225"}'
+          FROZEN_BINDING: ''
         run: |
           /usr/bin/python3 -I -B - <<'PY'
           import hashlib, json, os, pathlib, stat, subprocess, sys
