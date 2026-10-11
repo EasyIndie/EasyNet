@@ -1,0 +1,168 @@
+{
+  "task": "NATIVE-C26-CHANNELS-LOCAL-1",
+  "local_consumed": 1,
+  "outcome": "FAILED",
+  "input_hashes": {
+    "docs/planning/poc/client-framework/native-lab/Guardian.swift": {
+      "sha256": "45d2c78efad1a016e831ead1f781f8f4273a2904f0545b8dcda236ec022fe5de",
+      "bytes": 109751
+    },
+    "docs/planning/poc/client-framework/native-lab/build.py": {
+      "sha256": "2cdfd647c4d8377a9075fe60bfa69ab3a8be187b982adabc11b9782e3d89af66",
+      "bytes": 104784
+    },
+    "docs/planning/poc/client-framework/native-lab/Tests/GuardianTests.swift": {
+      "sha256": "7bf6e7350ed46d2031553af7ec34c23c8cf05f6c5a626ce9cfc0eaf33846e16d",
+      "bytes": 31529
+    },
+    "docs/planning/poc/client-framework/native-lab/Tests/test_build.py": {
+      "sha256": "87f3f0d6b3bf729aa0f71d725cf30275826fb7744acc24882a62b64e8a743474",
+      "bytes": 98851
+    },
+    "docs/planning/poc/client-framework/native-lab/Lifecycle.swift": {
+      "sha256": "6f7e8f5fec4ed984e6f24a97137962b40e7b42a9642d7c306132a8eeea59cee1",
+      "bytes": 5321
+    },
+    "docs/planning/poc/client-framework/native-lab/Tests/LifecycleTests.swift": {
+      "sha256": "ae7494e92b1f1771bfcd65a827b20db8715ae3fea0547cd5ec403a5e89e8ba41",
+      "bytes": 8873
+    },
+    "docs/planning/poc/client-framework/native-lab/Host.swift": {
+      "sha256": "189c478947d08115be289b553f23203d6f2bcf3cbc9001c4256bcb5b857d9a32",
+      "bytes": 880
+    },
+    ".github/workflows/g0-client-native-build.yml": {
+      "sha256": "67cfac4c570be73209e9cb7d535d25b5219d6b9225f94d1e25b0198d59c80276",
+      "bytes": 5778
+    },
+    "docs/planning/poc/client-framework/native-guardian-sandbox-contract.md": {
+      "sha256": "73627299a8219de588e772a7202dd03fbce39491d858a85033e7881291ef4456",
+      "bytes": 20478
+    },
+    "docs/planning/task-bindings/native-c26-channels-source.json": {
+      "sha256": "c2f6d8f09079a822149d996c402cade7902a329d91eeb68dcb472103f668110a",
+      "bytes": 6064
+    },
+    "docs/planning/poc/client-framework/native-c26-channels-contract.md": {
+      "sha256": "d95915434a27b6fbd91fea5cdf700b9e233533ed6f0d630f792dfddbee6813b1",
+      "bytes": 9018
+    },
+    "docs/planning/task-results/G0/native-c26-channels-repair-review.md": {
+      "sha256": "19b267958cd3837ce7882d072cbf6322a807fc6a2555369b754a3eae89d4a95e",
+      "bytes": 3875
+    }
+  },
+  "requested_names": [
+    "test_c26_codec_canonical_and_typed_observations",
+    "test_c26_ack_partial_write_ready_and_no_orphan_signals",
+    "test_c26_fragmented_io_partial_eof_limits_and_terminal_order",
+    "test_c26_local_absence_and_final_publisher_linkage",
+    "test_c26_capture_wait_and_publisher_failures_keep_evidence_unpublished"
+  ],
+  "executed_ids": [
+    "core_injected_tests.GuardianBuildTests.test_c26_codec_canonical_and_typed_observations",
+    "core_injected_tests.GuardianBuildTests.test_c26_ack_partial_write_ready_and_no_orphan_signals",
+    "core_injected_tests.GuardianBuildTests.test_c26_fragmented_io_partial_eof_limits_and_terminal_order",
+    "core_injected_tests.GuardianBuildTests.test_c26_local_absence_and_final_publisher_linkage",
+    "core_injected_tests.GuardianBuildTests.test_c26_capture_wait_and_publisher_failures_keep_evidence_unpublished"
+  ],
+  "guard_counts": {
+    "subprocess.Popen": 0,
+    "subprocess.call": 0,
+    "subprocess.check_call": 0,
+    "subprocess.check_output": 0,
+    "subprocess.getoutput": 0,
+    "subprocess.getstatusoutput": 0,
+    "subprocess.run": 0,
+    "os.execl": 0,
+    "os.execle": 0,
+    "os.execlp": 0,
+    "os.execlpe": 0,
+    "os.execv": 0,
+    "os.execve": 0,
+    "os.execvp": 0,
+    "os.execvpe": 0,
+    "os.fork": 0,
+    "os.forkpty": 0,
+    "os.getpgid": 0,
+    "os.getpid": 0,
+    "os.getsid": 0,
+    "os.getuid": 0,
+    "os.kill": 0,
+    "os.killpg": 0,
+    "os.popen": 0,
+    "os.posix_spawn": 0,
+    "os.posix_spawnp": 0,
+    "os.spawnl": 0,
+    "os.spawnle": 0,
+    "os.spawnlp": 0,
+    "os.spawnlpe": 0,
+    "os.spawnv": 0,
+    "os.spawnve": 0,
+    "os.spawnvp": 0,
+    "os.spawnvpe": 0,
+    "os.system": 0,
+    "os.wait": 0,
+    "os.wait3": 0,
+    "os.wait4": 0,
+    "os.waitid": 0,
+    "os.waitpid": 0,
+    "signal.alarm": 0,
+    "signal.getsignal": 0,
+    "signal.pthread_kill": 0,
+    "signal.pthread_sigmask": 0,
+    "signal.raise_signal": 0,
+    "signal.setitimer": 0,
+    "signal.signal": 0,
+    "signal.sigwait": 0,
+    "socket.create_connection": 0,
+    "socket.create_server": 0,
+    "socket.getaddrinfo": 0,
+    "socket.gethostbyaddr": 0,
+    "socket.gethostbyname": 0,
+    "socket.gethostbyname_ex": 0,
+    "socket.socket": 0,
+    "socket.socketpair": 0,
+    "selectors.DefaultSelector": 0,
+    "os.close": 0,
+    "os.pipe": 0,
+    "os.read": 0,
+    "os.set_blocking": 0,
+    "os.write": 0
+  },
+  "unavailable_guards": [
+    "signal.sigtimedwait",
+    "signal.sigwaitinfo"
+  ],
+  "failures": [],
+  "errors": [
+    {
+      "id": "core_injected_tests.GuardianBuildTests.test_c26_capture_wait_and_publisher_failures_keep_evidence_unpublished",
+      "detail": "Traceback (most recent call last):\n  File \"/Users/joker/Documents/EasyNet/docs/planning/poc/client-framework/native-lab/Tests/test_build.py\", line 1194, in test_c26_capture_wait_and_publisher_failures_keep_evidence_unpublished\n    if fault is None: b.capture([\"/owned/native\"],Path(\"/owned\"),{},115,15,records,Mock(cancelled=False),hook)\n                      ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/joker/Documents/EasyNet/docs/planning/poc/client-framework/native-lab/build.py\", line 421, in capture\n    raise Reject(error)\nnative_build.Reject: cleanup\n"
+    }
+  ],
+  "skips": [],
+  "testsRun": 5,
+  "fixture_cleanup": "owned-root-removed",
+  "unittest_output": "test_c26_codec_canonical_and_typed_observations (core_injected_tests.GuardianBuildTests.test_c26_codec_canonical_and_typed_observations) ... ok\ntest_c26_ack_partial_write_ready_and_no_orphan_signals (core_injected_tests.GuardianBuildTests.test_c26_ack_partial_write_ready_and_no_orphan_signals) ... ok\ntest_c26_fragmented_io_partial_eof_limits_and_terminal_order (core_injected_tests.GuardianBuildTests.test_c26_fragmented_io_partial_eof_limits_and_terminal_order) ... ok\ntest_c26_local_absence_and_final_publisher_linkage (core_injected_tests.GuardianBuildTests.test_c26_local_absence_and_final_publisher_linkage) ... ok\ntest_c26_capture_wait_and_publisher_failures_keep_evidence_unpublished (core_injected_tests.GuardianBuildTests.test_c26_capture_wait_and_publisher_failures_keep_evidence_unpublished) ... ERROR\n\n======================================================================\nERROR: test_c26_capture_wait_and_publisher_failures_keep_evidence_unpublished (core_injected_tests.GuardianBuildTests.test_c26_capture_wait_and_publisher_failures_keep_evidence_unpublished)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/Users/joker/Documents/EasyNet/docs/planning/poc/client-framework/native-lab/Tests/test_build.py\", line 1194, in test_c26_capture_wait_and_publisher_failures_keep_evidence_unpublished\n    if fault is None: b.capture([\"/owned/native\"],Path(\"/owned\"),{},115,15,records,Mock(cancelled=False),hook)\n                      ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/joker/Documents/EasyNet/docs/planning/poc/client-framework/native-lab/build.py\", line 421, in capture\n    raise Reject(error)\nnative_build.Reject: cleanup\n\n----------------------------------------------------------------------\nRan 5 tests in 0.023s\n\nFAILED (errors=1)\n",
+  "unrun_ids": [],
+  "elapsed_seconds": 0.05631283299953793,
+  "runner_sha256": "859db0fbc6fcf4875a6ca461607cfccce6ebf97a2252af47e152194f3d74e996",
+  "executor_elapsed_seconds": 0.18371870800001489,
+  "runner_returncode": 0,
+  "combined_output_bytes": 570,
+  "combined_output": "{\"outcome\": \"FAILED\", \"testsRun\": 5, \"executed\": [\"core_injected_tests.GuardianBuildTests.test_c26_codec_canonical_and_typed_observations\", \"core_injected_tests.GuardianBuildTests.test_c26_ack_partial_write_ready_and_no_orphan_signals\", \"core_injected_tests.GuardianBuildTests.test_c26_fragmented_io_partial_eof_limits_and_terminal_order\", \"core_injected_tests.GuardianBuildTests.test_c26_local_absence_and_final_publisher_linkage\", \"core_injected_tests.GuardianBuildTests.test_c26_capture_wait_and_publisher_failures_keep_evidence_unpublished\"], \"harness_error\": null}\n",
+  "external_limit_reason": null,
+  "preflight": {
+    "pins": "passed",
+    "old_methods": 32,
+    "old_tests": 24,
+    "AST_only": "passed",
+    "ast_baseline": {
+      "path": "/private/tmp/easynet-c26-committed-baseline/test_build.py",
+      "sha256": "78f452c8ca6281d78bf5a654dcf5fb960f74e797e48b870a255875d353c81af4",
+      "bytes": 85091,
+      "origin": "git blob defe4d60df96db76e04a14c050a9d0eab13ff9ab:docs/planning/poc/client-framework/native-lab/Tests/test_build.py"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "task": "NATIVE-C26-CHANNELS-LOCAL-2",
+  "binding_sha256": "12dfda60ee11d4dd2c73c2cfa6b2ba21e61a34a3ecff9a0c5b0c098240ece1cf",
+  "local_remaining": 0,
+  "attempts_reserved": 1,
+  "state": "completed",
+  "preflight": "all current/indirect/failure/baseline pins and AST/cardinality/branch passed",
+  "runtime_attempts": 1,
+  "outcome": "PASS",
+  "testsRun": 1,
+  "result_sha256": "36a01286718dfdfd982939c66946661db815ab93f71970a2fd26e968241993d1",
+  "owned_root_removed": true
+}

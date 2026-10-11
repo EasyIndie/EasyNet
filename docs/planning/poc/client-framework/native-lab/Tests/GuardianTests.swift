@@ -222,3 +222,162 @@ func guardianPureTests() -> [String:Any] {
     check("matrix-all-rows") { Set(guardianCases.map{$0.row}) == Set((1...32).map{String(format:"C%02d",$0)}) && Set(guardianCases.map{$0.name}).count == guardianCases.count }
     return ["schema":1,"result":failed.isEmpty ? "passed" : "failed","tests":count,"failed_cases":failed]
 }
+
+// Separate C26 injected suite: prior guardianPureTests/check count and bodies remain unchanged.
+func c26InjectedTests() -> [String:Any] {
+    var failed: [String] = []; var count = 0
+    func check(_ name: String, _ body: () throws -> Bool) { count += 1; do { if try !body() { failed.append(name) } } catch { failed.append(name) } }
+    func refuses(_ body: () throws -> Void) -> Bool { do { try body(); return false } catch { return true } }
+    let run = String(repeating:"a",count:32)
+    let roles: [(String,pid_t,pid_t,pid_t)] = [("S",111,101,111),("G",112,111,112),("E",113,112,112),("H",114,111,111),("echo",115,111,111)]
+    let owners = Dictionary(uniqueKeysWithValues:roles.map{role,pid,parent,group in
+        (role,C26Owner(Birth(pid:pid,parent:parent,uid:7,group:group,session:111,seconds:2,micros:0,status:0)))
+    })
+    let registration = C26Frame(v:1,run:run,generation:1,kind:"registered",owners:owners)
+    func parse(_ data: Data) throws -> C26Frame { try C26Frame.parse(data,run:run,generation:1,s:111,b:101,uid:7) }
+    func terminal() -> C26Frame {
+        var value = registration; value.kind = "terminal"
+        for role in value.owners.keys { value.owners[role]!.state = "terminal" }
+        let reap = C26Reap(kind:"direct_reap",pid:113,status:0,drained:true,bytes:[1,2],close_results:[7,8,9,10].map{C26Close(fd:$0,rc:0)})
+        value.owners["E"]!.wait = 0; value.owners["E"]!.closed = true; value.owners["E"]!.observations = [.reap(reap)]
+        for role in ["H","echo"] { value.owners[role]!.closed = true; value.owners[role]!.absence = true
+            value.owners[role]!.observations = [100,110].map{.absence(C26Absence(kind:"absence",at_ms:$0,pid:value.owners[role]!.birth.pid,pidinfo_rc:0,pidinfo_errno:ESRCH,pgid_rc:-1,pgid_errno:ESRCH))} }
+        return value
+    }
+    check("c26-canonical-shared-registration-fixture") {
+        let data = try registration.data()
+        return sha(data) == "c0708677502d067ae852d5f38f412da7480bfa75c2404bea378201d69a88834e" && (try parse(data)) == registration && data.count == 1043
+    }
+    check("c26-terminal-full-typed-proofs") { let value = terminal(); return try parse(value.data()) == value }
+    let alternates = ["true","1.0","1e0","1,\"v\":1","1,\"extra\":0"]
+    for alternate in alternates {
+        check("c26-noncanonical-v-\(alternate)") {
+            let text = String(data:try registration.data(),encoding:.utf8)!.replacingOccurrences(of:"\"v\":1",with:"\"v\":\(alternate)")
+            return refuses{_ = try parse(Data(text.utf8))}
+        }
+    }
+    check("c26-escaped-key-missing-LF-extra-LF-oversize") {
+        let data = try registration.data(); let text = String(data:data,encoding:.utf8)!.replacingOccurrences(of:"\"S\":",with:"\"\\u0053\":")
+        return refuses{_ = try parse(Data(text.utf8))} && refuses{_ = try parse(Data(data.dropLast()))} &&
+            refuses{_ = try parse(data+Data([10]))} && refuses{_ = try parse(Data(repeating:32,count:4097))}
+    }
+    check("c26-stage-order-and-single-ack-ready-terminal") {
+        var state = C26Handshake(); var events: [String] = []
+        guard refuses{_ = try state.readiness()}, refuses{try state.ack(registration.data())} else { return false }
+        try state.register(registration); events.append("registry")
+        guard refuses{_ = try state.readiness()}, refuses{try state.complete(terminal())} else { return false }
+        let bytes = try registration.data(); guard refuses{try state.ack(bytes+Data([10]))} else { return false }
+        try state.ack(bytes); events.append("ack")
+        guard refuses{try state.ack(bytes)}, refuses{try state.register(registration)} else { return false }
+        let ready = try state.readiness(); events.append("ready")
+        guard ready.owners["E"]!.state == "ready", refuses{_ = try state.readiness()} else { return false }
+        try state.complete(terminal()); events.append("terminal")
+        return state.terminal && refuses{try state.complete(terminal())} && events == ["registry","ack","ready","terminal"]
+    }
+    check("c26-wrong-birth-and-wait-drain-close-refusals") {
+        var wrong = registration; wrong.owners["H"] = wrong.owners["echo"]
+        guard refuses{_ = try parse(wrong.data())} else { return false }
+        for variation in 0..<5 {
+            var value = terminal()
+            switch variation {
+            case 0: value.owners["E"]!.wait = 1
+            case 1: value.owners["E"]!.observations = []
+            case 2: value.owners["E"]!.observations = [.reap(C26Reap(kind:"direct_reap",pid:113,status:0,drained:false,bytes:[1,2],close_results:[7,8,9,10].map{C26Close(fd:$0,rc:0)}))]
+            case 3: value.owners["E"]!.observations = [.reap(C26Reap(kind:"direct_reap",pid:113,status:0,drained:true,bytes:[1,2],close_results:[7,8,9,10].map{C26Close(fd:$0,rc:$0 == 9 ? -1 : 0)}))]
+            default: value.owners["G"]!.closed = true
+            }
+            guard refuses{_ = try parse(value.data())} else { return false }
+        }
+        return true
+    }
+    check("c26-fragmented-read-EINTR-EAGAIN-and-partial-EOF") {
+        let bytes = try registration.data(); var reader = C26Reader()
+        let calls: [(Int,Int32,Data)] = [(-1,EINTR,Data()),(-1,EAGAIN,Data()),(3,0,Data(bytes.prefix(3))),(bytes.count-3,0,Data(bytes.dropFirst(3)))]
+        var frames: [Data] = []
+        for call in calls { frames += try reader.read(6,until:1,check:{_ in},readCall:{_ in call}) }
+        guard frames == [bytes] else { return false }
+        var partial = C26Reader(); _ = try partial.feed(Data(bytes.prefix(10)))
+        return refuses{_ = try partial.feed(Data(),eof:true)} && refuses{_ = try reader.read(6,until:1,check:{_ in},readCall:{_ in (1,0,Data())})}
+    }
+    check("c26-writer-short-EINTR-EAGAIN-zero-error") {
+        let data = try registration.data(); var writer = try C26Writer(data)
+        try writer.advance(1,errno:0); let rest = writer.remaining
+        try writer.advance(-1,errno:EINTR); try writer.advance(-1,errno:EAGAIN)
+        guard writer.remaining == rest, !writer.complete, refuses{try writer.advance(0,errno:0)}, refuses{try writer.advance(-1,errno:EIO)} else { return false }
+        try writer.advance(rest.count,errno:0); return writer.complete && refuses{try writer.advance(1,errno:0)}
+    }
+    check("c26-buffer-frame-total-and-empty-proof-limits") {
+        var reader = C26Reader(); let data = try registration.data()
+        for _ in 0..<8 { _ = try reader.feed(data) }
+        var oversized = C26Reader(); var empty = registration; empty.owners = [:]; var state = C26Handshake()
+        return refuses{_ = try reader.feed(data)} && refuses{_ = try oversized.feed(Data(repeating:32,count:8193))} && refuses{try state.register(empty)}
+    }
+    check("c26-inherited-endpoints-exact-and-sole-terminal11-disposal") {
+        let env = ["EASYNET_C26_REG":"20","EASYNET_C26_TERMINAL":"21","EASYNET_C26_ACK":"22"]
+        var inspected: [Int32] = []; let endpoints = try C26Channels.inherited(action:"supervisor-death",environment:env,inspect:{inspected.append($0); return true},nonblocking:{_ in},closeFD:{_ in 0})
+        let resource = OwnedResources(); var closes: [Int32] = []; resource.own("terminal11") {closes.append(11); return 0}
+        resource.dispose("terminal11"); resource.dispose("terminal11"); _ = resource.finish(); _ = endpoints?.resources.finish()
+        return endpoints?.terminal == 21 && endpoints?.terminalMappings.first?.1 == 11 && C26Channels.engineMappings.map{$0.1} == [1,2] &&
+            !C26Channels.engineMappings.contains(where:{$0.0 == 11 || $0.1 == 11}) && inspected == [20,21,22] && closes == [11] && resource.proof.proved &&
+            refuses{_ = try C26Channels.inherited(action:"other",environment:env,inspect:{_ in true},nonblocking:{_ in},closeFD:{_ in 0})} &&
+            refuses{_ = try C26Channels.inherited(action:"supervisor-death",environment:[:],inspect:{_ in true},nonblocking:{_ in},closeFD:{_ in 0})} &&
+            refuses{_ = try C26Channels.inherited(action:"supervisor-death",environment:env,inspect:{_ in false},nonblocking:{_ in},closeFD:{_ in 0})}
+    }
+    check("c26-native-absence-exact-ESRCH-clock-separation") {
+        var clock = 0.1; let birth = registration.owners["H"]!.birth
+        let observations = try c26NativeAbsence(birth,until:1,clock:{clock},idle:{_ in clock += 0.011},observe:{_ in (0,ESRCH,-1,ESRCH)})
+        return observations.count == 2 && refuses{_ = try c26NativeAbsence(birth,until:1,clock:{0.1},idle:{_ in},observe:{_ in (0,ESRCH,-1,ESRCH)})}
+    }
+    let badSamples: [(Int32,Int32,Int32,Int32)] = [(1,0,-1,ESRCH),(Int32(MemoryLayout<proc_bsdinfo>.size),0,-1,ESRCH),(0,EPERM,-1,ESRCH),(0,ESRCH,114,0),(0,ESRCH,-1,EIO)]
+    for bad in badSamples {
+        check("c26-native-present-changed-short-error-\(bad.0)-\(bad.1)-\(bad.2)-\(bad.3)") {
+            var clock = 0.1; return refuses{_ = try c26NativeAbsence(registration.owners["H"]!.birth,until:1,clock:{clock},idle:{_ in clock += 0.011},observe:{_ in bad})}
+        }
+    }
+    check("c26-reader-deadline-and-partial-owner-resource-fault") {
+        var reader = C26Reader(); let resource = OwnedResources(); var closes = 0
+        resource.own("terminal11") {closes += 1; return -1}; resource.dispose("terminal11"); resource.dispose("terminal11")
+        return refuses{_ = try reader.read(6,until:1,check:{_ in throw GuardianFault.timeout},readCall:{_ in (0,0,Data())})} && closes == 1 && !resource.proof.proved
+    }
+    check("c26-acquired-endpoint-partial-setup-close-once-proof") {
+        let env = ["EASYNET_C26_REG":"20","EASYNET_C26_TERMINAL":"21","EASYNET_C26_ACK":"22"]
+        for fail in [Int32(20),21,22] {
+            var closes: [Int32] = []
+            do {
+                _ = try C26Channels.inherited(action:"supervisor-death",environment:env,inspect:{_ in true},
+                    nonblocking:{fd in if fd == fail { throw GuardianFault.reapUnproved }},closeFD:{closes.append($0); return $0 == 21 ? -1 : 0})
+                return false
+            } catch let failure as ResourceFailure {
+                guard closes.sorted() == [20,21,22], failure.proof.results.count == 3, !failure.proof.proved else { return false }
+            } catch { return false }
+        }
+        var sets = 0
+        return refuses{try c26Nonblocking(6,get:{_ in -1},set:{_,_ in sets += 1; return 0})} && sets == 0 &&
+            refuses{try c26Nonblocking(6,get:{_ in 0},set:{_,_ in sets += 1; return -1})} && sets == 1
+    }
+    check("c26-production-release-seam-exact-ack-native-check-SIGCONT") {
+        let bytes = try registration.data(); let s = owners["S"]!.birth; let g = owners["G"]!.birth; let e = owners["E"]!.birth
+        for fault in 0..<9 {
+            var gate = C26Release(); var reader = C26Reader(); var signals = 0; var observations = 0
+            if fault == 1 { _ = try reader.feed(Data(bytes.prefix(10))) }
+            if fault == 2 { _ = try reader.feed(Data(),eof:true) }
+            var changed = registration; if fault == 3 { changed.owners["E"] = owners["H"] }
+            if fault == 7 { changed = C26Frame(v:1,run:run,generation:2,kind:"registered",owners:owners) }
+            let ack = fault == 8 ? Data() : (fault == 3 || fault == 7 ? try changed.data() : bytes)
+            let attempt = {
+                _ = try gate.accept(ack,reader:reader,run:run,generation:1,supervisor:s,guardian:g,engine:e,
+                    setup:{if fault == 4 { throw GuardianFault.reapUnproved }},
+                    observe:{birth in observations += 1
+                        if fault == 5 && birth.pid == 114 { return e }
+                        if fault == 6 { throw GuardianFault.identity }; return birth},
+                    release:{signals += 1})
+            }
+            if fault == 0 {
+                try attempt(); guard signals == 1, observations == 5, gate.released, gate.handshake.acknowledged else { return false }
+                guard refuses(attempt), signals == 1 else { return false }
+            } else { guard refuses(attempt), signals == 0, !gate.released else { return false } }
+        }
+        return true
+    }
+    return ["schema":1,"result":failed.isEmpty ? "passed" : "failed","tests":count,"failed_cases":failed,"runtimeEligible":false]
+}

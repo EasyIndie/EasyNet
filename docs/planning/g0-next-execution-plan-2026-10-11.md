@@ -27,7 +27,7 @@
 |---|---|---|---|
 |1 限定证据已关闭|held-child 清理、SIGCHLD 处置检查、截止时间内 drain/wait、partial FD 回滚；关闭 hook 错误绕过清理的路径|限定 SOURCE 和九项 Python 证据已接受；前四项复用、单方法修复后的五项通过；Swift/系统行为留给完整包|同一 I Sol medium；同一 R Sol high|
 |2 纯语义已接受，实际写入待前置|先实现逐例上下文、nonce 台账、固定输入文件与恢复计划；之后补实际写入与编译缓存/probe profile 的发布规则|[纯输入卡](task-bindings/native-case-fixture-input-source.json)源码及两个纯方法已接受，永远 runtimeEligible=false；[关闭证据](task-results/G0/native-case-fixture-input-local-2-review.md)保留旧预检失败；真实 owner/写入/native adapter 后继必需|同一 I/R；实际写入需第3项所有权证明，不把计划当效果|
-|3 下一前置|完成 B/S/G/H/echo/E 登记与 ack、sole G→B 终态 pipe、S 故障后的 B 发布|原生和 Python frame schema 一致；partial/repeated/missing frame 拒绝；orphan 只接受已冻结 OS-reap 观测，不冒充 direct wait；完成后才能接第2项实际writer|I/R 安全边界|
+|3 限定SOURCE与Python证据已关闭|完成 B/S/G/H/echo/E 登记与 ack、sole G→B 终态 pipe、S 故障后的 B 发布|限定SOURCE与4+1注入证据已接受，旧失败保留；[关闭报告](task-results/G0/native-c26-channels-local-closure-review.md)。真实Swift/FD/OS-reap资格仍未完成；下一卡接第2项实际writer，不冒充系统通过|I/R 安全边界|
 |4|实现有界当前 FD/socket 快照、owned socket 校准、实际传输哨兵及文件效果清单|端点、generation、身份/双快照可核对；默认拒绝/继承拒绝与实际负控共同验收；不声称历史尝试全跟踪|I/R；仅使用已冻结公开接口|
 |5|逐项实现剩余控制和 engine 条件阶段，复用原 artifact/pure39；完成 version/check/run gate|所有 32 行、70 子例、18 个 engine 用例保留真实 trigger/outcome；非空 gaps、缺例、布尔矛盾及缺失证据拒绝|I/R；不再一次派发所有未定义边界|
 |6|完整 SOURCE 审查；冻结精确 synthetic mock 与一次 aggregate hosted binding|精确源码/action/tool/platform/hash、完整 fixture 清单、独立执行计数与截止时间；旧额度不复活|R；root 固定命令与关闭记录|
@@ -52,3 +52,27 @@
 [限定核心审查](task-results/G0/native-core-ownership-review.md)。
 
 所有演进继续留在 feature 分支；仅完成全部 G0–G6 与最终验收后提出一次合入 main。
+
+## 推进缓慢的复盘与后续执行调整
+
+用户指出逐轮推进缓慢。已有证据表明，除真实平台安全边界必须验证之外，
+执行方式也造成可避免的开销：首轮完整源码包接口未冻结导致拒绝和返工；
+后继小卡又产生多次预算修订、重复合同和主会话/评审协调；短截止测试与临时 AST
+依赖造成两次可避免的验证失败。fixture 窗口 root+R 占人工代理非缓存输入81.39%，
+不是实现本身占主要成本。不能用高缓存率证明多代理更省，也不能用纯测试通过数表示G0完成比例。
+
+后续在既有一次一张 ready 卡、安全审查和真实验收门槛内调整：
+
+1. 每张卡覆盖一个完整可验证边界，包含实现、失败路径和定向测试；不再按参数、字段或
+   少量字节拆卡。SOURCE 余量在派发前一次给足，明确上限，不逐次压缩往返。
+2. 派发前一次核对接口、验收断言、时间预算、已提交基线及所有间接依赖。
+   测试工具尽量复用；新测试应确认实际到达目标注入路径。
+3. 主会话负责固定命令、机械元数据和台账；I负责实现；R集中审新增安全语义、精确diff
+   与最终证据，主会话不重复推演同一架构。低风险机械工作直接在主会话完成。
+4. 已授权工作关闭后直接准备下一张依赖就绪卡，不把进度汇报变成新的开始许可。
+   外部阻塞单独列出，继续推进独立工作；不扩大运行额度或绕过审查。
+5. 每卡记录全链路非缓存输入、输出、返工原因，以及实际关闭的验收边界。
+   下一张完整卡关闭后比较准备/协调是否下降；若未下降，继续调整粒度和重复步骤，
+   不以更换昂贵模型或新增代理替代流程修正。没有匹配样本时不声称费用胜者。
+
+当前 C26 输入已冻结，按该完整边界实现和审查；未完成系统验证仍明确保留。

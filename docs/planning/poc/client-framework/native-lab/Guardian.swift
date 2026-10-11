@@ -83,6 +83,229 @@ struct Birth: Codable, Equatable, Hashable {
         pid == other.pid && uid == other.uid && group == other.group && session == other.session && seconds == other.seconds && micros == other.micros
     }
 }
+struct C26Close: Codable, Equatable { let fd: Int32; let rc: Int32 }
+struct C26Absence: Codable, Equatable {
+    let kind: String; let at_ms: UInt64; let pid: pid_t
+    let pidinfo_rc: Int32; let pidinfo_errno: Int32; let pgid_rc: Int32; let pgid_errno: Int32
+    func valid(_ birth: Birth) -> Bool {
+        kind == "absence" && at_ms < 1 << 53 && pid == birth.pid && pidinfo_rc == 0 && pidinfo_errno == ESRCH && pgid_rc == -1 && pgid_errno == ESRCH
+    }
+}
+struct C26Reap: Codable, Equatable {
+    let kind: String; let pid: pid_t; let status: Int32; let drained: Bool; let bytes: [Int]; let close_results: [C26Close]
+    func valid(_ birth: Birth) -> Bool {
+        kind == "direct_reap" && pid == birth.pid && status >= 0 && drained && bytes.count == 2 && bytes.allSatisfy{(0...65536).contains($0)} &&
+        close_results.count == 4 && Set(close_results.map{$0.fd}) == Set([7,8,9,10]) && close_results.allSatisfy{$0.rc == 0}
+    }
+}
+enum C26Observation: Codable, Equatable {
+    case absence(C26Absence), reap(C26Reap)
+    enum Keys: String, CodingKey { case kind }
+    init(from decoder: Decoder) throws {
+        let kind = try decoder.container(keyedBy:Keys.self).decode(String.self,forKey:.kind)
+        switch kind { case "absence": self = .absence(try C26Absence(from:decoder)); case "direct_reap": self = .reap(try C26Reap(from:decoder)); default: throw GuardianFault.reapUnproved }
+    }
+    func encode(to encoder: Encoder) throws {
+        switch self { case .absence(let value): try value.encode(to:encoder); case .reap(let value): try value.encode(to:encoder) }
+    }
+}
+struct C26Owner: Codable, Equatable {
+    let birth: Birth; var wait: Int32?; var closed: Bool; var absence: Bool; var observations: [C26Observation]; var state: String
+    enum Keys: String, CodingKey { case birth, wait, closed, absence, observations, state }
+    init(_ birth: Birth) { self.birth = birth; wait = nil; closed = false; absence = false; observations = []; state = "registered" }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy:Keys.self); birth = try c.decode(Birth.self,forKey:.birth)
+        wait = try c.decodeIfPresent(Int32.self,forKey:.wait); closed = try c.decode(Bool.self,forKey:.closed)
+        absence = try c.decode(Bool.self,forKey:.absence); observations = try c.decode([C26Observation].self,forKey:.observations); state = try c.decode(String.self,forKey:.state)
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy:Keys.self); try c.encode(birth,forKey:.birth)
+        if let wait { try c.encode(wait,forKey:.wait) } else { try c.encodeNil(forKey:.wait) }
+        try c.encode(closed,forKey:.closed); try c.encode(absence,forKey:.absence); try c.encode(observations,forKey:.observations); try c.encode(state,forKey:.state)
+    }
+}
+struct C26Frame: Codable, Equatable {
+    let v: Int; let run: String; let generation: Int; var kind: String; var owners: [String:C26Owner]
+    func data() throws -> Data {
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys,.withoutEscapingSlashes]
+        var data = try encoder.encode(self); data.append(10)
+        guard data.count <= 4096, !data.contains(92), data.allSatisfy({$0 < 128}) else { throw GuardianFault.reapUnproved }; return data
+    }
+    static func parse(_ data: Data, run: String, generation: Int, s: pid_t, b: pid_t, uid: uid_t) throws -> C26Frame {
+        guard !data.isEmpty, data.count <= 4096, data.last == 10, data.filter({$0 == 10}).count == 1,
+              data.allSatisfy({$0 < 128}), !data.contains(92) else { throw GuardianFault.reapUnproved }
+        do {
+            let value = try JSONDecoder().decode(C26Frame.self,from:data)
+            guard try value.data() == data else { throw GuardianFault.reapUnproved }
+            try value.validate(run:run,generation:generation,s:s,b:b,uid:uid); return value
+        } catch { throw GuardianFault.reapUnproved }
+    }
+    func validate(run: String, generation: Int, s: pid_t, b: pid_t, uid: uid_t) throws {
+        guard v == 1, self.run == run, validToken(run), self.generation == generation, (1...3).contains(generation),
+              ["registered","terminal"].contains(kind), Set(owners.keys) == Set(["S","G","E","H","echo"]) else { throw GuardianFault.reapUnproved }
+        let births = owners.mapValues{$0.birth}; let g = births["G"]!.pid
+        guard Set(births.values.map{$0.pid}).count == 5, births.values.allSatisfy({birth in
+            [birth.pid,birth.parent,birth.group,birth.session].allSatisfy{$0 > 1} && birth.uid == uid && birth.seconds > 0 && birth.micros < 1_000_000 && birth.session == s
+        }), births["S"]!.pid == s, births["S"]!.parent == b, births["S"]!.group == s,
+        ["G","H","echo"].allSatisfy({births[$0]!.parent == s}), births["G"]!.group == g,
+        births["E"]!.parent == g, births["E"]!.group == g, ["H","echo"].allSatisfy({births[$0]!.group == s}) else { throw GuardianFault.reapUnproved }
+        for (role,o) in owners {
+            if kind == "registered" {
+                guard o.wait == nil, !o.closed, !o.absence, o.observations.isEmpty,
+                      (role == "E" ? ["registered","ready"] : ["registered"]).contains(o.state) else { throw GuardianFault.reapUnproved }
+            } else {
+                guard o.state == "terminal" else { throw GuardianFault.reapUnproved }
+                switch role {
+                case "E":
+                    guard let status = o.wait, status >= 0, o.closed, !o.absence, o.observations.count == 1,
+                          case .reap(let observation) = o.observations[0], observation.status == status, observation.valid(o.birth) else { throw GuardianFault.reapUnproved }
+                case "H","echo":
+                    guard o.wait == nil, o.closed, o.absence, o.observations.count == 2,
+                          case .absence(let first) = o.observations[0], case .absence(let second) = o.observations[1],
+                          first.valid(o.birth), second.valid(o.birth), second.at_ms >= first.at_ms + 10 else { throw GuardianFault.reapUnproved }
+                default: guard o.wait == nil, !o.closed, !o.absence, o.observations.isEmpty else { throw GuardianFault.reapUnproved }
+                }
+            }
+        }
+    }
+    func sameBirths(_ other: C26Frame) -> Bool { owners.mapValues{$0.birth} == other.owners.mapValues{$0.birth} }
+}
+struct C26Handshake {
+    private(set) var registration: C26Frame?; private(set) var acknowledged = false
+    private(set) var ready = false; private(set) var terminal = false
+    mutating func register(_ frame: C26Frame) throws {
+        guard registration == nil, frame.kind == "registered", let s = frame.owners["S"]?.birth, frame.owners.values.allSatisfy({$0.state == "registered"}) else { throw GuardianFault.reapUnproved }
+        try frame.validate(run:frame.run,generation:frame.generation,s:s.pid,b:s.parent,uid:s.uid); registration = frame
+    }
+    mutating func ack(_ bytes: Data) throws {
+        guard let registration, !acknowledged, try registration.data() == bytes else { throw GuardianFault.reapUnproved }; acknowledged = true
+    }
+    mutating func readiness() throws -> C26Frame {
+        guard acknowledged, !ready, var frame = registration else { throw GuardianFault.reapUnproved }
+        frame.owners["E"]!.state = "ready"; ready = true; return frame
+    }
+    mutating func complete(_ frame: C26Frame) throws {
+        guard ready, !terminal, frame.kind == "terminal", let registration, frame.sameBirths(registration) else { throw GuardianFault.reapUnproved }
+        let s = registration.owners["S"]!.birth
+        try frame.validate(run:registration.run,generation:registration.generation,s:s.pid,b:s.parent,uid:s.uid); terminal = true
+    }
+}
+struct C26Reader {
+    var pending = Data(); var ended = false; var total = 0; var frames = 0
+    mutating func feed(_ bytes: Data, eof: Bool = false) throws -> [Data] {
+        guard !ended else { throw GuardianFault.reapUnproved }; total += bytes.count; pending.append(bytes)
+        guard total <= 32768, pending.count <= 8192 else { throw GuardianFault.reapUnproved }
+        var result: [Data] = []
+        while let i = pending.firstIndex(of:10) {
+            let line = Data(pending[...i]); pending.removeSubrange(...i); frames += 1
+            guard line.count <= 4096, frames <= 8 else { throw GuardianFault.reapUnproved }; result.append(line)
+        }
+        guard pending.count < 4096 else { throw GuardianFault.reapUnproved }
+        if eof { guard pending.isEmpty else { throw GuardianFault.reapUnproved }; ended = true }; return result
+    }
+    mutating func read(_ fd: Int32, until end: Double, check: (Double) throws -> Void = deadline,
+                       readCall: ((Int32) -> (Int,Int32,Data))? = nil) throws -> [Data] {
+        try check(end)
+        let result: (Int,Int32,Data)
+        if let readCall { result = readCall(fd) }
+        else { var bytes = [UInt8](repeating:0,count:4096); errno = 0
+            let count = Darwin.read(fd,&bytes,bytes.count); result = (count,errno,Data(bytes.prefix(max(0,count)))) }
+        let (count,number,data) = result
+        if count >= 0 { guard count <= 4096, count == data.count else { throw GuardianFault.reapUnproved }; return try feed(data,eof:count == 0) }
+        guard data.isEmpty, number == EAGAIN || number == EINTR else { throw GuardianFault.reapUnproved }; return []
+    }
+}
+struct C26Writer {
+    let data: Data; private(set) var offset = 0
+    var remaining: Data { Data(data.dropFirst(offset)) }; var complete: Bool { offset == data.count }
+    init(_ data: Data) throws {
+        guard !data.isEmpty, data.count <= 4096, data.last == 10, data.filter({$0 == 10}).count == 1,
+              data.allSatisfy({$0 < 128}), !data.contains(92) else { throw GuardianFault.reapUnproved }; self.data = data
+    }
+    mutating func advance(_ count: Int, errno number: Int32) throws {
+        guard !complete else { throw GuardianFault.reapUnproved }
+        if count > 0 { guard count <= data.count-offset else { throw GuardianFault.reapUnproved }; offset += count }
+        else { guard count < 0, number == EINTR || number == EAGAIN else { throw GuardianFault.reapUnproved } }
+    }
+}
+func c26Send(_ data: Data, fd: Int32, until end: Double) throws {
+    var writer = try C26Writer(data)
+    while !writer.complete {
+        try deadline(end); let remaining = writer.remaining; errno = 0
+        let count = remaining.withUnsafeBytes{Darwin.write(fd,$0.baseAddress,remaining.count)}; let number = errno
+        try writer.advance(count,errno:number)
+        if count < 0 { try pause(end) }
+    }
+}
+func c26Nonblocking(_ fd: Int32, get: (Int32) -> Int32 = {fcntl($0,F_GETFL)},
+                    set: (Int32,Int32) -> Int32 = {fcntl($0,F_SETFL,$1)}) throws {
+    let flags = get(fd); guard flags >= 0, set(fd,flags | O_NONBLOCK) == 0 else { throw GuardianFault.reapUnproved }
+}
+struct C26Channels {
+    static let engineMappings: [(Int32,Int32)] = [(7,1),(8,2)]
+    var terminalMappings: [(Int32,Int32)] { [(terminal,11)] }
+    let registration: Int32; let terminal: Int32; let ack: Int32; let resources: OwnedResources
+    static func lexical(action: String, environment: [String:String] = ProcessInfo.processInfo.environment) throws -> [Int32] {
+        let keys = ["EASYNET_C26_REG","EASYNET_C26_TERMINAL","EASYNET_C26_ACK"]
+        let supplied = environment.keys.filter{$0.hasPrefix("EASYNET_C26_")}
+        if supplied.isEmpty { guard action != "supervisor-death" else { throw GuardianFault.reapUnproved }; return [] }
+        guard action == "supervisor-death", Set(supplied) == Set(keys) else { throw GuardianFault.reapUnproved }
+        let fds = try keys.map { key -> Int32 in
+            guard let text = environment[key], let fd = Int32(text), fd >= 3, String(fd) == text else { throw GuardianFault.reapUnproved }; return fd
+        }
+        guard Set(fds).count == 3 else { throw GuardianFault.reapUnproved }; return fds
+    }
+    static func inherited(action: String, environment: [String:String] = ProcessInfo.processInfo.environment,
+                          inspect: (Int32) -> Bool = {fd in var info = stat(); return fstat(fd,&info) == 0 && info.st_mode & S_IFMT == S_IFIFO && fcntl(fd,F_SETFD,FD_CLOEXEC) == 0},
+                          nonblocking: (Int32) throws -> Void = {try c26Nonblocking($0)},
+                          closeFD: @escaping (Int32) -> Int32 = Darwin.close) throws -> C26Channels? {
+        let fds = try lexical(action:action,environment:environment); if fds.isEmpty { return nil }
+        let resources = OwnedResources(); let kinds = ["c26-reg","c26-term","c26-ack"]
+        for (kind,fd) in zip(kinds,fds) { resources.own(kind) { closeFD(fd) } }
+        do {
+            for fd in fds { guard inspect(fd) else { throw GuardianFault.reapUnproved }; try nonblocking(fd) }
+            return C26Channels(registration:fds[0],terminal:fds[1],ack:fds[2],resources:resources)
+        } catch { throw ResourceFailure(code:.reapUnproved,proof:resources.finish()) }
+    }
+}
+struct C26Release {
+    private(set) var released = false; private(set) var handshake = C26Handshake()
+    mutating func accept(_ bytes: Data, reader: C26Reader, run: String, generation: Int,
+                         supervisor: Birth, guardian: Birth, engine: Birth,
+                         setup: () throws -> Void, observe: (Birth) throws -> Birth,
+                         release: () throws -> Void) throws -> C26Frame {
+        guard !released, !reader.ended, reader.pending.isEmpty else { throw GuardianFault.reapUnproved }
+        try setup()
+        let value = try C26Frame.parse(bytes,run:run,generation:generation,s:supervisor.pid,b:supervisor.parent,uid:guardian.uid)
+        guard value.kind == "registered", value.owners.values.allSatisfy({$0.state == "registered"}),
+              value.owners["S"]!.birth.sameIdentity(supervisor), value.owners["G"]!.birth.sameIdentity(guardian),
+              value.owners["E"]!.birth == engine else { throw GuardianFault.reapUnproved }
+        for owner in value.owners.values { let current = try observe(owner.birth)
+            guard current.sameIdentity(owner.birth), current.parent == owner.birth.parent else { throw GuardianFault.reapUnproved } }
+        try handshake.register(value); try handshake.ack(bytes)
+        try release(); released = true; return value
+    }
+}
+
+func c26NativeAbsence(_ original: Birth, until end: Double,
+                      clock: () -> Double = now, idle: (Double) throws -> Void = { try pause($0) },
+                      observe: (Birth) throws -> (Int32,Int32,Int32,Int32) = {birth in
+    var info = proc_bsdinfo(); errno = 0
+    let rc = proc_pidinfo(birth.pid,Int32(PROC_PIDTBSDINFO),UInt64(0),&info,Int32(MemoryLayout<proc_bsdinfo>.size)); let number = errno
+    errno = 0; let group = getpgid(birth.pid); return (rc,number,group,errno)
+}) throws -> [C26Observation] {
+    var result: [C26Observation] = []
+    for i in 0..<2 {
+        guard clock() < end else { throw GuardianFault.timeout }
+        let (rc,number,group,groupError) = try observe(original); let time = clock()*1000
+        guard time >= 0, time < Double(1 << 53) else { throw GuardianFault.reapUnproved }
+        let observation = C26Absence(kind:"absence",at_ms:UInt64(time),pid:original.pid,pidinfo_rc:rc,pidinfo_errno:number,pgid_rc:group,pgid_errno:groupError)
+        guard observation.valid(original) else { throw GuardianFault.reapUnproved }; result.append(.absence(observation))
+        if i == 0 { try idle(end) }
+    }
+    guard case .absence(let first) = result[0], case .absence(let last) = result[1], last.at_ms >= first.at_ms + 10 else { throw GuardianFault.reapUnproved }; return result
+}
+
 protocol KernelAPI {
     func readReapPolicy() throws -> Bool
     func clock() -> Double
@@ -300,7 +523,7 @@ final class Pipe {
 }
 struct Drainer {
     var fds: [Int32]; var bytes: [Int] = [0,0]; var retained: [Data] = [Data(),Data()]
-    var eof: [Bool] = [false,false]; var closedFDs = 0; var closeErrors = 0
+    var eof: [Bool] = [false,false]; var closedFDs = 0; var closeErrors = 0; var closeResults: [C26Close] = []
     init(syntheticEOF: Bool) { fds = [-1,-1]; eof = [syntheticEOF,syntheticEOF] }
     private var closeFD: (Int32) -> Int32 = Darwin.close
     init(_ fds: [Int32], prepare: (Int32) -> Bool = {fd in let flags = fcntl(fd,F_GETFL); return flags >= 0 && fcntl(fd,F_SETFL,flags | O_NONBLOCK) == 0}, closeFD: @escaping (Int32) -> Int32 = Darwin.close) throws {
@@ -327,7 +550,7 @@ struct Drainer {
     mutating func finish(until end: Double) throws {
         while !drained { try deadline(end); try tick(); if !drained { try pause(end) } }
     }
-    mutating func closeAll() { let acquired = Set(fds); fds = [-1,-1]; for fd in acquired where fd >= 0 { if closeFD(fd) == 0 { closedFDs += 1 } else { closeErrors += 1 } } }
+    mutating func closeAll() { let acquired = Set(fds); fds = [-1,-1]; for fd in acquired.sorted() where fd >= 0 { let rc = closeFD(fd); closeResults.append(C26Close(fd:fd,rc:rc)); if rc == 0 { closedFDs += 1 } else { closeErrors += 1 } } }
 }
 func send(_ data: Data, fd: Int32, until end: Double) throws {
     let flags = fcntl(fd,F_GETFL); guard flags >= 0, fcntl(fd,F_SETFL,flags | O_NONBLOCK) == 0 else { throw GuardianFault.cleanup }
@@ -685,7 +908,21 @@ func hostRole(run: String, generation: Int, until end: Double) throws {
 }
 func guardianRole(paths: Paths, fixture: FixtureSpec, run: String, generation: Int, action: String, until end: Double) throws {
     let inherited = OwnedResources(); for fd: Int32 in [3,4,5,6,7,8] { inherited.own("inherited\(fd)") { close(fd) } }; defer { inherited.finish() }
-    let api = DarwinKernel(); _ = signal(SIGTERM,{ _ in guardianSignalCancelled = true }); _ = signal(SIGINT,{ _ in guardianSignalCancelled = true }); _ = fcntl(3,F_SETFL,O_NONBLOCK); _ = fcntl(4,F_SETFL,O_NONBLOCK); _ = fcntl(6,F_SETFL,O_NONBLOCK)
+    let c26Mode = action == "supervisor-death"; var registry: C26Frame?; var c26Ack = C26Reader(); var c26State = C26Handshake()
+    let terminalResources = OwnedResources(); defer { terminalResources.finish() }; var c26Release = C26Release()
+    if c26Mode {
+        terminalResources.own("terminal11") { close(11) }
+        do {
+            var info = stat()
+            guard fstat(11,&info) == 0, info.st_mode & S_IFMT == S_IFIFO, fcntl(11,F_SETFD,FD_CLOEXEC) == 0 else { throw GuardianFault.reapUnproved }
+            for fd: Int32 in [3,4,6,11] { try c26Nonblocking(fd) }
+        } catch {
+            var proof = inherited.finish(); proof.results += terminalResources.finish().results
+            throw ResourceFailure(code:.reapUnproved,proof:proof)
+        }
+    }
+    let api = DarwinKernel(); _ = signal(SIGTERM,{ _ in guardianSignalCancelled = true }); _ = signal(SIGINT,{ _ in guardianSignalCancelled = true })
+    if !c26Mode { _ = fcntl(3,F_SETFL,O_NONBLOCK); _ = fcntl(4,F_SETFL,O_NONBLOCK); _ = fcntl(6,F_SETFL,O_NONBLOCK) }
     var retained: [DirectOwner] = []; var control = FrameReader(); var ack = FrameReader(); var engine: HeldChild? = nil; var output = try Drainer([9,10])
     var state = "idle"; var primary: GuardianFault? = nil; var engineExit: Int32? = nil; var reaped = false
     func status(_ birth: Birth? = nil) throws {
@@ -707,17 +944,28 @@ func guardianRole(paths: Paths, fixture: FixtureSpec, run: String, generation: I
                 guard hash == "d652879eed7e38b866fa980bc2e119dcdb13968fe5e6583670293a258686d0e7" else { throw GuardianFault.identity }
                 let profile = try Profile.make(role:.guardian,engine:true,paths:paths,fixture:fixture)
                 let argv = try profile.launcher(profile:paths.eprofile,executable:paths.engine,args:["run","-c",paths.config,"-D",paths.ework,"--disable-color"])
-                engine = try spawnAbsolute(argv,cwd:paths.ework,env:minimalEnv(paths),mappings:[(7,1),(8,2)],suspended:true,until:end,retain:{retained.append($0)})
+                engine = try spawnAbsolute(argv,cwd:paths.ework,env:minimalEnv(paths),mappings:C26Channels.engineMappings,suspended:true,until:end,retain:{retained.append($0)})
                 inherited.dispose("inherited7"); inherited.dispose("inherited8"); guard inherited.proof.proved else { throw GuardianFault.cleanup }; try status(engine!.birth)
                 let ackEnd = min(end-4,now()+1); var accepted = false
                 while !accepted {
-                    if let frame = try ack.read(6,until:ackEnd) { let value = try Control.parse(frame,run:run,generation:generation); guard value.op == .start else { throw GuardianFault.identity }; accepted = true }
+                    if c26Mode {
+                        let frames = try c26Ack.read(6,until:ackEnd); guard frames.count <= 1 else { throw GuardianFault.reapUnproved }
+                        if let frame = frames.first {
+                            guard try c26Ack.read(6,until:ackEnd).isEmpty else { throw GuardianFault.reapUnproved }
+                            let value = try c26Release.accept(frame,reader:c26Ack,run:run,generation:generation,
+                                supervisor:api.birth(getppid()),guardian:api.birth(getpid()),engine:engine!.birth,
+                                setup:{try c26Nonblocking(6)},observe:{try api.birth($0.pid)},
+                                release:{try engine!.signal(api,value:SIGCONT,parent:getpid())})
+                            c26State = c26Release.handshake; registry = value; accepted = true
+                        } else { guard !c26Ack.ended else { throw GuardianFault.reapUnproved }; try pause(ackEnd) }
+                    } else if let frame = try ack.read(6,until:ackEnd) { let value = try Control.parse(frame,run:run,generation:generation); guard value.op == .start else { throw GuardianFault.identity }; accepted = true }
                     else { guard !ack.ended else { throw GuardianFault.identity }; try pause(ackEnd) }
                 }
-                try engine!.signal(api,value:SIGCONT,parent:getpid())
+                if !c26Mode { try engine!.signal(api,value:SIGCONT,parent:getpid()) }
                 let readyEnd = min(end-4,now()+5)
                 while now() < readyEnd {
                     try output.tick(); guard !output.overflow else { throw GuardianFault.overflow }
+                    if c26Mode { guard try c26Ack.read(6,until:readyEnd).isEmpty, c26Ack.pending.isEmpty, !c26Ack.ended else { throw GuardianFault.reapUnproved } }
                     guard !control.ended else { throw GuardianFault.cancelled }
                     if let frame = try control.read(3,until:readyEnd) {
                         let value = try Control.parse(frame,run:run,generation:generation)
@@ -726,13 +974,14 @@ func guardianRole(paths: Paths, fixture: FixtureSpec, run: String, generation: I
                     var leaseByte: UInt8 = 0; let leaseResult = Darwin.read(4,&leaseByte,1)
                     guard leaseResult != 0 else { throw GuardianFault.cancelled }
                     if try api.terminal(engine!.birth.pid,until:readyEnd) { throw GuardianFault.readiness }
-                    do { try socksReady(fixture,until:readyEnd); state = "ready"; try status(); if action == "crash-restart" { try engine!.signal(api,value:SIGKILL,parent:getpid()) }; break }
+                    do { try socksReady(fixture,until:readyEnd); if c26Mode { _ = try c26State.readiness() }; state = "ready"; try status(); if action == "crash-restart" { try engine!.signal(api,value:SIGKILL,parent:getpid()) }; break }
                     catch { try pause(readyEnd) }
                 }
                 guard state == "ready" else { throw GuardianFault.readiness }
             }
             if control.ended { break }
             if let engine {
+                if c26Mode && !c26Ack.ended { guard try c26Ack.read(6,until:end-4).isEmpty, c26Ack.pending.isEmpty else { throw GuardianFault.reapUnproved } }
                 try output.tick(); guard !output.overflow else { throw GuardianFault.overflow }
                 if try api.terminal(engine.birth.pid,until:end-4) { throw GuardianFault.readiness }
             }
@@ -751,9 +1000,31 @@ func guardianRole(paths: Paths, fixture: FixtureSpec, run: String, generation: I
         if !proof.errors.isEmpty || !proof.drained || !proof.closed || !proof.reaped { primary = .reapUnproved }
     } else { for fd in [7,8] { inherited.dispose("inherited\(fd)") }; do { try output.finish(until:end) } catch { primary = .cleanup } }
     output.closeAll(); state = primary == nil ? "idle" : "failed"
-    do { try status() } catch { primary = .cleanup }
+    if !c26Mode { do { try status() } catch { primary = .cleanup } }
     let inheritedProof = inherited.finish()
     if !inheritedProof.proved { primary = .cleanup }
+    if c26Mode {
+        guard primary == nil, reaped, output.drained, output.closeErrors == 0, let exit = engineExit, var terminal = registry else { throw GuardianFault.reapUnproved }
+        let writerResults = try [Int32(7),8].map { fd -> C26Close in
+            guard let result = inheritedProof.results.first(where:{$0.kind == "inherited\(fd)"}) else { throw GuardianFault.reapUnproved }
+            return C26Close(fd:fd,rc:result.result)
+        }
+        let proof = C26Reap(kind:"direct_reap",pid:terminal.owners["E"]!.birth.pid,status:exit,drained:output.drained,bytes:output.bytes,close_results:writerResults + output.closeResults)
+        guard proof.valid(terminal.owners["E"]!.birth) else { throw GuardianFault.reapUnproved }
+        terminal.kind = "terminal"
+        for role in terminal.owners.keys { terminal.owners[role]!.state = "terminal" }
+        terminal.owners["E"]!.wait = exit; terminal.owners["E"]!.closed = true; terminal.owners["E"]!.observations = [.reap(proof)]
+        for role in ["H","echo"] { terminal.owners[role]!.observations = try c26NativeAbsence(terminal.owners[role]!.birth,until:end)
+            terminal.owners[role]!.absence = true; terminal.owners[role]!.closed = true }
+        try terminal.validate(run:run,generation:generation,s:terminal.owners["S"]!.birth.pid,b:terminal.owners["S"]!.birth.parent,uid:getuid())
+        try c26State.complete(terminal)
+        try c26Send(terminal.data(),fd:11,until:end)
+        terminalResources.dispose("terminal11")
+        if !terminalResources.proof.proved {
+            // Keep G observable until the same absolute deadline so B cannot publish a close-fault transcript.
+            while now() < end { try pause(end) }; throw GuardianFault.cleanup
+        }
+    }
     if let primary { throw primary }
 }
 
@@ -862,6 +1133,9 @@ func profileFile(_ profile: Profile, path: String, until end: Double) throws {
 
 func supervisedEngine(_ test: GuardianCase, paths: Paths, fixture: FixtureSpec, run: String, generation: Int, until end: Double) throws -> CaseRecord {
     let api = DarwinKernel(); var record = CaseRecord(row:test.row,name:test.name,run:run,generation:generation)
+    let c26 = try C26Channels.inherited(action:test.action); let c26Resources = c26?.resources ?? OwnedResources()
+    defer { c26Resources.finish() }
+    var c26Ack = C26Reader(); var registration: C26Frame?; var c26Acked = false; var c26State = C26Handshake()
     var channels: [Pipe] = []; defer { channels.forEach{$0.closeAll()} }
     for _ in 0..<12 { channels.append(try Pipe.make()) }
     // 0 control H→G; 1 lease S→G; 2 status G→S; 3 ack S→G; 4/5 E output; 6 S→H; 7/8 H output; 9/10 echo output; 11 echo lease.
@@ -882,10 +1156,11 @@ func supervisedEngine(_ test: GuardianCase, paths: Paths, fixture: FixtureSpec, 
         }
     }
     var guardian = try spawnAbsolute(gprofile.launcher(profile:paths.gprofile,executable:paths.selfPath,args:[Role.guardian.rawValue]+args),cwd:paths.work,env:minimalEnv(paths),
-        mappings:[(channels[0].read,3),(channels[1].read,4),(channels[2].write,5),(channels[3].read,6),(channels[4].write,7),(channels[5].write,8),(channels[4].read,9),(channels[5].read,10)],group:true,until:end,retain:{retained.append($0)})
+        mappings:[(channels[0].read,3),(channels[1].read,4),(channels[2].write,5),(channels[3].read,6),(channels[4].write,7),(channels[5].write,8),(channels[4].read,9),(channels[5].read,10)] + (c26.map{$0.terminalMappings} ?? []),group:true,until:end,retain:{retained.append($0)})
+    if c26 != nil { c26Resources.dispose("c26-term"); guard c26Resources.proof.proved else { throw GuardianFault.cleanup } }
     var engineBirth: Birth?; var reader = FrameReader(); var status: Status?; var primary: GuardianFault?
     var guardianTerminal = false; var emergency = false; guardian.owner.fdUnproved = true; out = try Drainer([channels[4].takeRead(),channels[5].takeRead()]); guardian.owner.fdUnproved = false
-    _ = fcntl(channels[2].read,F_SETFL,O_NONBLOCK)
+    if c26 != nil { try c26Nonblocking(channels[2].read) } else { _ = fcntl(channels[2].read,F_SETFL,O_NONBLOCK) }
     channels[0].closeRead(); channels[1].closeRead(); channels[2].closeWrite(); channels[3].closeRead()
     channels[4].closeWrite(); channels[5].closeWrite()
     do {
@@ -912,7 +1187,22 @@ func supervisedEngine(_ test: GuardianCase, paths: Paths, fixture: FixtureSpec, 
                           try api.birth(birth.pid).sameIdentity(birth) else { throw GuardianFault.identity }
                     engineBirth = birth; record.births.append(birth); record.engineSpawns += 1
                     _ = try exactGroup(api,leader:guardian,registered:[guardian.birth,birth],until:end-4)
-                    try send(Control(run:run,generation:generation,op:.start).data,fd:channels[3].write,until:end-4)
+                    if let c26 {
+                        let births = ["S":try api.birth(getpid()),"G":guardian.birth,"E":birth,"H":host!.birth,"echo":echo!.birth]
+                        let value = C26Frame(v:1,run:run,generation:generation,kind:"registered",owners:births.mapValues{C26Owner($0)})
+                        try value.validate(run:run,generation:generation,s:getpid(),b:getppid(),uid:getuid())
+                        let registeredBytes = try value.data(); try c26State.register(value); registration = value
+                        try c26Send(registeredBytes,fd:c26.registration,until:end-4)
+                        while !c26Acked {
+                            let frames = try c26Ack.read(c26.ack,until:end-4)
+                            guard frames.count <= 1 else { throw GuardianFault.reapUnproved }
+                            if let frame = frames.first {
+                                guard frame == registeredBytes, !c26Ack.ended, c26Ack.pending.isEmpty else { throw GuardianFault.reapUnproved }
+                                _ = try C26Frame.parse(frame,run:run,generation:generation,s:getpid(),b:getppid(),uid:getuid())
+                                try c26State.ack(frame); try c26Send(frame,fd:channels[3].write,until:end-4); c26Acked = true
+                            } else { guard !c26Ack.ended else { throw GuardianFault.reapUnproved }; try pause(end-4) }
+                        }
+                    } else { try send(Control(run:run,generation:generation,op:.start).data,fd:channels[3].write,until:end-4) }
                     if test.action == "cancel-ready" { try send(Control(run:run,generation:generation,op:.cancel).data,fd:channels[6].write,until:end-4); stopped = true }
                 }
                 if value.state == "ready" && !stopped {
@@ -922,8 +1212,11 @@ func supervisedEngine(_ test: GuardianCase, paths: Paths, fixture: FixtureSpec, 
                     case "lease-eof": channels[1].closeWrite()
                     case "guardian-kill": try guardian.signal(api,value:SIGKILL,parent:getpid()); emergency = true
                     case "supervisor-death":
-                        // G retains all direct ownership; lease EOF is kernel-delivered on S death.
-                        _ = kill(getpid(),SIGKILL); throw GuardianFault.cleanup
+                        guard let c26, c26Acked, registration != nil else { throw GuardianFault.reapUnproved }
+                        let value = try c26State.readiness()
+                        try c26Send(value.data(),fd:c26.registration,until:end-4)
+                        // B alone kills its held S; S remains alive without self-signaling until that event.
+                        while now() < end { try pause(end) }; throw GuardianFault.reapUnproved
                     case "harness-cancel": try send(Control(run:run,generation:generation,op:.cancel).data,fd:channels[6].write,until:end-4)
                     case "crash-restart": break // G injects crash through its own held E handle.
                     default: try send(Control(run:run,generation:generation,op:.stop).data,fd:channels[6].write,until:end-4)
@@ -1000,7 +1293,7 @@ struct PackageRecord: Codable {
     let error: String; let gaps: [String]; let externalEffects: String
 }
 let sourceGaps = [
-    "C26 exact Python held-S hook authored; native S/G registration-ack/terminal wiring remains incomplete, so forced-S-death refuses",
+    "C26 channel SOURCE candidate is not target-qualified; Swift imports, FD ownership, actual native/B absence and end-to-end controls remain unqualified",
     "C22 malformed-config and occupied-port mutation/restoration controls remain unimplemented",
     "C20 retained stale-ready status injection remains unimplemented",
     "C09 inherited child effects require actual fork child probe under G policy; direct helper probes do not qualify inheritance",
@@ -1012,9 +1305,10 @@ let sourceGaps = [
 ]
 func supervisorCase(_ test: GuardianCase, paths: Paths, fixture: FixtureSpec, run: String, generation: Int, until end: Double) throws -> CaseRecord {
     var refused = CaseRecord(row:test.row,name:test.name,run:run,generation:generation)
-    if ["supervisor-death","bad-config","occupied","stale-ready","early-engine","early-guardian","inherited-read","inherited-write","inherited-network"].contains(test.action) {
+    if ["bad-config","occupied","stale-ready","early-engine","early-guardian","inherited-read","inherited-write","inherited-network"].contains(test.action) {
         refused.error = GuardianFault.reapUnproved.rawValue; refused.negativeTarget = sourceGaps.joined(separator:"; "); return refused
     }
+    if test.action == "supervisor-death" { _ = try C26Channels.lexical(action:test.action) }
     if test.engine {
         let first = try supervisedEngine(test,paths:paths,fixture:fixture,run:run,generation:generation,until:end)
         if ["restart","crash-restart"].contains(test.action), first.result == "passed" {
@@ -1135,6 +1429,9 @@ func supervisorCase(_ test: GuardianCase, paths: Paths, fixture: FixtureSpec, ru
             let fixture = generation == 1 ? original : try FixtureSpec.validated(socksPort:original.socksPort,echoPort:original.echoPort,
                 nonce:String(sha(Data((argv[2]+String(generation)).utf8)).prefix(32)),consumedNonces:[original.nonce])
             let test = guardianCases[index]
+            let c26Keys = ProcessInfo.processInfo.environment.keys.filter{$0.hasPrefix("EASYNET_C26_")}
+            if role == .supervisor { _ = try C26Channels.lexical(action:test.action) }
+            else { guard c26Keys.isEmpty else { throw GuardianFault.reapUnproved } }
             switch role {
             case .guardian: try guardianRole(paths:paths,fixture:fixture,run:argv[2],generation:generation,action:test.action,until:end)
             case .hostShim: try hostRole(run:argv[2],generation:generation,until:end)

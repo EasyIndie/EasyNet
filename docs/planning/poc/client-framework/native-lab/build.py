@@ -325,7 +325,8 @@ def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=
             guardian_hook.tick()
             guardian_hook.before_reap()
         try:
-            proc.wait(timeout=max(0.001, end - 4 - time.monotonic()))
+            wait_status = proc.wait(timeout=max(0.001, end - 4 - time.monotonic()))
+            if type(guardian_hook) is GuardianCaptureHook: guardian_hook.record_wait(proc, wait_status)
         except subprocess.TimeoutExpired:
             raise Reject("timeout") from None
         rec["reaped"] = True
@@ -360,7 +361,8 @@ def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=
                         try:
                             if guardian_hook is not None:
                                 guardian_hook.tick(); guardian_hook.before_reap()
-                            proc.wait(timeout=max(0, end - 2 - time.monotonic()))
+                            wait_status = proc.wait(timeout=max(0, end - 2 - time.monotonic()))
+                            if type(guardian_hook) is GuardianCaptureHook: guardian_hook.record_wait(proc, wait_status)
                             rec["reaped"] = True
                             rec["ownership"] = "released"
                         except subprocess.TimeoutExpired:
@@ -388,7 +390,8 @@ def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=
                     if not rec["reaped"]:
                         if guardian_hook is not None:
                             guardian_hook.tick(); guardian_hook.before_reap()
-                        proc.wait(timeout=max(0, end - time.monotonic()))
+                        wait_status = proc.wait(timeout=max(0, end - time.monotonic()))
+                        if type(guardian_hook) is GuardianCaptureHook: guardian_hook.record_wait(proc, wait_status)
                         rec["reaped"] = True
                         rec["ownership"] = "released"
                 except Exception:
@@ -410,11 +413,14 @@ def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=
         if guardian_hook is not None:
             rec["fd_closed"] = rec["fd_closed"] and getattr(guardian_hook, "fd_closed_proved", False) is True
             if not rec["fd_closed"]: error = "cleanup"
+            if error is None and type(guardian_hook) is GuardianCaptureHook and guardian_hook.verified:
+                try: rec["c26"] = guardian_hook.publish(rec)
+                except Exception: error = "reap_unproved"
     if error:
         rec["primary_error"] = error
         raise Reject(error)
     rec["primary_error"] = ("overflow" if max(rec["bytes"]) > 65536 else
-                            ("compile" if budget == 120 else "tool-unavailable") if rec["exit"] != 0 and not (guardian_hook is not None and guardian_hook.verified) else "none")
+                            ("compile" if budget == 120 else "tool-unavailable") if rec["exit"] != 0 and not (type(guardian_hook) is GuardianCaptureHook and guardian_hook.verified and guardian_hook.wait_receipt is not None) else "none")
     require(rec["primary_error"] == "none", rec["primary_error"])
     try:
         return bytes(chunks[0]).decode("utf-8", errors="strict").strip()
@@ -913,42 +919,128 @@ def build_owned(repo, binding, cancel):
     return out
 
 
+def c26_encode(value):
+    data = (json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n").encode("ascii")
+    require(len(data) <= 4096 and b"\\" not in data, "reap_unproved")
+    return data
+
+
+def c26_frame(data, token, generation, s_pid, b_pid, uid):
+    def pairs(items):
+        obj = {}
+        for key, value in items:
+            require(key not in obj, "reap_unproved"); obj[key] = value
+        return obj
+    def bad_number(_): raise Reject("reap_unproved")
+    def integer(n, low, high): return type(n) is int and low <= n < high
+    require(integer(generation, 1, 4) and integer(uid, 0, 1 << 32) and integer(s_pid, 2, 1 << 31) and integer(b_pid, 2, 1 << 31)
+            and isinstance(data, bytes) and 0 < len(data) <= 4096 and data.endswith(b"\n")
+            and data.count(b"\n") == 1 and data.isascii() and b"\\" not in data, "reap_unproved")
+    try: value = json.loads(data, object_pairs_hook=pairs, parse_float=bad_number, parse_constant=bad_number)
+    except (ValueError, UnicodeError, TypeError): raise Reject("reap_unproved") from None
+    require(isinstance(value, dict) and set(value) == {"v", "run", "generation", "kind", "owners"}
+            and type(value["v"]) is int and value["v"] == 1 and value["run"] == token
+            and isinstance(token, str) and re.fullmatch(r"[0-9a-f]{32}", token)
+            and integer(value["generation"], 1, 4) and value["generation"] == generation
+            and value["kind"] in ("registered", "terminal") and isinstance(value["owners"], dict)
+            and set(value["owners"]) == {"S", "G", "E", "H", "echo"} and data == c26_encode(value), "reap_unproved")
+    owners = value["owners"]
+    for owner in owners.values():
+        require(isinstance(owner, dict) and set(owner) == {"birth", "wait", "closed", "absence", "observations", "state"}
+                and type(owner["closed"]) is bool and type(owner["absence"]) is bool and isinstance(owner["observations"], list)
+                and (owner["wait"] is None or integer(owner["wait"], 0, 1 << 31)), "reap_unproved")
+        birth = owner["birth"]
+        require(isinstance(birth, dict) and set(birth) == {"pid", "parent", "uid", "group", "session", "seconds", "micros", "status"}
+                and all(integer(birth[k], 2, 1 << 31) for k in ("pid", "parent", "group", "session"))
+                and integer(birth["uid"], 0, 1 << 32) and birth["uid"] == uid and integer(birth["status"], 0, 1 << 32)
+                and integer(birth["seconds"], 1, 1 << 64) and integer(birth["micros"], 0, 1000000), "reap_unproved")
+    births = {r: o["birth"] for r, o in owners.items()}; g_pid = births["G"]["pid"]
+    require(len({b["pid"] for b in births.values()}) == 5 and births["S"]["pid"] == s_pid and births["S"]["parent"] == b_pid
+            and births["S"]["group"] == s_pid and all(b["session"] == s_pid for b in births.values())
+            and all(births[r]["parent"] == s_pid for r in ("G", "H", "echo"))
+            and births["G"]["group"] == g_pid and births["E"]["parent"] == g_pid and births["E"]["group"] == g_pid
+            and all(births[r]["group"] == s_pid for r in ("H", "echo")), "reap_unproved")
+    for role, owner in owners.items():
+        observations = owner["observations"]
+        if value["kind"] == "registered":
+            require(owner["wait"] is None and owner["closed"] is False and owner["absence"] is False and observations == []
+                    and owner["state"] in (("registered", "ready") if role == "E" else ("registered",)), "reap_unproved")
+        else:
+            require(owner["state"] == "terminal", "reap_unproved")
+            if role == "E":
+                require(owner["wait"] is not None and owner["closed"] is True and owner["absence"] is False and len(observations) == 1, "reap_unproved")
+                obs = observations[0]
+                require(isinstance(obs, dict) and set(obs) == {"kind", "pid", "status", "drained", "bytes", "close_results"}
+                        and obs["kind"] == "direct_reap" and type(obs["pid"]) is int and obs["pid"] == births[role]["pid"]
+                        and type(obs["status"]) is int and obs["status"] == owner["wait"] and obs["drained"] is True
+                        and isinstance(obs["bytes"], list) and len(obs["bytes"]) == 2 and all(integer(n, 0, 65537) for n in obs["bytes"])
+                        and isinstance(obs["close_results"], list) and len(obs["close_results"]) == 4, "reap_unproved")
+                results = obs["close_results"]
+                require(all(isinstance(c, dict) and set(c) == {"fd", "rc"} and type(c["fd"]) is int and type(c["rc"]) is int
+                            and c["rc"] == 0 for c in results) and {c["fd"] for c in results} == {7,8,9,10}, "reap_unproved")
+            elif role in ("H", "echo"):
+                require(owner["wait"] is None and owner["closed"] is True and owner["absence"] is True and len(observations) == 2, "reap_unproved")
+                for obs in observations:
+                    require(isinstance(obs, dict) and set(obs) == {"kind", "at_ms", "pid", "pidinfo_rc", "pidinfo_errno", "pgid_rc", "pgid_errno"}
+                            and obs["kind"] == "absence" and integer(obs["at_ms"], 0, 1 << 53)
+                            and all(type(obs[k]) is int for k in ("pid", "pidinfo_rc", "pidinfo_errno", "pgid_rc", "pgid_errno"))
+                            and obs["pid"] == births[role]["pid"] and obs["pidinfo_rc"] == 0 and obs["pidinfo_errno"] == errno.ESRCH
+                            and obs["pgid_rc"] == -1 and obs["pgid_errno"] == errno.ESRCH, "reap_unproved")
+                require(observations[1]["at_ms"] - observations[0]["at_ms"] >= 10, "reap_unproved")
+            else:
+                require(owner["wait"] is None and owner["closed"] is False and owner["absence"] is False and observations == [], "reap_unproved")
+    return value
+
+
+class C26WaitReceipt(tuple):
+    __slots__ = ()
+    def __new__(cls, proc, status):
+        require(type(status) is int and -(1 << 31) <= status < (1 << 31)
+                and type(proc.returncode) is int and proc.returncode == status, "reap_unproved")
+        return tuple.__new__(cls, (proc, proc.pid, status))
+    proc = property(lambda self: self[0])
+    pid = property(lambda self: self[1])
+    status = property(lambda self: self[2])
+
+
 class GuardianCaptureHook:
-    """Closed C26 extension; B keeps its existing direct S handle until orphan evidence closes."""
+    """B's closed C26 channels; no orphan wait, birth ABI or G-group signal."""
     def __init__(self, token, generation, deadline):
         self.token, self.generation, self.deadline = token, generation, deadline
-        acquired = []; self.owned_fds = []; self.close_errors = []; self.closed_fds = []; self.fd_closed_proved = False
+        self.owned_fds, self.original_fds, self.close_results, self.close_errors, self.closed_fds = [], [], [], [], []
+        self.fd_closed_proved = False
         def close_owned(fd):
             if fd not in self.owned_fds: return
             self.owned_fds.remove(fd)
-            try: os.close(fd); self.closed_fds.append(fd)
-            except OSError as error: self.close_errors.append(error.errno)
+            try: os.close(fd); self.closed_fds.append(fd); rc = 0
+            except OSError as error: self.close_errors.append(error.errno); rc = -1
+            self.close_results.append({"fd": fd, "rc": rc})
             self.fd_closed_proved = not self.owned_fds and not self.close_errors
         self.close_owned = close_owned
         try:
-            self.reg_r, self.reg_w = os.pipe(); acquired.extend((self.reg_r, self.reg_w)); self.owned_fds.extend((self.reg_r, self.reg_w))
-            self.term_r, self.term_w = os.pipe(); acquired.extend((self.term_r, self.term_w)); self.owned_fds.extend((self.term_r, self.term_w))
-            self.ack_r, self.ack_w = os.pipe(); acquired.extend((self.ack_r, self.ack_w)); self.owned_fds.extend((self.ack_r, self.ack_w))
-            require(len(set(acquired)) == 6 and all(type(fd) is int and fd >= 0 for fd in acquired), "cleanup")
-            for fd in (self.reg_r, self.term_r, self.ack_w): os.set_blocking(fd, False)
+            self.reg_r, self.reg_w = os.pipe(); self.owned_fds.extend((self.reg_r, self.reg_w))
+            self.term_r, self.term_w = os.pipe(); self.owned_fds.extend((self.term_r, self.term_w))
+            self.ack_r, self.ack_w = os.pipe(); self.owned_fds.extend((self.ack_r, self.ack_w))
+            self.original_fds = self.owned_fds.copy()
+            require(len(set(self.owned_fds)) == 6 and all(type(fd) is int and fd >= 3 for fd in self.owned_fds), "cleanup")
+            for fd in self.original_fds: os.set_blocking(fd, False)
         except Exception as error:
             for fd in list(dict.fromkeys(self.owned_fds)): close_owned(fd)
             error.resource_proof = {"closed": self.closed_fds, "errors": self.close_errors, "remaining": self.owned_fds}
             raise
         self.pass_fds = (self.reg_w, self.term_w, self.ack_r)
-        self.buffers = {self.reg_r: bytearray(), self.term_r: bytearray()}
-        self.frames, self.owners, self.terminal, self.proc = 0, None, None, None
-        self.killed, self.verified, self.kill_at, self.group_killed = False, False, None, False
-        self.closed = False
-        self.eof = set()
+        self.buffers = {self.reg_r: bytearray(), self.term_r: bytearray()}; self.eof = set()
+        self.frames, self.wire_bytes, self.registration, self.owners, self.terminal, self.proc = 0, 0, None, None, None, None
+        self.ack_pending, self.acked, self.ready, self.closed, self.verified = b"", False, False, False, False
+        self.killed, self.kill_at, self.group_killed, self.absence_samples = False, None, False, {}
+        self.registration_bytes, self.terminal_bytes, self.sample_bytes, self.wait_receipt = None, None, None, None
     def environment(self, env):
+        require(not any(k.startswith("EASYNET_C26_") for k in env), "reap_unproved")
         return dict(env, EASYNET_C26_REG=str(self.reg_w), EASYNET_C26_TERMINAL=str(self.term_w), EASYNET_C26_ACK=str(self.ack_r))
     def bind(self, proc):
-        self.proc = proc
+        self.proc = proc  # Direct handle retained even if a child-endpoint close fails.
         while self.pass_fds:
-            fd, *remaining = self.pass_fds
-            self.pass_fds = tuple(remaining)
-            self.close_owned(fd)
+            fd, *remaining = self.pass_fds; self.pass_fds = tuple(remaining); self.close_owned(fd)
             require(not self.close_errors, "cleanup")
     def close(self):
         if self.closed: return
@@ -956,96 +1048,121 @@ class GuardianCaptureHook:
         for fd in list(dict.fromkeys(self.owned_fds)): self.close_owned(fd)
         self.pass_fds = ()
     def parse(self, data):
-        def pairs(items):
-            obj = {}
-            for key, value in items:
-                require(key not in obj, "reap_unproved"); obj[key] = value
-            return obj
-        value = json.loads(data, object_pairs_hook=pairs)
-        require(isinstance(value, dict) and set(value) == {"v", "run", "generation", "kind", "owners"} and type(value["v"]) is int and value["v"] == 1
-                and value["run"] == self.token and type(value["generation"]) is int and value["generation"] == self.generation
-                and value["kind"] in ("registered", "terminal") and isinstance(value["owners"], dict)
-                and set(value["owners"]) == {"S", "G", "E", "H", "echo"}, "reap_unproved")
-        for owner in value["owners"].values():
-            require(isinstance(owner, dict) and set(owner) == {"birth", "wait", "closed", "absence", "observations", "state"}, "reap_unproved")
-            require(type(owner["closed"]) is bool and type(owner["absence"]) is bool
-                    and (owner["wait"] is None or type(owner["wait"]) is int)
-                    and owner["state"] in ("registered", "ready", "terminal")
-                    and isinstance(owner["observations"], list) and len(owner["observations"]) <= 2, "reap_unproved")
-            birth = owner["birth"]
-            require(isinstance(birth, dict) and set(birth) == {"pid", "parent", "uid", "group", "session", "seconds", "micros", "status"}
-                    and all(type(n) is int and n >= 0 for n in birth.values()) and birth["pid"] > 1
-                    and birth["seconds"] > 0 and birth["micros"] < 1000000 and birth["uid"] == os.getuid(), "reap_unproved")
-        owners = value["owners"]
-        require(len({owner["birth"]["pid"] for owner in owners.values()}) == 5, "reap_unproved")
-        require(owners["S"]["birth"]["pid"] == self.proc.pid and owners["S"]["birth"]["group"] == self.proc.pid
-                and owners["S"]["birth"]["parent"] == os.getpid(), "reap_unproved")
-        for role in ("H", "echo", "G"):
-            require(owners[role]["birth"]["parent"] == self.proc.pid, "reap_unproved")
-        require(owners["G"]["birth"]["group"] == owners["G"]["birth"]["pid"]
-                and owners["E"]["birth"]["parent"] == owners["G"]["birth"]["pid"]
-                and owners["E"]["birth"]["group"] == owners["G"]["birth"]["group"]
-                and all(owners[role]["birth"]["group"] == self.proc.pid for role in ("H", "echo")), "reap_unproved")
-        return value
+        require(self.proc is not None, "reap_unproved")
+        return c26_frame(data, self.token, self.generation, self.proc.pid, os.getpid(), os.getuid())
+    def leader(self):
+        require(self.proc is not None and self.proc.returncode is None and os.getpgid(self.proc.pid) == self.proc.pid
+                and os.getsid(self.proc.pid) == self.proc.pid and signal.getsignal(signal.SIGCHLD) == signal.SIG_DFL, "reap_unproved")
+    def flush_ack(self):
+        if not self.ack_pending: return
+        try: count = os.write(self.ack_w, self.ack_pending)
+        except (BlockingIOError, InterruptedError): return
+        require(type(count) is int and 0 < count <= len(self.ack_pending), "reap_unproved")
+        self.ack_pending = self.ack_pending[count:]
+        if not self.ack_pending: self.acked = True
+    def accept(self, fd, frame):
+        value = self.parse(frame)
+        if fd == self.reg_r:
+            require(value["kind"] == "registered", "reap_unproved")
+            if self.registration is None:
+                require(all(o["state"] == "registered" for o in value["owners"].values()), "reap_unproved")
+                self.leader(); self.registration = value; self.owners = value["owners"]; self.registration_bytes = bytes(frame)
+                self.ack_pending = frame
+            else:
+                require(self.acked and not self.ready and not self.killed and value["owners"]["E"]["state"] == "ready"
+                        and all(value["owners"][r]["birth"] == self.owners[r]["birth"] for r in self.owners), "reap_unproved")
+                self.leader(); self.ready = True
+                os.kill(self.proc.pid, signal.SIGKILL); self.killed = True; self.kill_at = time.monotonic()
+                os.killpg(self.proc.pid, signal.SIGTERM)
+        else:
+            require(fd == self.term_r and value["kind"] == "terminal" and self.terminal is None and self.killed and self.ready
+                    and self.owners is not None and all(value["owners"][r]["birth"] == self.owners[r]["birth"] for r in self.owners), "reap_unproved")
+            self.terminal = value; self.terminal_bytes = bytes(frame)
+        require(self.frames <= 8 and self.wire_bytes <= 32768, "reap_unproved")
     def tick(self):
-        checkpoint(self.deadline)
+        checkpoint(self.deadline); self.flush_ack()
         for fd, buffered in self.buffers.items():
             if fd in self.eof: continue
             try: data = os.read(fd, 4096)
-            except BlockingIOError: continue
+            except (BlockingIOError, InterruptedError): continue
+            require(isinstance(data, bytes), "reap_unproved")
             if not data:
-                require(not buffered, "reap_unproved")
-                self.eof.add(fd)
-                continue
-            buffered.extend(data)
-            require(len(buffered) <= 8192, "reap_unproved")
+                require(not buffered and (self.terminal is not None if fd == self.term_r else self.ready), "reap_unproved")
+                self.eof.add(fd); continue
+            self.wire_bytes += len(data); buffered.extend(data)
+            require(len(buffered) <= 8192 and self.wire_bytes <= 32768, "reap_unproved")
             while b"\n" in buffered:
-                frame, _, remainder = buffered.partition(b"\n"); buffered[:] = remainder
-                self.frames += 1
-                require(len(frame) <= 4096 and self.frames <= 8 and frame.isascii(), "reap_unproved")
-                value = self.parse(frame)
-                if fd == self.reg_r:
-                    require(value["kind"] == "registered", "reap_unproved")
-                    if self.owners is None:
-                        self.owners = value["owners"]
-                        require(os.getpgid(self.proc.pid) == self.proc.pid and self.proc.returncode is None, "reap_unproved")
-                        encoded = json.dumps(value, separators=(",", ":")).encode() + b"\n"
-                        require(os.write(self.ack_w, encoded) == len(encoded), "reap_unproved")
-                    else:
-                        require(all(value["owners"][r]["birth"] == self.owners[r]["birth"] for r in self.owners)
-                                and value["owners"]["E"]["state"] == "ready" and not self.killed, "reap_unproved")
-                        require(self.proc.returncode is None and os.getpgid(self.proc.pid) == self.proc.pid, "reap_unproved")
-                        os.kill(self.proc.pid, signal.SIGKILL)
-                        os.killpg(self.proc.pid, signal.SIGTERM)
-                        self.killed = True; self.kill_at = time.monotonic()
-                else:
-                    require(value["kind"] == "terminal" and self.terminal is None and self.killed and self.owners is not None
-                            and all(value["owners"][r]["birth"] == self.owners[r]["birth"] for r in self.owners), "reap_unproved")
-                    self.terminal = value["owners"]
-        if self.killed and time.monotonic() >= self.kill_at + 2 and not self.verified and not self.group_killed:
-            require(self.proc.returncode is None and os.getpgid(self.proc.pid) == self.proc.pid, "reap_unproved")
-            os.killpg(self.proc.pid, signal.SIGKILL)
-            self.group_killed = True
+                line, _, remainder = buffered.partition(b"\n"); buffered[:] = remainder; self.frames += 1
+                self.accept(fd, bytes(line) + b"\n")
+            require(len(buffered) < 4096, "reap_unproved")
+        self.flush_ack()
+        if self.killed and time.monotonic() >= self.kill_at + 2 and not self.group_killed:
+            self.leader(); os.killpg(self.proc.pid, signal.SIGKILL); self.group_killed = True
     def before_reap(self):
-        require(self.killed and self.terminal is not None and self.term_r in self.eof, "reap_unproved")
-        require(type(self.terminal["E"]["wait"]) is int and self.terminal["E"]["closed"] is True
-                and all(self.terminal[r]["absence"] is True and len(self.terminal[r]["observations"]) == 2 for r in ("H", "echo")), "reap_unproved")
-        for _ in range(2):
-            for role in ("H", "echo", "G"):
+        if self.verified: return
+        require(self.ready and self.killed and self.acked and self.terminal is not None and self.term_r in self.eof and self.reg_r in self.eof, "reap_unproved")
+        samples = {r: [] for r in ("H", "echo", "G")}
+        for attempt in range(2):
+            checkpoint(self.deadline)
+            for role in samples:
+                pid = self.owners[role]["birth"]["pid"]; codes = []
                 for observe in (os.getpgid, os.getsid):
-                    try: observe(self.owners[role]["birth"]["pid"])
-                    except OSError as error: require(error.errno == errno.ESRCH, "reap_unproved")
+                    try: observe(pid)
+                    except OSError as error: require(error.errno == errno.ESRCH, "reap_unproved"); codes.append(error.errno)
                     else: raise Reject("reap_unproved")
-            if _ == 0:
-                checkpoint(self.deadline); time.sleep(0.01)
-        self.verified = True
+                instant = time.monotonic()
+                require(type(instant) in (int, float) and math.isfinite(instant) and 0 <= instant*1000 < 1 << 53, "reap_unproved")
+                samples[role].append(dict(at_ms=int(instant*1000), pid=pid, pgid_errno=codes[0], sid_errno=codes[1]))
+            if attempt == 0: checkpoint(self.deadline); time.sleep(0.01)
+        require(all(s[1]["at_ms"] - s[0]["at_ms"] >= 10 for s in samples.values()), "reap_unproved")
+        self.absence_samples, self.verified = samples, True
+        self.sample_bytes = json.dumps(samples, sort_keys=True, separators=(",", ":")).encode()
+    def record_wait(self, proc, status):
+        require(proc is self.proc and self.verified and self.wait_receipt is None, "reap_unproved")
+        self.wait_receipt = C26WaitReceipt(proc, status)
+    def publish(self, record):
+        receipt = self.wait_receipt
+        require(type(self) is GuardianCaptureHook and type(receipt) is C26WaitReceipt and receipt.proc is self.proc
+                and type(receipt.pid) is int and receipt.pid == self.proc.pid and type(receipt.status) is int
+                and -(1 << 31) <= receipt.status < (1 << 31) and type(self.proc.returncode) is int
+                and type(record.get("exit")) is int and record["exit"] == self.proc.returncode == receipt.status
+                and self.verified is True and self.ready is True and self.killed is True and self.acked is True
+                and self.reg_r in self.eof and self.term_r in self.eof and self.closed is True and self.fd_closed_proved is True and record.get("reaped") is True
+                and record.get("drained") is True and record.get("fd_closed") is True and not self.close_errors, "reap_unproved")
+        registration = self.parse(self.registration_bytes); terminal = self.parse(self.terminal_bytes)
+        require(registration == self.parse(c26_encode(self.registration)) and terminal == self.parse(c26_encode(self.terminal)) and registration["kind"] == "registered"
+                and all(o["state"] == "registered" for o in registration["owners"].values())
+                and json.dumps(registration["owners"], sort_keys=True, separators=(",", ":")) == json.dumps(self.owners, sort_keys=True, separators=(",", ":"))
+                and terminal["kind"] == "terminal"
+                and all(terminal["owners"][r]["birth"] == self.owners[r]["birth"] for r in self.owners), "reap_unproved")
+        require(isinstance(self.sample_bytes, bytes), "reap_unproved")
+        samples = json.loads(self.sample_bytes)
+        require(json.dumps(self.absence_samples, sort_keys=True, separators=(",", ":")).encode() == self.sample_bytes and isinstance(samples, dict) and set(samples) == {"H","echo","G"}, "reap_unproved")
+        for role, pair in samples.items():
+            require(isinstance(pair, list) and len(pair) == 2, "reap_unproved")
+            for sample in pair:
+                require(isinstance(sample, dict) and set(sample) == {"at_ms","pid","pgid_errno","sid_errno"}
+                        and all(type(n) is int for n in sample.values()) and 0 <= sample["at_ms"] < 1 << 53
+                        and sample["pid"] == self.owners[role]["birth"]["pid"]
+                        and sample["pgid_errno"] == sample["sid_errno"] == errno.ESRCH, "reap_unproved")
+            require(pair[1]["at_ms"]-pair[0]["at_ms"] >= 10, "reap_unproved")
+        require(len(self.original_fds) == len(self.close_results) == 6 and len(set(self.original_fds)) == 6
+                and all(type(fd) is int and fd >= 3 for fd in self.original_fds)
+                and all(isinstance(c, dict) and set(c) == {"fd","rc"} and type(c["fd"]) is int
+                        and type(c["rc"]) is int and c["rc"] == 0 for c in self.close_results)
+                and {c["fd"] for c in self.close_results} == set(self.original_fds), "reap_unproved")
+        value = dict(v=1, run=self.token, generation=self.generation, disposition="channel-evidence-only", runtimeEligible=False,
+                     registration=registration, terminal=terminal, B=dict(pid=os.getpid(), uid=os.getuid(), s_pid=receipt.pid,
+                     s_wait=receipt.status, s_reaped=True, drained=True, fd_results=[dict(c) for c in self.close_results], absence_samples=samples))
+        require(len((json.dumps(value, sort_keys=True, separators=(",", ":"))+"\n").encode()) <= 16384, "reap_unproved")
+        return value
 
 
 # One additional pair in the existing driver. The source-only binding never matches it.
 GUARDIAN_PAIR = ("one-guardian-control-suite", "native-guardian-hosted-v1")
 GUARDIAN_CONTRACT = "docs/planning/poc/client-framework/native-guardian-sandbox-contract.md"
-GUARDIAN_FILES = {**INPUT_FILES, f"{P}/build.py": 98304, f"{P}/Tests/test_build.py": 98304,
-                  f"{P}/Guardian.swift": 98304, f"{P}/Tests/GuardianTests.swift": 65536}
+GUARDIAN_FILES = {**INPUT_FILES, f"{P}/build.py": 131072, f"{P}/Tests/test_build.py": 131072,
+                  f"{P}/Guardian.swift": 131072, f"{P}/Tests/GuardianTests.swift": 65536}
 ENGINE_SIZE = 83818578
 ENGINE_SHA = "d652879eed7e38b866fa980bc2e119dcdb13968fe5e6583670293a258686d0e7"
 ARCHIVE_SIZE = 29161521

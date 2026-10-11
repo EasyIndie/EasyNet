@@ -428,3 +428,15 @@ LOCAL2两个纯方法实际PASS，61guards0，0.679257秒/238B，sourcepins保�
 下一前置C26进程登记/终态所有权，随后回接实际writer；其余完整控制、真实GUI/engine、签名NE/ADR不变。
 本窗922740非缓存输入/97241输出、缓存95.54%，准备与协调开销过大；详见成本记录。
 没有配对单会话费用胜者，不把高缓存或2方法PASS当作总体效率/G0完成证据。
+
+2026-10-12 C26限定闭环：五角色登记/ack、G唯一terminal、B本地发布及拒绝测试已实现；
+集中SOURCE审查发现四处证据/FD/放行边界缺口，经一次定向修复接受。
+LOCAL1五方法实际运行，前四通过、第五因注入状态缺kill_at而报cleanup；62guards0，owned根移除。
+生产代码未改变，18B仅补测试时间戳；新LOCAL2只运行第五方法，实际PASS/0.199795秒，
+62guards0、无errors/failures/skips/unrun，源pins保持、owned根移除。原失败与耗尽额度保留。
+结果36a01286718dfdfd982939c66946661db815ab93f71970a2fd26e968241993d1；
+关闭报告native-c26-channels-local-closure-review.md；限定4+1证据不是单次五项通过。
+终验报告落盘后R受用量上限中断，恢复同R确认；未新增代理、升档或重复运行。
+原生编译、真实FD/ESRCH/回收、完整70、writer/socket、GUI/engine、签名NE/ADR仍未完成；
+G0仍85verified/10blocked/7locked，workflow禁用，main未合并。下一卡以本批提交为基线准备实际writer。
+全链路窗口539758非缓存输入/136575输出，root+R人工输入67.15%；不是配对省钱证明。

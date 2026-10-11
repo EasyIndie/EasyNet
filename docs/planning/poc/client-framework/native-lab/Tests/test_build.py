@@ -1064,6 +1064,141 @@ class GuardianBuildTests(unittest.TestCase):
         text = json.dumps(report).replace('"schema": 1,', '"schema": 1,"schema": 1,', 1)
         self.reject("identity", b.guardian_record, text, case, token, capture, names)
 
+    def c26_transcript(self):
+        roles = {"S": (111,101,111), "G": (112,111,112), "E": (113,112,112), "H": (114,111,111), "echo": (115,111,111)}
+        owners = {r: dict(birth=dict(pid=p,parent=parent,uid=7,group=group,session=111,seconds=2,micros=0,status=0),
+                         wait=None,closed=False,absence=False,observations=[],state="registered") for r,(p,parent,group) in roles.items()}
+        registration = dict(v=1,run="a"*32,generation=1,kind="registered",owners=owners)
+        ready = json.loads(json.dumps(registration)); ready["owners"]["E"]["state"] = "ready"
+        terminal = json.loads(json.dumps(registration)); terminal["kind"] = "terminal"
+        for owner in terminal["owners"].values(): owner["state"] = "terminal"
+        e = terminal["owners"]["E"]; e.update(wait=0,closed=True,observations=[dict(kind="direct_reap",pid=113,status=0,drained=True,bytes=[1,2],close_results=[dict(fd=fd,rc=0) for fd in (7,8,9,10)])])
+        for role in ("H","echo"):
+            o = terminal["owners"][role]; o.update(closed=True,absence=True,observations=[dict(kind="absence",at_ms=t,pid=o["birth"]["pid"],pidinfo_rc=0,pidinfo_errno=errno.ESRCH,pgid_rc=-1,pgid_errno=errno.ESRCH) for t in (100,110)])
+        return registration, ready, terminal
+
+    def test_c26_codec_canonical_and_typed_observations(self):
+        registration, ready, terminal = self.c26_transcript()
+        for value in (registration, ready, terminal):
+            raw = b.c26_encode(value); self.assertEqual(b.c26_frame(raw,"a"*32,1,111,101,7),value)
+        bad = [b.c26_encode(registration).replace(b'"v":1',b'"v":true'), b.c26_encode(registration).replace(b'"v":1',b'"v":1.0'),
+               b.c26_encode(registration).replace(b'"v":1',b'"v":1e0'), b.c26_encode(registration).replace(b'"v":1',b'"v":1,"v":1'),
+               b.c26_encode(registration).replace(b'"v":1',b'"v":1,"extra":0'), b.c26_encode(registration).replace(b'"S":',b'"\\u0053":'),
+               b.c26_encode(registration)[:-1], b.c26_encode(registration)+b"\n", b" "*4097, b'{"v":1}\n']
+        for raw in bad: self.reject("reap_unproved", b.c26_frame, raw,"a"*32,1,111,101,7)
+        for role, field, value in (("S","session",112),("G","group",111),("H","parent",101),("echo","pid",114),("E","seconds",0),("E","micros",1000000),("G","uid",True)):
+            changed = json.loads(json.dumps(registration)); changed["owners"][role]["birth"][field] = value
+            self.reject("reap_unproved", b.c26_frame, b.c26_encode(changed),"a"*32,1,111,101,7)
+        for role, field, value in (("E","wait",1),("E","closed",False),("G","closed",True),("H","absence",False)):
+            changed = json.loads(json.dumps(terminal)); changed["owners"][role][field] = value
+            self.reject("reap_unproved", b.c26_frame, b.c26_encode(changed),"a"*32,1,111,101,7)
+        for field, value in (("pidinfo_rc",1),("pidinfo_errno",errno.EPERM),("pgid_rc",114),("at_ms",105),("pid",999)):
+            changed = json.loads(json.dumps(terminal)); changed["owners"]["H"]["observations"][1][field] = value
+            self.reject("reap_unproved", b.c26_frame, b.c26_encode(changed),"a"*32,1,111,101,7)
+        for field, value in (("drained",False),("bytes",[65537,0]),("status",1),("close_results",[])):
+            changed = json.loads(json.dumps(terminal)); changed["owners"]["E"]["observations"][0][field] = value
+            self.reject("reap_unproved", b.c26_frame, b.c26_encode(changed),"a"*32,1,111,101,7)
+        self.assertEqual(b.digest(b.c26_encode(registration)), "c0708677502d067ae852d5f38f412da7480bfa75c2404bea378201d69a88834e")
+
+    def test_c26_ack_partial_write_ready_and_no_orphan_signals(self):
+        registration, ready, terminal = self.c26_transcript()
+        with patch.object(b.os,"pipe",side_effect=[(20,21),(22,23),(24,25)]), patch.object(b.os,"set_blocking"), patch.object(b.os,"close"), \
+             patch.object(b.os,"getpid",return_value=101), patch.object(b.os,"getuid",return_value=7), \
+             patch.object(b.os,"getpgid",return_value=111), patch.object(b.os,"getsid",return_value=111), \
+             patch.object(b.signal,"getsignal",return_value=signal.SIG_DFL), patch.object(b.os,"kill") as kill, patch.object(b.os,"killpg") as group, \
+             patch.object(b.os,"write",side_effect=[InterruptedError(),BlockingIOError(),1,100000]) as write, patch.object(b.time,"monotonic",return_value=100):
+            hook = b.GuardianCaptureHook("a"*32,1,1000); proc = Mock(pid=111,returncode=None); hook.bind(proc)
+            hook.accept(hook.reg_r,b.c26_encode(registration)); hook.flush_ack(); hook.flush_ack(); hook.flush_ack()
+            self.assertFalse(hook.acked); kill.assert_not_called(); group.assert_not_called()
+            self.reject("reap_unproved", hook.accept, hook.reg_r,b.c26_encode(ready))
+            write.side_effect = lambda fd,data: len(data); hook.flush_ack(); self.assertTrue(hook.acked)
+            hook.accept(hook.reg_r,b.c26_encode(ready)); kill.assert_called_once_with(111,signal.SIGKILL); group.assert_called_once_with(111,signal.SIGTERM)
+            self.reject("reap_unproved", hook.accept, hook.reg_r,b.c26_encode(ready))
+            self.reject("reap_unproved", hook.accept, hook.reg_r,b.c26_encode(terminal))
+            hook.accept(hook.term_r,b.c26_encode(terminal)); self.reject("reap_unproved", hook.accept, hook.term_r,b.c26_encode(terminal))
+            proc.wait.assert_not_called(); self.reject("reap_unproved",hook.before_reap); hook.close()
+
+    def test_c26_fragmented_io_partial_eof_limits_and_terminal_order(self):
+        registration, ready, terminal = self.c26_transcript(); raw = b.c26_encode(registration)
+        with patch.object(b.os,"pipe",side_effect=[(20,21),(22,23),(24,25)]), patch.object(b.os,"set_blocking"), patch.object(b.os,"close"), \
+             patch.object(b.os,"getpid",return_value=101), patch.object(b.os,"getuid",return_value=7), patch.object(b.os,"getpgid",return_value=111), \
+             patch.object(b.os,"getsid",return_value=111), patch.object(b.signal,"getsignal",return_value=signal.SIG_DFL), \
+             patch.object(b.os,"write",side_effect=lambda fd,data:len(data)), patch.object(b.os,"read") as read, patch.object(b.time,"monotonic",return_value=100):
+            hook = b.GuardianCaptureHook("a"*32,1,time.monotonic()+15); hook.bind(Mock(pid=111,returncode=None))
+            read.side_effect = [InterruptedError(),BlockingIOError(),raw[:10],BlockingIOError(),raw[10:],BlockingIOError()]
+            hook.tick(); hook.tick(); self.assertIsNone(hook.registration); hook.tick(); self.assertTrue(hook.acked)
+            self.reject("reap_unproved",hook.accept,hook.term_r,b.c26_encode(terminal))
+            read.side_effect = [b'{"v":',BlockingIOError(),b""]
+            hook.tick(); self.reject("reap_unproved",hook.tick); hook.close()
+        with patch.object(b.os,"pipe",side_effect=[(20,21),(22,23),(24,25)]), patch.object(b.os,"set_blocking"), patch.object(b.os,"close"), patch.object(b.os,"read",return_value=b"x"*4096), patch.object(b.time,"monotonic",return_value=100):
+            hook = b.GuardianCaptureHook("a"*32,1,time.monotonic()+15); hook.bind(Mock(pid=111,returncode=None))
+            self.reject("reap_unproved",hook.tick); hook.close()
+
+    def test_c26_local_absence_and_final_publisher_linkage(self):
+        registration, ready, terminal = self.c26_transcript()
+        for fault in (None,"positive","permission","wait","close","drain","bool","transcript","samples","negative","bound","receipt","fd"):
+            clock = iter([100.0]+[-1.0]*8 if fault=="negative" else [100.0]+[float(1 << 53)/1000]*8 if fault=="bound" else [100.0]*5+[100.011]*4)
+            with patch.object(b.os,"pipe",side_effect=[(20,21),(22,23),(24,25)]), patch.object(b.os,"set_blocking"), patch.object(b.os,"close") as close, \
+                 patch.object(b.os,"getpid",return_value=101), patch.object(b.os,"getuid",return_value=7), \
+                 patch.object(b.os,"getpgid",side_effect=(lambda pid:111) if fault=="positive" else OSError(errno.EPERM if fault=="permission" else errno.ESRCH,"injected")), \
+                 patch.object(b.os,"getsid",side_effect=OSError(errno.ESRCH,"injected")), patch.object(b.time,"monotonic",side_effect=lambda:next(clock)), patch.object(b.time,"sleep"):
+                hook = b.GuardianCaptureHook("a"*32,1,1000); proc = Mock(pid=111,returncode=None); hook.bind(proc)
+                registration, ready, terminal = self.c26_transcript()
+                hook.registration, hook.owners, hook.terminal = registration,registration["owners"],terminal
+                hook.registration_bytes, hook.terminal_bytes = b.c26_encode(registration), b.c26_encode(terminal)
+                hook.ready=hook.killed=hook.acked=True; hook.eof={hook.reg_r,hook.term_r}
+                if fault in ("positive","permission","negative","bound"):
+                    self.reject("reap_unproved",hook.before_reap); hook.close(); continue
+                hook.before_reap(); self.assertTrue(hook.verified)
+                if fault=="close": close.side_effect=OSError(errno.EBADF,"injected")
+                hook.close(); hook.close(); self.assertEqual(close.call_count,6)
+                proc.returncode = None if fault=="wait" else -signal.SIGKILL
+                proc.wait.return_value = proc.returncode
+                self.reject("reap_unproved",hook.record_wait,Mock(pid=111,returncode=-signal.SIGKILL),-signal.SIGKILL)
+                if fault not in ("wait","receipt"): hook.record_wait(proc,proc.wait())
+                record=dict(reaped=fault!="wait",drained=fault!="drain",fd_closed=hook.fd_closed_proved,exit=proc.returncode)
+                if fault=="bool": proc.returncode=record["exit"]=True
+                if fault=="transcript": hook.registration["owners"]["H"]["birth"]["seconds"]=True
+                if fault=="samples": hook.absence_samples["G"][0]["at_ms"]=True
+                if fault=="fd": hook.close_results[0]["rc"]=False
+                if fault in ("wait","close","drain","bool","transcript","samples","receipt","fd"): self.reject("reap_unproved",hook.publish,record)
+                else:
+                    evidence=hook.publish(record); self.assertIs(evidence["runtimeEligible"],False)
+                    self.assertEqual(evidence["B"]["s_wait"],-signal.SIGKILL); self.assertEqual(len(evidence["B"]["fd_results"]),6)
+                    self.assertEqual(set(evidence["B"]["absence_samples"]),{"H","echo","G"})
+                if fault in ("wait","receipt"): proc.wait.assert_not_called()
+                else: proc.wait.assert_called_once_with()
+
+    def test_c26_capture_wait_and_publisher_failures_keep_evidence_unpublished(self):
+        for fault in (None,"wait","publisher","nominal"):
+            proc = Mock(pid=111,returncode=None); proc.stdout = Mock(closed=False); proc.stderr = Mock(closed=False)
+            for stream in (proc.stdout,proc.stderr): stream.close.side_effect = lambda stream=stream:setattr(stream,"closed",True)
+            def wait(**_):
+                if fault=="wait": raise b.subprocess.TimeoutExpired("owned",0)
+                proc.returncode=-signal.SIGKILL; return proc.returncode
+            proc.wait.side_effect=wait; selector=Mock(); selector.get_map.return_value={}; records=[]
+            with patch.object(b.time,"monotonic",return_value=100), patch.object(b.subprocess,"Popen",return_value=proc), \
+                 patch.object(b.selectors,"DefaultSelector",return_value=selector), patch.object(b.os,"set_blocking"), \
+                 patch.object(b.os,"pipe",side_effect=[(20,21),(22,23),(24,25)]), patch.object(b.os,"close"), \
+                 patch.object(b.os,"read",side_effect=BlockingIOError()), patch.object(b.os,"getpid",return_value=101), patch.object(b.os,"getuid",return_value=7), \
+                 patch.object(b.os,"getpgid",return_value=111), patch.object(b.signal,"getsignal",return_value=signal.SIG_DFL), \
+                 patch.object(b.os,"kill") as direct, patch.object(b.os,"killpg") as groups:
+                hook=b.GuardianCaptureHook("a"*32,1,115); reg,_,terminal=self.c26_transcript()
+                hook.registration,hook.owners,hook.terminal=reg,reg["owners"],terminal
+                hook.registration_bytes,hook.terminal_bytes=b.c26_encode(reg),b.c26_encode(terminal)
+                hook.absence_samples={r:[dict(at_ms=t,pid=reg["owners"][r]["birth"]["pid"],pgid_errno=errno.ESRCH,sid_errno=errno.ESRCH) for t in (100,110)] for r in ("H","echo","G")}
+                hook.sample_bytes=json.dumps(hook.absence_samples,sort_keys=True,separators=(",",":")).encode(); hook.verified=True
+                hook.ready=hook.killed=hook.acked=hook.group_killed=True; hook.kill_at=100; hook.eof={hook.reg_r,hook.term_r}
+                if fault=="publisher": hook.terminal["owners"]["E"]["wait"]=True
+                if fault=="nominal": hook.close(); hook=Mock(pass_fds=(),fd_closed_proved=True,verified=True); hook.environment.side_effect=lambda env:env
+                if fault is None: b.capture(["/owned/native"],Path("/owned"),{},115,15,records,Mock(cancelled=False),hook)
+                else: self.reject("cleanup" if fault=="wait" else "tool-unavailable" if fault=="nominal" else "reap_unproved",b.capture,["/owned/native"],Path("/owned"),{},115,15,records,Mock(cancelled=False),hook)
+            self.assertEqual(records[0]["reaped"],fault!="wait"); self.assertTrue(records[0]["fd_closed"])
+            self.assertEqual("c26" in records[0],fault is None)
+            if fault=="wait": self.assertIsNone(hook.wait_receipt); direct.assert_called_once_with(111,signal.SIGKILL)
+            else: proc.wait.assert_called_once(); direct.assert_not_called(); groups.assert_not_called()
+            if fault=="nominal": hook.publish.assert_not_called()
+
     def test_guardian_c26_missing_registration_and_return_are_unproved(self):
         with patch.object(b.os, "pipe", side_effect=[(10,11),(12,13),(14,15)]), patch.object(b.os, "set_blocking"), patch.object(b.os, "close"):
             hook = b.GuardianCaptureHook("a" * 32, 1, time.monotonic() + 1)
