@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "task": "NATIVE-FIXTURE-WRITER-1",
+  "status": "source-cap-amendment-only",
+  "parent_binding": {
+    "path": "docs/planning/task-bindings/native-fixture-writer-source.json",
+    "sha256": "60797c3b213c8e41a0845c72fae6898cd8b69e82f26ec0f83fe1664146285f44"
+  },
+  "reason": "Consolidated three security fixes require estimated4-5KiB net over candidate126918B; give one bounded allowance instead of micro compression/amendments. Base104784B; original increment24576B. Original proposed28730 increment would not fit original131072 whole cap.",
+  "overrides": {
+    "whole_source_caps": {
+      "build.py": {
+        "bytes": 147456,
+        "lines": 2400
+      }
+    },
+    "increment_growth_caps": {
+      "build.py": {
+        "bytes": 32768,
+        "lines": 600
+      }
+    }
+  },
+  "allowed_additional_change": "Only GUARDIAN_FILES build.py SOURCE byte-cap data may match147456; no other constants or admissions.",
+  "unchanged": "Two allowed files/sixnewtests/oldAST/Swift/matrix; SOURCE semantic contract. Artifact32MiB/engine83818578 exact pin/receipt32768/output16384/profile/kernel policy unchanged. Tests originalcaps unchanged. No cap reset, original committedbase retained. No runtime/retrieval/guest/extract authorization.",
+  "local_remaining": 0,
+  "guest_remaining": 0,
+  "extract_remaining": 0,
+  "retrieval_remaining": 0
+}

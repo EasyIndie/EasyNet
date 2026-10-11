@@ -256,11 +256,11 @@ def checkpoint(deadline, cancel=None):
     require(time.monotonic() < deadline, "timeout")
 
 
-def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=None):
+def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=None, fixture_writer=None):
     """14s metadata has 10s work + 2s TERM + 2s KILL/drain/reap allowance."""
     if cancel is None:
         with Cancellation() as local:
-            return capture(argv, root, env, whole, budget, records, local, guardian_hook)
+            return capture(argv, root, env, whole, budget, records, local, guardian_hook, fixture_writer)
     end = min(whole, time.monotonic() + budget)
     rec = {"command": len(records), "exit": None, "deadline": budget, "bytes": [0, 0],
            "drained": False, "fd_closed": False, "reaped": False, "cancelled": False,
@@ -306,6 +306,14 @@ def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=
         rec["group_observation"] = "signals-issued-unproven"
     try:
         checkpoint(end - 4, cancel)
+        if fixture_writer is not None:
+            require(type(fixture_writer) is GuardianFixtureWriter and str(root) == str(fixture_writer.root)
+                    and Path(root).is_absolute() and str(Path(root)) == str(root) and ".." not in Path(root).parts
+                    and type(guardian_hook) is GuardianCaptureHook
+                    and all(type(t) in (int,float) and 0 < t < float("inf") for t in
+                            (end,fixture_writer.end,guardian_hook.deadline))
+                    and end == fixture_writer.end == guardian_hook.deadline, "cleanup")
+            fixture_writer.arm(guardian_hook)
         options = {} if guardian_hook is None else {"pass_fds": guardian_hook.pass_fds}
         proc = subprocess.Popen(argv, cwd=root, env=env if guardian_hook is None else guardian_hook.environment(env), stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, **options)
@@ -416,7 +424,16 @@ def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=
             if error is None and type(guardian_hook) is GuardianCaptureHook and guardian_hook.verified:
                 try: rec["c26"] = guardian_hook.publish(rec)
                 except Exception: error = "reap_unproved"
+                if error is None and fixture_writer is not None:
+                    try: rec["fixture_writer"] = fixture_writer.restore_c26(guardian_hook, rec, rec["c26"])
+                    except Exception as failure:
+                        rec["fixture_writer_error"] = getattr(failure, "writer_receipt", {"state":"BLOCKED", "error":"cleanup", "runtimeEligible":False})
+                        error = "cleanup"
     if error:
+        if type(fixture_writer) is GuardianFixtureWriter and fixture_writer.state == "EXPOSED":
+            fixture_writer.state = "BLOCKED"; fixture_writer.errors.append(dict(stage="capture",code=error))
+            try: rec["fixture_writer_error"] = fixture_writer._receipt()
+            except Reject: rec["fixture_writer_error"] = {"state":"BLOCKED","error":"overflow","runtimeEligible":False}
         rec["primary_error"] = error
         raise Reject(error)
     rec["primary_error"] = ("overflow" if max(rec["bytes"]) > 65536 else
@@ -1161,7 +1178,7 @@ class GuardianCaptureHook:
 # One additional pair in the existing driver. The source-only binding never matches it.
 GUARDIAN_PAIR = ("one-guardian-control-suite", "native-guardian-hosted-v1")
 GUARDIAN_CONTRACT = "docs/planning/poc/client-framework/native-guardian-sandbox-contract.md"
-GUARDIAN_FILES = {**INPUT_FILES, f"{P}/build.py": 131072, f"{P}/Tests/test_build.py": 131072,
+GUARDIAN_FILES = {**INPUT_FILES, f"{P}/build.py": 147456, f"{P}/Tests/test_build.py": 131072,
                   f"{P}/Guardian.swift": 131072, f"{P}/Tests/GuardianTests.swift": 65536}
 ENGINE_SIZE = 83818578
 ENGINE_SHA = "d652879eed7e38b866fa980bc2e119dcdb13968fe5e6583670293a258686d0e7"
@@ -1545,6 +1562,313 @@ def guardian_fixture_restore(plan, baseline, cases, before, current, uid):
     return dict(disposition="planned-only", producerQualified=False, runtimeEligible=False, afterIdentity=None, consumedNonces=plan["consumedNonces"].copy(),
                 baselineBytes=baseline.hex(), operations=["held-drain-reap-FD", "new-registration", "remove-case.json", "O_EXCL|O_NOFOLLOW-restore0600", "new-inode-registration"])
 
+
+
+def guardian_fixture_io_identity(info, kind, uid):
+    values = {k: getattr(info, "st_" + a) for k, a in (("dev","dev"),("inode","ino"),("uid","uid"),("mode","mode"),("nlink","nlink"),("size","size"))}
+    require(type(uid) is int and 0 <= uid < 1 << 32 and all(type(v) is int and 0 <= v < 1 << 64 for v in values.values())
+            and values["inode"] > 0 and values["uid"] == uid and values["mode"] < 1 << 32 and not values["mode"] & 0o022
+            and (stat.S_ISREG(values["mode"]) and values["nlink"] == 1 and values["size"] <= 16384 if kind == "regular"
+                 else stat.S_ISDIR(values["mode"]) and values["nlink"] > 0), "cleanup")
+    return values if kind == "regular" else {k: values[k] for k in ("dev","inode","uid","mode")}
+
+
+def guardian_fixture_slot_transition(before, after, replacements, root, uid):
+    slots = {"config/fixture.json", "config/case.json"}; pins = {}
+    require(isinstance(before, list) and isinstance(after, list) and isinstance(replacements, dict)
+            and set(replacements) <= slots and type(uid) is int and 0 <= uid < 1 << 32, "cleanup")
+    def validate(items):
+        require(1 <= len(items) <= 128, "cleanup"); result = {}
+        for e in items:
+            fields = {"path","type","dev","inode","uid","mode","ancestors"}
+            require(isinstance(e, dict) and e.get("type") in ("regular","directory")
+                    and set(e) == fields | ({"size","sha256"} if e["type"] == "regular" else set())
+                    and isinstance(e["path"], str) and str(Path(e["path"])) == e["path"] and not Path(e["path"]).is_absolute()
+                    and all(p not in ("", ".", "..") for p in e["path"].split("/")) and e["path"] not in result
+                    and all(type(e[k]) is int and 0 <= e[k] < 1 << 64 for k in ("dev","inode","uid","mode"))
+                    and e["inode"] > 0 and e["uid"] == uid and e["mode"] < 1 << 32 and not e["mode"] & 0o022, "cleanup")
+            if e["type"] == "regular":
+                require(stat.S_ISREG(e["mode"]) and type(e["size"]) is int and 0 <= e["size"] <= 83818578
+                        and isinstance(e["sha256"], str) and re.fullmatch(r"[0-9a-f]{64}", e["sha256"]), "cleanup")
+            else: require(stat.S_ISDIR(e["mode"]), "cleanup")
+            chain = e["ancestors"]; require(isinstance(chain, list) and 1 <= len(chain) <= 16, "cleanup")
+            for i, a in enumerate(chain):
+                require(isinstance(a, dict) and set(a) == {"path","dev","inode","uid","mode"} and isinstance(a["path"], str)
+                        and str(Path(a["path"])) == a["path"] and Path(a["path"]).is_absolute() and ".." not in Path(a["path"]).parts
+                        and all(type(a[k]) is int and 0 <= a[k] < 1 << 64 for k in ("dev","inode","uid","mode"))
+                        and a["inode"] > 0 and a["uid"] in (0,uid) and a["mode"] < 1 << 32 and stat.S_ISDIR(a["mode"])
+                        and (a["path"] == "/" if i == 0 else str(Path(a["path"]).parent) == chain[i-1]["path"]), "cleanup")
+            require(chain[-1]["path"] == str(Path(root) / Path(e["path"]).parent), "cleanup")
+            result[e["path"]] = e
+        return result
+    old, new = validate(before), validate(after)
+    for e in before:
+        for a in e["ancestors"]:
+            require(a["path"] not in pins or pins[a["path"]] == a, "cleanup"); pins[a["path"]] = a
+        if e["type"] == "directory": pins[str(Path(root)/e["path"])] = {"path":str(Path(root)/e["path"]), **{k:e[k] for k in ("dev","inode","uid","mode")}}
+    require(str(root) in pins and pins[str(root)]["uid"] == uid and pins[str(root)]["mode"] == stat.S_IFDIR | 0o700
+            and "config" in old and old["config"]["mode"] == stat.S_IFDIR | 0o700, "cleanup")
+    require(all(pins.get(a["path"]) == a for e in after for a in e["ancestors"]), "cleanup")
+    expected = dict(old)
+    for path, e in replacements.items():
+        if e is None: expected.pop(path, None)
+        else:
+            require(isinstance(e, dict) and e.get("path") == path and e.get("type") == "regular"
+                    and e.get("mode") == stat.S_IFREG | 0o600, "cleanup"); expected[path] = e
+    require(json.dumps(new, sort_keys=True) == json.dumps(expected, sort_keys=True), "cleanup")
+    return json.loads(json.dumps(after))
+
+
+class GuardianFixtureIO:
+    """Actual IO defaults; only explicitly supplied call seams replace them in injected tests."""
+    def __init__(self, **calls):
+        defaults = dict(getuid=os.getuid, open=os.open, fstat=os.fstat, stat=os.stat, fchmod=os.fchmod,
+                        write=os.write, read=os.read, fsync=os.fsync, close=os.close, unlink=os.unlink, check=checkpoint,
+                        snapshot=lambda root, end: inventory(root, sorted(p.name for p in root.iterdir()), end,
+                            root / "bin/sing-box", 128, strict=True))
+        require(set(calls) <= set(defaults) and all(callable(c) for c in calls.values()), "cleanup")
+        self.__dict__.update(defaults); self.__dict__.update(calls)
+
+
+class GuardianFixtureWriter:
+    def __init__(self, root, cases, package, baseline, baseline_bytes, owner_uid, deadline, io=None):
+        self.io = GuardianFixtureIO() if io is None else io
+        require(type(self.io) is GuardianFixtureIO and type(owner_uid) is int and self.io.getuid() == owner_uid
+                and type(self.io.getuid()) is int and 0 <= owner_uid < 1 << 32
+                and isinstance(package, str) and re.fullmatch(r"[0-9a-f]{32}",package)
+                and str(root) == "/private/tmp/easynet-qb-guardian-" + package, "cleanup")
+        guardian_case_contexts(cases, package)
+        self.root, self.cases, self.package, self.uid, self.end = Path(root), json.loads(json.dumps(cases)), package, owner_uid, deadline
+        self.baseline = guardian_fixture_slot_transition(baseline, baseline, {}, self.root, self.uid)
+        by_path = {e["path"]:e for e in self.baseline}
+        require("config/fixture.json" in by_path and "config/case.json" not in by_path and isinstance(baseline_bytes, bytes)
+                and 0 < len(baseline_bytes) <= 1024 and by_path["config/fixture.json"]["size"] == len(baseline_bytes)
+                and by_path["config/fixture.json"]["sha256"] == digest(baseline_bytes)
+                and by_path["config/fixture.json"]["mode"] == stat.S_IFREG | 0o600, "cleanup")
+        self.baseline_bytes = bytes(baseline_bytes); self.ledger = []; self.state = "UNEXPOSED"; self.active = None
+        self.owned, self.fd_results, self.stages, self.errors, self.created, self.verified, self.prefix = {}, [], [], [], {}, {}, {}
+        self.expected = {}; self.current = self.baseline; self.hook = None; self.published = False; self.root_fd = self.config_fd = None
+        self.publication = None; self._restoring = None; self.stage = "initial"
+        self.pins = {a["path"]:a for e in self.baseline for a in e["ancestors"]}
+        self.pins[str(self.root/"config")] = {"path":str(self.root/"config"), **{k:by_path["config"][k] for k in ("dev","inode","uid","mode")}}
+    def _acquire(self, name, flags, kind, dir_fd=None):
+        self.stage = "open:"+kind; self.io.check(self.end); fd = self.io.open(name, flags, 0o600, dir_fd=dir_fd)
+        require(type(fd) is int and fd >= 0 and fd not in self.owned, "cleanup")
+        self.owned[fd] = kind; self.stages.append(dict(op="open", kind=kind, fd=fd)); return fd
+    def _close(self, fd):
+        if fd not in self.owned: return False
+        kind = self.owned.pop(fd)
+        try: require(self.io.close(fd) is None,"cleanup"); result = dict(fd=fd,kind=kind,rc=0,errno=0)
+        except Exception as error:
+            number = getattr(error,"errno",None); number = number if type(number) is int else None
+            result = dict(fd=fd,kind=kind,rc=-1,errno=number)
+            self.errors.append(dict(stage="close",kind=kind,errno=number,code="cleanup",exception=type(error).__name__))
+        self.fd_results.append(result); return result["rc"] == 0
+    def _check_inventory(self):
+        self.stage = "inventory"; self.io.check(self.end)
+        current = self.io.snapshot(self.root, self.end)
+        self.current = guardian_fixture_slot_transition(self.baseline, current, self.expected, self.root, self.uid)
+        for path, fd in ((str(self.root),self.root_fd),(str(self.root/"config"),self.config_fd)):
+            if fd is not None:
+                actual = guardian_fixture_io_identity(self.io.fstat(fd), "directory", self.uid)
+                observed = guardian_fixture_io_identity(self.io.stat(path,follow_symlinks=False), "directory", self.uid)
+                require(actual == observed == {k:self.pins[path][k] for k in actual}, "cleanup")
+        return self.current
+    def _verify_slot(self, path, identity, raw):
+        require(path in ("config/fixture.json","config/case.json") and isinstance(raw, bytes) and len(raw) <= (1024 if path.endswith("fixture.json") else 16384), "cleanup")
+        self.stage = "verify:"+path
+        name = Path(path).name; before = guardian_fixture_io_identity(self.io.stat(name,dir_fd=self.config_fd,follow_symlinks=False),"regular",self.uid)
+        require(before == identity and before["size"] == len(raw), "cleanup")
+        fd = self._acquire(name,os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,"verify:"+path,self.config_fd)
+        primary = None
+        try:
+            require(guardian_fixture_io_identity(self.io.fstat(fd),"regular",self.uid) == identity,"cleanup")
+            data = bytearray(); self.stage = "read:"+path
+            while True:
+                self.io.check(self.end)
+                try: chunk = self.io.read(fd,min(4096,len(raw)+1-len(data)))
+                except InterruptedError: continue
+                require(isinstance(chunk,bytes) and len(data)+len(chunk) <= len(raw),"cleanup")
+                if not chunk: break
+                data.extend(chunk)
+            require(bytes(data) == raw and guardian_fixture_io_identity(self.io.fstat(fd),"regular",self.uid) == identity,"cleanup")
+        except Exception as error:
+            primary = error; raise
+        finally:
+            closed = self._close(fd)
+            if not closed and primary is None:
+                self.stage = "close:"+self.fd_results[-1]["kind"]; raise Reject("cleanup")
+        require(guardian_fixture_io_identity(self.io.stat(name,dir_fd=self.config_fd,follow_symlinks=False),"regular",self.uid) == identity,"cleanup")
+        self._check_inventory(); self.stages.append(dict(op="verify",path=path,sha256=digest(raw),size=len(raw)))
+        return before
+    def _remove_registered(self, path, entry, raw):
+        self._check_inventory(); require(entry is not None and entry["path"] == path,"cleanup")
+        info = guardian_fixture_io_identity(self.io.stat(Path(path).name,dir_fd=self.config_fd,follow_symlinks=False),"regular",self.uid)
+        require(all(info[k] == entry[k] for k in ("dev","inode","uid","mode","size")) and digest(raw) == entry["sha256"],"cleanup")
+        self._verify_slot(path,info,raw); self.io.check(self.end)
+        self.stage = "unlink:"+path
+        require(self.io.unlink(Path(path).name,dir_fd=self.config_fd) is None,"cleanup"); self.expected[path] = None
+        self.stages.append(dict(op="unlink",path=path,inode=info["inode"])); self._check_inventory()
+    def _write_slot(self, path, raw):
+        self._check_inventory(); require(path in ("config/fixture.json","config/case.json") and isinstance(raw,bytes)
+                and 0 < len(raw) <= (1024 if path.endswith("fixture.json") else 16384),"cleanup")
+        try: self.io.stat(Path(path).name,dir_fd=self.config_fd,follow_symlinks=False)
+        except FileNotFoundError: pass
+        else: raise Reject("cleanup")
+        fd = self._acquire(Path(path).name,os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK,"write:"+path,self.config_fd)
+        primary = None
+        try:
+            initial = guardian_fixture_io_identity(self.io.fstat(fd),"regular",self.uid); require(initial["size"] == 0,"cleanup")
+            self.created[path] = dict(initial); self.prefix[path] = b""
+            self.stage = "fchmod:"+path
+            require(self.io.fchmod(fd,0o600) is None,"cleanup"); actual = guardian_fixture_io_identity(self.io.fstat(fd),"regular",self.uid)
+            require(all(actual[k] == initial[k] for k in ("dev","inode","uid","nlink")) and actual["mode"] == stat.S_IFREG | 0o600,"cleanup")
+            self.created[path] = dict(actual)
+            chain = next(e["ancestors"] for e in self.baseline if e["path"] == "config/fixture.json")
+            def entry(value, data): return dict(path=path,type="regular",ancestors=chain,sha256=digest(data), **{k:value[k] for k in ("dev","inode","uid","mode","size")})
+            self.expected[path] = entry(actual,b"")
+            while len(self.prefix[path]) < len(raw):
+                self.io.check(self.end)
+                require(len(self.stages) < 128,"overflow")
+                self.stage = "write:"+path
+                try: count = self.io.write(fd,raw[len(self.prefix[path]):])
+                except InterruptedError: continue
+                require(type(count) is int and 0 < count <= len(raw)-len(self.prefix[path]),"cleanup")
+                self.prefix[path] += raw[len(self.prefix[path]):len(self.prefix[path])+count]
+                actual = guardian_fixture_io_identity(self.io.fstat(fd),"regular",self.uid)
+                require(all(actual[k] == self.created[path][k] for k in ("dev","inode","uid","mode","nlink")) and actual["size"] == len(self.prefix[path]),"cleanup")
+                self.created[path] = dict(actual); self.expected[path] = entry(actual,self.prefix[path])
+                self.stages.append(dict(op="write",path=path,count=count))
+            self.stage = "fsync:"+path
+            require(self.io.fsync(fd) is None,"cleanup"); self.stages.append(dict(op="fsync",path=path))
+            require(guardian_fixture_io_identity(self.io.fstat(fd),"regular",self.uid) == self.created[path],"cleanup")
+        except Exception as error:
+            primary = error; raise
+        finally:
+            closed = self._close(fd)
+            if not closed and primary is None:
+                self.stage = "close:"+self.fd_results[-1]["kind"]; raise Reject("cleanup")
+        verified = self._verify_slot(path,self.created[path],raw); self.verified[path] = verified
+        self.stage = "directory-fsync"
+        self.io.check(self.end); require(self.io.fsync(self.config_fd) is None,"cleanup"); self.stages.append(dict(op="directory-fsync",path="config"))
+        return self.expected[path]
+    def _receipt(self, preflight=False):
+        def encoded(value): return json.dumps(value,sort_keys=True,separators=(",",":")).encode()
+        def identity(entry):
+            return None if entry is None else {k:entry[k] for k in ("dev","inode","uid","mode","size","sha256") if k in entry}
+        ctx = self.active["ctx"] if self.active else None
+        slots = [{k:slot[k] for k in ("path","sha256","size","mode")} |
+                 {k:identity(slot.get(k)) for k in ("priorIdentity","afterIdentity")}
+                 for slot in self.active["slots"]] if self.active else []
+        value = dict(task="NATIVE-FIXTURE-WRITER-1",schema=1,disposition="file-transaction-candidate",producerQualified=False,runtimeEligible=False,
+                     state=self.state,error=self.errors[-1] if self.errors else None,errors=self.errors,
+                     ctx={k:ctx[k] for k in ("schema","packageToken","caseIndex","caseName","caseToken")} if ctx else None,
+                     generation=self.active["generation"] if self.active else None,consumedNonce=self.active["nonce"] if self.active else None,
+                     nonceLedger=dict(count=len(self.ledger),sha256=digest(encoded(self.ledger))),slots=slots,
+                     created=self.created,verified=self.verified,expected={p:identity(e) for p,e in self.expected.items()},
+                     stages=self.stages,fd_results=self.fd_results,currentInventory=self.current,
+                     publication=dict(sha256=digest(self.publication.encode()),size=len(self.publication.encode())) if self.publication is not None else None)
+        raw = encoded(value)
+        if preflight:
+            # Reserve 20 KiB for two replacement identities, <=128 write stages,
+            # both transaction close proofs, restoration and bounded failures.
+            require(len(raw) <= 12288,"overflow")
+        elif len(raw) > 32768:
+            self.state = "BLOCKED"; self.published = False
+            causes = [{k:(v[:256] if isinstance(v,str) else v) for k,v in e.items()
+                       if isinstance(v,str) or v is None or type(v) is int} for e in self.errors]
+            value = {k:value[k] for k in ("task","schema","disposition","producerQualified","runtimeEligible","ctx","generation","consumedNonce","nonceLedger","publication")}
+            value.update(state="BLOCKED",error="overflow",effects="unproved-retained",errors=causes[:14]+causes[-2:],
+                         primaryCause=next((e for e in reversed(causes) if e.get("stage") != "close"),None),
+                         cleanupCause=next((e for e in reversed(causes) if e.get("stage") == "close"),None),
+                         evidence=dict(sha256=digest(raw),size=len(raw),inventory_count=len(self.current),
+                                       stage_count=len(self.stages),fd_count=len(self.fd_results),error_count=len(self.errors)),
+                         fd_results=self.fd_results[:32])
+            # The complete plan, inventory, stages and original causes remain
+            # on this nominal writer. This bounded refusal never proves cleanup.
+            raw = encoded(value)
+        require(len(raw) <= 32768,"overflow")
+        return json.loads(raw)
+    def prepare(self, ctx, index, generation, fixture):
+        require(self.state == "UNEXPOSED" and self.active is None,"cleanup")
+        ledger_size = len(self.ledger)
+        try:
+            self.fd_results = []; self.stages = []; self.errors = []; self.publication = None; self._restoring = None; self.stage = "prepare"
+            plan = guardian_fixture_epoch(ctx,self.cases,index,generation,self.ledger,fixture,self.baseline,self.baseline,self.uid)
+            plan = json.loads(json.dumps(plan)); plan["generation"] = generation; self.active = plan; self.state = "ACTIVE_UNEXPOSED"
+            self.expected = {}; self.created = {}; self.verified = {}; self.prefix = {}; self.published = False
+            self._check_inventory(); self._receipt(preflight=True)
+            self.root_fd = self._acquire(str(self.root),os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,"root")
+            self.config_fd = self._acquire("config",os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,"config",self.root_fd)
+            self._check_inventory()
+            prior = next(e for e in self.baseline if e["path"] == "config/fixture.json")
+            self._remove_registered("config/fixture.json",prior,self.baseline_bytes)
+            for slot in plan["slots"]:
+                slot["afterIdentity"] = self._write_slot(slot["path"],bytes.fromhex(slot["bytes"]))
+            self._check_inventory(); self.published = True
+        except Exception as error:
+            if self.active is None and len(self.ledger) > ledger_size:
+                self.active = dict(ctx=json.loads(json.dumps(ctx)),generation=generation,nonce=self.ledger[-1],slots=[])
+            self.errors.append(dict(stage=self.stage,errno=getattr(error,"errno",None),code=getattr(error,"code","cleanup")))
+            if self.active is None or isinstance(error,Reject) or getattr(error,"errno",None) == errno.EEXIST: self.state = "BLOCKED"
+        finally:
+            for fd in list(self.owned): self._close(fd)
+            self.root_fd = self.config_fd = None
+            if any(c["rc"] != 0 for c in self.fd_results): self.state = "BLOCKED"; self.published = False
+        receipt = self._receipt()
+        if self.active is not None:
+            self.publication = json.dumps(receipt,sort_keys=True,separators=(",",":"))
+        return receipt
+    def rollback_unexposed(self):
+        permitted = self.state == "ACTIVE_UNEXPOSED" or (self.state == "EXPOSED" and self.hook is not None
+                     and type(self._restoring) is C26WaitReceipt and self._restoring is self.hook.wait_receipt)
+        require(permitted and self.active is not None and not self.owned
+                and self.fd_results and all(c["rc"] == 0 for c in self.fd_results),"cleanup")
+        try:
+            self._check_inventory()
+            self.root_fd = self._acquire(str(self.root),os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,"restore-root")
+            self.config_fd = self._acquire("config",os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,"restore-config",self.root_fd)
+            for path in ("config/case.json","config/fixture.json"):
+                e = next((item for item in self.current if item["path"] == path),None)
+                if e is not None:
+                    if path in self.created:
+                        require(all(self.created[path][k] == e[k] for k in ("dev","inode","uid","mode","size")),"cleanup")
+                        self._remove_registered(path,e,self.prefix[path])
+                    else:
+                        require(path == "config/fixture.json" and e == next(item for item in self.baseline if item["path"] == path),"cleanup")
+                        self._remove_registered(path,e,self.baseline_bytes)
+            self._write_slot("config/fixture.json",self.baseline_bytes); self._check_inventory()
+            self.baseline = json.loads(json.dumps(self.current)); self.published = False
+        except Exception as error:
+            self.state = "BLOCKED"; self.errors.append(dict(stage=self.stage,errno=getattr(error,"errno",None),code=getattr(error,"code","cleanup")))
+        finally:
+            for fd in list(self.owned): self._close(fd)
+            self.root_fd = self.config_fd = None
+            if any(c["rc"] != 0 for c in self.fd_results): self.state = "BLOCKED"
+        if self.state != "BLOCKED": self.state = "UNEXPOSED"
+        receipt = self._receipt()
+        if self.state == "UNEXPOSED": self.active = None
+        else: error = Reject("cleanup"); error.writer_receipt = receipt; raise error
+        return receipt
+    def arm(self, hook):
+        require(type(self) is GuardianFixtureWriter and self.state == "ACTIVE_UNEXPOSED" and self.published
+                and not self.errors and not self.owned and type(hook) is GuardianCaptureHook and hook.proc is None
+                and hook.token == self.active["ctx"]["caseToken"] and type(hook.generation) is int
+                and hook.generation == self.active["generation"] and self.verified.keys() == self.created.keys()
+                and len(self.verified) == 2 and self.fd_results and all(c["rc"] == 0 for c in self.fd_results),"cleanup")
+        self._check_inventory(); self.hook = hook; self.state = "EXPOSED"
+    def restore_c26(self, hook, record, envelope):
+        try:
+            require(self.state == "EXPOSED" and hook is self.hook and type(hook) is GuardianCaptureHook
+                    and type(hook.wait_receipt) is C26WaitReceipt and hook.wait_receipt.proc is hook.proc,"cleanup")
+            require(hook.token == self.active["ctx"]["caseToken"] and hook.generation == self.active["generation"]
+                    and json.dumps(hook.publish(record),sort_keys=True,separators=(",",":")) == json.dumps(envelope,sort_keys=True,separators=(",",":")),"cleanup")
+            self._restoring = hook.wait_receipt
+            return self.rollback_unexposed()
+        except Exception as failure:
+            self.state = "BLOCKED"; self.errors.append(dict(stage="C26-restore",code=getattr(failure,"code","cleanup")))
+            error = Reject("cleanup"); error.writer_receipt = self._receipt(); raise error from None
+        finally: self._restoring = None
 
 
 def guardian_package(repo, binding, cancel, whole):

@@ -1199,6 +1199,288 @@ class GuardianBuildTests(unittest.TestCase):
             else: proc.wait.assert_called_once(); direct.assert_not_called(); groups.assert_not_called()
             if fault=="nominal": hook.publish.assert_not_called()
 
+    def fixture_writer_data(self):
+        cases, ctx, fixture, _, raw = self.fixture_input_data(); root = Path("/private/tmp/easynet-qb-guardian-"+ctx["packageToken"])
+        chain = [dict(path=p,dev=1,inode=i,uid=u,mode=stat.S_IFDIR | mode) for p,i,u,mode in
+                 (("/",1,0,0o755),("/private",2,0,0o755),("/private/tmp",3,0,0o1777),(str(root),4,7,0o700),(str(root/"config"),5,7,0o700))]
+        config = dict(path="config",type="directory",dev=1,inode=5,uid=7,mode=stat.S_IFDIR | 0o700,ancestors=chain[:-1])
+        files = []
+        for path, inode, data in (("config/fixture.json",6,raw),("config/engine.json",7,b"immutable\n")):
+            files.append(dict(path=path,type="regular",dev=1,inode=inode,uid=7,mode=stat.S_IFREG | 0o600,ancestors=chain,size=len(data),sha256=b.digest(data)))
+        return root,cases,ctx,fixture,[config]+files,raw
+
+    def fixture_io_mock(self, index=0, generation=1, extras=0):
+        root,cases,ctx,fixture,baseline,raw = self.fixture_writer_data()
+        contexts=b.guardian_case_contexts(cases,ctx["packageToken"])
+        ledger=[g["nonce"] for c in contexts for g in c["generations"]][:index*3+generation-1]
+        ctx=b.guardian_case_contexts(cases,ctx["packageToken"],ledger)[index]
+        fixture={**fixture,"nonce":ctx["generations"][generation-1]["nonce"]}
+        for number in range(extras):
+            baseline.append({**baseline[2],"path":"config/immutable-"+str(number),"inode":100+number})
+        state = dict(files={e["path"]:{"entry":json.loads(json.dumps(e)),"raw":raw if e["path"].endswith("fixture.json") else b"immutable\n"} for e in baseline if e["type"]=="regular"},
+                     handles={},nextfd=40,inode=20,events=[],closes=[],fault=None,counters={},writes=[],snapshot_fault=None,writer=None)
+        def event(op):
+            state["events"].append(op); state["counters"][op]=state["counters"].get(op,0)+1
+            if state["fault"] == (op,state["counters"][op]): raise OSError(errno.EIO,"injected "+op)
+            if isinstance(state["fault"],dict) and (op,state["counters"][op]) in state["fault"]:
+                raise state["fault"][(op,state["counters"][op])]
+        def key(name,dir_fd=None):
+            if str(name)==str(root): return ""
+            parent=state["handles"][dir_fd]["path"] if dir_fd is not None else None
+            self.assertIn(parent,("","config")); self.assertIn(str(name),("config","fixture.json","case.json"))
+            return str(name) if parent=="" else "config/"+str(name)
+        def metadata(path):
+            if path in ("","config"):
+                a=baseline[0]["ancestors"][-1] if path=="" else baseline[0]
+                return Mock(st_dev=a["dev"],st_ino=a["inode"],st_uid=a["uid"],st_mode=a["mode"],st_nlink=2,st_size=0)
+            f=state["files"][path]; e=f["entry"]
+            return Mock(st_dev=e["dev"],st_ino=e["inode"],st_uid=e["uid"],st_mode=e["mode"],st_nlink=f.get("nlink",1),st_size=len(f["raw"]))
+        def open_file(name,flags,mode,dir_fd=None):
+            event("open"); path=key(name,dir_fd)
+            if flags & os.O_CREAT:
+                self.assertEqual(mode,0o600); self.assertTrue(flags & os.O_EXCL and flags & os.O_NOFOLLOW)
+                self.assertTrue(state["writer"].ledger); self.assertNotIn(path,state["files"])
+                state["inode"]+=1; e={**baseline[1],"path":path,"inode":state["inode"],"size":0,"sha256":b.digest(b"")}
+                state["files"][path]={"entry":e,"raw":b""}
+            elif path not in ("","config") and path not in state["files"]: raise FileNotFoundError(errno.ENOENT,"absent")
+            fd=state["nextfd"]; state["nextfd"]+=1; state["handles"][fd]=dict(path=path,at=0,flags=flags); return fd
+        def fstat(fd): event("fstat"); return metadata(state["handles"][fd]["path"])
+        def path_stat(name,dir_fd=None,follow_symlinks=False):
+            event("stat"); self.assertFalse(follow_symlinks)
+            path="config" if str(name)==str(root/"config") else key(name,dir_fd)
+            if path not in ("","config") and path not in state["files"]: raise FileNotFoundError(errno.ENOENT,"absent")
+            return metadata(path)
+        def chmod(fd,mode): event("fchmod"); state["files"][state["handles"][fd]["path"]]["entry"]["mode"]=stat.S_IFREG | mode
+        def write(fd,data):
+            event("write"); value=state["writes"].pop(0) if state["writes"] else len(data)
+            if isinstance(value,Exception): raise value
+            if type(value) is int and 0 < value <= len(data): state["files"][state["handles"][fd]["path"]]["raw"]+=data[:value]
+            return value
+        def read(fd,cap):
+            event("read"); h=state["handles"][fd]; data=state["files"][h["path"]]["raw"][h["at"]:h["at"]+cap]; h["at"]+=len(data); return data
+        def close(fd):
+            self.assertNotIn(fd,state["closes"]); state["closes"].append(fd); state["handles"].pop(fd)
+            event("close")
+        def unlink(name,dir_fd=None):
+            event("unlink"); self.assertTrue(state["writer"].ledger); del state["files"][key(name,dir_fd)]
+        def snapshot(*_):
+            event("snapshot"); out=[json.loads(json.dumps(baseline[0]))]
+            for path,f in sorted(state["files"].items()): out.append({**f["entry"],"size":len(f["raw"]),"sha256":b.digest(f["raw"])})
+            fault=state["snapshot_fault"]
+            if fault=="duplicate": out.append(json.loads(json.dumps(out[-1])))
+            if fault=="bool": out[-1]["inode"]=True
+            if fault=="ancestor": out[-1]["ancestors"]=json.loads(json.dumps(out[-1]["ancestors"])); out[-1]["ancestors"][-1]["inode"]=999
+            if fault=="unknown": out.append({**out[-1],"path":"config/unknown"})
+            if fault=="immutable": next(e for e in out if e["path"]=="config/engine.json")["sha256"]="0"*64
+            return out
+        io_adapter=b.GuardianFixtureIO(getuid=lambda:7,open=open_file,fstat=fstat,stat=path_stat,fchmod=chmod,write=write,read=read,
+            fsync=lambda fd:event("fsync"),close=close,unlink=unlink,snapshot=snapshot,check=lambda end:b.require(100<end,"timeout"))
+        writer=b.GuardianFixtureWriter(root,cases,ctx["packageToken"],baseline,raw,7,115,io_adapter); state["writer"]=writer
+        writer.ledger=list(ledger)  # Explicit injected prior history, not an observed IO claim.
+        @contextlib.contextmanager
+        def channel():
+            clock=[100.0]; proc=Mock(pid=111,returncode=None)
+            def wait(**_): proc.returncode=-signal.SIGKILL; return proc.returncode
+            proc.wait.side_effect=wait
+            reg,ready,terminal=self.c26_transcript()
+            for frame in (reg,ready,terminal): frame["run"]=ctx["caseToken"]; frame["generation"]=generation
+            queues={20:[b.c26_encode(reg),b.c26_encode(ready),b""],22:[BlockingIOError(),b.c26_encode(terminal),b""]}
+            def channel_read(fd,_):
+                if fd not in queues:return b""
+                value=queues[fd].pop(0)
+                if isinstance(value,Exception):raise value
+                return value
+            def observe(pid):
+                if pid==111:return 111
+                raise OSError(errno.ESRCH,"injected original absence")
+            with contextlib.ExitStack() as stack:
+                for target,name,value in ((b.os,"pipe",dict(side_effect=[(20,21),(22,23),(24,25)])),(b.os,"set_blocking",dict(return_value=None)),(b.os,"close",dict(return_value=None)),
+                     (b.os,"getpid",dict(return_value=101)),(b.os,"getuid",dict(return_value=7)),(b.os,"write",dict(side_effect=lambda fd,data:len(data))),
+                     (b.os,"read",dict(side_effect=channel_read)),(b.os,"getpgid",dict(side_effect=observe)),(b.os,"getsid",dict(side_effect=observe)),
+                     (b.os,"kill",dict(return_value=None)),(b.os,"killpg",dict(return_value=None)),(b.signal,"getsignal",dict(return_value=signal.SIG_DFL)),
+                     (b.time,"monotonic",dict(side_effect=lambda:clock[0])),(b.time,"sleep",dict(side_effect=lambda _:clock.__setitem__(0,clock[0]+0.011)))):
+                    stack.enter_context(patch.object(target,name,**value))
+                hook=b.GuardianCaptureHook(ctx["caseToken"],generation,115)
+                yield hook,proc
+                hook.close()
+        state["channel"]=channel
+        return writer,state,ctx,fixture
+
+    def test_fixture_writer_publish_and_nonce(self):
+        writer,state,ctx,fixture=self.fixture_io_mock(); receipt=writer.prepare(ctx,0,1,fixture)
+        self.assertTrue(writer.published); self.assertFalse(receipt["runtimeEligible"]); self.assertFalse(receipt["producerQualified"])
+        self.assertEqual(writer.ledger,[ctx["generations"][0]["nonce"]]); self.assertFalse(state["handles"])
+        self.assertEqual(state["files"]["config/fixture.json"]["raw"],bytes.fromhex(writer.active["slots"][0]["bytes"]))
+        self.assertEqual(state["files"]["config/case.json"]["raw"],(json.dumps(ctx,sort_keys=True,separators=(",",":"))+"\n").encode())
+        self.assertEqual(state["files"]["config/engine.json"]["raw"],b"immutable\n")
+        self.assertTrue(all(e["mode"]==stat.S_IFREG | 0o600 for p,e in writer.expected.items())); self.assertNotEqual(writer.created["config/fixture.json"]["inode"],6)
+        self.assertTrue(receipt["fd_results"] and all(c["rc"]==0 for c in receipt["fd_results"]))
+        self.reject("cleanup",writer.prepare,ctx,0,1,fixture)
+        writer.rollback_unexposed(); self.assertEqual(state["files"]["config/fixture.json"]["raw"],writer.baseline_bytes)
+        self.assertNotIn("config/case.json",state["files"]); self.assertEqual(writer.ledger,[ctx["generations"][0]["nonce"]])
+        bad=writer.prepare(ctx,0,1,fixture); self.assertEqual(bad["state"],"BLOCKED"); self.assertEqual(len(writer.ledger),1)
+        writer,state,ctx,fixture=self.fixture_io_mock(index=69,generation=3)
+        self.assertEqual(len(ctx["consumedNonces"]),209)
+        receipt=writer.prepare(ctx,69,3,fixture); publication=writer.publication
+        self.assertTrue(writer.published); self.assertEqual(receipt["nonceLedger"]["count"],210)
+        self.assertNotIn("consumedNonces",receipt["ctx"]); self.assertNotIn("bytes",receipt["slots"][1])
+        restored=writer.rollback_unexposed(); self.assertEqual(writer.publication,publication)
+        self.assertEqual(restored["publication"],dict(sha256=b.digest(publication.encode()),size=len(publication.encode())))
+        self.assertLessEqual(len(json.dumps(restored,sort_keys=True,separators=(",",":")).encode()),32768)
+        self.assertEqual(writer.state,"UNEXPOSED"); self.assertEqual(len(writer.ledger),210)
+
+    def test_fixture_writer_partial_io_and_close(self):
+        writer,state,ctx,fixture=self.fixture_io_mock(); state["writes"]=[InterruptedError(),1,2]
+        self.assertIsNone(writer.prepare(ctx,0,1,fixture)["error"]); self.assertTrue(writer.published)
+        for operation,count in (("open",1),("open",2),("open",4),("open",5),("open",6),("fstat",1),("fchmod",1),("write",1),("read",1),("read",3),("fsync",1),("close",1),("close",2),("close",3)):
+            writer,state,ctx,fixture=self.fixture_io_mock(); state["fault"]=(operation,count); result=writer.prepare(ctx,0,1,fixture)
+            self.assertFalse(writer.published); self.assertTrue(result["error"]); self.assertEqual(len(writer.ledger),1)
+            self.assertFalse(state["handles"]); self.assertEqual(len(state["closes"]),len(set(state["closes"])))
+            if operation=="close": self.assertEqual(writer.state,"BLOCKED"); self.reject("cleanup",writer.rollback_unexposed)
+        for value in (0,-1,True,100000):
+            writer,state,ctx,fixture=self.fixture_io_mock(); state["writes"]=[value]
+            self.assertTrue(writer.prepare(ctx,0,1,fixture)["error"]); self.assertFalse(writer.published); self.assertFalse(state["handles"])
+        writer,state,ctx,fixture=self.fixture_io_mock(); writer.io.open=lambda *args,**kwargs:True
+        self.assertTrue(writer.prepare(ctx,0,1,fixture)["error"]); self.assertFalse(state["closes"])
+        writer,state,ctx,fixture=self.fixture_io_mock(); close=writer.io.close
+        def invalid_close(fd): close(fd); return True
+        writer.io.close=invalid_close; self.assertEqual(writer.prepare(ctx,0,1,fixture)["state"],"BLOCKED")
+        self.assertTrue(any(c["rc"]==-1 for c in writer.fd_results)); self.reject("cleanup",writer.rollback_unexposed)
+        for failure in ({("close",1):RuntimeError("early")},{("close",3):ValueError("later")},
+                        {("write",1):OSError(errno.EIO,"write"),("close",2):RuntimeError("close")},
+                        {("read",3):OSError(errno.EIO,"read"),("close",3):ValueError("close")}):
+            writer,state,ctx,fixture=self.fixture_io_mock(); state["fault"]=failure
+            receipt=writer.prepare(ctx,0,1,fixture)
+            self.assertEqual(writer.state,"BLOCKED"); self.assertFalse(writer.published); self.assertFalse(state["handles"])
+            self.assertGreaterEqual(len(state["closes"]),3); self.assertEqual(len(state["closes"]),len(set(state["closes"])))
+            self.assertEqual(len(writer.fd_results),len(state["closes"]))
+            self.assertTrue(any(e["stage"]=="close" for e in receipt["errors"]))
+            for op in ("write","read"):
+                if any(key[0]==op for key in failure):
+                    self.assertTrue(any(e["stage"].startswith(op+":") and e["errno"]==errno.EIO for e in receipt["errors"]))
+            count=state["events"].count("unlink"); self.reject("cleanup",writer.rollback_unexposed)
+            self.assertEqual(state["events"].count("unlink"),count)
+
+    def test_fixture_writer_identity_and_inventory_refusals(self):
+        for fault in ("duplicate","bool","ancestor","unknown","immutable"):
+            writer,state,ctx,fixture=self.fixture_io_mock(); state["snapshot_fault"]=fault
+            result=writer.prepare(ctx,0,1,fixture); self.assertTrue(result["error"]); self.assertNotIn("unlink",state["events"])
+            self.assertEqual(len(writer.ledger),1); self.assertFalse(writer.published)
+        for field,value in (("inode",True),("uid",8),("mode",stat.S_IFLNK | 0o600)):
+            writer,state,ctx,fixture=self.fixture_io_mock(); state["files"]["config/fixture.json"]["entry"][field]=value
+            self.assertTrue(writer.prepare(ctx,0,1,fixture)["error"]); self.assertNotIn("unlink",state["events"])
+        writer,state,ctx,fixture=self.fixture_io_mock(); state["files"]["config/fixture.json"]["nlink"]=2
+        self.assertTrue(writer.prepare(ctx,0,1,fixture)["error"]); self.assertNotIn("unlink",state["events"])
+        writer,state,ctx,fixture=self.fixture_io_mock(); writer.prepare(ctx,0,1,fixture)
+        state["files"]["config/fixture.json"]["entry"]["inode"]+=1; count=state["events"].count("unlink")
+        self.reject("cleanup",writer.rollback_unexposed); self.assertEqual(state["events"].count("unlink"),count); self.assertEqual(writer.state,"BLOCKED")
+
+    def test_fixture_writer_unexposed_restore(self):
+        for fault in (("open",4),("write",1),("write",2),("fsync",1),("fsync",2),None):
+            writer,state,ctx,fixture=self.fixture_io_mock(); state["fault"]=fault; writer.prepare(ctx,0,1,fixture); state["fault"]=None
+            old=state["files"].get("config/fixture.json",{}).get("entry",{}).get("inode")
+            receipt=writer.rollback_unexposed(); self.assertEqual(writer.state,"UNEXPOSED")
+            self.assertEqual(state["files"]["config/fixture.json"]["raw"],writer.baseline_bytes); self.assertNotEqual(state["files"]["config/fixture.json"]["entry"]["inode"],old)
+            self.assertNotIn("config/case.json",state["files"]); self.assertEqual(len(writer.ledger),1); self.assertFalse(receipt["runtimeEligible"])
+        for fault in ("unknown","immutable","ancestor"):
+            writer,state,ctx,fixture=self.fixture_io_mock(); writer.prepare(ctx,0,1,fixture); state["snapshot_fault"]=fault
+            count=state["events"].count("unlink"); self.reject("cleanup",writer.rollback_unexposed)
+            self.assertEqual(state["events"].count("unlink"),count); self.assertEqual(writer.state,"BLOCKED")
+
+        for operation in ("open","unlink","write","fsync","close"):
+            writer,state,ctx,fixture=self.fixture_io_mock(); writer.prepare(ctx,0,1,fixture)
+            state["fault"]=(operation,state["counters"].get(operation,0)+1)
+            self.reject("cleanup",writer.rollback_unexposed); self.assertEqual(writer.state,"BLOCKED")
+            self.assertFalse(state["handles"]); self.assertTrue(writer.publication); self.assertEqual(len(writer.ledger),1)
+
+        # Select the largest admitted bounded fixture using isolated owned models.
+        accepted=None
+        for extras in range(24):
+            writer,state,ctx,fixture=self.fixture_io_mock(extras=extras)
+            receipt=writer.prepare(ctx,0,1,fixture)
+            if receipt["state"]=="BLOCKED":
+                self.assertNotIn("unlink",state["events"]); self.assertNotIn("open",state["events"])
+                self.assertEqual(len(writer.ledger),1); self.assertFalse(writer.published)
+                self.assertLessEqual(len(json.dumps(receipt).encode()),32768); break
+            accepted=(writer,state)
+        else: self.fail("receipt preflight failed to bound the inventory")
+        self.assertIsNotNone(accepted); writer,state=accepted
+        publication=writer.publication; restored=writer.rollback_unexposed()
+        self.assertEqual(writer.state,"UNEXPOSED"); self.assertEqual(writer.publication,publication)
+        self.assertGreater(len(json.dumps(restored["currentInventory"]).encode()),8000)
+        self.assertLessEqual(len(json.dumps(restored,sort_keys=True,separators=(",",":")).encode()),32768)
+        writer,state,ctx,fixture=self.fixture_io_mock(); state["writes"]=[1]*130
+        receipt=writer.prepare(ctx,0,1,fixture); self.assertFalse(writer.published); self.assertFalse(state["handles"])
+        self.assertTrue(receipt["error"]); self.assertLessEqual(len(json.dumps(receipt,sort_keys=True,separators=(",",":")).encode()),32768)
+        # Oversized retained metadata after partial IO yields a bounded refusal,
+        # retaining both causes internally and via a hash of the complete evidence.
+        writer.errors.extend([dict(stage="read:config/case.json",code="cleanup",errno=errno.EIO),dict(stage="close",code="cleanup",errno=None)])
+        writer.stages.extend([dict(op="injected-retained-detail",detail="x"*40000)])
+        failure=writer._receipt(); self.assertEqual(failure["state"],"BLOCKED")
+        self.assertEqual(failure["effects"],"unproved-retained"); self.assertEqual(failure["evidence"]["stage_count"],len(writer.stages))
+        self.assertTrue(any(e["stage"].startswith("read:") for e in failure["errors"]))
+        self.assertTrue(any(e["stage"]=="close" for e in failure["errors"]))
+        self.assertLessEqual(len(json.dumps(failure,sort_keys=True,separators=(",",":")).encode()),32768)
+
+    def test_fixture_writer_exposed_C26_gate(self):
+        for fault in (None,"receipt","hook","context","envelope","native","capture"):
+            writer,state,ctx,fixture=self.fixture_io_mock(); writer.prepare(ctx,0,1,fixture)
+            with state["channel"]() as (hook,proc):
+                writer.arm(hook); hook.bind(proc); hook.tick(); hook.tick(); hook.tick(); hook.before_reap()
+                record=dict(reaped=True,drained=True,fd_closed=True,exit=-signal.SIGKILL)
+                if fault!="receipt": hook.record_wait(proc,proc.wait())
+                hook.close(); envelope=hook.publish(record) if fault!="receipt" else {}
+                if fault=="context": hook.token="b"*32
+                if fault=="envelope": envelope["runtimeEligible"]=True
+                if fault=="native": hook.absence_samples["G"][0]["pgid_errno"]=errno.EPERM
+                if fault=="capture": record["reaped"]=False
+                count=state["events"].count("unlink")
+                if fault is None:
+                    writer.restore_c26(hook,record,envelope); self.assertEqual(writer.state,"UNEXPOSED")
+                    self.assertNotIn("config/case.json",state["files"]); self.reject("cleanup",writer.restore_c26,hook,record,envelope)
+                else:
+                    self.reject("cleanup",writer.restore_c26,Mock() if fault=="hook" else hook,record,envelope)
+                    self.assertEqual(state["events"].count("unlink"),count); self.assertEqual(writer.state,"BLOCKED")
+                proc.wait.assert_not_called() if fault=="receipt" else proc.wait.assert_called_once()
+        for bad in (None,Mock(token="wrong",generation=1)):
+            writer,state,ctx,fixture=self.fixture_io_mock(); writer.prepare(ctx,0,1,fixture)
+            self.reject("cleanup",writer.arm,bad); self.assertEqual(writer.state,"ACTIVE_UNEXPOSED")
+
+    def test_fixture_writer_capture_linkage(self):
+        for fault in ("root","end","hook-end","missing-hook","wrong-hook"):
+            writer,state,ctx,fixture=self.fixture_io_mock(); writer.prepare(ctx,0,1,fixture)
+            with state["channel"]() as (hook,proc):
+                root=writer.root if fault!="root" else Path("/private/tmp/easynet-qb-guardian-"+"b"*32)
+                whole=116 if fault=="end" else 115
+                if fault=="hook-end": hook.deadline=116
+                actual_hook=None if fault=="missing-hook" else Mock() if fault=="wrong-hook" else hook
+                selector=Mock(); selector.get_map.return_value={}; count=state["events"].count("unlink")
+                with patch.object(b.subprocess,"Popen") as spawn,patch.object(b.selectors,"DefaultSelector",return_value=selector):
+                    self.reject("cleanup",b.capture,["/owned/native"],root,{},whole,16,[],Mock(cancelled=False),actual_hook,writer)
+                    spawn.assert_not_called()
+                self.assertEqual(writer.state,"ACTIVE_UNEXPOSED"); self.assertEqual(state["events"].count("unlink"),count)
+        for fault in (None,"spawn","restore"):
+            writer,state,ctx,fixture=self.fixture_io_mock(); writer.prepare(ctx,0,1,fixture)
+            with state["channel"]() as (hook,proc):
+                for index,name in enumerate(("stdout","stderr")):
+                    stream=Mock(closed=False); stream.fileno.return_value=30+index; stream.close.side_effect=lambda stream=stream:setattr(stream,"closed",True); setattr(proc,name,stream)
+                selector=Mock(); active={30:Mock(fileobj=proc.stdout,data=0),31:Mock(fileobj=proc.stderr,data=1)}
+                selector.get_map.side_effect=lambda:active
+                selector.select.side_effect=lambda timeout:[(key,None) for key in active.values()] if hook.eof=={20,22} else []
+                selector.unregister.side_effect=lambda stream:active.pop(stream.fileno())
+                def spawn(*args,**kwargs):
+                    self.assertEqual(writer.state,"EXPOSED")
+                    if fault=="spawn": raise OSError(errno.EAGAIN,"injected Popen")
+                    if fault=="restore": state["snapshot_fault"]="immutable"
+                    return proc
+                records=[]
+                with patch.object(b.subprocess,"Popen",side_effect=spawn), patch.object(b.selectors,"DefaultSelector",return_value=selector):
+                    if fault is None: b.capture(["/owned/native"],writer.root,{},115,15,records,Mock(cancelled=False),hook,writer)
+                    else: self.reject("spawn" if fault=="spawn" else "cleanup",b.capture,["/owned/native"],writer.root,{},115,15,records,Mock(cancelled=False),hook,writer)
+                if fault=="spawn": self.assertEqual(writer.state,"BLOCKED"); self.assertNotIn("c26",records[0]); self.reject("cleanup",writer.rollback_unexposed)
+                elif fault=="restore": self.assertIn("c26",records[0]); self.assertIn("fixture_writer_error",records[0]); self.assertEqual(writer.state,"BLOCKED")
+                else: self.assertIn("c26",records[0]); self.assertIn("fixture_writer",records[0]); self.assertEqual(writer.state,"UNEXPOSED"); proc.wait.assert_called_once()
+
     def test_guardian_c26_missing_registration_and_return_are_unproved(self):
         with patch.object(b.os, "pipe", side_effect=[(10,11),(12,13),(14,15)]), patch.object(b.os, "set_blocking"), patch.object(b.os, "close"):
             hook = b.GuardianCaptureHook("a" * 32, 1, time.monotonic() + 1)

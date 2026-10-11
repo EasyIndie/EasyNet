@@ -26,7 +26,7 @@
 |顺序|具体实施内容|交付与进入下一步的条件|执行/审查|
 |---|---|---|---|
 |1 限定证据已关闭|held-child 清理、SIGCHLD 处置检查、截止时间内 drain/wait、partial FD 回滚；关闭 hook 错误绕过清理的路径|限定 SOURCE 和九项 Python 证据已接受；前四项复用、单方法修复后的五项通过；Swift/系统行为留给完整包|同一 I Sol medium；同一 R Sol high|
-|2 纯语义已接受，实际写入待前置|先实现逐例上下文、nonce 台账、固定输入文件与恢复计划；之后补实际写入与编译缓存/probe profile 的发布规则|[纯输入卡](task-bindings/native-case-fixture-input-source.json)源码及两个纯方法已接受，永远 runtimeEligible=false；[关闭证据](task-results/G0/native-case-fixture-input-local-2-review.md)保留旧预检失败；真实 owner/写入/native adapter 后继必需|同一 I/R；实际写入需第3项所有权证明，不把计划当效果|
+|2 纯语义与writer限定证据已关闭|先实现逐例上下文、nonce 台账、固定输入文件与恢复计划；之后补实际写入与编译缓存/probe profile 的发布规则|[纯输入卡](task-bindings/native-case-fixture-input-source.json)源码及两个纯方法已接受，永远 runtimeEligible=false；[关闭证据](task-results/G0/native-case-fixture-input-local-2-review.md)保留旧预检失败；[writer SOURCE与六方法注入证据](task-results/G0/native-fixture-writer-local-closure-review.md)已接受；真实FS/nativeowner、normal69恢复/context消费、compiler/probe仍待后继，不代表完整Step2关闭|同一 I/R；实际写入需第3项所有权证明，不把计划当效果|
 |3 限定SOURCE与Python证据已关闭|完成 B/S/G/H/echo/E 登记与 ack、sole G→B 终态 pipe、S 故障后的 B 发布|限定SOURCE与4+1注入证据已接受，旧失败保留；[关闭报告](task-results/G0/native-c26-channels-local-closure-review.md)。真实Swift/FD/OS-reap资格仍未完成；下一卡接第2项实际writer，不冒充系统通过|I/R 安全边界|
 |4|实现有界当前 FD/socket 快照、owned socket 校准、实际传输哨兵及文件效果清单|端点、generation、身份/双快照可核对；默认拒绝/继承拒绝与实际负控共同验收；不声称历史尝试全跟踪|I/R；仅使用已冻结公开接口|
 |5|逐项实现剩余控制和 engine 条件阶段，复用原 artifact/pure39；完成 version/check/run gate|所有 32 行、70 子例、18 个 engine 用例保留真实 trigger/outcome；非空 gaps、缺例、布尔矛盾及缺失证据拒绝|I/R；不再一次派发所有未定义边界|

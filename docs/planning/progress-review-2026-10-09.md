@@ -440,3 +440,18 @@ LOCAL1五方法实际运行，前四通过、第五因注入状态缺kill_at而�
 原生编译、真实FD/ESRCH/回收、完整70、writer/socket、GUI/engine、签名NE/ADR仍未完成；
 G0仍85verified/10blocked/7locked，workflow禁用，main未合并。下一卡以本批提交为基线准备实际writer。
 全链路窗口539758非缓存输入/136575输出，root+R人工输入67.15%；不是配对省钱证明。
+
+C26 checkpoint eb7b16ad115b0b637599b82e55a6a5253cd8aa9b 已推送feature；
+常规Tests38166356232 SUCCESS（Bash/ShellCheck、配置集成、pinned真实客户端校验），
+native38166356313 SKIPPED/仍禁用，正式Release跳过；不是C26系统验收。
+
+2026-10-12 writer限定闭环：B-owned两槽写入/身份权限/fsync/close/new-inode/nonce/
+未暴露回滚及C26-only恢复已实现，producer-blocked保持。集中审查发现close例外跳过清理、
+capture目录/截止未绑定、重复回执容量问题；一次三项修复接受，SOURCE-only余量修订保留。
+唯一LOCAL1六方法实际首次全部PASS，1.167865秒/582B，68guards0/unavailable2，
+无errors/failures/skips/unrun，owned根移除，sourcepins保持，额度consumed0。
+result6359a887e3adbd481495f084b39d9fc0569d3b51571648142780db631ef414b5；
+关闭报告native-fixture-writer-local-closure-review.md SHA41bee4ddabab911b3fdb1ca67c250b6d596906ace1570198f136a64da21b8c0f。
+仅关闭SOURCE/注入证据；真实FS/nativeowner/normal69恢复/context消费兼容/编译器probe/
+CURRENTsocket/effects/full70/Swift/GUI/签名NE/ADR仍未验证，G0状态不变。
+全链路283373非缓存输入/90878输出，人工root+R49.35%；非配对样本，无费用胜者。
