@@ -1,0 +1,48 @@
+# G0 当前状态与后继推进清单
+
+日期：2026-10-11。分支：`codex/feature/self-hosted-byos-byoc`。
+本清单是执行顺序与证据要求，不改变 G0–G6 范围，不表示新增验收通过。
+
+## 已取得与尚未取得的证据
+
+- G0-01–05 的限定门槛、G0-07 Go 骨架/离线 CI 已有接受记录。
+- 原生候选在固定 hosted 基线上完成限定构建，后继 24 项构建回归、39 项纯输入测试实际通过。
+- sing-box 固定版本归档摘要和三成员清单已核验；未提取、未执行。
+- guardian/sandbox 首轮四文件源码被拒绝：70 个子例中 43 个候选分支、27 个明确拒绝。
+  数量不是 PASS。最新安全修复增量也未验收、未执行新增测试。
+- G0-06 真实 GUI/engine、权限、签名、公证、系统 VPN 和最终 A/B ADR 尚未闭合。
+  G0 台账仍为 85 verified / 10 blocked / 7 locked，完整 G0 未完成。
+
+## 顺序推进
+
+下列是同一工作包的有界实施增量；一次只推进一个已冻结输入的单元。
+未审源码不能授权 runner；完整矩阵仍必须全部验收。
+
+|顺序|具体实施内容|交付与进入下一步的条件|执行/审查|
+|---|---|---|---|
+|1 当前|完成 held-child 清理、SIGCHLD 处置检查、截止时间内 drain/wait、partial FD 回滚；关闭 hook 错误绕过清理的路径|精确源码、异常注入测试源码、每个清理失败谓词；同一 R 确认限定源码边界，不能把未 reap 子进程判为通过|同一 I Sol medium；同一 R Sol high|
+|2|冻结不可变文件/模式/祖先身份、编译缓存与 probe profile 的精确发布规则；隔离每例夹具和 nonce|未知文件变化拒绝；每例 baseline 恢复、旧 nonce 拒绝；不采用任意 inventory 变化|同一 I/R；先关闭输入语义再写后继代码|
+|3|完成 B/S/G/H/echo/E 登记与 ack、sole G→B 终态 pipe、S 故障后的 B 发布|原生和 Python frame schema 一致；partial/repeated/missing frame 拒绝；orphan 只接受已冻结 OS-reap 观测，不冒充 direct wait|I/R 安全边界|
+|4|实现有界当前 FD/socket 快照、owned socket 校准、实际传输哨兵及文件效果清单|端点、generation、身份/双快照可核对；默认拒绝/继承拒绝与实际负控共同验收；不声称历史尝试全跟踪|I/R；仅使用已冻结公开接口|
+|5|逐项实现剩余控制和 engine 条件阶段，复用原 artifact/pure39；完成 version/check/run gate|所有 32 行、70 子例、18 个 engine 用例保留真实 trigger/outcome；非空 gaps、缺例、布尔矛盾及缺失证据拒绝|I/R；不再一次派发所有未定义边界|
+|6|完整 SOURCE 审查；冻结精确 synthetic mock 与一次 aggregate hosted binding|精确源码/action/tool/platform/hash、完整 fixture 清单、独立执行计数与截止时间；旧额度不复活|R；root 固定命令与关闭记录|
+|7|实际完整 engine 生命周期和 GUI 事件/渲染验证，候选 A 同样取得证据或正式 ADR 处置|headless shim 不算 GUI；真实 Connect/Stop/restart/cancel 与无残留验证；失败保留证据，不逐参数盲试|按后继卡分配|
+|8|组织 Developer ID 签名和公证准备/验证|先冻结凭据名称映射与编码、可信 source SHA、精确产物、临时 Keychain 和清理；只在已审 CI 使用，不读取本地私有 Keychain|I/R 凭据边界|
+|9|补齐 Network Extension profile/entitlements/系统同意，实际路由/DNS/VPN 验收|profile 当前缺失；需用户补齐及提供 Secret 名称；公证、代理模式或 GUI 通过不能替代系统 VPN|外部材料前置条件；后继 I/R|
+|10|G0-06 最终 A/B ADR 与 G0-01–07 汇合验收|证据逐项对应；候选方向明确处置；不得删除未完成 scope；完成后按已同意依赖进入 G1|架构 R；root 台账|
+
+## 本轮调整与成本约束
+
+首次完整源码包存在未冻结接口和拓扑缺口，导致中途暂停及昂贵返工。
+现把下一个实现交付收敛为完整的安全边界增量，先审输入，再生成代码；
+保留同一 I/R 上下文，不新增细小代理，不把 70 个用例拆成逐参数 runner 实验。
+机械文档、摘要、固定命令和进度记录由主会话完成。
+接口未冻结的安全任务继续用 Sol I/R；只把输入明确的低风险任务按既有卡交给 Luna。
+
+截至首次 SOURCE 拒绝和修复派发的非缓存输入 580075、输出 137690，缓存 97.31%。
+这是未验收、含补查与返工的成本样本；没有匹配单会话或账单对照，不能声称代理更省。
+后继窗口需续计，包含失败、协调和审查，不只统计实现代理。
+详见 [成本记录](agent-cost-comparison.md)、[进度台账](progress-review-2026-10-09.md)
+与 [当前 SOURCE 审查](task-results/G0/native-guardian-sandbox-review.md)。
+
+所有演进继续留在 feature 分支；仅完成全部 G0–G6 与最终验收后提出一次合入 main。

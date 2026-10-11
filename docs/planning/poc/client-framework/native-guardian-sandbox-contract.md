@@ -1,6 +1,6 @@
 # Native Guardian / sandbox complete source package
 
-Date: 2026-10-11. ID: `NATIVE-GUARDIAN-SANDBOX-1`. Branch: `codex/feature/self-hosted-byos-byoc`. Disposition: **source-input frozen; ready I candidate implementation, no runtime qualification/grant**. Successor guardian/Q-B input: [admission](native-engine-admission-contract.md).
+2026-10-11; `NATIVE-GUARDIAN-SANDBOX-1`. SOURCE repair ready/runtime0. Q-B [admission](native-engine-admission-contract.md).
 [Binding](../../task-bindings/native-guardian-sandbox-source.json) freezes source paths/caps. No import/test/SDK/compiler/vendor/sandbox/network experiment, extraction, activation, commit or push grant.
 
 ## Evidence and finite retrieval closure
@@ -12,7 +12,7 @@ Initial official queries2/2 and raw bodies4/4 (all URLError) remain consumed; pe
 libproc.h7575B, sys/proc_info.h31262B, Security SecRequirement.h5719B/SecStaticCode.h10344B/SecCode.h29335B, total84235B. One separately approved exact Apple OSS [libproc.c](https://github.com/apple-oss-distributions/xnu/blob/main/libsyscall/wrappers/libproc/libproc.c)
 body28996B SHA`5c8a771427e04c5e1d55c4cdf5a077f3b52c5be4a091683b970084bfdda76df2` was fetched once via approved transport. Cumulative network:2queries,4failed initial bodies+1successful additional body; no alternate/ref/retry/kernel chase.
 Ledger `/tmp/easynet-native-guardian-source-owned/ledger.json` SHA`767b000e14c8a11fc444187d2088e1853c4f1104b125e385afdb63ee69e99a1e`
-retains exact full SDK paths/bytes/SHA and source request. Personal SDK root: `/Applications/Xcode-27.0.0.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk`. Seven SDK declarations: personal27, **not target15.5 qualification**; old failures remain counted.
+retains exact SDK paths/bytes/SHA/request. Seven headers are personalSDK27 declarations, **not target15.5 qualification**; old failures counted.
 
 ## Fixed safety topology and API predicates
 
@@ -32,23 +32,20 @@ B preserves generic capture/drain/held-child behavior; use a closed new-qualific
 No recursive supervisor, daemon, background engine, arbitrary child, management agent or automatic restart.
 Candidates: absolute `posix_spawn`, attr SETPGROUP+pgroup0 for G, inherited G pgroup for E, SETSIGMASK/SETSIGDEF, START_SUSPENDED for E registration before release; S validates/acks E birth/group, then G sends owned SIGCONT.
 file-actions dup2/close/addfchdir_np; CLOEXEC-default plus explicit FD allowlist, never spawnp/shell/PATH lookup.
-Source interface: `import Darwin`, `import Security`; direct imported proc_bsdinfo(), PROC_PIDTBSDINFO, proc_pidinfo,
-proc_listpgrppids, getpgid/getsid only; no @_silgen_name, re-declared C function, raw guessed struct/offset/bridge header.
-libproc.h:L94-96/proc_info.h:L59-82,723-724 define declaration/fields; its header warns these interfaces may change.
-Use MemoryLayout<proc_bsdinfo>.size (no guessed fixed size); require size≤Int32.max and return exactly Int32(size).
-Call proc_pidinfo(pid,Int32(PROC_PIDTBSDINFO),UInt64(0), &importedInfo,Int32(size)) with errno=0 immediately before call.
-Read pbi_pid/ppid/uid/pgid/start_tvsec/start_tvusec/status from the imported struct; validate exact PID/UID/group,
-positive birth seconds/usec<1000000 and expected parent before registration; log raw status, never invent SZOMB's number.
-Any original birth still present is reap_unproved irrespective of status; require rc0+errnoESRCH plus getpgid=-1/ESRCH
-for the absence branch, otherwise fail. libproc.c:L101-109 forwards bytes, converts kernel -1 to0 and retains errno;
-**which kernel cases produce ESRCH remains target-conditional**, not inferred here. No source chase is needed to implement refusal.
-proc_listpgrppids returns PID count, not bytes (libproc.c:L76-84 divides proc_listpids bytes by sizeof(int)); error may be0
-with errno retained (L46-59). Use one zeroed9-slot imported pid_t buffer, buffersize=Int32(9*MemoryLayout<pid_t>.stride),
-errno reset; require rc0..8/errno0, reject rc≥9/negative/error, zero/negative/duplicate PID and missing held leader.
-Do not use NULL sizing or grow/retry. Cross-check each returned PID's full birth/group and getpgid; two exact equal
-inventories≥10ms apart, all members registered. Kernel truncation/race semantics remain conditional; full-buffer result
-cannot PASS. Freeze mocks for count-vs-bytes/error0/8/9/duplicates/short/birth-present and actual bounded inventory controls.
-Missing Darwin exports fail target compile; report bridge-scope gap, never invent ABI.
+Direct `import Darwin`/`Security` only; no @_silgen_name/C clone/offset/bridge.
+proc_bsdinfo/PROC_PIDTBSDINFO/proc_pidinfo: MemoryLayout size≤Int32.max, errno0/exact size; pbi_pid/ppid/uid/pgid/start_tvsec/usec/status, getpgid/getsid, positive birth/usec<1000000; no SZOMB number.
+Original birth present always unproved; absence rc0/ESRCH plus getpgid=-1/ESRCH, or complete changed birth; two observations≥10ms. Kernel ESRCH is target-conditional. libproc.c:L101-109 returns bytes; kernel -1→0 retains errno.
+proc_listpgrppids returns PID count (libproc.c:L46-59,76-84); reset errno, fixed9 imported pid_t slots, require0..8/errno0; reject full9+, duplicates/nonpositive/missing leader. Two equal full registered birth/group inventories≥10ms; no NULL sizing/grow retries. Truncation/race remain conditional.
+FD/socket imports: retained proc_info.h:L374-435,538-573,658-676,717-718,777-778; libproc.h:L97:
+proc_fdinfo, PROC_PIDLISTFDS, PROX_FDTYPE_SOCKET, proc_pidfdinfo, PROC_PIDFDSOCKETINFO, socket_fdinfo, SOCKINFO_TCP/IN, INI_IPV4/6, TSI_S_LISTEN/ESTABLISHED; no invented PROC_FDTYPE_SOCKET.
+proc_pidinfo(pid,Int32(PROC_PIDLISTFDS),0,buffer,Int32(65*MemoryLayout<proc_fdinfo>.stride)): zeroed65 entries; errno0, positive bytes divisible by stride/count≤64; full65/duplicate/negative fd/unknown type fail; no NULL/grow.
+Each socket: zeroed socket_fdinfo; proc_pidfdinfo(pid,fd,Int32(PROC_PIDFDSOCKETINFO),&info,Int32(MemoryLayout<socket_fdinfo>.size)), exact size/errno0. libproc.c:L160-170 returns bytes/-1→0 retaining errno; short/0/error is unproved.
+Read psi.soi_family/type/protocol/kind/state; TCP psi.soi_proto.pri_tcp.tcpsi_state/tcpsi_ini; IN pri_in. Record insi_gencnt/vflag/lport/fport, insi_laddr/faddr.ina_46.i46a_addr4.s_addr or .ina_6 through direct imports, never guessed offsets/port byte order.
+Raw endpoints/state must match same-suite owned-socket baseline sockaddr encoding; no guessed byte order. Unknown/unmatched/off-allowlist sockets including DNS/upstream UDP/IPv6 fail.
+Held birth before/after; two equal fd/type/socket-generation/endpoint/state snapshots≥10ms. Existing S/G observer/process-info rules only; ambiguity/race/limit/import failure blocks, no broader permissions.
+Hold positive listener/SOCKS inbound/outbound open for readiness sampling; distinguish exact inbound-peer vs echo-outbound classes. Existing output/report/manifest caps apply; excess fails, no dropped evidence.
+CURRENT snapshots are not atomic/history/attempt traces. Inherited default-deny + every mandatory denial/no-sentinel-delivery + owned file/FD manifests remain required; no claim of no historical DNS/upstream attempts.
+CORE adds imported read-only sigaction(null action), default handler/no NOCLDWAIT/SIGINFO per core binding/eighth SDK27 header. Target exports unqualified; no reset/clone; errno/drift tests required.
 Use waitid(P_PID,WEXITED|WNOHANG|WNOWAIT) for non-reaping terminal observation; EINTR retries only within deadline.
 G normal teardown signals its held direct E with kill(E,TERM/KILL), verifies birth/group and no descendants;
 G never KILLs its own group before E wait/reap. S emergency kill(-heldPGID,TERM/KILL) requires direct waitable G
@@ -149,21 +146,11 @@ Future guest is **planned**, budget currently0. Proposed single matching hosted 
 immutable pre-import source/action/tool gate → full local mocks≤60s → existing SDK predicate/one compile≤120s →
 one metadata+control suite≤180s → conditional exact extraction/version/check/run/lifecycle within remaining suite budget → cleanup.
 Extend build.py one closed pair; reuse capture/identity/inventory, preserve original21/full24/pure39; no second driver.
-Trusted bootstrap admits `/usr/bin/sandbox-exec` only as a system-vendor candidate: canonical non-link regular root-owned,
-not group/world writable, streaming size≤8MiB/hash/stat stable; platform fingerprint exact and Apple code signature valid
-using exact SecRequirement text `anchor apple` (strict Apple code); `anchor apple generic` permits the broader Apple-issued
-signing ecosystem and is forbidden here. No guessed ID/TeamID/certificate.
-SecRequirementCreateWithString + SecStaticCodeCreateWithPath use kSecCSDefaultFlags; require errSecSuccess/non-nil outputs.
-SecStaticCodeCheckValidity uses SecCSFlags(kSecCSStrictValidate | kSecCSCheckAllArchitectures), the compiled requirement,
-errSecSuccess only; no executable/resource skipping, no kSecCSAllowNetworkAccess/fast flags, no fallback requirement.
-Then SecCodeCopySigningInformation uses kSecCSSigningInformation; require success/non-nil dictionary and exact types:
-identifier CFString, bounded1..128 ASCII bytes; unique CFData1..64B (record CDHash hex); mainExecutable CFURL equals canonical
-/usr/bin/sandbox-exec; flags CFNumber exact nonnegative UInt32. Record optional platformIdentifier as nonnegative UInt32/null,
-never equate an invented platform value with Apple ownership. Missing/wrong-type/oversize fields fail identity.
-Validity establishes signer; metadata alone does not; ad-hoc/unsigned fails anchor.
-Check immutable root-owned tool stat/hash before and after these APIs (SecStaticCode.h:L128-139 requires unchanged code).
-Security declarations/flags are SecRequirement:L76-88, SecStaticCode:L128-196, SecCode:L333-528; target syntax/availability
-still needs the single exact compile/control gate. No invented target hash.
+Trusted bootstrap: canonical non-link root-owned regular /usr/bin/sandbox-exec, not group/world writable; stable stat/streaming hash before/after Security APIs, size≤8MiB and exact platform fingerprint; no invented target hash/ID/TeamID/cert.
+SecRequirementCreateWithString(`anchor apple`) and SecStaticCodeCreateWithPath use kSecCSDefaultFlags, success/non-nil only. `anchor apple generic` broad Apple-issued ecosystem is forbidden; ad-hoc/unsigned fails anchor.
+SecStaticCodeCheckValidity uses kSecCSStrictValidate|kSecCSCheckAllArchitectures and requirement; success only, no skip/network/fast/fallback flags. Signer validity precedes metadata.
+SecCodeCopySigningInformation(kSecCSSigningInformation): success/non-nil dictionary; identifier CFString ASCII1..128B, unique CFData1..64B/CDHashhex, mainExecutable CFURL canonical tool, flags CFNumber exact nonnegative UInt32; optional platformIdentifier same type/range or null, no platform ownership inference.
+Retained SecRequirement:L76-88,SecStaticCode:L128-196,SecCode:L333-528 define these candidates; unchanged-code requirement preserved. Target compile/signature controls qualify actual availability/behavior.
 Collect bounded usage≤8KiB and exact target tool signature/CDHash/size/SHA; no version flag assumed. Compile helper API availability
 and parse exact profiles as one aggregate control. Unsupported grammar/dependency/identity/effect → finite failed package, E not-run.
 One-guest fingerprint: `identity_mode=trusted-vendor-bootstrap`, never pre-pinned. R must approve bootstrap/final source/controls before guest grant and review actual results.
