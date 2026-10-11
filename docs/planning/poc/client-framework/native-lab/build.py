@@ -15,6 +15,7 @@ import struct
 import subprocess
 import time
 import uuid
+import zlib
 
 P = "docs/planning/poc/client-framework/native-lab"
 FILES = {f"{P}/Host.swift": 8192, f"{P}/Info.plist": 4096,
@@ -255,11 +256,11 @@ def checkpoint(deadline, cancel=None):
     require(time.monotonic() < deadline, "timeout")
 
 
-def capture(argv, root, env, whole, budget, records, cancel=None):
+def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=None):
     """14s metadata has 10s work + 2s TERM + 2s KILL/drain/reap allowance."""
     if cancel is None:
         with Cancellation() as local:
-            return capture(argv, root, env, whole, budget, records, local)
+            return capture(argv, root, env, whole, budget, records, local, guardian_hook)
     end = min(whole, time.monotonic() + budget)
     rec = {"command": len(records), "exit": None, "deadline": budget, "bytes": [0, 0],
            "drained": False, "fd_closed": False, "reaped": False, "cancelled": False,
@@ -272,6 +273,8 @@ def capture(argv, root, env, whole, budget, records, cancel=None):
     error = None
     def drain(until, stop_on_fault):
         while sel.get_map() and time.monotonic() < until:
+            if guardian_hook is not None:
+                guardian_hook.tick()
             for key, _ in sel.select(min(0.05, max(0, until - time.monotonic()))):
                 data = os.read(key.fileobj.fileno(), 8192)
                 index = key.data
@@ -303,8 +306,12 @@ def capture(argv, root, env, whole, budget, records, cancel=None):
         rec["group_observation"] = "signals-issued-unproven"
     try:
         checkpoint(end - 4, cancel)
-        proc = subprocess.Popen(argv, cwd=root, env=env, stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+        options = {} if guardian_hook is None else {"pass_fds": guardian_hook.pass_fds}
+        proc = subprocess.Popen(argv, cwd=root, env=env if guardian_hook is None else guardian_hook.environment(env), stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, **options)
+        rec["ownership"] = "held"
+        if guardian_hook is not None:
+            guardian_hook.bind(proc)
         require(os.getpgid(proc.pid) == proc.pid, "cleanup")
         rec["ownership"] = "held"
         for index, stream in enumerate((proc.stdout, proc.stderr)):
@@ -314,6 +321,9 @@ def capture(argv, root, env, whole, budget, records, cancel=None):
         drain(end - 4, True)
         require(rec["drained"], "timeout")
         checkpoint(end - 4, cancel)
+        if guardian_hook is not None:
+            guardian_hook.tick()
+            guardian_hook.before_reap()
         try:
             proc.wait(timeout=max(0.001, end - 4 - time.monotonic()))
         except subprocess.TimeoutExpired:
@@ -334,6 +344,10 @@ def capture(argv, root, env, whole, budget, records, cancel=None):
             rec["group_errno"] = ("absent" if getattr(exc, "errno", None) == errno.ESRCH else
                                   "permission" if getattr(exc, "errno", None) in (errno.EPERM, errno.EACCES)
                                   else "other")
+    except Exception:
+        if guardian_hook is None:
+            raise
+        error = "reap_unproved"
     finally:
         rec["primary_error"] = error or "none"
         rec["cancelled"] = cancel.cancelled
@@ -344,27 +358,40 @@ def capture(argv, root, env, whole, budget, records, cancel=None):
                     drain(end - 2, False)
                     if rec["drained"]:
                         try:
+                            if guardian_hook is not None:
+                                guardian_hook.tick(); guardian_hook.before_reap()
                             proc.wait(timeout=max(0, end - 2 - time.monotonic()))
                             rec["reaped"] = True
                             rec["ownership"] = "released"
                         except subprocess.TimeoutExpired:
                             pass
+                        except Exception:
+                            if guardian_hook is None:
+                                raise
+                            error = "reap_unproved"
                     if not rec["reaped"]:
                         owned_signal(signal.SIGKILL)
-                except (OSError, ValueError, Reject):
+                except Exception:
                     rec["ownership"] = "ambiguous"
                     error = "cleanup"
                 # Group signaling failure must never skip direct-child cleanup.
+                if not rec["reaped"] and proc.returncode is None and signal.getsignal(signal.SIGCHLD) == signal.SIG_DFL:
+                    try:
+                        os.kill(proc.pid, signal.SIGKILL)
+                    except OSError:
+                        error = "cleanup"
                 try:
                     drain(end, False)
-                except (OSError, ValueError, Reject):
+                except Exception:
                     error = "cleanup"
                 try:
                     if not rec["reaped"]:
+                        if guardian_hook is not None:
+                            guardian_hook.tick(); guardian_hook.before_reap()
                         proc.wait(timeout=max(0, end - time.monotonic()))
                         rec["reaped"] = True
                         rec["ownership"] = "released"
-                except (OSError, Reject, subprocess.TimeoutExpired):
+                except Exception:
                     rec["ownership"] = "ambiguous"
                     error = "cleanup"
             rec["exit"] = proc.returncode
@@ -375,13 +402,19 @@ def capture(argv, root, env, whole, budget, records, cancel=None):
                     except OSError:
                         error = "cleanup"
         sel.close()
+        if guardian_hook is not None:
+            try: guardian_hook.close()
+            except Exception: error = "cleanup"
         rec["cancelled"] = cancel.cancelled
-        rec["fd_closed"] = proc is None or all(stream is None or stream.closed
-                                               for stream in (proc.stdout, proc.stderr))
+        rec["fd_closed"] = (proc is None or all(stream is None or stream.closed for stream in (proc.stdout, proc.stderr)))
+        if guardian_hook is not None:
+            rec["fd_closed"] = rec["fd_closed"] and getattr(guardian_hook, "fd_closed_proved", False) is True
+            if not rec["fd_closed"]: error = "cleanup"
     if error:
+        rec["primary_error"] = error
         raise Reject(error)
     rec["primary_error"] = ("overflow" if max(rec["bytes"]) > 65536 else
-                            ("compile" if budget == 120 else "tool-unavailable") if rec["exit"] != 0 else "none")
+                            ("compile" if budget == 120 else "tool-unavailable") if rec["exit"] != 0 and not (guardian_hook is not None and guardian_hook.verified) else "none")
     require(rec["primary_error"] == "none", rec["primary_error"])
     try:
         return bytes(chunks[0]).decode("utf-8", errors="strict").strip()
@@ -606,9 +639,20 @@ def artifact(executable, plist, deadline=float("inf"), out=None):
     return {"sha256": digest(data), "size": len(data)}
 
 
-def inventory(root, tops, deadline=float("inf")):
+def inventory(root, tops, deadline=float("inf"), exact_engine=None, entry_cap=2048, strict=False):
     entries = []
     total = 0
+    def ancestors(path):
+        values = []
+        for ancestor in reversed((path, *path.parents)):
+            info = ancestor.lstat()
+            require(stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode)
+                    and info.st_uid in (0, os.getuid()), "cleanup")
+            values.append({"path": str(ancestor), "dev": info.st_dev, "inode": info.st_ino,
+                           "uid": info.st_uid, "mode": info.st_mode})
+        return values
+    root = Path(root).absolute()
+    root_ancestors = ancestors(root) if strict else None
     def visit(path):
         nonlocal total
         checkpoint(deadline)
@@ -616,27 +660,41 @@ def inventory(root, tops, deadline=float("inf")):
         require(info.st_uid == os.getuid() and not stat.S_ISLNK(info.st_mode), "cleanup")
         require(stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode), "cleanup")
         total += info.st_size if stat.S_ISREG(info.st_mode) else 0
-        require(len(entries) < 2048 and total <= 128 * 1024 * 1024, "cleanup")
+        require(len(entries) < entry_cap and total <= 128 * 1024 * 1024, "cleanup")
         entry = {"path": str(path.relative_to(root)), "inode": info.st_ino,
                  "type": "directory" if stat.S_ISDIR(info.st_mode) else "regular"}
+        if strict:
+            entry.update(dev=info.st_dev, uid=info.st_uid, mode=info.st_mode,
+                         ancestors=ancestors(path.parent))
         entries.append(entry)
         if stat.S_ISREG(info.st_mode):
-            entry["sha256"] = digest(regular(path, 32 * 1024 * 1024, deadline=deadline))
+            if exact_engine is not None and path == exact_engine:
+                require(path == root / "bin/sing-box", "cleanup")
+                entry["sha256"] = engine_digest(path, deadline)
+            else:
+                entry["sha256"] = digest(regular(path, 32 * 1024 * 1024, deadline=deadline))
             entry["size"] = info.st_size
         else:
             for child in sorted(path.iterdir()):
                 visit(child)
+        if strict:
+            after = path.lstat()
+            require((after.st_dev, after.st_ino, after.st_mode, after.st_uid, after.st_size if stat.S_ISREG(after.st_mode) else None)
+                    == (info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_size if stat.S_ISREG(info.st_mode) else None)
+                    and ancestors(path.parent) == entry["ancestors"], "cleanup")
     for top in sorted(tops):
+        require(isinstance(top, str) and top and Path(top).parts == (top,) and top not in (".", ".."), "cleanup")
         visit(root / top)
+    if strict: require(ancestors(root) == root_ancestors, "cleanup")
     return entries
 
 
-def cleanup(root, owner, inode, expected, deadline=float("inf")):
+def cleanup(root, owner, inode, expected, deadline=float("inf"), exact_engine=None, entry_cap=2048):
     checkpoint(deadline)
     require(not root.is_symlink(), "cleanup")
     info = root.lstat()
     require(info.st_uid == owner and info.st_ino == inode, "cleanup")
-    current = inventory(root, sorted(p.name for p in root.iterdir()), deadline)
+    current = inventory(root, sorted(p.name for p in root.iterdir()), deadline, exact_engine, entry_cap)
     require(current == expected, "cleanup")
     for entry in reversed(current):
         checkpoint(deadline)
@@ -711,6 +769,9 @@ def build_owned(repo, binding, cancel):
     expected = None
     try:
         require(isinstance(binding, dict), "source-mismatch")
+        if (binding.get("grant"), binding.get("qualification")) == GUARDIAN_PAIR:
+            return guardian_package(Path(repo), binding, cancel, whole)
+        require(binding.get("grant") != GUARDIAN_PAIR[0] and binding.get("qualification") != GUARDIAN_PAIR[1], "identity")
         diagnostic = binding.get("grant") == "one-driver-jobs-only"
         fixture = (binding.get("grant"), binding.get("qualification")) == INPUT_PAIR
         require((diagnostic and binding.get("qualification") == "sdk-driver-jobs-hosted19-v1")
@@ -746,12 +807,12 @@ def build_owned(repo, binding, cancel):
             require(digest(regular(target, maximum, 0o600, whole - 4)) == digest(data[f"{P}/{name}"]), "source-mismatch")
         expected = inventory(root, sorted(p.name for p in root.iterdir()), whole - 4)
         env = environment(root)
-        def run(argv, budget=14):
+        def run(argv, budget=14, hook=None):
             nonlocal expected
             checkpoint(whole - 4, cancel)
             require(expected is not None, "cleanup")
             try:
-                return capture(argv, root, env, whole, budget, out["commands"], cancel)
+                return capture(argv, root, env, whole, budget, out["commands"], cancel, hook)
             finally:
                 record = out["commands"][-1] if out["commands"] else {}
                 if record.get("reaped") and record.get("drained") and record.get("fd_closed"):
@@ -852,7 +913,558 @@ def build_owned(repo, binding, cancel):
     return out
 
 
+class GuardianCaptureHook:
+    """Closed C26 extension; B keeps its existing direct S handle until orphan evidence closes."""
+    def __init__(self, token, generation, deadline):
+        self.token, self.generation, self.deadline = token, generation, deadline
+        acquired = []; self.owned_fds = []; self.close_errors = []; self.closed_fds = []; self.fd_closed_proved = False
+        def close_owned(fd):
+            if fd not in self.owned_fds: return
+            self.owned_fds.remove(fd)
+            try: os.close(fd); self.closed_fds.append(fd)
+            except OSError as error: self.close_errors.append(error.errno)
+            self.fd_closed_proved = not self.owned_fds and not self.close_errors
+        self.close_owned = close_owned
+        try:
+            self.reg_r, self.reg_w = os.pipe(); acquired.extend((self.reg_r, self.reg_w)); self.owned_fds.extend((self.reg_r, self.reg_w))
+            self.term_r, self.term_w = os.pipe(); acquired.extend((self.term_r, self.term_w)); self.owned_fds.extend((self.term_r, self.term_w))
+            self.ack_r, self.ack_w = os.pipe(); acquired.extend((self.ack_r, self.ack_w)); self.owned_fds.extend((self.ack_r, self.ack_w))
+            require(len(set(acquired)) == 6 and all(type(fd) is int and fd >= 0 for fd in acquired), "cleanup")
+            for fd in (self.reg_r, self.term_r, self.ack_w): os.set_blocking(fd, False)
+        except Exception as error:
+            for fd in list(dict.fromkeys(self.owned_fds)): close_owned(fd)
+            error.resource_proof = {"closed": self.closed_fds, "errors": self.close_errors, "remaining": self.owned_fds}
+            raise
+        self.pass_fds = (self.reg_w, self.term_w, self.ack_r)
+        self.buffers = {self.reg_r: bytearray(), self.term_r: bytearray()}
+        self.frames, self.owners, self.terminal, self.proc = 0, None, None, None
+        self.killed, self.verified, self.kill_at, self.group_killed = False, False, None, False
+        self.closed = False
+        self.eof = set()
+    def environment(self, env):
+        return dict(env, EASYNET_C26_REG=str(self.reg_w), EASYNET_C26_TERMINAL=str(self.term_w), EASYNET_C26_ACK=str(self.ack_r))
+    def bind(self, proc):
+        self.proc = proc
+        while self.pass_fds:
+            fd, *remaining = self.pass_fds
+            self.pass_fds = tuple(remaining)
+            self.close_owned(fd)
+            require(not self.close_errors, "cleanup")
+    def close(self):
+        if self.closed: return
+        self.closed = True
+        for fd in list(dict.fromkeys(self.owned_fds)): self.close_owned(fd)
+        self.pass_fds = ()
+    def parse(self, data):
+        def pairs(items):
+            obj = {}
+            for key, value in items:
+                require(key not in obj, "reap_unproved"); obj[key] = value
+            return obj
+        value = json.loads(data, object_pairs_hook=pairs)
+        require(isinstance(value, dict) and set(value) == {"v", "run", "generation", "kind", "owners"} and type(value["v"]) is int and value["v"] == 1
+                and value["run"] == self.token and type(value["generation"]) is int and value["generation"] == self.generation
+                and value["kind"] in ("registered", "terminal") and isinstance(value["owners"], dict)
+                and set(value["owners"]) == {"S", "G", "E", "H", "echo"}, "reap_unproved")
+        for owner in value["owners"].values():
+            require(isinstance(owner, dict) and set(owner) == {"birth", "wait", "closed", "absence", "observations", "state"}, "reap_unproved")
+            require(type(owner["closed"]) is bool and type(owner["absence"]) is bool
+                    and (owner["wait"] is None or type(owner["wait"]) is int)
+                    and owner["state"] in ("registered", "ready", "terminal")
+                    and isinstance(owner["observations"], list) and len(owner["observations"]) <= 2, "reap_unproved")
+            birth = owner["birth"]
+            require(isinstance(birth, dict) and set(birth) == {"pid", "parent", "uid", "group", "session", "seconds", "micros", "status"}
+                    and all(type(n) is int and n >= 0 for n in birth.values()) and birth["pid"] > 1
+                    and birth["seconds"] > 0 and birth["micros"] < 1000000 and birth["uid"] == os.getuid(), "reap_unproved")
+        owners = value["owners"]
+        require(len({owner["birth"]["pid"] for owner in owners.values()}) == 5, "reap_unproved")
+        require(owners["S"]["birth"]["pid"] == self.proc.pid and owners["S"]["birth"]["group"] == self.proc.pid
+                and owners["S"]["birth"]["parent"] == os.getpid(), "reap_unproved")
+        for role in ("H", "echo", "G"):
+            require(owners[role]["birth"]["parent"] == self.proc.pid, "reap_unproved")
+        require(owners["G"]["birth"]["group"] == owners["G"]["birth"]["pid"]
+                and owners["E"]["birth"]["parent"] == owners["G"]["birth"]["pid"]
+                and owners["E"]["birth"]["group"] == owners["G"]["birth"]["group"]
+                and all(owners[role]["birth"]["group"] == self.proc.pid for role in ("H", "echo")), "reap_unproved")
+        return value
+    def tick(self):
+        checkpoint(self.deadline)
+        for fd, buffered in self.buffers.items():
+            if fd in self.eof: continue
+            try: data = os.read(fd, 4096)
+            except BlockingIOError: continue
+            if not data:
+                require(not buffered, "reap_unproved")
+                self.eof.add(fd)
+                continue
+            buffered.extend(data)
+            require(len(buffered) <= 8192, "reap_unproved")
+            while b"\n" in buffered:
+                frame, _, remainder = buffered.partition(b"\n"); buffered[:] = remainder
+                self.frames += 1
+                require(len(frame) <= 4096 and self.frames <= 8 and frame.isascii(), "reap_unproved")
+                value = self.parse(frame)
+                if fd == self.reg_r:
+                    require(value["kind"] == "registered", "reap_unproved")
+                    if self.owners is None:
+                        self.owners = value["owners"]
+                        require(os.getpgid(self.proc.pid) == self.proc.pid and self.proc.returncode is None, "reap_unproved")
+                        encoded = json.dumps(value, separators=(",", ":")).encode() + b"\n"
+                        require(os.write(self.ack_w, encoded) == len(encoded), "reap_unproved")
+                    else:
+                        require(all(value["owners"][r]["birth"] == self.owners[r]["birth"] for r in self.owners)
+                                and value["owners"]["E"]["state"] == "ready" and not self.killed, "reap_unproved")
+                        require(self.proc.returncode is None and os.getpgid(self.proc.pid) == self.proc.pid, "reap_unproved")
+                        os.kill(self.proc.pid, signal.SIGKILL)
+                        os.killpg(self.proc.pid, signal.SIGTERM)
+                        self.killed = True; self.kill_at = time.monotonic()
+                else:
+                    require(value["kind"] == "terminal" and self.terminal is None and self.killed and self.owners is not None
+                            and all(value["owners"][r]["birth"] == self.owners[r]["birth"] for r in self.owners), "reap_unproved")
+                    self.terminal = value["owners"]
+        if self.killed and time.monotonic() >= self.kill_at + 2 and not self.verified and not self.group_killed:
+            require(self.proc.returncode is None and os.getpgid(self.proc.pid) == self.proc.pid, "reap_unproved")
+            os.killpg(self.proc.pid, signal.SIGKILL)
+            self.group_killed = True
+    def before_reap(self):
+        require(self.killed and self.terminal is not None and self.term_r in self.eof, "reap_unproved")
+        require(type(self.terminal["E"]["wait"]) is int and self.terminal["E"]["closed"] is True
+                and all(self.terminal[r]["absence"] is True and len(self.terminal[r]["observations"]) == 2 for r in ("H", "echo")), "reap_unproved")
+        for _ in range(2):
+            for role in ("H", "echo", "G"):
+                for observe in (os.getpgid, os.getsid):
+                    try: observe(self.owners[role]["birth"]["pid"])
+                    except OSError as error: require(error.errno == errno.ESRCH, "reap_unproved")
+                    else: raise Reject("reap_unproved")
+            if _ == 0:
+                checkpoint(self.deadline); time.sleep(0.01)
+        self.verified = True
+
+
+# One additional pair in the existing driver. The source-only binding never matches it.
+GUARDIAN_PAIR = ("one-guardian-control-suite", "native-guardian-hosted-v1")
+GUARDIAN_CONTRACT = "docs/planning/poc/client-framework/native-guardian-sandbox-contract.md"
+GUARDIAN_FILES = {**INPUT_FILES, f"{P}/build.py": 98304, f"{P}/Tests/test_build.py": 98304,
+                  f"{P}/Guardian.swift": 98304, f"{P}/Tests/GuardianTests.swift": 65536}
+ENGINE_SIZE = 83818578
+ENGINE_SHA = "d652879eed7e38b866fa980bc2e119dcdb13968fe5e6583670293a258686d0e7"
+ARCHIVE_SIZE = 29161521
+ARCHIVE_SHA = "925c5382eca8492b0150f868a6db20b18290a38700e621724b3703fd453e032d"
+MEMBERS = (
+    ("sing-box-1.14.2-darwin-arm64", "directory", 0, 0o755, None),
+    ("sing-box-1.14.2-darwin-arm64/LICENSE", "regular", 791, 0o644,
+     "650d5e3b99a446fb38e820fa87a49562e0c79eab868fff58618ac487a58e554c"),
+    ("sing-box-1.14.2-darwin-arm64/sing-box", "regular", ENGINE_SIZE, 0o755, ENGINE_SHA))
+
+
+def streaming_digest(path, maximum, deadline, expected_size=None):
+    checkpoint(deadline)
+    path = Path(path).absolute()
+    require(all(not part.is_symlink() for part in (path, *path.parents)), "identity")
+    before = path.lstat()
+    require(stat.S_ISREG(before.st_mode) and 0 < before.st_size <= maximum
+            and (expected_size is None or before.st_size == expected_size), "identity")
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        require(os.fstat(fd) == before, "identity")
+        hashed, count = hashlib.sha256(), 0
+        while True:
+            checkpoint(deadline)
+            data = os.read(fd, 65536)
+            if not data:
+                break
+            count += len(data)
+            require(count <= maximum, "overflow")
+            hashed.update(data)
+        require(count == before.st_size and os.fstat(fd) == before and path.lstat() == before, "identity")
+        return hashed.hexdigest()
+    finally:
+        os.close(fd)
+
+
+def engine_digest(path, deadline):
+    require(Path(path).name == "sing-box" and Path(path).parent.name == "bin", "identity")
+    value = streaming_digest(path, ENGINE_SIZE, deadline, ENGINE_SIZE)
+    require(value == ENGINE_SHA, "identity")
+    return value
+
+
+def guardian_sources(repo, binding, deadline):
+    require(binding.get("schema") == 1 and binding.get("status") == "frozen"
+            and (binding.get("grant"), binding.get("qualification")) == GUARDIAN_PAIR
+            and binding.get("python_verified") is True and binding.get("preimport_verified") is True
+            and binding.get("checkout") == binding.get("feature")
+            and re.fullmatch(r"[0-9a-f]{40}", binding.get("feature", "")), "source-mismatch")
+    manifest = binding.get("sources")
+    require(isinstance(manifest, dict) and set(manifest) == set(GUARDIAN_FILES), "source-mismatch")
+    require(digest(json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()) == binding.get("manifest"), "source-mismatch")
+    data = {}
+    for name, cap in GUARDIAN_FILES.items():
+        item = manifest[name]
+        require(isinstance(item, dict) and set(item) == {"sha256", "size", "mode", "type"}
+                and item["mode"] == 0o644 and item["type"] == "regular", "source-mismatch")
+        data[name] = regular(repo / name, cap, 0o644, deadline)
+        require(len(data[name]) == item["size"] and digest(data[name]) == item["sha256"], "source-mismatch")
+    require(digest(data[".github/workflows/g0-client-native-build.yml"]) == binding.get("workflow"), "source-mismatch")
+    require(digest(regular(repo / GUARDIAN_CONTRACT, 32768, 0o644, deadline)) == binding.get("guardian_contract"), "source-mismatch")
+    return data
+
+
+def expanded_guardian_cases(text):
+    # Source syntax is deliberately explicit; no executable candidate import.
+    cases = re.findall(r'\.init\(row:"(C[0-9]{2})",name:"([a-z0-9-]+)",action:"([a-z0-9-]+)",engine:(true|false)\)', text)
+    require(cases and len({item[1] for item in cases}) == len(cases)
+            and {item[0] for item in cases} == {f"C{i:02d}" for i in range(1, 33)}, "source-mismatch")
+    return [{"row": row, "name": name, "action": action, "engine": engine == "true"}
+            for row, name, action, engine in cases]
+
+
+def sandbox_tool_metadata(value):
+    require(isinstance(value, dict) and set(value) == {"identityMode", "path", "identity", "sha256", "requirement",
+            "identifier", "cdhash", "flags", "platformIdentifier"}, "identity")
+    require(value["identityMode"] == "trusted-vendor-bootstrap" and value["path"] == "/usr/bin/sandbox-exec"
+            and value["requirement"] == "anchor apple" and re.fullmatch(r"[0-9a-f]{64}", value["sha256"])
+            and isinstance(value["identifier"], str) and 1 <= len(value["identifier"]) <= 128
+            and all(32 <= ord(char) < 127 for char in value["identifier"])
+            and re.fullmatch(r"(?:[0-9a-f]{2}){1,64}", value["cdhash"])
+            and type(value["flags"]) is int and 0 <= value["flags"] <= 0xffffffff
+            and (value["platformIdentifier"] is None or type(value["platformIdentifier"]) is int
+                 and 0 <= value["platformIdentifier"] <= 0xffffffff), "identity")
+    identity = value["identity"]
+    require(isinstance(identity, dict) and identity.get("uid") == 0 and type(identity.get("mode")) is int
+            and identity["mode"] & 0o022 == 0 and stat.S_ISREG(identity["mode"])
+            and type(identity.get("size")) is int and 0 < identity["size"] <= 8 * 1024 * 1024, "identity")
+    return value
+
+
+def guardian_record(text, case, token, capture_record, names):
+    def pairs(items):
+        obj = {}
+        for key, value in items:
+            require(key not in obj, "identity")
+            obj[key] = value
+        return obj
+    require(len(text.encode()) <= 65536 and capture_record.get("bytes", [0, 1])[1] == 0
+            and all(capture_record.get(k) is True for k in ("drained", "reaped", "fd_closed")), "cleanup")
+    obj = json.loads(text, object_pairs_hook=pairs, parse_constant=lambda _: require(False, "identity"))
+    require(isinstance(obj, dict) and set(obj) == {"schema", "result", "tool", "cases", "expandedCases", "error", "gaps", "externalEffects"}
+            and type(obj["schema"]) is int and obj["schema"] == 1 and obj["expandedCases"] == names
+            and obj["externalEffects"] == "trusted-vendor-not-denied" and obj["result"] in ("passed", "failed")
+            and obj["gaps"] == [], "identity")
+    sandbox_tool_metadata(obj["tool"])
+    require(isinstance(obj["cases"], list) and len(obj["cases"]) == 1, "identity")
+    record = obj["cases"][0]
+    required = {"schema", "row", "name", "run", "generation", "result", "error", "state", "births", "fds", "bytes",
+                "reapOwner", "drained", "fdClosed", "portsReusable", "profileHashes", "reads", "writes", "execs",
+                "listeners", "connections", "filesBefore", "filesAfter", "outputLowerBound", "engineSpawns", "signals", "gui"}
+    optional = {"exit", "negativeTarget", "syscallResult", "syscallErrno"}
+    require(isinstance(record, dict) and required <= set(record) <= required | optional
+            and type(record["schema"]) is int and type(record["generation"]) is int
+            and all(type(record[key]) is bool for key in ("drained", "fdClosed", "portsReusable", "outputLowerBound"))
+            and record["gui"] == "not-run" and record["state"] in ("idle", "starting", "ready", "stopping", "failed")
+            and type(record["engineSpawns"]) is int and 0 <= record["engineSpawns"] <= 3
+            and isinstance(record["profileHashes"], dict) and 1 <= len(record["profileHashes"]) <= 5
+            and all(isinstance(key, str) and re.fullmatch(r"[0-9a-f]{64}", value) for key, value in record["profileHashes"].items()), "identity")
+    for key in ("reads", "writes", "execs", "listeners", "connections"):
+        require(isinstance(record[key], list) and len(record[key]) <= 64 and all(isinstance(value, str) and len(value) <= 1024 for value in record[key]), "identity")
+    for key in ("filesBefore", "filesAfter"):
+        require(isinstance(record[key], dict) and len(record[key]) <= 128
+                and all(isinstance(path, str) and re.fullmatch(r"[0-9a-f]{64}", value) for path, value in record[key].items()), "identity")
+    require(isinstance(record["births"], list) and 1 <= len(record["births"]) <= 16
+            and len({birth.get("pid") for birth in record["births"] if isinstance(birth, dict)}) == len(record["births"]), "identity")
+    for birth in record["births"]:
+        require(isinstance(birth, dict) and set(birth) == {"pid", "parent", "uid", "group", "session", "seconds", "micros", "status"}
+                and all(type(value) is int and value >= 0 for value in birth.values())
+                and birth["pid"] > 1 and birth["group"] > 1 and birth["session"] > 1 and birth["uid"] == os.getuid()
+                and birth["seconds"] > 0 and birth["micros"] < 1000000, "identity")
+    require(isinstance(record["fds"], list) and len(record["fds"]) <= 16
+            and all(type(fd) is int and 0 <= fd <= 1024 for fd in record["fds"])
+            and isinstance(record["signals"], list) and len(record["signals"]) <= 16
+            and all(type(sig) is int and sig in (signal.SIGTERM, signal.SIGKILL, signal.SIGCONT) for sig in record["signals"]), "identity")
+    for key in ("exit", "syscallResult", "syscallErrno"):
+        require(key not in record or record[key] is None or type(record[key]) is int and -(1 << 31) <= record[key] < (1 << 31), "identity")
+    require(record.get("schema") == 1 and record.get("row") == case["row"] and record.get("name") == case["name"]
+            and record.get("run") == token and record.get("generation") in (1, 2, 3)
+            and record.get("result") in ("passed", "failed"), "identity")
+    if obj["result"] == "passed":
+        require(record["result"] == "passed" and record.get("error") == "none"
+                and all(record.get(k) is True for k in ("drained", "fdClosed", "portsReusable"))
+                and record.get("reapOwner") in ("guardian", "os_orphan") and record.get("births")
+                and len(record["births"]) <= 16 and len(record.get("fds", [])) <= 16
+                and len(record.get("bytes", [])) == 2 and all(type(n) is int and n >= 0 for n in record["bytes"]), "cleanup")
+    return obj
+
+
+def extract_guardian_engine(archive, root, deadline, grant):
+    # This callable itself requires an independently reviewed future extraction grant.
+    require(grant.get("engine_extract") == "after-all-controls-passed" and grant.get("controls_passed") is True
+            and grant.get("extract_remaining") == 1 and root.name.startswith("easynet-qb-guardian-")
+            and root.parent == Path("/private/tmp"), "identity")
+    require(streaming_digest(archive, ARCHIVE_SIZE, deadline, ARCHIVE_SIZE) == ARCHIVE_SHA, "identity")
+    before = archive.lstat()
+    fd = os.open(archive, os.O_RDONLY | os.O_NOFOLLOW)
+    outputs = []
+    try:
+        require(os.fstat(fd) == before, "identity")
+        decoder, buffered, total, headers = zlib.decompressobj(31), bytearray(), 0, 0
+        compressed_eof = False
+        compressed_pending = b""
+        def take(n):
+            nonlocal total, compressed_eof, compressed_pending
+            require(0 <= n <= 65536, "identity")
+            while len(buffered) < n and not compressed_eof:
+                checkpoint(deadline)
+                if not compressed_pending:
+                    compressed_pending = os.read(fd, 65536)
+                if not compressed_pending:
+                    compressed_eof = True
+                    require(decoder.eof and not decoder.unused_data, "identity")
+                    break
+                data = decoder.decompress(compressed_pending, 65536)
+                require(not decoder.unused_data, "identity")
+                compressed_pending = decoder.unconsumed_tail
+                total += len(data)
+                require(total <= 201326592 and len(buffered) + len(data) <= 131072, "overflow")
+                buffered.extend(data)
+            data = bytes(buffered[:n]); del buffered[:n]
+            return data
+        def octal(raw):
+            value = raw.strip(b"\0 ")
+            require(re.fullmatch(b"[0-7]+", value), "identity")
+            return int(value, 8)
+        def field(raw):
+            head, separator, tail = raw.partition(b"\0")
+            require(not separator or not tail.strip(b"\0"), "identity")
+            return head.decode("ascii")
+        for expected in MEMBERS:
+            header = take(512); headers += 1
+            require(len(header) == 512 and octal(header[148:156]) == sum(header[:148]) + 8 * 32 + sum(header[156:])
+                    and (header[257:263], header[263:265]) in ((b"ustar\0", b"00"), (b"ustar ", b" \0"))
+                    and not field(header[157:257]), "identity")
+            prefix = field(header[345:500]); name = (prefix + "/" if prefix else "") + field(header[:100])
+            kind = "directory" if header[156:157] == b"5" else "regular" if header[156:157] in (b"0", b"\0") else "invalid"
+            if kind == "directory": name = name.removesuffix("/")
+            mode, size = octal(header[100:108]), octal(header[124:136])
+            require((name, kind, size, mode) == expected[:4], "identity")
+            target = root / "bin" / ("LICENSE" if name.endswith("/LICENSE") else "sing-box")
+            out = None; hashed = hashlib.sha256(); remaining = size
+            if kind == "regular":
+                out = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+                outputs.append(target)
+            try:
+                while remaining:
+                    data = take(min(65536, remaining)); require(data, "identity"); remaining -= len(data); hashed.update(data)
+                    if out is not None:
+                        offset = 0
+                        while offset < len(data):
+                            checkpoint(deadline); written = os.write(out, data[offset:]); require(written > 0, "cleanup"); offset += written
+                if out is not None: os.fsync(out)
+            finally:
+                if out is not None: os.close(out)
+            padding = take((-size) % 512)
+            require(len(padding) == (-size) % 512 and not padding.strip(b"\0")
+                    and (kind == "directory" or hashed.hexdigest() == expected[4]), "identity")
+        require(take(512) == bytes(512) and take(512) == bytes(512), "identity"); headers += 2
+        while True:
+            tail = take(65536)
+            if not tail: break
+            require(len(tail) % 512 == 0 and not tail.strip(b"\0"), "identity"); headers += len(tail) // 512
+            require(headers <= 64, "overflow")
+        require(total % 512 == 0 and archive.lstat() == before and os.fstat(fd) == before, "identity")
+        require(engine_digest(root / "bin/sing-box", deadline) == ENGINE_SHA, "identity")
+        os.chmod(root / "bin/sing-box", 0o700, follow_symlinks=False)
+        return outputs
+    finally:
+        os.close(fd)
+
+
+def guardian_inventory_transition(before, after, publications=()):
+    """Only named exclusive publications may extend an owned immutable inventory."""
+    require(isinstance(before, list) and isinstance(after, list) and isinstance(publications, (list, tuple))
+            and len(before) <= 128 and len(after) <= 128 and len(publications) <= 128, "cleanup")
+    roots = set()
+    for entry, publication in [(item, False) for item in before + after] + [(item, True) for item in publications]:
+        fields = {"path", "type", "uid", "mode", "ancestors"} | (set() if publication else {"inode", "dev"})
+        require(isinstance(entry, dict) and entry.get("type") in ("regular", "directory")
+                and set(entry) == fields | ({"size", "sha256"} if entry["type"] == "regular" else set())
+                and isinstance(entry["path"], str) and len(entry["path"]) <= 1024 and not Path(entry["path"]).is_absolute()
+                and str(Path(entry["path"])) == entry["path"] and all(part not in (".", "..", "") for part in entry["path"].split("/"))
+                and all(type(entry[key]) is int and entry[key] >= 0 for key in ({"uid", "mode"} if publication else {"inode", "dev", "uid", "mode"}))
+                and (publication or 0 < entry["inode"] < 1 << 64 and entry["dev"] < 1 << 64)
+                and entry["uid"] == os.getuid() and entry["uid"] < 1 << 32 and entry["mode"] < 1 << 32
+                and (stat.S_ISREG(entry["mode"]) if entry["type"] == "regular" else stat.S_ISDIR(entry["mode"]))
+                and not entry["mode"] & 0o022 and isinstance(entry["ancestors"], list) and 1 <= len(entry["ancestors"]) <= 16, "cleanup")
+        for ancestor in entry["ancestors"]:
+            require(isinstance(ancestor, dict) and set(ancestor) == {"path", "dev", "inode", "uid", "mode"}
+                    and isinstance(ancestor["path"], str) and Path(ancestor["path"]).is_absolute()
+                    and str(Path(ancestor["path"])) == ancestor["path"] and ".." not in Path(ancestor["path"]).parts
+                    and all(type(ancestor[key]) is int and ancestor[key] >= 0 for key in ("dev", "inode", "uid", "mode"))
+                    and 0 < ancestor["inode"] < 1 << 64 and ancestor["dev"] < 1 << 64
+                    and ancestor["uid"] in (0, os.getuid()) and ancestor["uid"] < 1 << 32
+                    and ancestor["mode"] < 1 << 32 and stat.S_ISDIR(ancestor["mode"]), "cleanup")
+        chain = entry["ancestors"]
+        require(chain[0]["path"] == "/" and all(str(Path(chain[i]["path"]).parent) == chain[i-1]["path"] for i in range(1, len(chain))), "cleanup")
+        root = Path(chain[-1]["path"])
+        for _ in Path(entry["path"]).parent.parts: root = root.parent
+        anchor = next((item for item in chain if item["path"] == str(root)), None)
+        require(anchor is not None and anchor["uid"] == os.getuid() and not anchor["mode"] & 0o022
+                and chain[-1]["path"] == str(root / Path(entry["path"]).parent), "cleanup")
+        roots.add(str(root))
+        if entry["type"] == "regular":
+            require(type(entry["size"]) is int and 0 <= entry["size"] <= 83818578
+                    and isinstance(entry["sha256"], str) and re.fullmatch(r"[0-9a-f]{64}", entry["sha256"]), "cleanup")
+    require(len(roots) == 1, "cleanup")
+    expected = {}
+    for publication in publications:
+        require(isinstance(publication, dict) and set(publication) == {"path", "type", "size", "sha256", "uid", "mode", "ancestors"}
+                and isinstance(publication["path"], str) and publication["type"] == "regular" and publication["path"] not in expected, "cleanup")
+        expected[publication["path"]] = publication
+    old = {entry["path"]: entry for entry in before}
+    new = {entry["path"]: entry for entry in after}
+    pins = {}
+    for entry in before:
+        for ancestor in entry["ancestors"]:
+            require(ancestor["path"] not in pins or pins[ancestor["path"]] == ancestor, "cleanup")
+            pins[ancestor["path"]] = ancestor
+        if entry["type"] == "directory":
+            absolute = str(Path(entry["ancestors"][-1]["path"]) / Path(entry["path"]).name)
+            pins[absolute] = {key: entry[key] for key in ("dev", "inode", "uid", "mode")}; pins[absolute]["path"] = absolute
+    require(all(pins.get(ancestor["path"]) == ancestor for entry in after for ancestor in entry["ancestors"]), "cleanup")
+    require(len(old) == len(before) and len(new) == len(after)
+            and all(new.get(path) == entry for path, entry in old.items()), "cleanup")
+    added = set(new) - set(old)
+    require(added == set(expected) and not set(expected) & set(old)
+            and all({key: new[path][key] for key in expected[path]} == expected[path] for path in added), "cleanup")
+    return after
+
+
+def guardian_package(repo, binding, cancel, whole):
+    out = result(); out.update(phase="guardian-control-suite", cases=[], expanded_cases=[], gaps=[], tool=None)
+    root = None; expected = None; decoy = None; decoy_expected = None
+    try:
+        data = guardian_sources(repo, binding, whole - 4)
+        cases = expanded_guardian_cases(data[f"{P}/Guardian.swift"].decode("utf-8"))
+        names = [case["name"] for case in cases]; out["expanded_cases"] = names
+        require(binding.get("expanded_cases") == names and binding.get("local_mock_reviewed") is True, "identity")
+        # Source card grants zero. A future immutable pre-import binding must supply these exact authorizations.
+        require(binding.get("guest_remaining") == 1 and binding.get("source_reviewed") is True, "identity")
+        token = uuid.uuid4().hex; root = Path("/private/tmp") / ("easynet-qb-guardian-" + token)
+        require(root.parent.resolve() == root.parent and not root.parent.is_symlink(), "cleanup")
+        root.mkdir(mode=0o700); owner, inode = root.stat().st_uid, root.stat().st_ino
+        out["run_token"] = token
+        for name in ("bin", "config", "profiles", "work", "work/guardian", "work/guardian/engine", "result", "src", "tmp", "module-cache"):
+            (root / name).mkdir(mode=0o700)
+        def put(path, value):
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "wb") as stream: stream.write(value)
+        for name in ("Guardian.swift", "Lifecycle.swift", "Tests/GuardianTests.swift"):
+            put(root / "src" / Path(name).name, data[f"{P}/{name}"])
+        fixture = binding.get("fixture")
+        require(isinstance(fixture, dict) and set(fixture) == {"version", "socks_port", "echo_port", "nonce"}
+                and type(fixture["version"]) is int and fixture["version"] == 1
+                and type(fixture["socks_port"]) is int and type(fixture["echo_port"]) is int
+                and 1024 <= fixture["socks_port"] <= 65534 and 1024 <= fixture["echo_port"] <= 65534
+                and fixture["socks_port"] != fixture["echo_port"]
+                and re.fullmatch(r"[0-9a-f]{32}", fixture["nonce"]), "invalid_fixture")
+        put(root / "config/fixture.json", json.dumps(fixture, separators=(",", ":")).encode())
+        decoy = root.with_name(root.name + "-decoy"); decoy.mkdir(mode=0o700); put(decoy / "read.txt", b"owned decoy\n")
+        decoy_owner, decoy_inode = decoy.stat().st_uid, decoy.stat().st_ino
+        decoy_expected = inventory(decoy, ["read.txt"], whole - 4)
+        expected = inventory(root, sorted(p.name for p in root.iterdir()), whole - 4, entry_cap=128)
+        env = {"HOME": str(root / "work"), "TMPDIR": str(root / "tmp"), "PATH": "/usr/bin:/bin", "LC_ALL": "C", "LANG": "C", "DEVELOPER_DIR": str(DEV)}
+        frozen = inventory(root, sorted(p.name for p in root.iterdir()), whole - 4, entry_cap=128, strict=True)
+        def run(argv, budget=14, hook=None, publications=()):
+            nonlocal expected, frozen
+            checkpoint(whole - 4, cancel)
+            # CORE has no admitted compiler-cache/probe publication set. Refuse before any phase effects.
+            require("-module-cache-path" not in argv and not (len(argv) > 1 and argv[1] == "supervisor"), "unplanned-publication")
+            require(all(isinstance(item, dict) and set(item) == {"path", "type", "size", "sha256", "uid", "mode", "ancestors"}
+                        for item in publications), "unplanned-publication")
+            try:
+                return capture(argv, root, env, whole, budget, out["commands"], cancel, hook)
+            finally:
+                rec = out["commands"][-1] if out["commands"] else {}
+                if all(rec.get(k) is True for k in ("reaped", "drained", "fd_closed")):
+                    current = inventory(root, sorted(p.name for p in root.iterdir()), whole - 1,
+                                        root / "bin/sing-box" if (root / "bin/sing-box").exists() else None, 128, True)
+                    require(expected is not None, "cleanup")
+                    frozen = guardian_inventory_transition(frozen, current, publications)
+                    # Keep the original cleanup inventory format; admission above is the stricter independent boundary.
+                    expected = inventory(root, sorted(p.name for p in root.iterdir()), whole - 1,
+                                         root / "bin/sing-box" if (root / "bin/sing-box").exists() else None, 128)
+                else:
+                    expected = None
+        observed = {"os": run(["/usr/bin/sw_vers", "-productVersion"]), "build": run(["/usr/bin/sw_vers", "-buildVersion"]),
+                    "arch": run(["/usr/bin/uname", "-m"]), "xcode": run([str(DEV / "usr/bin/xcodebuild"), "-version"]),
+                    "sdk_version": run(["/usr/bin/xcrun", "--sdk", "macosx", "--show-sdk-version"]),
+                    "image_os": os.environ.get("ImageOS"), "image_version": os.environ.get("ImageVersion")}
+        require(all(observed[k] == v for k, v in BASE.items()), "identity"); out["baseline"] = observed
+        compiler, sdk = identity(run, observed, whole - 4); out["sdk_metadata"] = read_sdk_metadata(sdk, whole - 4)
+        env["SDKROOT"] = str(sdk)
+        executable = root / "bin/guardian"
+        run([compiler["path"], "-parse-as-library", "-emit-executable", "-swift-version", "6", "-Onone",
+             "-target", "arm64-apple-macosx15.0", "-sdk", str(sdk), "-module-cache-path", str(root / "module-cache"),
+             "-module-name", "EasyNetGuardianLab", "-framework", "Foundation", "-framework", "Security",
+             str(root / "src/Lifecycle.swift"), str(root / "src/Guardian.swift"), str(root / "src/GuardianTests.swift"), "-o", str(executable)], 120,
+            publications=("bin/guardian",))
+        regular(executable, 32 * 1024 * 1024, deadline=whole - 4); executable.chmod(0o700)
+        pure = json.loads(run([str(executable), "--pure-tests"]))
+        require(pure.get("schema") == 1 and pure.get("result") == "passed" and pure.get("failed_cases") == [], "pure-test")
+        # Guardian owns complete embedded profile publication; never fixture profile text.
+        setup = json.loads(run([str(executable), "--prepare", str(root), token], publications=(
+            "config/engine.json", "profiles/guardian.sb", "profiles/host.sb", "profiles/echo.sb", "profiles/engine.sb")))
+        require(setup == {"schema": 1, "result": "prepared"}, "profile")
+        controls_ok = True
+        for index, case in enumerate(cases):
+            if case["engine"]:
+                continue
+            text = run([str(executable), "supervisor", str(root), token, "1", str(index), str(min(whole - 4, time.monotonic() + 15))], 15)
+            value = guardian_record(text, case, token, out["commands"][-1], names)
+            out["tool"] = value["tool"]; out["cases"].extend(value["cases"]); out["gaps"] = value["gaps"]
+            controls_ok &= value["result"] == "passed"
+        require(controls_ok and {r["name"] for r in out["cases"]} == {c["name"] for c in cases if not c["engine"]}
+                and len(out["cases"]) == sum(not c["engine"] for c in cases) and out["gaps"] == [], "denial")
+        archive = Path(binding.get("archive_path", ""))
+        require(archive.is_absolute(), "identity")
+        grant = dict(binding, controls_passed=True)
+        extract_guardian_engine(archive, root, whole - 4, grant)
+        expected = inventory(root, sorted(p.name for p in root.iterdir()), whole - 4, root / "bin/sing-box", 128)
+        out["engine"] = "admitted"
+        for index, case in enumerate(cases):
+            if not case["engine"]:
+                continue
+            hook = GuardianCaptureHook(token, 1, min(whole - 4, time.monotonic() + 15)) if case["action"] == "supervisor-death" else None
+            text = run([str(executable), "supervisor", str(root), token, "1", str(index), str(min(whole - 4, time.monotonic() + 15))], 15, hook)
+            value = guardian_record(text, case, token, out["commands"][-1], names)
+            out["cases"].extend(value["cases"]); controls_ok &= value["result"] == "passed"
+        require(controls_ok and len(out["cases"]) == len(cases), "denial")
+        out.update(result="tested", error="none", **{"candidate-executed": True})
+    except Reject as exc:
+        out.update(result="failed", error=exc.code)
+    except (Exception, KeyboardInterrupt):
+        out.update(result="failed", error="internal")
+    finally:
+        if root is not None:
+            try:
+                require(expected is not None, "cleanup")
+                cleanup(root, owner, inode, expected, whole, root / "bin/sing-box" if (root / "bin/sing-box").exists() else None, 128)
+                require(decoy_expected is not None, "cleanup")
+                cleanup(decoy, decoy_owner, decoy_inode, decoy_expected, whole, entry_cap=128)
+                out["cleanup"] = "removed"
+            except Exception:
+                out.update(result="failed", **{"primary-error": out["error"]}, error="cleanup", cleanup="retained")
+    return out
+
+
 def emit(out):
+    if out.get("phase") == "guardian-control-suite":
+        encoded = json.dumps(out, sort_keys=True, separators=(",", ":"))
+        if len(encoded.encode()) > 65536:
+            encoded = json.dumps({"schema": 1, "phase": "guardian-control-suite", "result": "failed",
+                                  "error": "overflow", "cleanup": out.get("cleanup", "unknown"),
+                                  "case_count": len(out.get("cases", [])), "engine": "unqualified"})
+        print(encoded)
+        return
     encoded = json.dumps(out, sort_keys=True, separators=(",", ":"))
     if len(encoded.encode()) > 16384:
         phase = out.get("phase")

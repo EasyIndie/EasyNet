@@ -9,7 +9,12 @@
 - 原生候选在固定 hosted 基线上完成限定构建，后继 24 项构建回归、39 项纯输入测试实际通过。
 - sing-box 固定版本归档摘要和三成员清单已核验；未提取、未执行。
 - guardian/sandbox 首轮四文件源码被拒绝：70 个子例中 43 个候选分支、27 个明确拒绝。
-  数量不是 PASS。最新安全修复增量也未验收、未执行新增测试。
+  数量不是 PASS。最新核心所有权六项修复已通过限定 SOURCE 审查，
+  九项 Python 隔离测试已执行一次：前四项通过，第五项错误分类断言失败，
+  failfast 后四项未运行；真实效果 guard 均为零、临时目录已清理。
+  原因是测试的短截止时间先触发前置拒绝，未进入预期注入路径。
+  单方法修复经审查后，受影响与原先未运行五项实际通过；R 已接受限定本地证据。
+  原失败保留，未重跑前四项，未运行 Swift/系统行为或完整控制矩阵。
 - G0-06 真实 GUI/engine、权限、签名、公证、系统 VPN 和最终 A/B ADR 尚未闭合。
   G0 台账仍为 85 verified / 10 blocked / 7 locked，完整 G0 未完成。
 
@@ -20,8 +25,8 @@
 
 |顺序|具体实施内容|交付与进入下一步的条件|执行/审查|
 |---|---|---|---|
-|1 当前|完成 held-child 清理、SIGCHLD 处置检查、截止时间内 drain/wait、partial FD 回滚；关闭 hook 错误绕过清理的路径|精确源码、异常注入测试源码、每个清理失败谓词；同一 R 确认限定源码边界，不能把未 reap 子进程判为通过|同一 I Sol medium；同一 R Sol high|
-|2|冻结不可变文件/模式/祖先身份、编译缓存与 probe profile 的精确发布规则；隔离每例夹具和 nonce|未知文件变化拒绝；每例 baseline 恢复、旧 nonce 拒绝；不采用任意 inventory 变化|同一 I/R；先关闭输入语义再写后继代码|
+|1 限定证据已关闭|held-child 清理、SIGCHLD 处置检查、截止时间内 drain/wait、partial FD 回滚；关闭 hook 错误绕过清理的路径|限定 SOURCE 和九项 Python 证据已接受；前四项复用、单方法修复后的五项通过；Swift/系统行为留给完整包|同一 I Sol medium；同一 R Sol high|
+|2 当前准备|冻结不可变文件/模式/祖先身份、编译缓存与 probe profile 的精确发布规则；隔离每例夹具和 nonce|未知文件变化拒绝；每例 baseline 恢复、旧 nonce 拒绝；不采用任意 inventory 变化|同一 I/R；先关闭输入语义再写后继代码|
 |3|完成 B/S/G/H/echo/E 登记与 ack、sole G→B 终态 pipe、S 故障后的 B 发布|原生和 Python frame schema 一致；partial/repeated/missing frame 拒绝；orphan 只接受已冻结 OS-reap 观测，不冒充 direct wait|I/R 安全边界|
 |4|实现有界当前 FD/socket 快照、owned socket 校准、实际传输哨兵及文件效果清单|端点、generation、身份/双快照可核对；默认拒绝/继承拒绝与实际负控共同验收；不声称历史尝试全跟踪|I/R；仅使用已冻结公开接口|
 |5|逐项实现剩余控制和 engine 条件阶段，复用原 artifact/pure39；完成 version/check/run gate|所有 32 行、70 子例、18 个 engine 用例保留真实 trigger/outcome；非空 gaps、缺例、布尔矛盾及缺失证据拒绝|I/R；不再一次派发所有未定义边界|
@@ -43,6 +48,7 @@
 这是未验收、含补查与返工的成本样本；没有匹配单会话或账单对照，不能声称代理更省。
 后继窗口需续计，包含失败、协调和审查，不只统计实现代理。
 详见 [成本记录](agent-cost-comparison.md)、[进度台账](progress-review-2026-10-09.md)
-与 [当前 SOURCE 审查](task-results/G0/native-guardian-sandbox-review.md)。
+与 [整包 SOURCE 审查](task-results/G0/native-guardian-sandbox-review.md)、
+[限定核心审查](task-results/G0/native-core-ownership-review.md)。
 
 所有演进继续留在 feature 分支；仅完成全部 G0–G6 与最终验收后提出一次合入 main。

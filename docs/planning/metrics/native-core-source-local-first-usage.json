@@ -1,0 +1,175 @@
+{
+  "billing_cost": null,
+  "diagnostics": {
+    "duplicate_snapshots": 27
+  },
+  "groups": [
+    {
+      "cache_read_fraction": 0.816733008333706,
+      "cache_write_input_tokens": 0,
+      "cached_input_tokens": 164352,
+      "calls": 6,
+      "effort": "low",
+      "input_tokens": 201231,
+      "model": "codex-auto-review",
+      "noncached_input_tokens": 36879,
+      "output_tokens": 649,
+      "reasoning_output_tokens": 224,
+      "role": "automatic_review",
+      "total_tokens": 201880
+    },
+    {
+      "cache_read_fraction": 0.9904503126162482,
+      "cache_write_input_tokens": 0,
+      "cached_input_tokens": 11512832,
+      "calls": 105,
+      "effort": "medium",
+      "input_tokens": 11623836,
+      "model": "gpt-6.1-sol",
+      "noncached_input_tokens": 111004,
+      "output_tokens": 39918,
+      "reasoning_output_tokens": 23135,
+      "role": "main",
+      "total_tokens": 11663754
+    },
+    {
+      "cache_read_fraction": 0.9615570374472174,
+      "cache_write_input_tokens": 0,
+      "cached_input_tokens": 7744640,
+      "calls": 73,
+      "effort": "high",
+      "input_tokens": 8054270,
+      "model": "gpt-6.1-sol",
+      "noncached_input_tokens": 309630,
+      "output_tokens": 58106,
+      "reasoning_output_tokens": 26021,
+      "role": "subagent",
+      "total_tokens": 8112376
+    },
+    {
+      "cache_read_fraction": 0.9638198181278399,
+      "cache_write_input_tokens": 0,
+      "cached_input_tokens": 9278464,
+      "calls": 88,
+      "effort": "medium",
+      "input_tokens": 9626762,
+      "model": "gpt-6.1-sol",
+      "noncached_input_tokens": 348298,
+      "output_tokens": 77053,
+      "reasoning_output_tokens": 30641,
+      "role": "subagent",
+      "total_tokens": 9703815
+    }
+  ],
+  "schema_version": 1,
+  "sessions": [
+    {
+      "cache_read_fraction": 0.9904503126162482,
+      "cache_write_input_tokens": 0,
+      "cached_input_tokens": 11512832,
+      "calls": 105,
+      "first_observed_cached_tokens": 89728,
+      "first_observed_input_tokens": 90402,
+      "first_usage_at": "2026-10-11T06:42:07.874Z",
+      "input_tokens": 11623836,
+      "last_usage_at": "2026-10-11T08:03:11.977Z",
+      "models": [
+        [
+          "gpt-6.1-sol",
+          "medium"
+        ]
+      ],
+      "noncached_input_tokens": 111004,
+      "output_tokens": 39918,
+      "reasoning_output_tokens": 23135,
+      "role": "main",
+      "session_label": "d20e420c906a49e0",
+      "total_tokens": 11663754
+    },
+    {
+      "cache_read_fraction": 0.9615570374472174,
+      "cache_write_input_tokens": 0,
+      "cached_input_tokens": 7744640,
+      "calls": 73,
+      "first_observed_cached_tokens": 0,
+      "first_observed_input_tokens": 99259,
+      "first_usage_at": "2026-10-11T06:46:17.763Z",
+      "input_tokens": 8054270,
+      "last_usage_at": "2026-10-11T08:03:15.883Z",
+      "models": [
+        [
+          "gpt-6.1-sol",
+          "high"
+        ]
+      ],
+      "noncached_input_tokens": 309630,
+      "output_tokens": 58106,
+      "reasoning_output_tokens": 26021,
+      "role": "child",
+      "session_label": "84f0fbfcb606b523",
+      "total_tokens": 8112376
+    },
+    {
+      "cache_read_fraction": 0.9638198181278399,
+      "cache_write_input_tokens": 0,
+      "cached_input_tokens": 9278464,
+      "calls": 88,
+      "first_observed_cached_tokens": 0,
+      "first_observed_input_tokens": 145704,
+      "first_usage_at": "2026-10-11T06:42:17.216Z",
+      "input_tokens": 9626762,
+      "last_usage_at": "2026-10-11T08:03:16.696Z",
+      "models": [
+        [
+          "gpt-6.1-sol",
+          "medium"
+        ]
+      ],
+      "noncached_input_tokens": 348298,
+      "output_tokens": 77053,
+      "reasoning_output_tokens": 30641,
+      "role": "child",
+      "session_label": "3632252c7fc0e090",
+      "total_tokens": 9703815
+    },
+    {
+      "cache_read_fraction": 0.816733008333706,
+      "cache_write_input_tokens": 0,
+      "cached_input_tokens": 164352,
+      "calls": 6,
+      "first_observed_cached_tokens": 5888,
+      "first_observed_input_tokens": 28365,
+      "first_usage_at": "2026-10-11T06:43:22.464Z",
+      "input_tokens": 201231,
+      "last_usage_at": "2026-10-11T07:18:01.917Z",
+      "models": [
+        [
+          "codex-auto-review",
+          "low"
+        ]
+      ],
+      "noncached_input_tokens": 36879,
+      "output_tokens": 649,
+      "reasoning_output_tokens": 224,
+      "role": "child",
+      "session_label": "f21fc8c5ab9b6a54",
+      "total_tokens": 201880
+    }
+  ],
+  "since": "2026-10-11T06:42:07+00:00",
+  "source_files": 198,
+  "source_threads": 197,
+  "totals": {
+    "cache_read_fraction": 0.9726900191041858,
+    "cache_write_input_tokens": 0,
+    "cached_input_tokens": 28700288,
+    "calls": 272,
+    "input_tokens": 29506099,
+    "noncached_input_tokens": 805811,
+    "output_tokens": 175726,
+    "reasoning_output_tokens": 80021,
+    "total_tokens": 29681825
+  },
+  "until_exclusive": "2026-10-11T08:03:18+00:00",
+  "warning": "Observed rollout counters, not an invoice or controlled A/B result."
+}

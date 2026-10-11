@@ -387,3 +387,22 @@ C26原生注册桥未完成及布尔证据过宽；runtime/local/extract继续0�
 后继仍为真实engine/GUI→组织签名公证→NE profile/权限/系统VPN→A/B ADR与G0汇合。
 新增成本窗口580075非缓存输入/137690输出、缓存97.31%，仅到首次拒绝和修复派发，
 不是成功效率样本；无配对单会话或账单成本胜者。费用详见agent-cost-comparison.md。
+
+2026-10-11 CORE 限定 SOURCE 增量已接受：六项所有权/清理/发布类型修复，
+证据见 task-results/G0/native-core-ownership-review.md；整个 guardian 包仍被拒绝。
+唯一九项 Python 隔离测试实际执行：前四通过，第五错误分类断言失败，后四 failfast 未执行。
+60个真实效果 guard 调用为0，所有source pins保持，owned临时根已移除；额度consumed0。
+失败原因是测试1秒预算在 capture end-4 前置检查触发 timeout，尚未进入清理注入路径。
+同一 I/R 将仅修正该测试的固定时钟/正预算和路径断言，再验证受影响与未执行五项；
+不重跑已通过四项，不改变生产安全逻辑，不复活旧额度。
+详细后继顺序见 g0-next-execution-plan-2026-10-11.md；G0仍85 verified/10 blocked/7 locked。
+06:42:07–08:03:18Z 全链路805811非缓存输入/175726输出，缓存97.27%，
+见 metrics/native-core-source-local-first-usage.json；无匹配对照或费用胜者。
+真实GUI/engine、签名公证、缺NE profile的系统VPN和最终ADR仍必须验收；main未合并。
+
+2026-10-11 CORE Python 限定证据关闭：仅单测试修复13行/946B，生产代码未变。
+唯一 LOCAL2 affected5 全部通过，0.159790秒/570B，60guard调用0，9source pins保持，owned根已删除。
+R 接受原前四项与本次五项组成九项限定注入证据；原失败与未运行历史保留，不盲重跑九项。
+result SHA1d0c965163971c698f99752d13d8d96269a0b96962fbf73613066eaa340dc1c9；
+LOCAL2额度已消费0。这不是Swift/kernel、完整guardian/GUI/engine或G0通过。
+下一ready准备只限文件发布与逐例fixture输入，不扩展C26/socket/27项控制；同I/R，无新增代理。

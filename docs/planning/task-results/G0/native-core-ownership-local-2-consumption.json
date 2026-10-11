@@ -1,0 +1,8 @@
+{
+  "task": "NATIVE-CORE-OWNERSHIP-LOCAL-2",
+  "local_consumed": 1,
+  "local_remaining": 0,
+  "phase": "authorized one attempt consumed before runner launch",
+  "binding_sha256": "a2d88e28abd030b6e872a02fd35655797f4fafbb2e72984ced8846a5576c7559",
+  "retry": false
+}

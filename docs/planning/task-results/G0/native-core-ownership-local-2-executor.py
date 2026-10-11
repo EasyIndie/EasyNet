@@ -1,0 +1,149 @@
+import ast, hashlib, json, os, pathlib, selectors, shutil, subprocess, sys, time
+REPO = pathlib.Path('/Users/joker/Documents/EasyNet')
+BIND = REPO / 'docs/planning/task-bindings/native-core-ownership-local-2.json'
+assert hashlib.sha256(BIND.read_bytes()).hexdigest() == 'a2d88e28abd030b6e872a02fd35655797f4fafbb2e72984ced8846a5576c7559'
+b = json.loads(BIND.read_text())
+for relative, pin in b['preimport_pins'].items():
+    raw = (REPO / relative).read_bytes()
+    assert len(raw) == pin['bytes'] and hashlib.sha256(raw).hexdigest() == pin['sha256'], relative
+# Branch already statically verified by root; no Git child in this executor.
+tree = ast.parse((REPO / b['test_module']).read_text())
+old = ast.parse(pathlib.Path('/tmp/easynet-native-guardian-source-owned/core-checkpoint-72230b45/test_build.py').read_text())
+def methods(t, name):
+    cls = next(n for n in t.body if isinstance(n, ast.ClassDef) and n.name == name)
+    return {n.name: ast.dump(n, include_attributes=False) for n in cls.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+assert methods(tree, 'BuildTests') == methods(old, 'BuildTests')
+assert len(methods(tree, 'BuildTests')) == 32
+assert sum(n.startswith('test_') for n in methods(tree, 'BuildTests')) == 24
+current = methods(tree, b['class'])
+assert b['method_count'] == 5 and len(b['methods']) == 5 and len(set(b['methods'])) == 5
+assert all(n in current for n in b['methods'])
+assert all(n.split('.')[1] in current for n in b['helpers'])
+ast.parse((REPO / 'docs/planning/poc/client-framework/native-lab/build.py').read_text())
+root = pathlib.Path(b['owned_root'])
+assert not root.exists() and not root.is_symlink(), 'owned root already exists'
+root.mkdir(mode=0o700)
+assert root.stat().st_uid == os.getuid() and root.stat().st_mode & 0o777 == 0o700
+(root / 'tmp').mkdir(mode=0o700)
+runner = r'''import ast, contextlib, errno, hashlib, importlib.util, io, json, math, os, pathlib, plistlib, re, selectors, shlex, signal, socket, stat, struct, subprocess, sys, tempfile, time, unittest, uuid, zlib
+from unittest.mock import Mock, patch
+sys.dont_write_bytecode = True
+repo = pathlib.Path('/Users/joker/Documents/EasyNet')
+binding_path = repo / 'docs/planning/task-bindings/native-core-ownership-local-2.json'
+assert hashlib.sha256(binding_path.read_bytes()).hexdigest() == 'a2d88e28abd030b6e872a02fd35655797f4fafbb2e72984ced8846a5576c7559'
+b = json.loads(binding_path.read_text())
+root = pathlib.Path(b['owned_root'])
+result_path = root / 'result.json'
+for relative, pin in b['preimport_pins'].items():
+    raw = (repo / relative).read_bytes()
+    assert len(raw) == pin['bytes'] and hashlib.sha256(raw).hexdigest() == pin['sha256'], relative
+tempfile.tempdir = str(root / 'tmp')
+os.environ['TMPDIR'] = tempfile.tempdir
+real_read, real_close = os.read, os.close
+started = time.monotonic()
+report = dict(task=b['task'], local_consumed=1, outcome='FAILED', input_hashes=b['preimport_pins'], requested_names=b['methods'], executed_ids=[], guard_counts={}, unavailable_guards=[], failures=[], errors=[], skips=[], testsRun=0, fixture_cleanup='pending-executor')
+# Persist consumption before the first candidate import, even if import fails.
+result_path.write_text(json.dumps(report, indent=2) + '\n')
+guards = {}
+modules = {'subprocess': subprocess, 'os': os, 'signal': signal, 'network': socket, 'selector': selectors, 'fd': os}
+try:
+    with contextlib.ExitStack() as stack:
+        for group, names in b['deny_guards'].items():
+            module = modules[group]
+            expanded = []
+            for name in names:
+                if name == 'all callable exec* and spawn* exports':
+                    expanded.extend(n for n in dir(os) if (n.startswith('exec') or n.startswith('spawn')) and callable(getattr(os, n)))
+                else:
+                    expanded.append(name.split('.')[-1])
+            for name in sorted(set(expanded)):
+                key = module.__name__ + '.' + name
+                if key in guards:
+                    continue
+                if not callable(getattr(module, name, None)):
+                    report['unavailable_guards'].append(key)
+                    continue
+                def deny(*args, _key=key, **kwargs):
+                    raise AssertionError('unmocked-effect:' + _key)
+                guard = Mock(side_effect=deny)
+                guards[key] = guard
+                stack.enter_context(patch.object(module, name, guard))
+        spec = importlib.util.spec_from_file_location('core_injected_tests', repo / b['test_module'])
+        candidate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(candidate)
+        assert pathlib.Path(candidate.b.__file__).resolve() == (repo / 'docs/planning/poc/client-framework/native-lab/build.py').resolve()
+        assert all(g.call_count == 0 for g in guards.values()), 'guard called during import'
+        class Result(unittest.TextTestResult):
+            def startTest(self, test):
+                report['executed_ids'].append(test.id())
+                self.fixture_stack = contextlib.ExitStack()
+                super().startTest(test)
+            def stopTest(self, test):
+                self.fixture_stack.close()
+                calls = {n: g.call_count for n, g in guards.items() if g.call_count}
+                if calls:
+                    try:
+                        raise AssertionError('deny guard calls: ' + repr(calls))
+                    except AssertionError:
+                        self.addFailure(test, sys.exc_info())
+                super().stopTest(test)
+        suite = unittest.TestSuite(getattr(candidate, b['class'])(name) for name in b['methods'])
+        stream = io.StringIO()
+        result = unittest.TextTestRunner(stream=stream, verbosity=2, failfast=True, resultclass=Result).run(suite)
+        report.update(testsRun=result.testsRun, failures=[{'id': t.id(), 'detail': msg} for t, msg in result.failures], errors=[{'id': t.id(), 'detail': msg} for t, msg in result.errors], skips=[{'id': t.id(), 'reason': reason} for t, reason in result.skipped], unittest_output=stream.getvalue())
+        expected = ['core_injected_tests.' + b['class'] + '.' + n for n in b['methods']]
+        report['guard_counts'] = {n: g.call_count for n, g in guards.items()}
+        assert report['executed_ids'] == expected[:result.testsRun], 'execution IDs must be bound prefix'
+        report['unrun_ids'] = expected[result.testsRun:]
+        assert all(g.call_count == 0 for g in guards.values()), 'guard calls after suite'
+        assert not list((root / 'tmp').iterdir()), 'fixture residue'
+        if result.wasSuccessful():
+            assert result.testsRun == b['method_count'] and report['executed_ids'] == expected and not result.skipped
+            report['outcome'] = 'PASS-pending-cleanup'
+except BaseException as exc:
+    report['harness_error'] = type(exc).__name__ + ': ' + str(exc)
+finally:
+    report['guard_counts'] = {n: g.call_count for n, g in guards.items()}
+    report['elapsed_seconds'] = time.monotonic() - started
+    result_path.write_text(json.dumps(report, indent=2) + '\n')
+    print(json.dumps({'outcome': report['outcome'], 'testsRun': report['testsRun'], 'executed': report['executed_ids'], 'harness_error': report.get('harness_error')}))
+'''
+(root / 'runner.py').write_text(runner)
+runner_hash = hashlib.sha256(runner.encode()).hexdigest()
+env = dict(os.environ, TMPDIR=str(root / 'tmp'), PYTHONDONTWRITEBYTECODE='1')
+start = time.monotonic()
+# Only this direct child executes candidate code; externally held until completion.
+p = subprocess.Popen([sys.executable, '-B', str(root / 'runner.py')], cwd=REPO, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+sel = selectors.DefaultSelector()
+sel.register(p.stdout, selectors.EVENT_READ)
+output = bytearray()
+limit_reason = None
+while sel.get_map():
+    remaining = 58 - (time.monotonic() - start)  # reserve2s for held runner kill/reap within60s
+    if remaining <= 0:
+        limit_reason = 'external-60s-limit'; p.kill(); break
+    for key, _ in sel.select(min(remaining, 0.1)):
+        chunk = os.read(key.fileobj.fileno(), 4096)
+        if not chunk:
+            sel.unregister(key.fileobj)
+        else:
+            output.extend(chunk)
+            if len(output) > 16384:
+                limit_reason = 'external-16KiB-limit'; p.kill(); break
+    if limit_reason:
+        break
+p.wait(timeout=2)
+p.stdout.close(); sel.close()
+report = json.loads((root / 'result.json').read_text())
+report.update(runner_sha256=runner_hash, executor_elapsed_seconds=time.monotonic()-start, runner_returncode=p.returncode, combined_output_bytes=len(output), combined_output=bytes(output[:16384]).decode(errors='replace'), external_limit_reason=limit_reason, preflight={'pins': 'passed', 'old_methods':32, 'old_tests':24, 'AST_only':'passed'})
+evidence = REPO / 'docs/planning/task-results/G0'
+(evidence / 'native-core-ownership-local-2-harness.py').write_text(runner)
+# Restrict cleanup to the exact files created by this executor and an empty tmp.
+assert set(x.name for x in root.iterdir()) == {'runner.py', 'result.json', 'tmp'}
+assert not list((root / 'tmp').iterdir()), 'owned fixture left residue'
+assert root.stat().st_uid == os.getuid() and not root.is_symlink()
+(root / 'runner.py').unlink(); (root / 'result.json').unlink(); (root / 'tmp').rmdir(); root.rmdir()
+report['fixture_cleanup'] = 'owned-root-removed' if not root.exists() else 'FAILED'
+report['outcome'] = 'PASS' if report['outcome'] == 'PASS-pending-cleanup' and not limit_reason and p.returncode == 0 and report['fixture_cleanup'] == 'owned-root-removed' else 'FAILED'
+(evidence / 'native-core-ownership-local-2-result.json').write_text(json.dumps(report, indent=2) + '\n')
+print(json.dumps({'outcome':report['outcome'],'testsRun':report['testsRun'],'runner_sha256':runner_hash,'elapsed':report['executor_elapsed_seconds'],'cleanup':report['fixture_cleanup'],'errors':report['errors'],'failures':report['failures'],'harness_error':report.get('harness_error')}))

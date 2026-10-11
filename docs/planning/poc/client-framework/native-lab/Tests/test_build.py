@@ -9,6 +9,7 @@ import plistlib
 import signal
 import errno
 import struct
+import stat
 import sys
 import tempfile
 import time
@@ -914,6 +915,270 @@ os.killpg(os.getpgrp(),signal.SIGKILL)
         self.assertFalse(output["candidate-executed"])
         self.assertLess(len(stream.getvalue()), 16384)
 
+class GuardianBuildTests(unittest.TestCase):
+    """All native/tool interactions below are injected, never real target operations."""
+    def reject(self, code, call, *args):
+        with self.assertRaises(b.Reject) as raised:
+            call(*args)
+        self.assertEqual(raised.exception.code, code)
+
+    def test_guardian_closed_pair_and_source_grant_refusal(self):
+        self.assertEqual(b.GUARDIAN_PAIR, ("one-guardian-control-suite", "native-guardian-hosted-v1"))
+        for grant, qualification in [(b.GUARDIAN_PAIR[0], "wrong"), ("wrong", b.GUARDIAN_PAIR[1])]:
+            out = b.build_owned(Path("/nonexistent-owned-fixture"), {"grant": grant, "qualification": qualification}, Mock(cancelled=False))
+            self.assertEqual(out["error"], "identity")
+            self.assertEqual(out["commands"], [])
+        self.reject("source-mismatch", b.guardian_sources, Path("/nonexistent-owned-fixture"),
+                    {"schema": 1, "status": "frozen", "scope": "candidate-source-only", "guest_remaining": 0}, float("inf"))
+
+    def test_guardian_matrix_exact_names_and_rows(self):
+        source = (Path(__file__).parents[1] / "Guardian.swift").read_text()
+        cases = b.expanded_guardian_cases(source)
+        self.assertEqual(len(cases), 70)
+        self.assertEqual(sum(case["engine"] for case in cases), 18)
+        self.assertEqual({case["row"] for case in cases}, {f"C{i:02d}" for i in range(1, 33)})
+        for removed in (source.replace('.init(row:"C32",name:"manifest-limit-refused",action:"manifest-limit",engine:false)', ''),
+                        source.replace('name:"owned-write"', 'name:"owned-read"')):
+            if 'manifest-limit-refused' not in removed:
+                self.assertEqual(len(b.expanded_guardian_cases(removed)), 69)
+            else:
+                self.reject("source-mismatch", b.expanded_guardian_cases, removed)
+
+    def tool(self):
+        return {"identityMode": "trusted-vendor-bootstrap", "path": "/usr/bin/sandbox-exec", "requirement": "anchor apple",
+                "identifier": "com.apple.sandbox-exec", "cdhash": "ab" * 20, "sha256": "cd" * 32,
+                "flags": 1, "platformIdentifier": None,
+                "identity": {"uid": 0, "mode": stat.S_IFREG | 0o755, "size": 16384, "dev": 1, "ino": 2,
+                             "mtime": 1, "nanos": 0, "ctime": 1, "cnanos": 0}}
+
+    def test_guardian_bootstrap_metadata_refuses_forgery(self):
+        self.assertEqual(b.sandbox_tool_metadata(self.tool())["requirement"], "anchor apple")
+        for key, value in [("identityMode", "pre-pinned"), ("path", "/tmp/sandbox-exec"), ("requirement", "anchor apple generic"),
+                           ("identifier", "a" * 129), ("cdhash", "g" * 40), ("flags", True), ("platformIdentifier", -1)]:
+            item = self.tool(); item[key] = value
+            self.reject("identity", b.sandbox_tool_metadata, item)
+        for key, value in [("uid", 1), ("mode", stat.S_IFREG | 0o777), ("size", 8 * 1024 * 1024 + 1)]:
+            item = self.tool(); item["identity"][key] = value
+            self.reject("identity", b.sandbox_tool_metadata, item)
+
+    def test_guardian_exact_engine_exception_is_named(self):
+        with patch.object(b, "streaming_digest", return_value=b.ENGINE_SHA) as reader:
+            self.assertEqual(b.engine_digest(Path("/private/tmp/owned/bin/sing-box"), 9), b.ENGINE_SHA)
+            reader.assert_called_once_with(Path("/private/tmp/owned/bin/sing-box"), 83818578, 9, 83818578)
+        self.reject("identity", b.engine_digest, Path("/private/tmp/owned/bin/other"), 9)
+        with patch.object(b, "streaming_digest", return_value="0" * 64):
+            self.reject("identity", b.engine_digest, Path("/private/tmp/owned/bin/sing-box"), 9)
+
+    def test_guardian_streaming_identity_deadline_and_oversize(self):
+        before = Mock(st_mode=stat.S_IFREG | 0o600, st_size=4)
+        path = Mock()
+        path.absolute.return_value = path; path.parents = []; path.is_symlink.return_value = False; path.lstat.return_value = before
+        with patch.object(b, "Path", return_value=path), patch.object(b.os, "open", return_value=17), patch.object(b.os, "close") as closed, \
+             patch.object(b.os, "fstat", return_value=before), patch.object(b.os, "read", side_effect=[b"abcd", b""]):
+            self.assertEqual(b.streaming_digest("owned", 4, time.monotonic() + 1, 4), b.digest(b"abcd"))
+            closed.assert_called_once_with(17)
+        self.reject("timeout", b.streaming_digest, "not-read", 4, 0, 4)
+
+    def test_guardian_extraction_requires_independent_controls_grant(self):
+        archive = Path("/private/tmp/owned/archive.tar.gz"); root = Path("/private/tmp/easynet-qb-guardian-" + "a" * 32)
+        for grant in ({}, {"engine_extract": "after-all-controls-passed", "controls_passed": False, "extract_remaining": 1},
+                      {"engine_extract": "after-all-controls-passed", "controls_passed": True, "extract_remaining": 0}):
+            with patch.object(b, "streaming_digest", side_effect=AssertionError("must refuse before archive read")):
+                self.reject("identity", b.extract_guardian_engine, archive, root, time.monotonic() + 1, grant)
+        grant = {"engine_extract": "after-all-controls-passed", "controls_passed": True, "extract_remaining": 1}
+        with patch.object(b, "streaming_digest", return_value="0" * 64), patch.object(b.os, "open", side_effect=AssertionError("must not open")):
+            self.reject("identity", b.extract_guardian_engine, archive, root, time.monotonic() + 1, grant)
+
+    def test_guardian_report_refuses_boolean_only_and_stale(self):
+        case = {"row": "C01", "name": "owned-read"}; token = "a" * 32; names = [case["name"]]
+        capture = {"bytes": [1, 0], "drained": True, "reaped": True, "fd_closed": True}
+        report = {"schema": 1, "result": "passed", "tool": self.tool(), "cases": [{"schema": 1, **case, "run": token,
+                  "generation": 1, "result": "passed", "error": "none", "drained": True, "fdClosed": True, "portsReusable": True,
+                  "reapOwner": "unproved", "births": [], "fds": [], "bytes": [0, 0]}], "expandedCases": names, "error": "none",
+                  "gaps": [], "externalEffects": "trusted-vendor-not-denied"}
+        self.reject("identity", b.guardian_record, json.dumps(report), case, token, capture, names)
+        report["cases"][0]["run"] = "b" * 32
+        self.reject("identity", b.guardian_record, json.dumps(report), case, token, capture, names)
+        text = json.dumps(report).replace('"schema": 1,', '"schema": 1,"schema": 1,', 1)
+        self.reject("identity", b.guardian_record, text, case, token, capture, names)
+
+    def test_guardian_c26_missing_registration_and_return_are_unproved(self):
+        with patch.object(b.os, "pipe", side_effect=[(10,11),(12,13),(14,15)]), patch.object(b.os, "set_blocking"), patch.object(b.os, "close"):
+            hook = b.GuardianCaptureHook("a" * 32, 1, time.monotonic() + 1)
+            self.reject("reap_unproved", hook.before_reap)
+            self.reject("reap_unproved", hook.parse, b'{"v":1,"run":"wrong","generation":1,"kind":"registered","owners":{}}')
+            hook.close()
+
+    def test_guardian_partial_hook_acquisition_and_double_close(self):
+        for failure in (1, 2):
+            allocated = [(10, 11), (12, 13)][:failure]
+            with patch.object(b.os, "pipe", side_effect=allocated + [OSError(errno.EMFILE, "injected")]), \
+                 patch.object(b.os, "close") as closed:
+                with self.assertRaises(OSError): b.GuardianCaptureHook("a" * 32, 1, time.monotonic() + 1)
+                self.assertEqual([call.args[0] for call in closed.call_args_list], [fd for pair in allocated for fd in pair])
+        with patch.object(b.os, "pipe", side_effect=[(10,11),(12,13),(14,15)]), \
+             patch.object(b.os, "set_blocking", side_effect=OSError(errno.EBADF, "injected")), patch.object(b.os, "close") as closed:
+            with self.assertRaises(OSError): b.GuardianCaptureHook("a" * 32, 1, time.monotonic() + 1)
+            self.assertEqual(closed.call_count, 6)
+        with patch.object(b.os, "pipe", side_effect=[(10,11),(12,13),(14,15)]), patch.object(b.os, "set_blocking"), patch.object(b.os, "close") as closed:
+            hook = b.GuardianCaptureHook("a" * 32, 1, time.monotonic() + 1)
+            hook.close(); hook.close()
+            self.assertEqual(closed.call_count, 6)
+
+    def core_inventory(self):
+        chain = [{"path": "/", "dev": 1, "inode": 1, "uid": 0, "mode": stat.S_IFDIR | 0o755},
+                 {"path": "/owned", "dev": 1, "inode": 2, "uid": os.getuid(), "mode": stat.S_IFDIR | 0o700}]
+        fixed = {"path": "fixed", "inode": 3, "type": "regular", "dev": 1, "uid": os.getuid(), "mode": stat.S_IFREG | 0o600,
+                 "sha256": "a" * 64, "size": 12, "ancestors": chain}
+        added = {**fixed, "path": "added", "inode": 4, "sha256": "b" * 64, "size": 40}
+        publication = {key: value for key, value in added.items() if key not in ("inode", "dev")}
+        return fixed, added, publication
+
+    def test_guardian_inventory_does_not_adopt_mutation_or_unknown_effect(self):
+        fixed, added, publication = self.core_inventory()
+        self.assertEqual(b.guardian_inventory_transition([fixed], [fixed, added], (publication,)), [fixed, added])
+        for key, value in (("inode", 8), ("sha256", "c" * 64), ("size", 13), ("uid", os.getuid()+1), ("mode", stat.S_IFREG | 0o640)):
+            self.reject("cleanup", b.guardian_inventory_transition, [fixed], [{**fixed, key: value}], ())
+        for key, value in (("sha256", "c" * 64), ("size", 41), ("mode", stat.S_IFREG | 0o640)):
+            self.reject("cleanup", b.guardian_inventory_transition, [fixed], [fixed, added], ({**publication, key: value},))
+        changed = [{**ancestor} for ancestor in fixed["ancestors"]]; changed[-1]["inode"] = 9
+        self.reject("cleanup", b.guardian_inventory_transition, [fixed], [{**fixed, "ancestors": changed}], ())
+        self.reject("cleanup", b.guardian_inventory_transition, [fixed], [], ())
+        self.reject("cleanup", b.guardian_inventory_transition, [fixed], [fixed, added], ())
+        self.reject("cleanup", b.guardian_inventory_transition, [fixed], [fixed, fixed], ())
+        for path in ("module-cache/unplanned.pcm", "profiles/probe-unplanned.sb", "../escape", "/absolute"):
+            self.reject("cleanup", b.guardian_inventory_transition, [fixed], [fixed, {**added, "path": path}], ())
+
+    def test_guardian_hook_bind_close_failure_is_idempotent(self):
+        with patch.object(b.os, "pipe", side_effect=[(10,11),(12,13),(14,15)]), patch.object(b.os, "set_blocking"), patch.object(b.os, "close") as closed:
+            hook = b.GuardianCaptureHook("a" * 32, 1, time.monotonic()+1)
+            closed.side_effect = [OSError(errno.EBADF, "injected"), None, None, None, None, None]
+            with self.assertRaises(b.Reject): hook.bind(Mock(pid=123))
+            hook.close(); hook.close()
+            self.assertEqual([call.args[0] for call in closed.call_args_list].count(11), 1)
+            self.assertEqual(closed.call_count, 6)
+
+    def test_guardian_strict_inventory_ancestor_and_mode_observation(self):
+        with tempfile.TemporaryDirectory(prefix="core-injected-") as directory:
+            root = Path(directory).resolve(); path = root / "fixed"; path.write_bytes(b"owned"); path.chmod(0o600)
+            before = b.inventory(root, ["fixed"], strict=True)
+            self.assertEqual(before[0]["uid"], os.getuid())
+            self.assertEqual(before[0]["mode"], stat.S_IFREG | 0o600)
+            self.assertEqual(before[0]["ancestors"][-1]["inode"], root.stat().st_ino)
+            path.chmod(0o640); after = b.inventory(root, ["fixed"], strict=True)
+            self.reject("cleanup", b.guardian_inventory_transition, before, after, ())
+            path.unlink(); path.symlink_to(root)
+            self.reject("cleanup", b.inventory, root, ["fixed"], float("inf"), None, 128, True)
+
+    def test_guardian_hook_exception_keeps_direct_cleanup(self):
+        proc = Mock(pid=123, returncode=None)
+        proc.stdout = Mock(closed=False); proc.stderr = Mock(closed=False)
+        proc.stdout.close.side_effect = lambda: setattr(proc.stdout, "closed", True)
+        proc.stderr.close.side_effect = lambda: setattr(proc.stderr, "closed", True)
+        proc.wait.return_value = -signal.SIGKILL
+        selector = Mock(); selector.get_map.return_value = {}
+        hook = Mock(pass_fds=(), fd_closed_proved=True); hook.environment.side_effect = lambda env: env
+        hook.bind.side_effect = RuntimeError("injected bind failure")
+        hook.before_reap.side_effect = b.Reject("reap_unproved")
+        records = []
+        with patch.object(b.time, "monotonic", return_value=100), \
+             patch.object(b.subprocess, "Popen", return_value=proc) as spawn, patch.object(b.selectors, "DefaultSelector", return_value=selector), \
+             patch.object(b.os, "getpgid", return_value=123) as group_identity, \
+             patch.object(b.os, "killpg", side_effect=OSError(errno.EPERM, "injected")) as group_signal, \
+             patch.object(b.os, "kill") as direct, patch.object(b.signal, "getsignal", return_value=signal.SIG_DFL):
+            self.reject("timeout", b.capture, ["/owned/native"], Path("/owned"), {}, 101, 1, records, Mock(cancelled=False), hook)
+            spawn.assert_not_called(); hook.bind.assert_not_called()
+            group_identity.assert_not_called(); group_signal.assert_not_called()
+            direct.assert_not_called(); proc.wait.assert_not_called()
+            self.assertFalse(records[0]["reaped"]); self.assertTrue(records[0]["fd_closed"])
+            hook.close.assert_called_once(); selector.close.assert_called_once()
+            for mocked in (spawn, hook, group_identity, group_signal, direct, proc, selector):
+                mocked.reset_mock()
+            records.clear()
+            self.reject("cleanup", b.capture, ["/owned/native"], Path("/owned"), {}, 115, 15, records, Mock(cancelled=False), hook)
+            spawn.assert_called_once(); hook.bind.assert_called_once_with(proc)
+            group_signal.assert_called_once_with(123, signal.SIGTERM)
+            direct.assert_called_once_with(123, signal.SIGKILL)
+        self.assertFalse(records[0]["reaped"])
+        self.assertTrue(records[0]["fd_closed"])
+        proc.wait.assert_not_called()
+        hook.close.assert_called_once()
+
+    def test_guardian_hook_tick_and_close_faults_stay_in_cleanup(self):
+        for stage in ("tick", "close"):
+            proc = Mock(pid=123, returncode=None)
+            proc.stdout = Mock(closed=False); proc.stderr = Mock(closed=False)
+            proc.stdout.close.side_effect = lambda: setattr(proc.stdout, "closed", True)
+            proc.stderr.close.side_effect = lambda: setattr(proc.stderr, "closed", True)
+            proc.wait.side_effect = lambda **_: setattr(proc, "returncode", 0)
+            selector = Mock(); selector.get_map.return_value = {}
+            hook = Mock(pass_fds=(), fd_closed_proved=True); hook.environment.side_effect = lambda env: env
+            getattr(hook, stage).side_effect = RuntimeError("injected " + stage)
+            if stage == "close": hook.fd_closed_proved = False
+            if stage == "tick": hook.before_reap.side_effect = b.Reject("reap_unproved")
+            records = []
+            with patch.object(b.subprocess, "Popen", return_value=proc), patch.object(b.selectors, "DefaultSelector", return_value=selector), \
+                 patch.object(b.os, "getpgid", return_value=123), patch.object(b.os, "set_blocking"), patch.object(b.os, "killpg"), \
+                 patch.object(b.os, "kill") as direct, patch.object(b.signal, "getsignal", return_value=signal.SIG_DFL):
+                self.reject("cleanup", b.capture, ["/owned/native"], Path("/owned"), {}, time.monotonic()+15, 15, records, Mock(cancelled=False), hook)
+                if stage == "tick": direct.assert_called_once_with(123, signal.SIGKILL)
+                else: direct.assert_not_called()
+            self.assertEqual(records[0]["fd_closed"], stage != "close")
+            self.assertEqual(records[0]["reaped"], stage == "close")
+
+    def test_guardian_hook_actual_close_error_refuses_fd_proof(self):
+        proc = Mock(pid=123, returncode=None)
+        proc.stdout = Mock(closed=False); proc.stderr = Mock(closed=False)
+        proc.stdout.close.side_effect = lambda: setattr(proc.stdout, "closed", True)
+        proc.stderr.close.side_effect = lambda: setattr(proc.stderr, "closed", True)
+        proc.wait.side_effect = lambda **_: setattr(proc, "returncode", 0)
+        selector = Mock(); selector.get_map.return_value = {}
+        closed = []
+        def close_fd(fd):
+            closed.append(fd)
+            if fd == 12: raise OSError(errno.EBADF, "injected actual close")
+        with patch.object(b.os, "pipe", side_effect=[(10,11),(12,13),(14,15)]), patch.object(b.os, "set_blocking"), \
+             patch.object(b.os, "close", side_effect=close_fd), patch.object(b.os, "read", side_effect=BlockingIOError()), \
+             patch.object(b.subprocess, "Popen", return_value=proc), patch.object(b.selectors, "DefaultSelector", return_value=selector), \
+             patch.object(b.os, "getpgid", return_value=123), patch.object(b.signal, "getsignal", return_value=signal.SIG_DFL), \
+             patch.object(b.os, "kill") as kill, patch.object(b.os, "killpg") as killpg:
+            hook = b.GuardianCaptureHook("a" * 32, 1, time.monotonic()+15)
+            # This fixture isolates FD admission; native C26 registration remains a separate blocked unit.
+            hook.before_reap = Mock(); records = []
+            self.reject("cleanup", b.capture, ["/owned/native"], Path("/owned"), {}, time.monotonic()+15, 15, records, Mock(cancelled=False), hook)
+            hook.close(); kill.assert_not_called(); killpg.assert_not_called()
+        self.assertEqual(sorted(closed), [10,11,12,13,14,15])
+        self.assertEqual(hook.close_errors, [errno.EBADF])
+        self.assertFalse(hook.fd_closed_proved); self.assertFalse(records[0]["fd_closed"])
+        self.assertTrue(records[0]["reaped"])
+
+    def test_guardian_publication_bool_and_ancestor_refused(self):
+        fixed, added, publication = self.core_inventory()
+        self.assertEqual(b.guardian_inventory_transition([fixed], [fixed, added], [publication]), [fixed, added])
+        for key in ("size", "uid", "mode"):
+            self.reject("cleanup", b.guardian_inventory_transition, [fixed], [fixed, added], [{**publication, key: True}])
+        for key in ("inode", "dev", "uid", "mode"):
+            chain = [{**item} for item in publication["ancestors"]]; chain[-1][key] = True
+            self.reject("cleanup", b.guardian_inventory_transition, [fixed], [fixed, added], [{**publication, "ancestors": chain}])
+        for value in (None, [], 4, "short"):
+            self.reject("cleanup", b.guardian_inventory_transition, [fixed], [fixed, added], [{**publication, "sha256": value}])
+        chain = [{**item} for item in publication["ancestors"]]; chain[-1]["path"] = "/other"
+        self.reject("cleanup", b.guardian_inventory_transition, [fixed], [fixed, added], [{**publication, "ancestors": chain}])
+        chain = [{**item} for item in publication["ancestors"]]; chain[-1]["path"] = "/owned/../other"
+        self.reject("cleanup", b.guardian_inventory_transition, [fixed], [fixed, added], [{**publication, "ancestors": chain}])
+        self.reject("cleanup", b.guardian_inventory_transition, [fixed], [fixed, {**added, "path": "nested/added"}], [{**publication, "path": "nested/added"}])
+
+    def test_guardian_report_nonempty_gap_and_short_matrix_refuse(self):
+        case = {"row": "C01", "name": "owned-read"}; token = "a" * 32
+        capture = {"bytes": [1, 0], "drained": True, "reaped": True, "fd_closed": True}
+        report = {"schema": 1, "result": "passed", "tool": self.tool(), "cases": [], "expandedCases": [case["name"]],
+                  "error": "none", "gaps": ["current-state-inventory-unqualified"], "externalEffects": "trusted-vendor-not-denied"}
+        self.reject("identity", b.guardian_record, json.dumps(report), case, token, capture, [case["name"]])
+        report["gaps"] = []
+        self.reject("identity", b.guardian_record, json.dumps(report), case, token, capture, [case["name"], "missing-mandatory"])
+        self.reject("identity", b.guardian_record, json.dumps(report), case, token, capture, [case["name"]])
+
+
 
 if __name__ == "__main__":
     class BoundedOutput(io.StringIO):
@@ -922,7 +1187,7 @@ if __name__ == "__main__":
             return len(value)
     captured = BoundedOutput()
     with contextlib.redirect_stdout(captured), contextlib.redirect_stderr(captured):
-        suite = unittest.defaultTestLoader.loadTestsFromTestCase(BuildTests)
+        suite = unittest.TestSuite([unittest.defaultTestLoader.loadTestsFromTestCase(BuildTests), unittest.defaultTestLoader.loadTestsFromTestCase(GuardianBuildTests)])
         result = unittest.TextTestRunner(stream=captured).run(suite)
     fields = {"command", "exit", "deadline", "bytes", "drained", "fd_closed", "reaped", "cancelled",
               "group_observation", "ownership", "primary_error", "group_stage", "group_errno"}
