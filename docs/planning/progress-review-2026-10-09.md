@@ -365,3 +365,25 @@ fetch/inspection/guest/local均0；exact extraction whitelist仅为后继必要�
 下一完整工作包是sandbox+guardian source/input：安全拓扑、候选profile、effects/API/工具身份
 和全部negative controls集中冻结，再独立审一个metadata+controls guest合同；不拆逐参数诊断。
 引擎83.8MB需固定路径大小例外，不能放宽旧native artifact32MiB。GUI/engine/NE/fullG0未完成。
+
+2026-10-11 guardian/sandbox 源码准备：2a7440c冻结完整拓扑、候选profiles与32行控制矩阵，
+01724db补齐同包实现前发现的Security信任条件和libproc接口语义。首次I在写入前停止，
+同一R修订精确输入后复用同一I继续四文件源码实现；尚无源码审查或运行通过。
+额外5份个人SDK27公开头84235B及一次官方libproc.c28996B惰性正文已留存；
+原2次查询/4次网络失败/2份SDK头保留计数，追加范围明确，不重置旧预算。
+严格anchor apple、直接导入结构及固定9槽位列表拒绝规则已冻结；目标15.5编译、
+kernel回收/截断、sandbox语法和实际拒绝效果仍待资格。local/guest/extract均0，workflow禁用。
+前序45122b4常规Tests38090761934 SUCCESS、native job38090761962 skipped。
+G0计数仍85 verified/10 blocked/7 locked；真实GUI/engine、权限/签名、公证、
+缺NE profile的系统VPN以及最终ADR不能由source准备或纯39测试替代。
+
+2026-10-11 guardian首轮SOURCE REJECTED：四文件候选已写出，70用例中43有候选执行分支、
+27明确未完成；此前41/29为临时估计，已由最终清点替代。原24 Python测试方法保持，新增测试未运行。
+集中R发现共享decoy残留、角色必读文件/启动exec授权遗漏、异常/超时路径跳过回收、
+C26原生注册桥未完成及布尔证据过宽；runtime/local/extract继续0。
+同一I依次修正held-child回收→独立输入/profile/effects→C26登记/终态通道→全部控制和严格typed gate，
+再由同一R审完整补丁；SOURCE driver上限明确修订1800行/98304B，其余四文件预算不变。
+源码通过后方可冻结synthetic mock1和单次hosted完整包，不逐参数试跑，不删除32行/70子例。
+后继仍为真实engine/GUI→组织签名公证→NE profile/权限/系统VPN→A/B ADR与G0汇合。
+新增成本窗口580075非缓存输入/137690输出、缓存97.31%，仅到首次拒绝和修复派发，
+不是成功效率样本；无配对单会话或账单成本胜者。费用详见agent-cost-comparison.md。
