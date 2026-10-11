@@ -1,0 +1,12 @@
+{
+  "task": "NATIVE-CASE-FIXTURE-INPUT-LOCAL-2",
+  "binding_sha256": "ff5d014eb3e52b5dd2a599d639cb3ae136bc0877539caad79593cc9e5dc83fae",
+  "local_reserved_consumed": 1,
+  "local_remaining": 0,
+  "candidate_attempts_allowed": 1,
+  "status": "completed-pass",
+  "fixed_executor_attempts": 1,
+  "candidate_imports": 1,
+  "held_runner_launches": 1,
+  "testsRun": 2
+}

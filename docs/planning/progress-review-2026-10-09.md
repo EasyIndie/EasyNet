@@ -406,3 +406,25 @@ R 接受原前四项与本次五项组成九项限定注入证据；原失败与
 result SHA1d0c965163971c698f99752d13d8d96269a0b96962fbf73613066eaa340dc1c9；
 LOCAL2额度已消费0。这不是Swift/kernel、完整guardian/GUI/engine或G0通过。
 下一ready准备只限文件发布与逐例fixture输入，不扩展C26/socket/27项控制；同I/R，无新增代理。
+
+限定源码/证据 checkpoint1075914 已推送feature。常规Tests38124211523 SUCCESS，
+含现有Bash回归、配置集成及pinned mihomo/sing-box客户端校验；正式Release跳过。
+native实验38124211526 SKIPPED，保持禁用。常规CI通过不代表新guardian或G0 runtime验收。
+
+2026-10-11 fixture/nonce 纯输入源码已写出，未审查接受、未导入或测试。
+Binding1bcc0d532ec91eac86342f16db21e2678912d7bf274cbb1a1bf2387cf08827d8；
+build.py1600行/94691B SHA46ea7d07fae43fd7db230537360a9704f818965ce9d4cc44986c8374a0fd52d7；
+test_build.py1279行/84921B SHA3275f8d30d8f903c1b3eece955746416a1740382a44da3eff266a765c01aa609。
+纯计划始终runtimeEligible=false，实际writer/native adapter/compiler/probe仍未实现。
+同一R精确diff审查遇用量上限中断；13:41Z用户返回后恢复同一审查，不新增代理或升档。
+此状态仅为待审未提交diff，不能提升G0。所有新运行/检索额度0，native workflow保持禁用。
+
+2026-10-11 fixture/nonce 限定闭环：3行父目录关联修复SOURCE已接受；
+原LOCAL1预检失败（旧临时AST文件缺失）只运行wrapper，candidate/runner/tests均0，封存不重置。
+明确后继以1075914已提交源码的fc3f74… AST基线代替临时历史快照，未伪造原快照。
+LOCAL2两个纯方法实际PASS，61guards0，0.679257秒/238B，sourcepins保持、ownedroot移除，R已接受。
+结果fba9f814edc57b77fc27e21eefff4a268911530494715612fd05d041e29e027d；所有额度消费0。
+只关闭纯语义；实际writer/owner证据/native adapter、compiler/probe发布与完整Step2仍未完成。
+下一前置C26进程登记/终态所有权，随后回接实际writer；其余完整控制、真实GUI/engine、签名NE/ADR不变。
+本窗922740非缓存输入/97241输出、缓存95.54%，准备与协调开销过大；详见成本记录。
+没有配对单会话费用胜者，不把高缓存或2方法PASS当作总体效率/G0完成证据。

@@ -1338,6 +1338,98 @@ def guardian_inventory_transition(before, after, publications=()):
     return after
 
 
+def guardian_case_contexts(cases, package, consumed=(), ctx=None):
+    err = "invalid_fixture"
+    require(isinstance(cases, list) and len(cases) == 70 and isinstance(package, str)
+            and re.fullmatch(r"[0-9a-f]{32}", package) and isinstance(consumed, (list, tuple)), err)
+    require(digest(json.dumps(cases, sort_keys=True, separators=(",", ":")).encode()) ==
+            "ddd7999cd497d7adbc226e5efa1ef5c8c98af891acf9b192f07f95d11606e1f7", err)
+    require(len(consumed) <= 210 and all(isinstance(n, str) and re.fullmatch(r"[0-9a-f]{32}", n) for n in consumed)
+            and len(set(consumed)) == len(consumed), err)
+    encode = lambda value: json.dumps(value, separators=(",", ":")).encode()
+    contexts = []
+    for index, case in enumerate(cases):
+        token = digest(encode(["EasyNet-case-v1", package, index, case["name"]]))[:32]
+        gens = [{"generation": g, "nonce": digest(encode(["EasyNet-fixture-v1", token, g]))[:32]} for g in (1, 2, 3)]
+        contexts.append(dict(schema=1, packageToken=package, caseIndex=index, caseName=case["name"], caseToken=token, generations=gens, consumedNonces=list(consumed)))
+    require(len({c["caseToken"] for c in contexts}) == 70 and len({g["nonce"] for c in contexts for g in c["generations"]}) == 210, err)
+    if ctx is not None:
+        require(isinstance(ctx, dict) and type(ctx.get("caseIndex")) is int and 0 <= ctx["caseIndex"] < 70, err)
+        require(json.dumps(ctx, sort_keys=True) == json.dumps(contexts[ctx["caseIndex"]], sort_keys=True), err)
+    return contexts
+def guardian_fixture_replay_guard(ctx, cases, index, generation, ledger):
+    err = "invalid_fixture"
+    require(isinstance(ctx, dict) and type(index) is int and type(generation) is int and 1 <= generation <= 3 and isinstance(ledger, list), err)
+    contexts = guardian_case_contexts(cases, ctx.get("packageToken"), ledger, ctx)
+    require(ctx["caseIndex"] == index, err)
+    ordered = [g["nonce"] for c in contexts for g in c["generations"]]
+    nonce = ctx["generations"][generation - 1]["nonce"]
+    require(len(ledger) < 210 and ledger == ordered[:len(ledger)] and index * 3 + generation - 1 == len(ledger), err)
+    ledger.append(nonce)
+    return nonce
+def guardian_fixture_slots(ctx, cases, fixture, before, current, uid):
+    err = "invalid_fixture"
+    require(type(uid) is int and 0 <= uid < 1 << 32 and isinstance(ctx, dict), err)
+    guardian_case_contexts(cases, ctx.get("packageToken"), ctx.get("consumedNonces"), ctx)
+    require(isinstance(fixture, dict) and set(fixture) == {"version", "socks_port", "echo_port", "nonce"}
+            and type(fixture["version"]) is int and fixture["version"] == 1
+            and all(type(fixture[p]) is int and 1024 <= fixture[p] <= 65534 for p in ("socks_port", "echo_port"))
+            and fixture["socks_port"] != fixture["echo_port"] and fixture["nonce"] in [g["nonce"] for g in ctx["generations"]], err)
+    require(isinstance(before, list) and 1 <= len(before) <= 128 and all(isinstance(e, dict) and isinstance(e.get("path"), str) for e in before)
+            and json.dumps(before, sort_keys=True) == json.dumps(current, sort_keys=True) and len({e["path"] for e in before}) == len(before), "cleanup")
+    bad = "cleanup"
+    pins, roots = {}, set(); fields = {"path", "type", "uid", "mode", "inode", "dev", "ancestors"}
+    for entry in before:
+        require(isinstance(entry, dict) and set(entry) == fields | ({"size", "sha256"} if entry.get("type") == "regular" else set())
+                and entry["type"] in ("regular", "directory") and isinstance(entry["path"], str) and not Path(entry["path"]).is_absolute()
+                and all(p not in ("", ".", "..") for p in entry["path"].split("/")) and str(Path(entry["path"])) == entry["path"]
+                and all(type(entry[k]) is int and 0 <= entry[k] < 1 << 64 for k in ("uid", "mode", "inode", "dev"))
+                and entry["inode"] > 0 and entry["uid"] == uid and entry["mode"] < 1 << 32 and not entry["mode"] & 0o022, bad)
+        require((stat.S_ISREG(entry["mode"]) and type(entry["size"]) is int and 0 <= entry["size"] <= 83818578
+                 and isinstance(entry["sha256"], str) and re.fullmatch(r"[0-9a-f]{64}", entry["sha256"])) if entry["type"] == "regular" else stat.S_ISDIR(entry["mode"]), bad)
+        chain = entry["ancestors"]
+        require(isinstance(chain, list) and 1 <= len(chain) <= 16, bad)
+        for i, a in enumerate(chain):
+            require(isinstance(a, dict) and set(a) == {"path", "dev", "inode", "uid", "mode"} and isinstance(a["path"], str)
+                    and all(type(a[k]) is int and 0 <= a[k] < 1 << 64 for k in ("dev", "inode", "uid", "mode"))
+                    and a["inode"] > 0 and a["uid"] in (0, uid) and a["mode"] < 1 << 32 and stat.S_ISDIR(a["mode"])
+                    and str(Path(a["path"])) == a["path"] and ".." not in Path(a["path"]).parts
+                    and (a["path"] == "/" if i == 0 else str(Path(a["path"]).parent) == chain[i-1]["path"]), bad)
+            require(a["path"] not in pins or pins[a["path"]] == a, bad); pins[a["path"]] = a
+        root = Path(chain[-1]["path"])
+        for _ in Path(entry["path"]).parent.parts: root = root.parent
+        require(chain[-1]["path"] == str(root / Path(entry["path"]).parent), bad)
+        require(str(root) in pins and pins[str(root)]["uid"] == uid and not pins[str(root)]["mode"] & 0o022, bad); roots.add(str(root))
+    require(len(roots) == 1 and any(e["path"] == "config/fixture.json" for e in before), bad)
+    require(all(e["type"] == "regular" and e["mode"] == stat.S_IFREG | 0o600 for e in before if e["path"] in ("config/fixture.json", "config/case.json")), bad)
+    slots = []
+    for path, value, cap in (("config/fixture.json", fixture, 1024), ("config/case.json", ctx, 16384)):
+        raw = (json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n").encode(); require(len(raw) <= cap, err)
+        slots.append(dict(path=path, bytes=raw.hex(), sha256=digest(raw), size=len(raw), mode=0o600, priorIdentity=next((e for e in before if e["path"] == path), None), afterIdentity=None))
+    return dict(disposition="planned-only", producerQualified=False, runtimeEligible=False, slots=json.loads(json.dumps(slots)))
+def guardian_fixture_epoch(ctx, cases, index, generation, ledger, fixture, before, current, uid, fault=None, owner_evidence=None):
+    nonce = guardian_fixture_replay_guard(ctx, cases, index, generation, ledger)
+    require(isinstance(fixture, dict) and fault in (None, "create", "write", "fsync", "close", "restore"), "invalid_fixture")
+    plan = guardian_fixture_slots(ctx, cases, {**fixture, "nonce": nonce}, before, current, uid)
+    plan.update(ctx=ctx, nonce=nonce, consumedNonces=list(ledger), blocked=True, failure=fault,
+                operations=["prior-identity", "named-remove", "O_EXCL|O_NOFOLLOW-create0600", "write", "fsync", "close", "verify-hash-size", "new-inode-registration"])
+    return plan
+def guardian_fixture_restore(plan, baseline, cases, before, current, uid):
+    err = "invalid_fixture"
+    require(isinstance(plan, dict) and plan.get("disposition") == "planned-only" and plan.get("producerQualified") is False
+            and plan.get("runtimeEligible") is False and isinstance(baseline, bytes), err)
+    require(isinstance(plan.get("slots"), list) and len(plan["slots"]) == 2 and isinstance(plan["slots"][0].get("bytes"), str)
+            and re.fullmatch(r"(?:[0-9a-f]{2}){1,1024}", plan["slots"][0]["bytes"]), err)
+    fixture = json.loads(bytes.fromhex(plan["slots"][0]["bytes"]))
+    checked = guardian_fixture_slots(plan["ctx"], cases, fixture, before, current, uid)
+    require(plan["slots"] == checked["slots"] and plan["nonce"] in plan["consumedNonces"], err)
+    prior = checked["slots"][0]["priorIdentity"]
+    require(prior is not None and len(baseline) == prior["size"] and digest(baseline) == prior["sha256"], "cleanup")
+    return dict(disposition="planned-only", producerQualified=False, runtimeEligible=False, afterIdentity=None, consumedNonces=plan["consumedNonces"].copy(),
+                baselineBytes=baseline.hex(), operations=["held-drain-reap-FD", "new-registration", "remove-case.json", "O_EXCL|O_NOFOLLOW-restore0600", "new-inode-registration"])
+
+
+
 def guardian_package(repo, binding, cancel, whole):
     out = result(); out.update(phase="guardian-control-suite", cases=[], expanded_cases=[], gaps=[], tool=None)
     root = None; expected = None; decoy = None; decoy_expected = None
@@ -1348,6 +1440,7 @@ def guardian_package(repo, binding, cancel, whole):
         require(binding.get("expanded_cases") == names and binding.get("local_mock_reviewed") is True, "identity")
         # Source card grants zero. A future immutable pre-import binding must supply these exact authorizations.
         require(binding.get("guest_remaining") == 1 and binding.get("source_reviewed") is True, "identity")
+        require(False, "producer-blocked")
         token = uuid.uuid4().hex; root = Path("/private/tmp") / ("easynet-qb-guardian-" + token)
         require(root.parent.resolve() == root.parent and not root.parent.is_symlink(), "cleanup")
         root.mkdir(mode=0o700); owner, inode = root.stat().st_uid, root.stat().st_ino

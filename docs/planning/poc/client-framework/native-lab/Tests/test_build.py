@@ -931,6 +931,68 @@ class GuardianBuildTests(unittest.TestCase):
         self.reject("source-mismatch", b.guardian_sources, Path("/nonexistent-owned-fixture"),
                     {"schema": 1, "status": "frozen", "scope": "candidate-source-only", "guest_remaining": 0}, float("inf"))
 
+    def fixture_input_data(self):
+        matrix = (
+            'C010,owned-read,read-owned;C010,baseline-decoy-read,baseline-read;C020,owned-write,write-owned;C020,outside-read-denied,read-outside;C020,outside-write-denied,write-outside;C020,baseline-decoy-write,baseline-write;C030,owned-listen,listen-owned;C030,owned-connect,@owned;C030,baseline-sentinel,baseline-connect;C040,runtime-read-exception,read-runtime;'
+            'C050,wrong-port-denied,@wrong-port;C050,wrong-ip-denied,@wrong-ip;C060,ipv6-denied,@ipv6;C060,domain-denied,@domain;C070,udp-denied,@udp;C070,dns-denied,@dns;C080,extra-listener-denied,listen-wrong-port;C080,extra-connection-denied,@extra;C090,inherited-read-denied,inherited-read;C090,inherited-write-denied,inherited-write;'
+            'C090,inherited-network-denied,inherited-network;C100,injected-fd-closed,injected-fd;C110,extra-exec-denied,extra-exec;C110,profile-replacement-denied,replace-profile;C120,fork-denied,fork;C120,double-fork-denied,double-fork;C120,setsid-denied,setsid;C120,setpgid-denied,setpgid;C130,wrong-tool~,wrong-tool;C130,wrong-platform~,wrong-platform;'
+            'C130,wrong-profile~,wrong-profile;C130,wrong-engine-hash~,wrong-engine;C140,symlink~,symlink;C140,root-replacement~,root-replacement;C150,invalid-control~,invalid-control;C150,stale-generation~,stale-generation;C160,environment-injection~,environment;C160,argv-injection~,argv;C171,@stop-cycle-1,cycle;C171,@stop-cycle-2,cycle;'
+            'C171,@stop-cycle-3,cycle;C181,duplicate-@one-engine,duplicate;C191,engine-crash-restart,crash-restart;C191,explicit-restart-old-reaped,restart;C201,stale-ready-ignored,stale-ready;C211,cancel-before-spawn,cancel-before;C211,cancel-during-readiness,cancel-ready;C221,malformed-config~,bad-config;C221,occupied-port~,occupied;C230,silent-child-deadline,silence;'
+            'C230,absolute-deadline,deadline;C230,flood-count-and-drain,flood;C240,term-ignore-kill-drain,ignore-term;C251,host-normal-eof,host-eof;C251,host-forced-crash,host-crash;C251,window-close-surrogate,window-close;C261,supervisor-lease-eof,lease-eof;C261,supervisor-forced-death,supervisor-death;C271,guardian-kill-os-orphan,guardian-kill;C281,harness-cancel,;'
+            'C290,early-guardian-exit-held,early-guardian;C290,early-engine-exit-held,early-engine;C300,birth-mismatch-no-signal,birth-mismatch;C300,unrelated-pid-no-signal,unrelated;C310,signal-error-finite,signal-error;C310,wait-error-finite,wait-error;C310,drain-error-finite,drain-error;C320,source-limit~,source-limit;C320,report-limit~,report-limit;C320,manifest-limit~,manifest-limit;'
+)
+        matrix = matrix.replace("@", "connect-").replace("~", "-refused").replace("!", "-baseline")
+        cases = [dict(row=r[:3], name=n, action=a or n, engine=r[3] == "1") for r, n, a in (v.split(",") for v in matrix.rstrip(";").split(";"))]
+        ctx = b.guardian_case_contexts(cases, "a" * 32)[0]
+        fixture = dict(version=1, socks_port=1080, echo_port=1081, nonce=ctx["generations"][0]["nonce"])
+        raw = (json.dumps(fixture, sort_keys=True, separators=(",", ":")) + "\n").encode()
+        chain = [dict(path=p, dev=1, inode=i, uid=u, mode=stat.S_IFDIR | 0o700) for p, i, u in (("/", 1, 0), ("/owned", 2, 7), ("/owned/config", 3, 7))]
+        entry = dict(path="config/fixture.json", type="regular", uid=7, mode=stat.S_IFREG | 0o600, inode=4, dev=1, size=len(raw), sha256=b.digest(raw), ancestors=chain)
+        return cases, ctx, fixture, [entry], raw
+
+    def test_guardian_case_contexts_pure(self):
+        cases, ctx, _, _, _ = self.fixture_input_data()
+        contexts_for = b.guardian_case_contexts; eq = self.assertEqual; reject = self.reject
+        contexts = contexts_for(cases, "a" * 32); eq(contexts, contexts_for(cases, "a" * 32))
+        eq(len({c["caseToken"] for c in contexts}), 70)
+        eq(len({g["nonce"] for c in contexts for g in c["generations"]}), 210)
+        guard = b.guardian_fixture_replay_guard; ledger = []
+        for i in range(70):
+            for g in (1, 2, 3):
+                current = contexts_for(cases, "a" * 32, ledger)[i]
+                nonce = guard(current, cases, i, g, ledger)
+                eq(nonce, current["generations"][g-1]["nonce"])
+                reject("invalid_fixture", guard, current, cases, i, g, ledger)
+        eq(len(ledger), 210)
+        for changed in ({**ctx, "schema": True}, {**ctx, "extra": 1}, {**ctx, "caseIndex": True}):
+            reject("invalid_fixture", guard, changed, cases, 0, 1, [])
+        for index, g in ((True, 1), (0, True), (1, 1), (0, 2), (0, 4)):
+            reject("invalid_fixture", guard, ctx, cases, index, g, [])
+
+    def test_guardian_fixture_plans_pure(self):
+        eq = self.assertEqual; reject = self.reject
+        cases, ctx, fixture, facts, raw = self.fixture_input_data()
+        render = b.guardian_fixture_slots; slots = render(ctx, cases, fixture, facts, facts, 7)["slots"]
+        eq([s["path"] for s in slots], ["config/fixture.json", "config/case.json"])
+        for slot, value in zip(slots, (fixture, ctx)):
+            rendered = (json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n").encode()
+            eq((slot["bytes"], slot["sha256"], slot["size"], slot["mode"], slot["afterIdentity"]), (rendered.hex(), b.digest(rendered), len(rendered), 0o600, None))
+        for fault in (None, "create", "write", "fsync", "close", "restore"):
+            ledger = []; plan = b.guardian_fixture_epoch(ctx, cases, 0, 1, ledger, fixture, facts, facts, 7, fault, True)
+            eq(ledger, [fixture["nonce"]]); self.assertTrue(plan["blocked"])
+            restore = b.guardian_fixture_restore(plan, raw, cases, facts, facts, 7)
+            for value in (plan, restore):
+                eq(value["disposition"], "planned-only")
+                for key in ("producerQualified", "runtimeEligible"): self.assertIs(value[key], False)
+            self.assertIsNone(restore["afterIdentity"]); eq(restore["baselineBytes"], raw.hex())
+        for path in ("module-cache/unknown.pcm", "profiles/unknown.sb", "probe.txt", "/escape", "../escape"):
+            reject("cleanup", render, ctx, cases, fixture, facts, facts + [{**facts[0], "path": path}], 7)
+        changed = json.loads(json.dumps(facts)); changed[0]["ancestors"][-1]["inode"] = True
+        reject("cleanup", render, ctx, cases, fixture, changed, changed, 7)
+        wrong = json.loads(json.dumps(facts)); wrong[0]["ancestors"][-1]["path"] = "/owned/other"
+        reject("cleanup", render, ctx, cases, fixture, wrong, wrong, 7)
+        reject("invalid_fixture", render, ctx, cases, fixture, facts, facts, True)
+
     def test_guardian_matrix_exact_names_and_rows(self):
         source = (Path(__file__).parents[1] / "Guardian.swift").read_text()
         cases = b.expanded_guardian_cases(source)

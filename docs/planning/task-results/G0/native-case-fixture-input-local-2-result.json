@@ -1,0 +1,145 @@
+{
+  "task": "NATIVE-CASE-FIXTURE-INPUT-LOCAL-2",
+  "local_consumed": 1,
+  "outcome": "PASS",
+  "input_hashes": {
+    "docs/planning/poc/client-framework/native-lab/Guardian.swift": {
+      "sha256": "00b46d208af39d8d23efb749b514df2221dd57988d7a059a9f8157ed74d2d2ff",
+      "bytes": 87409
+    },
+    "docs/planning/poc/client-framework/native-lab/build.py": {
+      "sha256": "07761752990be48c7e5e690a51d096165193f8ab64529e901ded0241148ce7ac",
+      "bytes": 94773
+    },
+    "docs/planning/poc/client-framework/native-lab/Tests/GuardianTests.swift": {
+      "sha256": "a4ca0fe86fe73bfed1b8a6e51d6ed2dc454fe361f34ff7fb06966fe720d0dfad",
+      "bytes": 19301
+    },
+    "docs/planning/poc/client-framework/native-lab/Tests/test_build.py": {
+      "sha256": "78f452c8ca6281d78bf5a654dcf5fb960f74e797e48b870a255875d353c81af4",
+      "bytes": 85091
+    },
+    "docs/planning/poc/client-framework/native-lab/Lifecycle.swift": {
+      "sha256": "6f7e8f5fec4ed984e6f24a97137962b40e7b42a9642d7c306132a8eeea59cee1",
+      "bytes": 5321
+    },
+    "docs/planning/poc/client-framework/native-lab/Tests/LifecycleTests.swift": {
+      "sha256": "ae7494e92b1f1771bfcd65a827b20db8715ae3fea0547cd5ec403a5e89e8ba41",
+      "bytes": 8873
+    },
+    "docs/planning/poc/client-framework/native-lab/Host.swift": {
+      "sha256": "189c478947d08115be289b553f23203d6f2bcf3cbc9001c4256bcb5b857d9a32",
+      "bytes": 880
+    },
+    ".github/workflows/g0-client-native-build.yml": {
+      "sha256": "67cfac4c570be73209e9cb7d535d25b5219d6b9225f94d1e25b0198d59c80276",
+      "bytes": 5778
+    },
+    "docs/planning/poc/client-framework/native-guardian-sandbox-contract.md": {
+      "sha256": "73627299a8219de588e772a7202dd03fbce39491d858a85033e7881291ef4456",
+      "bytes": 20478
+    }
+  },
+  "requested_names": [
+    "test_guardian_case_contexts_pure",
+    "test_guardian_fixture_plans_pure"
+  ],
+  "executed_ids": [
+    "core_injected_tests.GuardianBuildTests.test_guardian_case_contexts_pure",
+    "core_injected_tests.GuardianBuildTests.test_guardian_fixture_plans_pure"
+  ],
+  "guard_counts": {
+    "subprocess.Popen": 0,
+    "subprocess.call": 0,
+    "subprocess.check_call": 0,
+    "subprocess.check_output": 0,
+    "subprocess.getoutput": 0,
+    "subprocess.getstatusoutput": 0,
+    "subprocess.run": 0,
+    "os.execl": 0,
+    "os.execle": 0,
+    "os.execlp": 0,
+    "os.execlpe": 0,
+    "os.execv": 0,
+    "os.execve": 0,
+    "os.execvp": 0,
+    "os.execvpe": 0,
+    "os.fork": 0,
+    "os.forkpty": 0,
+    "os.getpgid": 0,
+    "os.getsid": 0,
+    "os.getuid": 0,
+    "os.kill": 0,
+    "os.killpg": 0,
+    "os.popen": 0,
+    "os.posix_spawn": 0,
+    "os.posix_spawnp": 0,
+    "os.spawnl": 0,
+    "os.spawnle": 0,
+    "os.spawnlp": 0,
+    "os.spawnlpe": 0,
+    "os.spawnv": 0,
+    "os.spawnve": 0,
+    "os.spawnvp": 0,
+    "os.spawnvpe": 0,
+    "os.system": 0,
+    "os.wait": 0,
+    "os.wait3": 0,
+    "os.wait4": 0,
+    "os.waitid": 0,
+    "os.waitpid": 0,
+    "signal.alarm": 0,
+    "signal.getsignal": 0,
+    "signal.pthread_kill": 0,
+    "signal.pthread_sigmask": 0,
+    "signal.raise_signal": 0,
+    "signal.setitimer": 0,
+    "signal.signal": 0,
+    "signal.sigwait": 0,
+    "socket.create_connection": 0,
+    "socket.create_server": 0,
+    "socket.getaddrinfo": 0,
+    "socket.gethostbyaddr": 0,
+    "socket.gethostbyname": 0,
+    "socket.gethostbyname_ex": 0,
+    "socket.socket": 0,
+    "socket.socketpair": 0,
+    "selectors.DefaultSelector": 0,
+    "os.close": 0,
+    "os.pipe": 0,
+    "os.read": 0,
+    "os.set_blocking": 0,
+    "os.write": 0
+  },
+  "unavailable_guards": [
+    "signal.sigtimedwait",
+    "signal.sigwaitinfo"
+  ],
+  "failures": [],
+  "errors": [],
+  "skips": [],
+  "testsRun": 2,
+  "fixture_cleanup": "owned-root-removed",
+  "unittest_output": "test_guardian_case_contexts_pure (core_injected_tests.GuardianBuildTests.test_guardian_case_contexts_pure) ... ok\ntest_guardian_fixture_plans_pure (core_injected_tests.GuardianBuildTests.test_guardian_fixture_plans_pure) ... ok\n\n----------------------------------------------------------------------\nRan 2 tests in 0.510s\n\nOK\n",
+  "unrun_ids": [],
+  "elapsed_seconds": 0.5390304579996155,
+  "runner_sha256": "e5855afbe017b521738fbe934fc1937b5e19a59e4b32d63158d5abe009fcc1e4",
+  "executor_elapsed_seconds": 0.6792572079993988,
+  "runner_returncode": 0,
+  "combined_output_bytes": 238,
+  "combined_output": "{\"outcome\": \"PASS-pending-cleanup\", \"testsRun\": 2, \"executed\": [\"core_injected_tests.GuardianBuildTests.test_guardian_case_contexts_pure\", \"core_injected_tests.GuardianBuildTests.test_guardian_fixture_plans_pure\"], \"harness_error\": null}\n",
+  "external_limit_reason": null,
+  "preflight": {
+    "pins": "passed",
+    "old_methods": 32,
+    "old_tests": 24,
+    "AST_only": "passed",
+    "ast_baseline": {
+      "path": "/private/tmp/easynet-case-fixture-baseline-1075914-test_build.py",
+      "sha256": "fc3f74a02d506486310e9fa9720d8a7d4fbb08419a5dff5b211f315b986ecd93",
+      "bytes": 78486,
+      "origin": "git blob1075914a3493c54dae2004f1e0ad2edcda7cc8e2:docs/planning/poc/client-framework/native-lab/Tests/test_build.py",
+      "disposition": "Committed accepted source; not fabricated72230 snapshot. Static original32method/24test AST equals current."
+    }
+  }
+}
