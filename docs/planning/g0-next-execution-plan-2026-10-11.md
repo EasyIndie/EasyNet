@@ -80,3 +80,11 @@
 2026-10-12 后继依赖明确：native fixture/context生产消费SOURCE已接受（31项原生检查未运行）；
 compiler/cache/probe不独立ready。先补normal-case完整owner退出证明/fresh B epoch接线，
 再冻结缓存/probe发布。真实FS/原生编译/profile/回收与全部70资格仍留给完整验收，不删范围。
+
+2026-10-12 前置更新：normal owner/fresh B epoch限定SOURCE及8项字典mock已在`fde1eb1`关闭（原失败完整保留；原生50项未运行）。因此`NATIVE-COMPILER-PUBLICATION-1` SOURCE-only卡已冻结并开始实现编译输出/缓存来源、有限prepare模板、B独占发布及启动前probe检查。解锁的是源码工作，不是编译器/真实FS/descendant/kernel/native/整个70项或G0验收。后继运行仍需逐项冻结目标与定向预算。
+
+## 2026-10-12 主线纠偏（优先于上述细化执行记录）
+
+用户要求检查支线膨胀；[主线审计](mainline-audit-2026-10-12.md)确认产品方向未变但实验工具占据推进，G0父gate未关闭。限定R已接受调度调整：当前publication仅收尾F1–F3；此后剩余controls/CURRENT/effects/driver作为一个完整有界集成包一次冻结、集中审查，复用稳定mock后进入一次aggregate提案，再直接返回engine/GUI/签名/NE/最终ADR。停止逐字段新卡、额外监管/通用测试框架和无缺陷依据的重复验证；保留全部70/18/32与安全gates。未定接口显式阻塞，不能假定大包ready或自动授权runner。
+
+publication收敛更新：SOURCE接受但实际7PASS+最后集成项两次失败，R定位为model时钟链路不一致。停止独立LOCAL3，失败项与统一clock/phase receipt/IO模型纳入下一完整集成SOURCE的强制要求。只能独立准备精确范围，未冻结接口前保持planned；不得假报前置verified或运行ready。详见native-compiler-publication-local-convergence-review.md。

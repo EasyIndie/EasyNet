@@ -821,6 +821,73 @@ func nativeFixtureHelperProfile(paths: Paths, fixture: FixtureSpec) throws -> Pr
     return Profile(data:data,parameters:params,role:.controlHelper,allowedReads:[paths.selfPath]+Array(engine.allowedReads.dropFirst())+named.reads,
                    writes:engine.writes,execs:[],binds:engine.binds,connects:engine.connects)
 }
+// Data-only native renderer: the admitted slots supply context, never profile policy.
+func nativePublicationManifest(_ input: NativeFixtureInput) throws -> Data {
+    let invocation = input.invocation
+    let paths = Paths(root:invocation.root,selfPath:invocation.root+"/bin/guardian")
+    let profiles: [String:Profile] = [
+        "guardian":try Profile.make(role:.guardian,paths:paths,fixture:input.fixture),
+        "host":try Profile.make(role:.hostShim,paths:paths,fixture:input.fixture),
+        "echo":try Profile.make(role:.echo,paths:paths,fixture:input.fixture),
+        "engine":try Profile.make(role:.guardian,engine:true,paths:paths,fixture:input.fixture),
+        "helper":try nativeFixtureHelperProfile(paths:paths,fixture:input.fixture)]
+    var templates: [String:String] = [:]
+    for (name,profile) in profiles {
+        guard !profile.data.isEmpty, profile.data.count <= 8192, profile.data.allSatisfy({$0 > 0 && $0 < 128}),
+              let text = String(data:profile.data,encoding:.ascii) else { throw GuardianFault.profile }
+        templates[name] = text
+    }
+    let config = try renderEngineConfig(input.fixture)
+    guard config.count <= 32768, let text = String(data:config,encoding:.ascii) else { throw GuardianFault.profile }
+    templates["engineConfig"] = text
+    let probes: [[String:Any]] = guardianCases.enumerated().filter{!$0.element.engine}.map{["index":$0.offset,"name":$0.element.name]}
+    guard probes.count == 52 else { throw GuardianFault.profile }
+    let obj: [String:Any] = ["schema":1,"kind":"guardian-publication-v1","root":invocation.root,
+        "caseToken":input.context.token,"generation":invocation.generation,"index":invocation.index,
+        "fixtureSha256":input.fixtureHash,"contextSha256":input.contextHash,"templates":templates,"probes":probes]
+    var raw = try JSONSerialization.data(withJSONObject:obj,options:[.sortedKeys,.withoutEscapingSlashes]); raw.append(10)
+    guard raw.count <= 65536, raw.allSatisfy({$0 < 128}) else { throw GuardianFault.overflow }; return raw
+}
+
+// Shared pre-effect read verifier. Every acquired descriptor has one recorded close.
+struct PrepublishedProbeProof { let identity: NativeFixtureObserved; let bytes: Int; let hash: String; let closes: [NativeFixtureClose] }
+func prepublishedProbe(_ helper: Profile, path: String, until end: Double, api: NativeFixtureReadAPI = NativeFixtureReadAPI(),
+                       continuation: () throws -> Void = {}) throws -> PrepublishedProbeProof {
+    _ = try safePath(path)
+    var descriptor: Int32?; var closed: [NativeFixtureClose] = []; var primary: Error?; var observed: NativeFixtureObserved?; var data = Data()
+    func check() throws { let t = api.clock(); guard t.isFinite, t < end else { throw GuardianFault.timeout } }
+    do {
+        try check(); let before = try api.lstatCall(path); let identity = before.identity
+        guard identity.uid == api.uid(), identity.ino > 0, identity.mode == UInt32(S_IFREG)|0o600,
+              before.links == 1, identity.size == helper.data.count, helper.data.count <= 8192 else { throw GuardianFault.profile }
+        let parent = URL(fileURLWithPath:path).deletingLastPathComponent().path
+        let pinned = try api.lstatCall(parent)
+        guard pinned.identity.uid == api.uid(), pinned.identity.mode == UInt32(S_IFDIR)|0o700 else { throw GuardianFault.identity }
+        let (fd,number) = try api.openCall(path,O_RDONLY|O_NOFOLLOW|O_NONBLOCK)
+        if fd >= 0 { descriptor = fd }
+        guard fd >= 0, number == 0 else { throw GuardianFault.identity }
+        guard try api.fstatCall(fd) == before else { throw GuardianFault.identity }
+        while true {
+            try check(); let (n,error,chunk) = try api.readCall(fd,min(4096,helper.data.count+1-data.count))
+            if n < 0 && error == EINTR { continue }
+            guard n >= 0, error == 0, n == chunk.count, data.count+n <= helper.data.count else { throw GuardianFault.identity }
+            if n == 0 { break }; data.append(chunk)
+        }
+        guard data == helper.data, sha(data) == sha(helper.data), try api.fstatCall(fd) == before,
+              try api.lstatCall(path) == before, try api.lstatCall(parent) == pinned else { throw GuardianFault.profile }
+        observed = before
+    } catch { primary = error }
+    if let fd = descriptor {
+        descriptor = nil
+        do { let (rc,number) = try api.closeCall(fd); closed.append(NativeFixtureClose(fd:fd,result:rc,number:number,ordinaryError:false)) }
+        catch { closed.append(NativeFixtureClose(fd:fd,result:-1,number:0,ordinaryError:true)) }
+    }
+    guard primary == nil, let identity = observed, closed.count == 1,
+          closed[0].result == 0, closed[0].number == 0, !closed[0].ordinaryError else { throw primary ?? GuardianFault.cleanup }
+    try check(); try continuation()
+    return PrepublishedProbeProof(identity:identity,bytes:data.count,hash:sha(data),closes:closed)
+}
+
 func nativeFixtureFreshEpoch(_ action: String, continuation: () throws -> Void = {}) throws {
     guard !["restart","crash-restart"].contains(action) else { throw GuardianFault.reapUnproved }; try continuation()
 }
@@ -1885,7 +1952,8 @@ let sourceGaps = [
     "C30-C32 kernel/drain/source/report/manifest live fault injection controls remain unimplemented",
     "Cross-case fresh nonce/root publication and complete observed listeners/connections/effects inventory remain unqualified",
     "Restart/crash-restart require a fresh B epoch and normal-owner proof before engine spawn; native input consumer is not target-qualified",
-    "Normal owner/epoch SOURCE candidate remains unqualified for actual waits, orphan observations, real file effects, profiles and all missing controls"
+    "Normal owner/epoch SOURCE candidate remains unqualified for actual waits, orphan observations, real file effects, profiles and all missing controls",
+    "Trusted compiler publication SOURCE candidate has no target toolchain/descendant lifetime, real filesystem or historical effects qualification"
 
 ]
 func supervisorCase(_ test: GuardianCase, paths: Paths, fixture: FixtureSpec, run: String, generation: Int, until end: Double, normal: NormalOwnerCollector? = nil) throws -> CaseRecord {
@@ -1905,6 +1973,8 @@ func supervisorCase(_ test: GuardianCase, paths: Paths, fixture: FixtureSpec, ru
         "silence","deadline","ignore-term","flood","early-engine","early-guardian"].contains(test.action) else {
         refused.error = GuardianFault.identity.rawValue; refused.negativeTarget = "build admission or injected-API test required; no live PASS asserted"; return refused
     }
+    let helper = try nativeFixtureHelperProfile(paths:paths,fixture:fixture)
+    let profilePath = paths.root+"/profiles/probe-\(test.name).sb"; _ = try prepublishedProbe(helper,path:profilePath,until:end)
     var auxiliary: [NormalClose] = []
     func closeAux(_ fd: Int32) -> Int32 { errno = 0; let rc = close(fd); auxiliary.append(NormalClose(fd:fd,rc:rc,errno:errno)); return rc }
     var injectionSource: Int32 = -1; defer { if injectionSource >= 0 { _ = closeAux(injectionSource) } }
@@ -1927,8 +1997,6 @@ func supervisorCase(_ test: GuardianCase, paths: Paths, fixture: FixtureSpec, ru
     let stdoutPipe = try Pipe.make(); defer { stdoutPipe.closeAll() }
     let stderrPipe = try Pipe.make(); defer { stderrPipe.closeAll() }
     var drain = try Drainer([stdoutPipe.takeRead(),stderrPipe.takeRead()]); defer { drain.closeAll() }
-    let helper = try nativeFixtureHelperProfile(paths:paths,fixture:fixture)
-    let profilePath = paths.root+"/profiles/probe-\(test.name).sb"; try profileFile(helper,path:profilePath,until:end)
     let args = [Role.controlHelper.rawValue,paths.root,run,String(generation),String(guardianCases.firstIndex(where:{$0.name == test.name})!),String(end)]
     let baseline = test.action.hasPrefix("baseline-")
     let argv = baseline ? [paths.selfPath]+args : try helper.launcher(profile:profilePath,executable:paths.selfPath,args:args)
@@ -1995,16 +2063,11 @@ func supervisorCase(_ test: GuardianCase, paths: Paths, fixture: FixtureSpec, ru
                 let end = invocation.end; let generation = invocation.generation; let index = invocation.index; let run = context.token
                 let original = guardianCases[index]
                 let test = original.action == "supervisor-death" ? original : try normalEpochCase(original,generation:generation)
-                if invocation.prepare || original.action == "supervisor-death" { try nativeFixtureFreshEpoch(original.action) }
-                _ = signal(SIGPIPE,SIG_IGN)
                 if invocation.prepare {
-                    try exclusive(renderEngineConfig(fixture),paths.config,until:end)
-                    for (role,path) in [(Role.guardian,paths.gprofile),(.hostShim,paths.root+"/profiles/host.sb"),(.echo,paths.root+"/profiles/echo.sb")] {
-                        try profileFile(Profile.make(role:role,paths:paths,fixture:fixture),path:path,until:end)
-                    }
-                    try profileFile(Profile.make(role:.guardian,engine:true,paths:paths,fixture:fixture),path:paths.eprofile,until:end)
-                    try send(Data("{\"schema\":1,\"result\":\"prepared\"}\n".utf8),fd:1,until:end); return
+                    try send(nativePublicationManifest(admitted),fd:1,until:end); return
                 }
+                if original.action == "supervisor-death" { try nativeFixtureFreshEpoch(original.action) }
+                _ = signal(SIGPIPE,SIG_IGN)
                 guard let role = invocation.role else { throw GuardianFault.identity }
                 let c26Keys = ProcessInfo.processInfo.environment.keys.filter{$0.hasPrefix("EASYNET_C26_")}
                 if role == .supervisor { _ = try C26Channels.lexical(action:test.action) }

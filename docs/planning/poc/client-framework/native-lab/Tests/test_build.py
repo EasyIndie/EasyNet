@@ -1929,6 +1929,384 @@ class GuardianBuildTests(unittest.TestCase):
             self.reject("cleanup",runner._deadline,115); self.assertEqual(x["writer"].state,"UNEXPOSED")
 
 
+    def publication_data(self, kind="compiler"):
+        cases,ctx,fixture,_,raw=self.fixture_input_data(); root=Path("/private/tmp/easynet-qb-guardian-"+ctx["packageToken"])
+        chain=[dict(path=p,dev=1,inode=i+1,uid=0 if i<3 else 7,mode=stat.S_IFDIR|0o700) for i,p in enumerate(("/","/private","/private/tmp",str(root)))]
+        entries=[]; pins={a["path"]:a for a in chain}; counter=[10]
+        def entry(path,raw=None,mode=None):
+            counter[0]+=1; parent=root/Path(path).parent; ancestors=[a for a in chain]
+            cursor=root
+            for part in Path(path).parent.parts:
+                cursor=cursor/part; absolute=str(cursor)
+                if absolute not in {a["path"] for a in ancestors}: ancestors.append(pins[absolute])
+            e=dict(path=path,type="directory" if raw is None else "regular",dev=1,inode=counter[0],uid=7,
+                mode=(stat.S_IFDIR|0o700 if raw is None else stat.S_IFREG|0o600) if mode is None else mode,ancestors=ancestors)
+            if raw is None: pins[str(root/path)]={"path":str(root/path),**{k:e[k] for k in ("dev","inode","uid","mode")}}
+            else: e.update(size=len(raw),sha256=b.digest(raw))
+            return e
+        for name in ("bin","config","profiles","tmp","module-cache","src","work"): entries.append(entry(name))
+        sources={name:b.digest(b"source") for name in ("Lifecycle.swift","Guardian.swift","GuardianTests.swift")}
+        for name in sources: entries.append(entry("src/"+name,b"source"))
+        before=dict(entries=entries,links={e["path"]:dict(dev=e["dev"],inode=e["inode"],nlink=1) for e in entries if e["type"]=="regular"})
+        additions=[entry("bin/guardian",b"binary",stat.S_IFREG|0o700),entry("tmp/log",b"cache"),entry("module-cache/data",b"cache")]
+        after=json.loads(json.dumps(before)); after["entries"]+=additions
+        after["links"].update({e["path"]:dict(dev=e["dev"],inode=e["inode"],nlink=1) for e in additions})
+        templates={k:"candidate-"+k for k in ("engineConfig","guardian","host","echo","engine","helper")}
+        manifest=dict(schema=1,kind="guardian-publication-v1",root=str(root),caseToken=ctx["caseToken"],generation=1,index=0,
+            fixtureSha256=b.digest(raw),contextSha256=b.digest(b.guardian_normal_encode(ctx)),templates=templates,
+            probes=[dict(index=i,name=c["name"]) for i,c in enumerate(cases) if not c["engine"]])
+        env=dict(HOME=str(root/"work"),TMPDIR=str(root/"tmp"),PATH="/usr/bin:/bin",LC_ALL="C",LANG="C",DEVELOPER_DIR=str(b.DEV),SDKROOT=str(b.SDK))
+        return dict(root=root,cases=cases,ctx=ctx,fixture=fixture,raw=raw,before=before,after=after,entry=entry,pins=pins,
+            sources=sources,identity=dict(path=str(b.SWIFT),hash_path=str(b.SWIFT),version="injected compiler",sha256="b"*64,size=10),manifest=manifest,env=env,kind=kind)
+
+    def publication_io_fixture(self, fault=None):
+        x=self.publication_data(); state=dict(files={},handles={},nextfd=40,inode=100,events=[],closes=[],clock=100.0,fault=fault,counts={})
+        directories={e["path"]:e for e in x["before"]["entries"] if e["type"]=="directory"}
+        for e in x["before"]["entries"]:
+            if e["type"]=="regular": state["files"][e["path"]]=dict(entry=json.loads(json.dumps(e)),raw=b"source")
+        def event(op):
+            state["events"].append(op); state["counts"][op]=state["counts"].get(op,0)+1
+            if state["fault"]=="deadline" and op=="write": state["clock"]=116
+            if state["fault"]==op and state["counts"][op]==1: raise RuntimeError("injected "+op)
+        def key(name,dir_fd=None):
+            if dir_fd is not None: name=Path(state["handles"][dir_fd]["path"])/str(name)
+            p=Path(name); return str(p.relative_to(x["root"])) if p!=x["root"] and x["root"] in p.parents else str(p)
+        def metadata(path):
+            if path in directories: e=directories[path]; size=0; links=2
+            elif path in x["pins"]: e=x["pins"][path]; size=0; links=2
+            else: item=state["files"][path]; e=item["entry"]; size=len(item["raw"]); links=item.get("links",1)
+            info=Mock(st_dev=e["dev"],st_ino=e["inode"],st_uid=e["uid"],st_mode=e["mode"],st_size=size,st_nlink=links)
+            info.__eq__=lambda self,other:all(getattr(self,k)==getattr(other,k) for k in ("st_dev","st_ino","st_uid","st_mode","st_size","st_nlink"))
+            return info
+        def snapshot(root,end):
+            event("snapshot"); items=list(directories.values())
+            for item in state["files"].values():
+                e=json.loads(json.dumps(item["entry"])); e.update(size=len(item["raw"]),sha256=b.digest(item["raw"])); items.append(e)
+            return dict(entries=json.loads(json.dumps(items)),links={e["path"]:dict(dev=e["dev"],inode=e["inode"],nlink=state["files"][e["path"]].get("links",1)) for e in items if e["type"]=="regular"})
+        def open_file(name,flags,mode=0o600,dir_fd=None):
+            event("open"); path=key(name,dir_fd)
+            if flags & os.O_CREAT:
+                self.assertTrue(flags & os.O_EXCL and flags & os.O_NOFOLLOW); self.assertNotIn(path,state["files"])
+                e=x["entry"](path,b""); state["files"][path]=dict(entry=e,raw=b"")
+            elif path not in directories and path not in state["files"] and path not in x["pins"]: raise FileNotFoundError(path)
+            fd=state["nextfd"]; state["nextfd"]+=1; state["handles"][fd]=dict(path=path,at=0); return fd
+        def write(fd,raw):
+            event("write"); f=state["files"][state["handles"][fd]["path"]]; n=min(3,len(raw)); f["raw"]+=raw[:n]; return n
+        def read(fd,cap):
+            event("read"); handle=state["handles"][fd]; raw=state["files"][handle["path"]]["raw"]; at=handle["at"]; data=raw[at:at+cap]; handle["at"]+=len(data); return data
+        def close(fd):
+            self.assertIn(fd,state["handles"]); state["handles"].pop(fd); state["closes"].append(fd); event("close")
+        def unlink(path,dir_fd=None): event("unlink"); del state["files"][key(path,dir_fd)]
+        def chmod(fd,mode):
+            event("fchmod"); state["files"][state["handles"][fd]["path"]]["entry"]["mode"]=stat.S_IFREG|mode
+        api=b.GuardianPublicationIO(); api.clock=lambda:state["clock"]; api.getuid=lambda:7; api.snapshot=snapshot; api.open=open_file
+        api.stat=lambda name,dir_fd=None,follow_symlinks=False:(event("stat") or metadata(key(name,dir_fd)))
+        api.fstat=lambda fd:(event("fstat") or metadata(state["handles"][fd]["path"]))
+        api.read=read; api.write=write; api.close=close; api.fsync=lambda fd:event("fsync"); api.unlink=unlink; api.fchmod=chmod
+        x.update(io=api,state=state,snapshot=snapshot,metadata=metadata); return x
+
+    def publication_capture_fixture(self, fault=None):
+        x=self.publication_io_fixture(); clock=x["state"]; proc=Mock(pid=111,returncode=None); selector=Mock(); active={}; disposed=[False]; events=[]
+        controller=b.GuardianPublicationController(x["root"],x["env"],x["sources"],x["identity"],130,x["io"])
+        controller.state="COMPILING"
+        argv=[str(b.SWIFT),"fixed"]
+        with patch.object(b.time,"monotonic",return_value=100): hook=b.GuardianPublicationHook(controller,"compiler",argv,x["env"],115)
+        controller.hook=hook
+        for i,name in enumerate(("stdout","stderr")):
+            stream=Mock(closed=False); stream.fileno.return_value=30+i
+            def close(stream=stream,name=name):
+                events.append(name+"-close")
+                if fault==name+"-close": raise RuntimeError("injected stream")
+                stream.closed=True
+            stream.close.side_effect=close; setattr(proc,name,stream)
+        def wait(**kw):
+            events.append("wait")
+            if fault=="wait": raise b.subprocess.TimeoutExpired("injected",kw["timeout"])
+            proc.returncode=9 if fault in ("nonzero","timeout") else 0; return proc.returncode
+        proc.wait.side_effect=wait
+        selector.register.side_effect=lambda stream,_,i:active.__setitem__(stream.fileno(),Mock(fileobj=stream,data=i))
+        selector.unregister.side_effect=lambda stream:active.pop(stream.fileno())
+        def select(timeout):
+            clock["clock"]=round(clock["clock"]+timeout,10)
+            if fault=="timeout": return []
+            return [(k,None) for k in list(active.values())]
+        selector.select.side_effect=select; selector.get_map.side_effect=lambda:None if disposed[0] else active
+        def close_selector():
+            events.append("selector-close"); disposed[0]=True
+            if fault=="selector-close": raise RuntimeError("injected selector")
+        selector.close.side_effect=close_selector
+        patches=[patch.object(b.time,"monotonic",side_effect=lambda:clock["clock"]),patch.object(b.selectors,"DefaultSelector",return_value=selector),
+            patch.object(b.subprocess,"Popen",side_effect=OSError(errno.EAGAIN,"spawn") if fault=="spawn" else None,return_value=proc),
+            patch.object(b.os,"getpgid",return_value=111),patch.object(b.os,"getsid",return_value=111),patch.object(b.signal,"getsignal",return_value=signal.SIG_DFL),
+            patch.object(b.os,"set_blocking",side_effect=RuntimeError("setup") if fault=="setup" else None),patch.object(b.os,"read",return_value=b""),
+            patch.object(b.os,"killpg",side_effect=lambda *args:events.append("group-signal")),patch.object(b.os,"kill",side_effect=lambda *args:events.append("direct-signal"))]
+        x.update(controller=controller,hook=hook,argv=argv,proc=proc,selector=selector,events=events,patches=patches,records=[]); return x
+
+    def test_publication_capture_receipt(self):
+        x=self.publication_capture_fixture()
+        with contextlib.ExitStack() as stack:
+            for p in x["patches"]: stack.enter_context(p)
+            b.capture(x["argv"],x["root"],x["env"],130,120,x["records"],Mock(cancelled=False),x["hook"],publication_end=115)
+            h=x["hook"]; self.assertIs(h.wait_receipt.proc,x["proc"])
+            receipt=h.wait_receipt; copied=b.PublicationWaitReceipt.__new__(b.PublicationWaitReceipt); copied.__dict__.update(receipt.__dict__)
+            h.wait_receipt=copied; self.reject("reap_unproved",h.consume,"compiler"); h.wait_receipt=receipt
+            self.assertEqual(h.consume("compiler"),(b"",b""))
+            self.reject("reap_unproved",h.consume,"compiler")
+        self.assertEqual(x["events"], ["wait","stdout-close","stderr-close","selector-close"])
+        x=self.publication_capture_fixture()
+        with contextlib.ExitStack() as stack:
+            for p in x["patches"]: stack.enter_context(p)
+            self.reject("cleanup",lambda:b.capture(x["argv"],x["root"],x["env"],130,120,[],Mock(cancelled=False),x["hook"],publication_end=114))
+            x["proc"].wait.assert_not_called()
+            self.reject("reap_unproved",b.PublicationWaitReceipt,x["hook"],Mock(returncode=0),0,x["hook"]._authority)
+
+    def test_compiler_publication_namespace(self):
+        x=self.publication_data(); transition=b.guardian_compiler_transition
+        self.assertEqual(transition(x["before"],x["after"],x["root"],7),x["after"])
+        for fault in ("mutation","outside","parent","link","bool","mode","special","missing","size"):
+            after=json.loads(json.dumps(x["after"])); output=next(e for e in after["entries"] if e["path"]=="bin/guardian")
+            if fault=="mutation": after["entries"][0]["inode"]+=1
+            if fault=="outside": output["path"]="bin/other"
+            if fault=="parent": output["ancestors"][-1]["path"]=str(x["root"] / "profiles")
+            if fault=="link": after["links"]["bin/guardian"]["nlink"]=2
+            if fault=="bool": output["inode"]=True
+            if fault=="mode": output["mode"]=stat.S_IFREG|0o755
+            if fault=="special": output["mode"]=stat.S_IFIFO|0o600
+            if fault=="missing": after["entries"].remove(output)
+            if fault=="size": output["size"]=33554433
+            with self.assertRaises(b.Reject): transition(x["before"],after,x["root"],7)
+        before=json.loads(json.dumps(x["before"])); before["entries"].append(x["after"]["entries"][-1])
+        self.reject("unplanned-publication",b.guardian_compiler_transition_preflight,before,x["root"],7)
+
+        nested=json.loads(json.dumps(x["after"]))
+        additions=[x["entry"]("module-cache/one"),x["entry"]("module-cache/one/two"),x["entry"]("module-cache/one/two/data",b"nested")]
+        nested["entries"]+=additions
+        nested["links"][additions[-1]["path"]]=dict(dev=1,inode=additions[-1]["inode"],nlink=1)
+        self.assertEqual(transition(x["before"],nested,x["root"],7),nested)
+        for fault in ("cache-exec","tmp-exec","parent","parent-link","inode-bool","link-bool","duplicate","hardlink"):
+            bad=json.loads(json.dumps(nested)); leaf=bad["entries"][-1]
+            if fault in ("cache-exec","tmp-exec"):
+                path="module-cache/data" if fault=="cache-exec" else "tmp/log"
+                next(e for e in bad["entries"] if e["path"]==path)["mode"]=stat.S_IFREG|0o700
+            if fault=="parent": leaf["ancestors"][-1]["inode"]+=1
+            if fault=="parent-link": leaf["ancestors"][-1]["path"]=str(x["root"] / "module-cache/one/other")
+            if fault=="inode-bool": bad["entries"][-2]["inode"]=True
+            if fault=="link-bool": bad["links"][leaf["path"]]["nlink"]=True
+            if fault=="duplicate": bad["entries"].append(json.loads(json.dumps(leaf)))
+            if fault=="hardlink": leaf["inode"]=next(e for e in bad["entries"] if e["path"]=="tmp/log")["inode"]; bad["links"][leaf["path"]]["inode"]=leaf["inode"]
+            with self.assertRaises(b.Reject): transition(x["before"],bad,x["root"],7)
+
+    def test_compiler_publication_closure(self):
+        for fault in ("nonzero","wait","timeout","spawn","setup","stdout-close","selector-close"):
+            x=self.publication_capture_fixture(fault)
+            with contextlib.ExitStack() as stack:
+                for p in x["patches"]: stack.enter_context(p)
+                with self.assertRaises(b.Reject): b.capture(x["argv"],x["root"],x["env"],130,120,x["records"],Mock(cancelled=False),x["hook"],publication_end=115)
+            self.assertNotIn("publication",x["records"][-1]); self.assertFalse(x["hook"]._published)
+            if fault!="spawn": self.assertIn("wait",x["events"]); self.assertEqual(x["events"].count("stdout-close"),1)
+
+    def test_compiler_publication_identity_modes(self):
+        live=self.publication_capture_fixture(); live["controller"].state="NEW"
+        def compiler_spawn(*args,**kw):
+            self.assertEqual(kw["umask"],0o077)
+            self.assertEqual(args[0][-2:],["-o",str(live["root"] / "bin/guardian")])
+            self.assertIn("-module-cache-path",args[0])
+            output=live["entry"]("bin/guardian",b"binary",stat.S_IFREG|0o700)
+            live["state"]["files"]["bin/guardian"]=dict(entry=output,raw=b"binary")
+            return live["proc"]
+        live["patches"][2]=patch.object(b.subprocess,"Popen",side_effect=compiler_spawn)
+        with contextlib.ExitStack() as stack:
+            for p in live["patches"]: stack.enter_context(p)
+            manifest=live["controller"].compile(live["records"],Mock(cancelled=False),115)
+            self.assertEqual(live["controller"].state,"COMPILED")
+            self.assertEqual(next(e for e in manifest["entries"] if e["path"]=="bin/guardian")["mode"],stat.S_IFREG|0o700)
+        self.assertEqual(live["events"],["wait","stdout-close","stderr-close","selector-close"])
+        x=self.publication_io_fixture(); controller=b.GuardianPublicationController(x["root"],x["env"],x["sources"],x["identity"],130,x["io"])
+        controller.state="COMPILED"
+        self.reject("unplanned-publication",controller.compile,[],Mock(cancelled=False),115)
+        for change in ({**x["env"],"SUDO_USER":"other"},{**x["env"],"HOME":"/other"}):
+            self.reject("identity",b.GuardianPublicationController,x["root"],change,x["sources"],x["identity"],130,x["io"])
+        bad=json.loads(json.dumps(x["after"])); bad["entries"][-1]["mode"]=stat.S_IFREG|0o644
+        self.reject("cleanup",b.guardian_compiler_transition,x["before"],bad,x["root"],7)
+        bad=json.loads(json.dumps(x["after"])); bad["entries"][-1]["inode"]=bad["entries"][-2]["inode"]
+        self.reject("cleanup",b.guardian_compiler_transition,x["before"],bad,x["root"],7)
+
+        for fault in (None,"fstat","fchmod","post-identity","close","invalid-close-return","primary-and-close"):
+            model=self.publication_capture_fixture(); model["controller"].state="NEW"
+            def spawn(*args,**kw):
+                self.assertEqual(kw["umask"],0o077)
+                e=model["entry"]("bin/guardian",b"binary",stat.S_IFREG|0o600)
+                model["state"]["files"][e["path"]]=dict(entry=e,raw=b"binary"); return model["proc"]
+            model["patches"][2]=patch.object(b.subprocess,"Popen",side_effect=spawn)
+            if fault in ("fstat","fchmod","close"): model["state"]["fault"]=fault
+            original_fstat=model["io"].fstat; original_close=model["io"].close; calls=[0]
+            def fstat(fd):
+                calls[0]+=1
+                if fault=="primary-and-close": raise OSError(errno.EPERM,"primary fstat")
+                info=original_fstat(fd)
+                if fault=="post-identity" and calls[0]==2: info.st_ino+=1
+                return info
+            def close(fd):
+                result=original_close(fd)
+                if fault=="primary-and-close": raise RuntimeError("secondary close")
+                return False if fault=="invalid-close-return" else result
+            model["io"].fstat=fstat; model["io"].close=close
+            with contextlib.ExitStack() as stack:
+                for p in model["patches"]: stack.enter_context(p)
+                stack.enter_context(patch.object(b.os,"getuid",return_value=7))
+                if fault is None:
+                    manifest=model["controller"].compile(model["records"],Mock(cancelled=False),115)
+                    self.assertEqual(next(e for e in manifest["entries"] if e["path"]=="bin/guardian")["mode"],stat.S_IFREG|0o700)
+                    frozen,legacy=model["controller"].compiler_inventories()
+                    self.assertEqual(frozen,manifest["entries"]); self.assertEqual(len(legacy),len(frozen))
+                    self.assertEqual(b.guardian_inventory_transition(frozen,json.loads(json.dumps(frozen))),frozen)
+                    unknown=json.loads(json.dumps(frozen)); unknown.append(model["entry"]("tmp/unplanned",b"bad"))
+                    self.reject("cleanup",b.guardian_inventory_transition,frozen,unknown)
+                    self.reject("reap_unproved",model["controller"].compiler_inventories)
+                else:
+                    with self.assertRaises(b.Reject) as caught: model["controller"].compile(model["records"],Mock(cancelled=False),115)
+                    proof=caught.exception.compiler_resource_evidence
+                    self.assertEqual(model["controller"].state,"BLOCKED"); self.assertIsNone(model["controller"].compiler_manifest)
+                    self.assertEqual(proof["closes"][0]["rc"],-1 if fault in ("close","invalid-close-return","primary-and-close") else 0)
+                    if fault=="primary-and-close":
+                        self.assertEqual(proof["primary"]["exception"],"PermissionError"); self.assertEqual(proof["primary"]["errno"],errno.EPERM)
+            self.assertEqual(len(model["state"]["closes"]),1); self.assertFalse(model["state"]["handles"])
+            self.assertTrue(model["records"][0]["reaped"]); self.assertIs(model["controller"].hook.wait_receipt.proc,model["proc"])
+            self.assertEqual(len(model["controller"].compiler_resources),1)
+
+    def test_profile_publication_manifest(self):
+        x=self.publication_data("renderer"); manifest=x["manifest"]
+        def validate(obj): return b.guardian_publication_manifest((json.dumps(obj,sort_keys=True,separators=(",",":"))+"\n").encode(),x["ctx"],x["cases"],1,manifest["fixtureSha256"],manifest["contextSha256"],x["root"])
+        self.assertEqual(validate(manifest),manifest)
+        for fault in ("generation","hash","nonce","template","unknown","probe","bool","overflow"):
+            obj=json.loads(json.dumps(manifest))
+            if fault=="generation": obj["generation"]=2
+            if fault=="hash": obj["contextSha256"]="0"*64
+            if fault=="nonce": obj["caseToken"]="0"*32
+            if fault=="template": obj["templates"]["helper"]=False
+            if fault=="unknown": obj["extra"]=1
+            if fault=="probe": obj["probes"].pop()
+            if fault=="bool": obj["probes"][0]["index"]=False
+            if fault=="overflow": obj["templates"]["guardian"]="x"*8193
+            self.reject("profile",validate,obj)
+        for raw in (json.dumps(manifest).encode()+b"\n",b'{"schema":1,"schema":1}\n'):
+            self.reject("profile",b.guardian_publication_manifest,raw,x["ctx"],x["cases"],1,manifest["fixtureSha256"],manifest["contextSha256"],x["root"])
+
+    def test_profile_publication_transaction(self):
+        for fault in (None,"open","fstat","write","fsync","read","close","deadline"):
+            x=self.publication_io_fixture(fault); plan={p:b"profile\n" for p in b.guardian_publication_paths(x["cases"])}
+            with patch.object(b.os,"getuid",return_value=7):
+                if fault is None:
+                    proof,after=x["io"].publish(x["root"],plan,115); self.assertEqual(len([e for e in after["entries"] if e["path"] in plan]),57)
+                    self.assertFalse(proof["runtimeEligible"])
+                else:
+                    with self.assertRaises(b.Reject) as caught: x["io"].publish(x["root"],plan,115)
+                    self.assertFalse(caught.exception.publication_evidence["runtimeEligible"])
+            self.assertFalse(x["state"]["handles"]); self.assertEqual(len(x["state"]["closes"]),len(set(x["state"]["closes"])))
+            if fault in ("write","fsync","read","close"): self.assertTrue("unlink" in x["state"]["events"])
+
+    def test_probe_prepublication_consumer(self):
+        x=self.publication_data("renderer"); plan=b.guardian_publication_paths(x["cases"])
+        self.assertEqual(len([p for p in plan if p.startswith("profiles/probe-")]),52)
+        self.assertEqual({v for p,v in plan.items() if p.startswith("profiles/probe-")},{"helper"})
+        obj=json.loads(json.dumps(x["manifest"])); obj["probes"][0]["name"]="replacement"
+        raw=(json.dumps(obj,sort_keys=True,separators=(",",":"))+"\n").encode()
+        self.reject("profile",b.guardian_publication_manifest,raw,x["ctx"],x["cases"],1,obj["fixtureSha256"],obj["contextSha256"],x["root"])
+
+    def test_publication_production_order(self):
+        for fault in (None,"manifest","slots","renderer-close","partial-publish"):
+            x=self.publication_capture_fixture(); controller=x["controller"]; controller.state="NEW"; events=[]; original_capture=b.capture
+            fixture_entry=x["entry"]("config/fixture.json",x["raw"])
+            x["state"]["files"][fixture_entry["path"]]=dict(entry=fixture_entry,raw=x["raw"])
+            def compiler_spawn(*args,**kw):
+                e=x["entry"]("bin/guardian",b"binary",stat.S_IFREG|0o700)
+                x["state"]["files"][e["path"]]=dict(entry=e,raw=b"binary"); return x["proc"]
+            x["patches"][2]=patch.object(b.subprocess,"Popen",side_effect=compiler_spawn)
+            with contextlib.ExitStack() as stack:
+                for p in x["patches"]: stack.enter_context(p)
+                controller.compile(x["records"],Mock(cancelled=False),115)
+                frozen,legacy=controller.compiler_inventories()
+            self.assertEqual(x["events"],["wait","stdout-close","stderr-close","selector-close"])
+            api=x["io"]
+            def slot_stat(name,dir_fd=None,follow_symlinks=False):
+                try: return api.stat(name,dir_fd=dir_fd,follow_symlinks=follow_symlinks)
+                except KeyError as failure:
+                    slot=None
+                    if dir_fd is not None and x["state"]["handles"].get(dir_fd,{}).get("path")=="config" and str(name) in ("case.json","fixture.json"):
+                        slot="config/"+str(name)
+                    elif dir_fd is None:
+                        slot=next((p for p in ("config/case.json","config/fixture.json") if str(name)==str(x["root"] / p)),None)
+                    if slot is not None and failure.args==(slot,) and slot not in x["state"]["files"]:
+                        raise FileNotFoundError(errno.ENOENT,"owned input slot absent",slot) from None
+                    raise
+            def slot_write(fd,raw):
+                self.assertIn(fd,writer.owned)
+                handle=x["state"]["handles"][fd]; path=handle["path"]
+                self.assertIn(path,("config/case.json","config/fixture.json")); self.assertIsInstance(raw,bytes)
+                x["state"]["events"].append("write"); x["state"]["counts"]["write"]=x["state"]["counts"].get("write",0)+1
+                x["state"]["files"][path]["raw"]+=raw
+                return len(raw)
+            adapter=b.GuardianFixtureIO(getuid=api.getuid,open=api.open,fstat=api.fstat,stat=slot_stat,fchmod=api.fchmod,
+                write=slot_write,read=api.read,close=api.close,fsync=api.fsync,unlink=api.unlink,
+                snapshot=lambda root,end:api.snapshot(root,end)["entries"],check=api.check)
+            writer=b.GuardianFixtureWriter(x["root"],x["cases"],x["ctx"]["packageToken"],frozen,x["raw"],7,115,adapter)
+            renderer=self.publication_capture_fixture(); original_write=api.write; profile_writes=[0]
+            def publication_write(fd,raw):
+                path=x["state"]["handles"][fd]["path"]
+                if path in b.guardian_publication_paths(writer.cases):
+                    self.assertIn("renderer-closed",events)
+                    self.assertIs(controller.hook.wait_receipt.proc,renderer["proc"])
+                    if "B-publish" not in events: events.append("B-publish")
+                if path.startswith("profiles/"):
+                    profile_writes[0]+=1
+                    if fault=="partial-publish" and profile_writes[0]==2: raise RuntimeError("partial publication")
+                return original_write(fd,raw)
+            api.write=publication_write
+            def route(*args,**kw):
+                hook=args[7]
+                if type(hook) is b.GuardianPublicationHook:
+                    events.append("renderer-start"); self.assertEqual(writer.state,"RENDER_HELD")
+                    self.reject("cleanup",writer.arm,Mock())
+                    manifest={**x["manifest"],"fixtureSha256":writer.active["slots"][0]["sha256"],"contextSha256":writer.active["slots"][1]["sha256"]}
+                    if fault=="manifest": manifest["caseToken"]="0"*32
+                    packet=(json.dumps(manifest,sort_keys=True,separators=(",",":"))+"\n").encode(); packets={30:[packet,b""],31:[b""]}
+                    def read(fd,cap):
+                        data=packets[fd][0][:cap]; packets[fd][0]=packets[fd][0][len(data):]
+                        if not packets[fd][0]: packets[fd].pop(0)
+                        return data
+                    with contextlib.ExitStack() as stack:
+                        for p in renderer["patches"]: stack.enter_context(p)
+                        stack.enter_context(patch.object(b.os,"read",side_effect=read))
+                        if fault=="renderer-close": renderer["proc"].stdout.close.side_effect=RuntimeError("injected renderer close")
+                        result=original_capture(*args,**kw)
+                    if fault=="slots": writer.active["slots"][0]["sha256"]="0"*64
+                    events.append("renderer-closed"); return result
+                events.append("normal-start"); self.assertEqual(controller.state,"PUBLISHED")
+                paths=set(b.guardian_publication_paths(writer.cases))
+                self.assertEqual(paths & {e["path"] for e in writer.baseline},paths)
+                self.assertEqual(paths & {e["path"] for e in writer.current},paths)
+                self.assertEqual(len([e for e in controller.published["events"] if e["op"]=="acquire"]),57)
+                self.assertFalse(x["state"]["handles"])
+                with self.normal_capture_fixture(writer=writer,prepare=False): return original_capture(*args,**kw)
+            with patch.object(b.time,"monotonic",return_value=100),patch.object(b.os,"getuid",return_value=7):
+                runner=b.GuardianFixtureEpochRunner(writer,130)
+                with patch.object(b,"capture",side_effect=route):
+                    if fault is None:
+                        result=runner.run(0,1,x["fixture"],115,[],Mock(cancelled=False),controller)
+                        self.assertEqual(result["epoch"],1); self.assertEqual(events,["renderer-start","renderer-closed","B-publish","normal-start"])
+                        self.assertEqual(writer.state,"UNEXPOSED"); self.assertFalse(result["runtimeEligible"])
+                        paths=set(b.guardian_publication_paths(writer.cases)); actual=api.snapshot(writer.root,115)["entries"]
+                        self.assertEqual(paths & {e["path"] for e in actual},paths)
+                        self.assertEqual({e["path"] for e in actual},{e["path"] for e in writer.baseline})
+                        self.assertNotIn("config/case.json",x["state"]["files"])
+                        self.assertEqual(x["state"]["files"]["config/fixture.json"]["raw"],x["raw"])
+                    else:
+                        with self.assertRaises(b.Reject): runner.run(0,1,x["fixture"],115,[],Mock(cancelled=False),controller)
+                        self.assertEqual(writer.state,"BLOCKED"); self.assertEqual(runner._epochs,0); self.assertNotIn("normal-start",events)
+                        self.assertFalse(set(b.guardian_publication_paths(writer.cases)) & set(x["state"]["files"]))
+            self.assertEqual(writer.ledger,[x["fixture"]["nonce"]]); self.assertFalse(x["state"]["handles"])
+            self.assertEqual(len(x["state"]["closes"]),len(set(x["state"]["closes"])))
+
 if __name__ == "__main__":
     class BoundedOutput(io.StringIO):
         def write(self, value):

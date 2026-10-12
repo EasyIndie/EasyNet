@@ -1,0 +1,16 @@
+{
+  "task": "NATIVE-COMPILER-PUBLICATION-LOCAL-1",
+  "binding_sha256": "da97fb9478177c899df7d4250a3c19536f9be3da85df1a796f670926ef51e2f2",
+  "state": "completed-failed",
+  "local_remaining": 0,
+  "attempts_reserved": 1,
+  "runtime_attempts": 1,
+  "guest_remaining": 0,
+  "extract_remaining": 0,
+  "retrieval_remaining": 0,
+  "outcome": "FAILED",
+  "testsRun": 8,
+  "result_sha256": "ca2c89849d2fb7eb026b26b0009acdae13f24a86ca081f7423a9ae863dd46f60",
+  "result_bytes": 14157,
+  "fixture_cleanup": "owned-root-removed"
+}

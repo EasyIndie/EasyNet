@@ -476,3 +476,9 @@ Tests38188618802SUCCESS，native38188618833SKIPPED/禁用。31原生检查未运
 下一ready准备normal-case owner-free restore/freshBepoch，仍不提升G0或合并main。
 
 2026-10-12 normal owner/fresh epoch：限定SOURCE接受；LOCAL1实际六方法开始但报告异常，八项均未接受。保存原失败后仅修复测试lambda调用与无IO异常记录器，新LOCAL2八项mock全部PASS（0.584235s，68 guards全部0，owned根清理）。Swift新增50项仅编写未运行；原生/真实FS/完整70/签名/NE/G0仍未验收。证据：task-results/G0/native-normal-owner-epoch-local-2-result.json；消费记录local0。
+
+normal owner/epoch checkpoint `fde1eb1d1b5c7c37c5e83838af0e7d7b9954d443` 已推送；Tests CI [38195177573](https://github.com/EasyIndie/EasyNet/actions/runs/38195177573) SUCCESS，含ShellCheck/回归/固定实客户端验证；native workflow38195177558 SKIPPED，正式release SKIPPED。此CI不替代原生owner/profile/系统VPN验收。
+
+编译/cache/publication首候选集中SOURCE评审REJECTED（task-results/G0/native-compiler-publication-source-review.md）：F1 chmod/close实际证明及故障触达；F2 cache/tmp regular严格0600；F3已验证compiler manifest接入后继inventory并打通真实字典IO发布/恢复。当前由同I修复，8Python/28Swift仅编写，runtime0；不得将首候选标记verified。candidate-1/2完整快照已保留，无需历史重建。
+
+2026-10-12 publication后继：F1–F3及mock补项SOURCE接受；实际LOCAL1八项执行7PASS/最后集成项cleanup error；仅最后方法修复mock缺失文件/写粒度后LOCAL2仍cleanup error，实际guards全部0/root均清理。两条失败结果与local0消费记录保留，不再自动第三次单项重试。当前卡未verified；按两次失败升级R及主线纠偏，将未关闭项纳入完整链路集成决策，完整G0计数不变。

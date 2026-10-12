@@ -45,3 +45,5 @@ one-off execution prompts. Proposed issues remain proposals until explicitly ope
 - [Accepted G0 closure and qualification dependencies](poc/client-framework/g0-closure-decision.md) — independent candidate preparation, preserved final gates and once-only diagnostic budget
 
 - [Hosted macOS CI and organization signing route](poc/client-framework/hosted-ci-qualification-route.md) — user-directed fresh-runner baseline, bounded compatibility matrix and separate Apple signing/NE gates; old observation budgets remain closed.
+
+- [2026-10-12 主线与支撑工作审计](mainline-audit-2026-10-12.md) — 实验基础设施范围膨胀的纠偏、必须保留的安全缺口及回到产品验收的执行顺序

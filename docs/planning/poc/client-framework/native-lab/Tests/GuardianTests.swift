@@ -770,3 +770,81 @@ func normalOwnerInjectedTests() -> [String:Any] {
     check("C26-normal-route-refused") { let test = guardianCases.first(where:{$0.action == "supervisor-death"})!; return refuses { _ = try normalEpochCase(test,generation:1) } }
     return ["schema":1,"result":failed.isEmpty ? "passed" : "failed","testCount":count,"failures":failed,"disposition":"injected-source-only","runtimeEligible":false]
 }
+
+func publicationInjectedTests() -> [String:Any] {
+    var count = 0; var failed: [String] = []
+    func check(_ name: String, _ body: () throws -> Bool) { count += 1; do { if try !body() { failed.append(name) } } catch { failed.append(name) } }
+    func refuses(_ body: () throws -> Void) -> Bool { do { try body(); return false } catch { return true } }
+    for key in ["engineConfig","guardian","host","echo","engine","helper"] {
+        check("manifest-template-"+key) {
+            let m = try NativeFixtureInjectedIO(); let input = try m.admit(); let raw = try nativePublicationManifest(input)
+            let obj = try JSONSerialization.jsonObject(with:raw) as! [String:Any]; let t = obj["templates"] as! [String:String]
+            let paths = Paths(root:m.root,selfPath:m.root+"/bin/guardian")
+            let expected: Data
+            switch key {
+            case "engineConfig": expected = try renderEngineConfig(input.fixture)
+            case "guardian": expected = try Profile.make(role:.guardian,paths:paths,fixture:input.fixture).data
+            case "host": expected = try Profile.make(role:.hostShim,paths:paths,fixture:input.fixture).data
+            case "echo": expected = try Profile.make(role:.echo,paths:paths,fixture:input.fixture).data
+            case "engine": expected = try Profile.make(role:.guardian,engine:true,paths:paths,fixture:input.fixture).data
+            default: expected = try nativeFixtureHelperProfile(paths:paths,fixture:input.fixture).data
+            }
+            return t.count == 6 && Data(t[key]!.utf8) == expected && raw.count <= 65536 && raw.last == 10
+        }
+    }
+    check("manifest-exact-probes") {
+        let input = try NativeFixtureInjectedIO().admit(); let raw = try nativePublicationManifest(input)
+        let obj = try JSONSerialization.jsonObject(with:raw) as! [String:Any]; let probes = obj["probes"] as! [[String:Any]]
+        let expected = guardianCases.enumerated().filter{!$0.element.engine}
+        return probes.count == 52 && zip(probes,expected).allSatisfy{p,e in (p["index"] as? Int) == e.offset && (p["name"] as? String) == e.element.name}
+    }
+    for g in 1...3 {
+        check("manifest-context-g\(g)") {
+            let m = try NativeFixtureInjectedIO(generation:g); let input = try m.admit()
+            let obj = try JSONSerialization.jsonObject(with:nativePublicationManifest(input)) as! [String:Any]
+            return obj["generation"] as? Int == g && obj["caseToken"] as? String == input.context.token
+                && obj["fixtureSha256"] as? String == input.fixtureHash && obj["contextSha256"] as? String == input.contextHash
+                && obj["root"] as? String == m.root
+        }
+    }
+    for fault in ["none","missing","open","fstat","read","early-eof","overflow","close","ordinary-close","timeout","mode","uid","link","replace","parent","bytes","eintr","short"] {
+        check("probe-"+fault) {
+            let m = try NativeFixtureInjectedIO(); let input = try m.admit()
+            let helper = try nativeFixtureHelperProfile(paths:Paths(root:m.root,selfPath:m.root+"/bin/guardian"),fixture:input.fixture)
+            let path = m.root+"/profiles/probe-owned-read.sb"
+            let pin = NativeFixtureInjectedIO.observed(inode:90,uid:7,mode:UInt32(S_IFREG)|0o600,size:helper.data.count)
+            let parent = NativeFixtureInjectedIO.observed(inode:91,uid:7,mode:UInt32(S_IFDIR)|0o700,size:0,links:2)
+            var api = NativeFixtureReadAPI(); var offset = 0; var opens = 0; var closes = 0; var effects = 0; var reads = 0; var time = 100.0
+            api.clock = {time}; api.uid = {7}
+            api.lstatCall = { p in
+                if p != path { return fault == "parent" ? NativeFixtureInjectedIO.observed(inode:91,uid:8,mode:UInt32(S_IFDIR)|0o700,size:0,links:2) : parent }
+                if fault == "missing" { throw GuardianFault.identity }
+                let i = pin.identity
+                return NativeFixtureInjectedIO.observed(inode:fault == "replace" && reads > 0 ? 99 : i.ino,
+                    uid:fault == "uid" ? 8 : i.uid,mode:fault == "mode" ? UInt32(S_IFREG)|0o700 : i.mode,
+                    size:helper.data.count,links:fault == "link" ? 2 : 1)
+            }
+            api.openCall = { _,flags in guard flags == O_RDONLY|O_NOFOLLOW|O_NONBLOCK else { throw GuardianFault.identity }
+                if fault == "open" { return (-1,EACCES) }; opens += 1; return (50,0) }
+            api.fstatCall = { _ in if fault == "fstat" { throw GuardianFault.identity }; return pin }
+            api.readCall = { _,cap in
+                reads += 1
+                if fault == "read" { throw GuardianFault.identity }
+                if fault == "timeout" { time = 116; return (-1,EINTR,Data()) }
+                if fault == "eintr" && reads == 1 { return (-1,EINTR,Data()) }
+                if fault == "early-eof" { return (0,0,Data()) }
+                if fault == "overflow" { return (cap+1,0,Data(repeating:65,count:cap+1)) }
+                let n = min(fault == "short" ? 3 : cap,helper.data.count-offset)
+                let raw = fault == "bytes" ? Data(repeating:65,count:n) : Data(helper.data[offset..<offset+n]); offset += n; return (n,0,raw)
+            }
+            api.closeCall = { _ in closes += 1; if fault == "ordinary-close" { throw GuardianFault.cleanup }
+                return fault == "close" ? (-1,EBADF) : (0,0) }
+            let accepted: Bool
+            do { let proof = try prepublishedProbe(helper,path:path,until:115,api:api) { effects += 1 }
+                accepted = proof.hash == sha(helper.data) && proof.closes.count == 1 && closes == 1
+            } catch { accepted = false }
+            return accepted == ["none","eintr","short"].contains(fault) && closes == opens && effects == (accepted ? 1 : 0)
+        }
+    }
+    return ["schema":1,"result":failed.isEmpty ? "passed":"failed","cases":count,"failed_cases":failed,"runtimeEligible":false]
+}

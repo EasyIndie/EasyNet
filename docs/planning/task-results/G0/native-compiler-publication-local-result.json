@@ -1,0 +1,286 @@
+{
+  "task": "NATIVE-COMPILER-PUBLICATION-LOCAL-1",
+  "local_consumed": 1,
+  "outcome": "FAILED",
+  "input_hashes": {
+    "docs/planning/poc/client-framework/native-lab/Guardian.swift": {
+      "bytes": 161722,
+      "sha256": "595b0d907fb336a2bb170e0f1a094138399beb74d3fcb1a011eabfa2dd63a4d1"
+    },
+    "docs/planning/poc/client-framework/native-lab/build.py": {
+      "bytes": 187938,
+      "sha256": "fed0f7249d504d0e7e982a38a6eb323b185de167a1e3d921f7aaa8b4cba63907"
+    },
+    "docs/planning/poc/client-framework/native-lab/Tests/GuardianTests.swift": {
+      "bytes": 76196,
+      "sha256": "f16bfc17e42f7f63babf5b3b9f363493472f5580e21d517afeadb4700c16cbb8"
+    },
+    "docs/planning/poc/client-framework/native-lab/Tests/test_build.py": {
+      "bytes": 173975,
+      "sha256": "7321d78c03f07bc3cc3bac0a92ad1ddad75111cedeae1c5549861261f5f67832"
+    },
+    "docs/planning/poc/client-framework/native-normal-owner-epoch-contract.md": {
+      "bytes": 16663,
+      "sha256": "42a34ce86f44a0d684fd3c98468890d597551e9119dc06a146095f3827df98f2"
+    },
+    "docs/planning/task-bindings/native-normal-owner-birth-amendment-1.json": {
+      "bytes": 2332,
+      "sha256": "eed9b539f82ce04452b86884051c22f3dcd6bba266ddd5fc155c114483214b7e"
+    },
+    "docs/planning/task-bindings/native-normal-owner-envelope-amendment-2.json": {
+      "bytes": 5776,
+      "sha256": "e080774fa5f1e86026e7babd1cff6edec37f22e319df866337e9ab01e87ec77d"
+    },
+    "docs/planning/task-results/G0/native-normal-owner-epoch-source-acceptance.md": {
+      "bytes": 2391,
+      "sha256": "756e0e7778d01c4623fe89ab20a33aacf34ddb99af96a4146411271a7b50c42b"
+    },
+    "docs/planning/task-results/G0/native-normal-owner-epoch-local-closure-review.md": {
+      "bytes": 2584,
+      "sha256": "3eb2ace82c568f8e4866deeb9c48a7aab633ebc2d312e79cf24e67352a136739"
+    },
+    "docs/planning/poc/client-framework/native-fixture-writer-contract.md": {
+      "bytes": 11443,
+      "sha256": "853f3369edb766077b41e4be7bfc7b3936a3460b8a262cc20b13a449eb43a64d"
+    },
+    "docs/planning/poc/client-framework/native-fixture-consumer-contract.md": {
+      "bytes": 11863,
+      "sha256": "1eef7966f1361dee8b8dbc5eedb1fdf66655edfdb8ddd1a6b787401b26efcf52"
+    },
+    "docs/planning/poc/client-framework/native-guardian-sandbox-contract.md": {
+      "bytes": 20478,
+      "sha256": "73627299a8219de588e772a7202dd03fbce39491d858a85033e7881291ef4456"
+    },
+    "docs/planning/poc/client-framework/native-lab/Lifecycle.swift": {
+      "bytes": 5321,
+      "sha256": "6f7e8f5fec4ed984e6f24a97137962b40e7b42a9642d7c306132a8eeea59cee1"
+    },
+    "docs/planning/poc/client-framework/native-lab/Tests/LifecycleTests.swift": {
+      "bytes": 8873,
+      "sha256": "ae7494e92b1f1771bfcd65a827b20db8715ae3fea0547cd5ec403a5e89e8ba41"
+    },
+    "docs/planning/poc/client-framework/native-lab/Host.swift": {
+      "bytes": 880,
+      "sha256": "189c478947d08115be289b553f23203d6f2bcf3cbc9001c4256bcb5b857d9a32"
+    },
+    ".github/workflows/g0-client-native-build.yml": {
+      "bytes": 5778,
+      "sha256": "67cfac4c570be73209e9cb7d535d25b5219d6b9225f94d1e25b0198d59c80276"
+    },
+    "docs/planning/task-bindings/native-compiler-publication-source.json": {
+      "bytes": 7977,
+      "sha256": "7a4099c7666293b5914862c5e5ad4c118909d7b27b95eb2f9167aefd3221b8ff"
+    },
+    "docs/planning/poc/client-framework/native-compiler-publication-contract.md": {
+      "bytes": 13275,
+      "sha256": "1dd8f16a0fb9ac42cb83fc1ba162fddbfeaf2ead491085b3d883ca8b9775ece3"
+    },
+    "docs/planning/task-results/G0/native-compiler-publication-source-review.md": {
+      "bytes": 5453,
+      "sha256": "2a902c8763eb703726fb6d8c4bf5451d67ef9d6bd6122dc156e035c570140cdf"
+    },
+    "docs/planning/task-results/G0/native-compiler-publication-repair-review.md": {
+      "bytes": 3939,
+      "sha256": "da5eaea9372c50d45661bd4148ca48531ec6aa87e324b2e78a699369e876aee5"
+    },
+    "docs/planning/task-results/G0/native-normal-owner-epoch-local-2-harness.py": {
+      "bytes": 8644,
+      "sha256": "9c341696336151d34f8fe57cff7eaced590c4beec6dc3ad65a51cec7b81d34b8"
+    },
+    "docs/planning/task-results/G0/native-normal-owner-epoch-local-2-executor.py": {
+      "bytes": 13993,
+      "sha256": "e253aaf4d20e131be70a77307d999ffc21cd36dc803a00baab5dc88125b74395"
+    }
+  },
+  "requested_names": [
+    "test_publication_capture_receipt",
+    "test_compiler_publication_namespace",
+    "test_compiler_publication_closure",
+    "test_compiler_publication_identity_modes",
+    "test_profile_publication_manifest",
+    "test_profile_publication_transaction",
+    "test_probe_prepublication_consumer",
+    "test_publication_production_order"
+  ],
+  "executed_ids": [
+    "core_injected_tests.GuardianBuildTests.test_publication_capture_receipt",
+    "core_injected_tests.GuardianBuildTests.test_compiler_publication_namespace",
+    "core_injected_tests.GuardianBuildTests.test_compiler_publication_closure",
+    "core_injected_tests.GuardianBuildTests.test_compiler_publication_identity_modes",
+    "core_injected_tests.GuardianBuildTests.test_profile_publication_manifest",
+    "core_injected_tests.GuardianBuildTests.test_profile_publication_transaction",
+    "core_injected_tests.GuardianBuildTests.test_probe_prepublication_consumer",
+    "core_injected_tests.GuardianBuildTests.test_publication_production_order"
+  ],
+  "guard_counts": {
+    "subprocess.Popen": 0,
+    "subprocess.call": 0,
+    "subprocess.check_call": 0,
+    "subprocess.check_output": 0,
+    "subprocess.getoutput": 0,
+    "subprocess.getstatusoutput": 0,
+    "subprocess.run": 0,
+    "os.execl": 0,
+    "os.execle": 0,
+    "os.execlp": 0,
+    "os.execlpe": 0,
+    "os.execv": 0,
+    "os.execve": 0,
+    "os.execvp": 0,
+    "os.execvpe": 0,
+    "os.fork": 0,
+    "os.forkpty": 0,
+    "os.getpgid": 0,
+    "os.getpid": 0,
+    "os.getsid": 0,
+    "os.getuid": 0,
+    "os.kill": 0,
+    "os.killpg": 0,
+    "os.popen": 0,
+    "os.posix_spawn": 0,
+    "os.posix_spawnp": 0,
+    "os.spawnl": 0,
+    "os.spawnle": 0,
+    "os.spawnlp": 0,
+    "os.spawnlpe": 0,
+    "os.spawnv": 0,
+    "os.spawnve": 0,
+    "os.spawnvp": 0,
+    "os.spawnvpe": 0,
+    "os.system": 0,
+    "os.wait": 0,
+    "os.wait3": 0,
+    "os.wait4": 0,
+    "os.waitid": 0,
+    "os.waitpid": 0,
+    "signal.alarm": 0,
+    "signal.getsignal": 0,
+    "signal.pthread_kill": 0,
+    "signal.pthread_sigmask": 0,
+    "signal.raise_signal": 0,
+    "signal.setitimer": 0,
+    "signal.signal": 0,
+    "signal.sigwait": 0,
+    "socket.create_connection": 0,
+    "socket.create_server": 0,
+    "socket.getaddrinfo": 0,
+    "socket.gethostbyaddr": 0,
+    "socket.gethostbyname": 0,
+    "socket.gethostbyname_ex": 0,
+    "socket.socket": 0,
+    "socket.socketpair": 0,
+    "selectors.DefaultSelector": 0,
+    "os.close": 0,
+    "os.fchmod": 0,
+    "os.fstat": 0,
+    "os.fsync": 0,
+    "os.open": 0,
+    "os.pipe": 0,
+    "os.read": 0,
+    "os.set_blocking": 0,
+    "os.stat": 0,
+    "os.unlink": 0,
+    "os.write": 0
+  },
+  "unavailable_guards": [
+    "signal.sigtimedwait",
+    "signal.sigwaitinfo"
+  ],
+  "failures": [],
+  "errors": [
+    {
+      "id": "core_injected_tests.GuardianBuildTests.test_publication_production_order",
+      "raw": {
+        "type": "Reject",
+        "args": [
+          "cleanup"
+        ],
+        "frames": [
+          [
+            "/opt/homebrew/Cellar/python@3.14/3.14.6/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/case.py",
+            "testPartExecutor",
+            58
+          ],
+          [
+            "/opt/homebrew/Cellar/python@3.14/3.14.6/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/case.py",
+            "run",
+            669
+          ],
+          [
+            "/opt/homebrew/Cellar/python@3.14/3.14.6/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/case.py",
+            "_callTestMethod",
+            615
+          ],
+          [
+            "/Users/joker/Documents/EasyNet/docs/planning/poc/client-framework/native-lab/Tests/test_build.py",
+            "test_publication_production_order",
+            2277
+          ],
+          [
+            "/Users/joker/Documents/EasyNet/docs/planning/poc/client-framework/native-lab/build.py",
+            "run",
+            2596
+          ],
+          [
+            "/Users/joker/Documents/EasyNet/docs/planning/poc/client-framework/native-lab/build.py",
+            "require",
+            46
+          ]
+        ],
+        "truncated": false
+      }
+    }
+  ],
+  "skips": [],
+  "testsRun": 8,
+  "fixture_cleanup": "owned-root-removed",
+  "completed_ids": [
+    "core_injected_tests.GuardianBuildTests.test_publication_capture_receipt",
+    "core_injected_tests.GuardianBuildTests.test_compiler_publication_namespace",
+    "core_injected_tests.GuardianBuildTests.test_compiler_publication_closure",
+    "core_injected_tests.GuardianBuildTests.test_compiler_publication_identity_modes",
+    "core_injected_tests.GuardianBuildTests.test_profile_publication_manifest",
+    "core_injected_tests.GuardianBuildTests.test_profile_publication_transaction",
+    "core_injected_tests.GuardianBuildTests.test_probe_prepublication_consumer",
+    "core_injected_tests.GuardianBuildTests.test_publication_production_order"
+  ],
+  "success_ids": [
+    "core_injected_tests.GuardianBuildTests.test_publication_capture_receipt",
+    "core_injected_tests.GuardianBuildTests.test_compiler_publication_namespace",
+    "core_injected_tests.GuardianBuildTests.test_compiler_publication_closure",
+    "core_injected_tests.GuardianBuildTests.test_compiler_publication_identity_modes",
+    "core_injected_tests.GuardianBuildTests.test_profile_publication_manifest",
+    "core_injected_tests.GuardianBuildTests.test_profile_publication_transaction",
+    "core_injected_tests.GuardianBuildTests.test_probe_prepublication_consumer"
+  ],
+  "method_statuses": {
+    "core_injected_tests.GuardianBuildTests.test_publication_capture_receipt": "passed",
+    "core_injected_tests.GuardianBuildTests.test_compiler_publication_namespace": "passed",
+    "core_injected_tests.GuardianBuildTests.test_compiler_publication_closure": "passed",
+    "core_injected_tests.GuardianBuildTests.test_compiler_publication_identity_modes": "passed",
+    "core_injected_tests.GuardianBuildTests.test_profile_publication_manifest": "passed",
+    "core_injected_tests.GuardianBuildTests.test_profile_publication_transaction": "passed",
+    "core_injected_tests.GuardianBuildTests.test_probe_prepublication_consumer": "passed",
+    "core_injected_tests.GuardianBuildTests.test_publication_production_order": "error"
+  },
+  "unrun_ids": [],
+  "unittest_output": "test_publication_capture_receipt (core_injected_tests.GuardianBuildTests.test_publication_capture_receipt) ... ok\ntest_compiler_publication_namespace (core_injected_tests.GuardianBuildTests.test_compiler_publication_namespace) ... ok\ntest_compiler_publication_closure (core_injected_tests.GuardianBuildTests.test_compiler_publication_closure) ... ok\ntest_compiler_publication_identity_modes (core_injected_tests.GuardianBuildTests.test_compiler_publication_identity_modes) ... ok\ntest_profile_publication_manifest (core_injected_tests.GuardianBuildTests.test_profile_publication_manifest) ... ok\ntest_profile_publication_transaction (core_injected_tests.GuardianBuildTests.test_profile_publication_transaction) ... ok\ntest_probe_prepublication_consumer (core_injected_tests.GuardianBuildTests.test_probe_prepublication_consumer) ... ok\ntest_publication_production_order (core_injected_tests.GuardianBuildTests.test_publication_production_order) ... ERROR\n\n======================================================================\nERROR: test_publication_production_order (core_injected_tests.GuardianBuildTests.test_publication_production_order)\n----------------------------------------------------------------------\n{\"args\":[\"cleanup\"],\"frames\":[[\"/opt/homebrew/Cellar/python@3.14/3.14.6/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/case.py\",\"testPartExecutor\",58],[\"/opt/homebrew/Cellar/python@3.14/3.14.6/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/case.py\",\"run\",669],[\"/opt/homebrew/Cellar/python@3.14/3.14.6/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/case.py\",\"_callTestMethod\",615],[\"/Users/joker/Documents/EasyNet/docs/planning/poc/client-framework/native-lab/Tests/test_build.py\",\"test_publication_production_order\",2277],[\"/Users/joker/Documents/EasyNet/docs/planning/poc/client-framework/native-lab/build.py\",\"run\",2596],[\"/Users/joker/Documents/EasyNet/docs/planning/poc/client-framework/native-lab/build.py\",\"require\",46]],\"truncated\":false,\"type\":\"Reject\"}\n----------------------------------------------------------------------\nRan 8 tests in 0.191s\n\nFAILED (errors=1)\n",
+  "elapsed_seconds": 0.25374975000158884,
+  "runner_sha256": "f559c3f864b5a7d7abb09a2f9ac314a5b353463110c82b65dbf5042412fb37ee",
+  "executor_elapsed_seconds": 0.38525074999779463,
+  "runner_returncode": 0,
+  "combined_output_bytes": 694,
+  "combined_output": "{\"outcome\": \"FAILED\", \"testsRun\": 8, \"executed\": [\"core_injected_tests.GuardianBuildTests.test_publication_capture_receipt\", \"core_injected_tests.GuardianBuildTests.test_compiler_publication_namespace\", \"core_injected_tests.GuardianBuildTests.test_compiler_publication_closure\", \"core_injected_tests.GuardianBuildTests.test_compiler_publication_identity_modes\", \"core_injected_tests.GuardianBuildTests.test_profile_publication_manifest\", \"core_injected_tests.GuardianBuildTests.test_profile_publication_transaction\", \"core_injected_tests.GuardianBuildTests.test_probe_prepublication_consumer\", \"core_injected_tests.GuardianBuildTests.test_publication_production_order\"], \"harness_error\": null}\n",
+  "external_limit_reason": null,
+  "preflight": {
+    "pins": "passed",
+    "old_methods": 32,
+    "old_tests": 24,
+    "AST_only": "passed",
+    "ast_baseline": {
+      "path": "/private/tmp/easynet-compiler-publication-baseline-fde1eb1/test_build.py",
+      "bytes": 145123,
+      "sha256": "53e4407ee7968c66e4445d29d2ec55036e59eb707e73ae51c6aace6fbc004b19"
+    }
+  }
+}
