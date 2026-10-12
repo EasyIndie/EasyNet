@@ -1,0 +1,7 @@
+# Normal test keyword repair — SOURCE accepted
+
+Reviewed exactly one line against retained `/private/tmp/easynet-normal-owner-test-review-071a643b/test_build.py` SHA071a643b0f958b168f0795618c75694a24939c4fa307b050cb6ebf00a1c4bbb4. New test_build.py1968lines/145123B SHA256 `53e4407ee7968c66e4445d29d2ec55036e59eb707e73ae51c6aace6fbc004b19` (+8B). The same capture invocation/arguments/normal_end116 are wrapped in a zero-argument lambda passed to the unchanged reject helper. Expected cleanup/ACTIVE_UNEXPOSED/wait-not-called assertions are unchanged.
+
+Disposition: **ACCEPTED tiny SOURCE test repair only.** Production Guardian.swift/build.py and Swift tests remain byte-identical to accepted8e72da16/2b47634e/a9fbf813 pins. This fixes the deterministic keyword/helper TypeError without accepting any runtime outcome. Original LOCAL1 failed result/consumption and failure review remain immutable. No candidate import/test/runtime/API/compiler/SDK/retrieval ran; previous local0/guest0 remains.
+
+Only a separately frozen LOCAL2 eight-method Python mock successor may follow root's complete preflight/new reservation. Its harness must retain actual counters/statuses/raw bounded original exception frames without source lookup, keep os.stat/all guards denied, and prove exact owned cleanup. Whole70/native/realFS/Swift/profile/tool/kernel/compiler/GUI/signing/NE/ADR/G0 remain unqualified; producer-blocked/runtimeEligible=false unchanged.

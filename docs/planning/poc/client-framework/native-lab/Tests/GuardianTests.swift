@@ -589,3 +589,184 @@ func nativeFixtureInjectedTests() -> [String:Any] {
     }
     return ["schema":1,"result":failed.isEmpty ? "passed" : "failed","tests":count,"failed_cases":failed,"runtimeEligible":false,"producerQualified":false]
 }
+
+// Normal SOURCE fault suite. No kernel/process behavior is qualified by these injected calls.
+final class NormalInjectedWaitKernel: KernelAPI {
+    let base = InjectedKernel(); let status: Int32
+    init(status: Int32) { self.status = status; base.term = true }
+    func readReapPolicy() throws -> Bool { try base.readReapPolicy() }
+    func clock() -> Double { base.clock() }
+    func idle(until end: Double) throws { try base.idle(until:end) }
+    func birth(_ pid: pid_t) throws -> Birth { try base.birth(pid) }
+    func group(_ group: pid_t) throws -> [pid_t] { try base.group(group) }
+    func originalAbsent(_ birth: Birth) throws -> Bool { try base.originalAbsent(birth) }
+    func terminal(_ pid: pid_t, until end: Double) throws -> Bool { try base.terminal(pid,until:end) }
+    func signal(_ pid: pid_t, _ value: Int32) throws { try base.signal(pid,value) }
+    func reap(_ pid: pid_t, until end: Double) throws -> Int32 { _ = try base.reap(pid,until:end); return status }
+}
+struct NormalInjectedOwnerFixture {
+    let input: NativeFixtureInput; let s: Birth; let g: Birth; let e: Birth; let terminal: NormalTerminal
+    init(action: String = "cycle", generation: Int = 1) throws {
+        let index = guardianCases.firstIndex(where:{$0.action == action})!
+        let io = try NativeFixtureInjectedIO(index:index,generation:generation); input = try io.admit()
+        s = Birth(pid:111,parent:101,uid:7,group:111,session:111,seconds:10,micros:1,status:1)
+        g = Birth(pid:121,parent:111,uid:7,group:121,session:111,seconds:11,micros:1,status:1)
+        e = Birth(pid:131,parent:121,uid:7,group:121,session:111,seconds:12,micros:1,status:1)
+        let later = Birth(pid:g.pid,parent:g.parent,uid:g.uid,group:g.group,session:g.session,seconds:g.seconds,micros:g.micros,status:9)
+        let output = NormalDrain(fds:[9,10],eof:[9,10],bytes:[0,0],closes:[NormalClose(fd:9,rc:0,errno:0),NormalClose(fd:10,rc:0,errno:0)])
+        let inherited: [NormalClose] = [7,8,3,4,6].map{NormalClose(fd:Int32($0),rc:0,errno:0)}
+        let engine = action == "cancel-before" ? nil : NormalEngine(birth:e,wait:NormalWait(kind:"direct_wait",pid:e.pid,status:0),drain:output,writers:Array(inherited.prefix(2)),resources:[NormalResource(kind:"spawn-actions",rc:0)])
+        terminal = NormalTerminal(v:1,kind:"normal-terminal",run:input.context.token,generation:generation,guardian:later,engine:engine,error:"none",inherited:inherited,output:output)
+    }
+    func changedG(_ field: String) -> Birth {
+        Birth(pid:g.pid+(field == "pid" ? 1 : 0),parent:g.parent+(field == "parent" ? 1 : 0),uid:g.uid+(field == "uid" ? 1 : 0),
+            group:g.group+(field == "group" ? 1 : 0),session:g.session+(field == "session" ? 1 : 0),seconds:g.seconds+(field == "seconds" ? 1 : 0),micros:g.micros+(field == "micros" ? 1 : 0),status:g.status)
+    }
+    func closed(_ role: String, _ birth: Birth, fds: [Int32], eof: Bool = true, closeFault: Bool = false) throws -> (DirectOwner,Drainer) {
+        let owner = DirectOwner(pid:birth.pid,parent:birth.parent,policyWitness:true); owner.registered = birth
+        owner.resources.results = [ResourceResult(kind:"spawn-actions",result:0)]
+        var output = try Drainer(fds,prepare:{_ in true},closeFD:{_ in closeFault ? -1 : 0},readCall:{_,_ in eof ? (0,0,Data()) : (-1,EAGAIN,Data())})
+        try output.tick(); output.closeAll()
+        let api = InjectedKernel(); api.term = true; var held = HeldChild(birth:birth,owner:owner); _ = try held.reap(api,until:115)
+        return (owner,output)
+    }
+    func collector(action: String? = nil, missing: String? = nil, fdFault: Bool = false, rawWait: Bool = false) throws -> (NormalOwnerCollector,[NormalClose]) {
+        let c = try NormalOwnerCollector(input:input,supervisor:s,engineMode:guardianCases[input.context.index].engine)
+        let modes: [(String,Birth,[Int32])] = guardianCases[input.context.index].engine ?
+            [("G",g,[20,21]),("H",Birth(pid:122,parent:111,uid:7,group:111,session:111,seconds:11,micros:2,status:1),[22,23]),("echo",Birth(pid:123,parent:111,uid:7,group:111,session:111,seconds:11,micros:3,status:1),[24,25])] : [("helper",Birth(pid:121,parent:111,uid:7,group:111,session:111,seconds:11,micros:1,status:1),[20,21])]
+        var resources: [NormalClose] = []
+        for (role,birth,fds) in modes where role != missing {
+            let (owner,output) = try closed(role,birth,fds:fds,closeFault:fdFault)
+            c.retain(role,owner); if rawWait { owner.normalWait = nil }
+            do { try c.closeChild(role,output) } catch { c.block("injected-child-closure") }; resources += output.normalCloses
+        }
+        if guardianCases[input.context.index].engine && missing != "G" {
+            if terminal.engine != nil { try c.registerEngine(e) }
+            if action != "guardian-kill" { try c.accept(terminal) }
+        }
+        return (c,resources)
+    }
+    var work: CaseRecord { var value = CaseRecord(row:guardianCases[input.context.index].row,name:input.context.name,run:input.context.token,generation:input.invocation.generation); value.result = "passed"; value.error = "none"; return value }
+}
+func normalOwnerInjectedTests() -> [String:Any] {
+    var count = 0; var failed: [String] = []
+    func check(_ name: String, _ body: () throws -> Bool) { count += 1; do { if try !body() { failed.append(name) } } catch { failed.append(name) } }
+    func refuses(_ body: () throws -> Void) -> Bool { do { try body(); return false } catch { return true } }
+    check("direct-shared-assembler") {
+        let f = try NormalInjectedOwnerFixture(); let (c,r) = try f.collector(); let value = try c.seal(resources:r,work:f.work)
+        try value.validate(input:f.input,supervisor:f.s,engineMode:true)
+        guard let g = value.children.first(where:{$0.role == "G"}), let terminal = value.terminal else { return false }
+        return value.outcome == "passed" && g.birth == f.g && g.wait.pid == f.g.pid && terminal.guardian.status != g.birth.status && value.registeredEngine == f.e
+    }
+    check("cancel-before-shared-assembler") { let f = try NormalInjectedOwnerFixture(action:"cancel-before"); let (c,r) = try f.collector(); let value = try c.seal(resources:r,work:f.work); return value.outcome == "passed" && value.terminal?.engine == nil && value.registeredEngine == nil && value.engine == nil }
+    check("helper-shared-assembler") { let f = try NormalInjectedOwnerFixture(action:"read-owned"); let (c,r) = try f.collector(); let value = try c.seal(resources:r,work:f.work); return value.outcome == "passed" && value.children.count == 1 && value.terminal == nil && value.registeredEngine == nil }
+    check("recognizer-string-256") { let raw = Data(("\""+String(repeating:"a",count:256)+"\"\n").utf8); try NormalRecognizer.recognize(raw,maximum:16384); return true }
+    check("recognizer-string-257-refused") { let raw = Data(("\""+String(repeating:"a",count:257)+"\"\n").utf8); return refuses { try NormalRecognizer.recognize(raw,maximum:16384) } }
+    check("terminal-canonical-roundtrip") { let f = try NormalInjectedOwnerFixture(); let data = try normalData(f.terminal,maximum:8192); let value = try normalDecode(NormalTerminal.self,data,maximum:8192); try value.validate(run:f.input.context.token,generation:1,guardian:f.g,registeredEngine:f.e); return true }
+    for field in ["pid","parent","uid","group","session","seconds","micros"] {
+        check("stable-G-mismatch-"+field) { let f = try NormalInjectedOwnerFixture(); return refuses { try f.terminal.validate(run:f.input.context.token,generation:1,guardian:f.changedG(field),registeredEngine:f.e) } }
+    }
+    for literal in ["true","-1","4294967296","1.0"] {
+        check("strict-status-"+literal) { let f = try NormalInjectedOwnerFixture(); let data = try normalData(f.terminal,maximum:8192); let text = String(decoding:data,as:UTF8.self).replacingOccurrences(of:"\"status\":9",with:"\"status\":\(literal)"); return refuses { _ = try normalDecode(NormalTerminal.self,Data(text.utf8),maximum:8192) } }
+    }
+    check("missing-owner-blocks") { let f = try NormalInjectedOwnerFixture(); let (c,r) = try f.collector(missing:"H"); return try c.seal(resources:r,work:f.work).outcome == "blocked" }
+    check("partial-PID-no-registration-blocks") {
+        let f = try NormalInjectedOwnerFixture(); let c = try NormalOwnerCollector(input:f.input,supervisor:f.s,engineMode:true)
+        c.retain("G",DirectOwner(pid:121,parent:111,policyWitness:true)); return try c.seal(resources:[NormalClose(fd:20,rc:0,errno:0)],work:f.work).outcome == "blocked"
+    }
+    check("copied-wait-dictionary-not-owner") { let f = try NormalInjectedOwnerFixture(); let (c,r) = try f.collector(rawWait:true); return try c.seal(resources:r,work:f.work).outcome == "blocked" }
+    check("partial-drainer-acquisition-blocks") {
+        let f = try NormalInjectedOwnerFixture(); let c = try NormalOwnerCollector(input:f.input,supervisor:f.s,engineMode:true)
+        let owner = DirectOwner(pid:121,parent:111,policyWitness:true); c.retain("G",owner); owner.fdUnproved = true
+        var closes: [Int32] = []; var failure: ResourceFailure?
+        do { _ = try Drainer([20,21],prepare:{_ in false},closeFD:{fd in closes.append(fd); return fd == 20 ? -1 : 0}) }
+        catch let error as ResourceFailure { failure = error }
+        let value = try c.seal(resources:[],work:f.work)
+        return value.outcome == "blocked" && owner.held && owner.normalWait == nil && Set(closes) == Set([20,21]) && closes.count == 2 && failure?.proof.proved == false
+    }
+    check("actual-close-failure-blocks") { let f = try NormalInjectedOwnerFixture(); let (c,r) = try f.collector(fdFault:true); return try c.seal(resources:r,work:f.work).outcome == "blocked" }
+    check("auxiliary-close-failure-blocks") { let f = try NormalInjectedOwnerFixture(); let (c,r) = try f.collector(); return try c.seal(resources:r+[NormalClose(fd:99,rc:-1,errno:EBADF)],work:f.work).outcome == "blocked" }
+    check("empty-auxiliary-not-proof") { let f = try NormalInjectedOwnerFixture(); let (c,_) = try f.collector(); return try c.seal(resources:[],work:f.work).outcome == "blocked" }
+    check("workload-error-blocks") { let f = try NormalInjectedOwnerFixture(); let (c,r) = try f.collector(); var work = f.work; work.error = "denial"; return try c.seal(resources:r,work:work).outcome == "blocked" }
+    check("duplicate-collector-publication-refused") { let f = try NormalInjectedOwnerFixture(); let (c,r) = try f.collector(); _ = try c.seal(resources:r,work:f.work); return refuses { _ = try c.seal(resources:r,work:f.work) } }
+    check("reader-status-terminal-EOF") {
+        let f = try NormalInjectedOwnerFixture(); let state = Status(v:1,run:f.input.context.token,generation:1,state:"starting",error:"none",birth:f.e,reapOwner:"unproved",bytes:[0,0],drained:false,exit:nil)
+        var reader = NormalStatusReader(); try reader.feed(normalData(state,maximum:512)); try reader.feed(normalData(f.terminal,maximum:8192)); try reader.feed(Data(),eof:true); return reader.ended && reader.terminal?.guardian.status == 9
+    }
+    check("reader-duplicate-terminal-refused") { let f = try NormalInjectedOwnerFixture(); let frame = try normalData(f.terminal,maximum:8192); var reader = NormalStatusReader(); try reader.feed(frame); return refuses { try reader.feed(frame) } }
+    check("reader-truncated-refused") { let f = try NormalInjectedOwnerFixture(); let frame = try normalData(f.terminal,maximum:8192); var reader = NormalStatusReader(); return refuses { try reader.feed(Data(frame.dropLast()),eof:true) } }
+    check("reader-post-terminal-status-refused") { let f = try NormalInjectedOwnerFixture(); var reader = NormalStatusReader(); try reader.feed(normalData(f.terminal,maximum:8192)); return refuses { try reader.feed(Data("{}\n".utf8)) } }
+    check("reader-missing-terminal-EOF-refused") { var reader = NormalStatusReader(); return refuses { try reader.feed(Data(),eof:true) } }
+    check("duplicate-json-key-refused") { let f = try NormalInjectedOwnerFixture(); let data = try normalData(f.terminal,maximum:8192); let text = String(decoding:data,as:UTF8.self).replacingOccurrences(of:"\"v\":1",with:"\"v\":1,\"v\":1"); return refuses { _ = try normalDecode(NormalTerminal.self,Data(text.utf8),maximum:8192) } }
+    check("terminal-send-close-order") {
+        let f = try NormalInjectedOwnerFixture(); var events: [String] = []
+        _ = try normalGSeal(f.terminal,send:{_ in events.append("send")},close:{events.append("close5"); return NormalClose(fd:5,rc:0,errno:0)})
+        return events == ["send","close5"]
+    }
+    check("terminal-send-failure-no-close-seal") { let f = try NormalInjectedOwnerFixture(); var closed = false; let blocked = refuses { _ = try normalGSeal(f.terminal,send:{_ in throw GuardianFault.cleanup},close:{closed = true; return NormalClose(fd:5,rc:0,errno:0)}) }; return blocked && !closed }
+    check("terminal-close5-failure-no-seal") { let f = try NormalInjectedOwnerFixture(); return refuses { _ = try normalGSeal(f.terminal,send:{_ in },close:{NormalClose(fd:5,rc:-1,errno:EBADF)}) } }
+    check("output-injected-read-no-EOF") { let f = try NormalInjectedOwnerFixture(); let (owner,out) = try f.closed("G",f.g,fds:[20,21],eof:false); return refuses { _ = try normalDirect("G",owner:owner,output:out) } }
+    check("actual-wait-retains-original-birth") { let f = try NormalInjectedOwnerFixture(); let (owner,out) = try f.closed("G",f.g,fds:[20,21]); let proof = try normalDirect("G",owner:owner,output:out); return proof.birth == f.g && owner.registered == f.g && owner.normalWait?.pid == f.g.pid && !owner.held }
+    check("original-E-no-terminal-overwrite") { let f = try NormalInjectedOwnerFixture(); let (c,_) = try f.collector(); let changed = Birth(pid:f.e.pid,parent:f.e.parent,uid:f.e.uid,group:f.e.group,session:f.e.session,seconds:f.e.seconds,micros:f.e.micros,status:2); return refuses { try c.registerEngine(changed) } }
+    for fault in ["early","short-time","positive","errno","changed-original"] {
+        check("held-original-orphan-"+fault) {
+            let f = try NormalInjectedOwnerFixture(action:"guardian-kill"); let c = try NormalOwnerCollector(input:f.input,supervisor:f.s,engineMode:true)
+            let owner = DirectOwner(pid:f.g.pid,parent:f.g.parent,policyWitness:true); owner.registered = f.g; c.retain("G",owner); try c.registerEngine(f.e)
+            if fault == "early" { owner.held = false }
+            let changed = fault == "changed-original" ? f.changedG("micros") : f.g
+            let observations = [NormalSample(at_ms:100,pid:131,proc_result:0,proc_errno:ESRCH,pgid_result:-1,pgid_errno:ESRCH),NormalSample(at_ms:fault == "short-time" ? 109 : 110,pid:131,proc_result:fault == "positive" ? 1 : 0,proc_errno:fault == "errno" ? EPERM : ESRCH,pgid_result:-1,pgid_errno:ESRCH)]
+            return refuses { try c.observeOrphan(NormalOrphan(kind:"os_orphan",birth:f.e,heldLeader:changed,samples:observations),owner:owner) }
+        }
+    }
+    check("held-original-orphan-positive") {
+        let f = try NormalInjectedOwnerFixture(action:"guardian-kill"); let c = try NormalOwnerCollector(input:f.input,supervisor:f.s,engineMode:true)
+        let owner = DirectOwner(pid:f.g.pid,parent:f.g.parent,policyWitness:true); owner.registered = f.g; c.retain("G",owner); try c.registerEngine(f.e)
+        let samples = [100,110].map{NormalSample(at_ms:UInt64($0),pid:131,proc_result:0,proc_errno:ESRCH,pgid_result:-1,pgid_errno:ESRCH)}
+        try c.observeOrphan(NormalOrphan(kind:"os_orphan",birth:f.e,heldLeader:f.g,samples:samples),owner:owner); return owner.held && owner.normalWait == nil
+    }
+    check("G-loss-shared-assembler") {
+        let f = try NormalInjectedOwnerFixture(action:"guardian-kill"); let c = try NormalOwnerCollector(input:f.input,supervisor:f.s,engineMode:true)
+        let owner = DirectOwner(pid:121,parent:111,policyWitness:true); owner.registered = f.g; owner.resources.results = [ResourceResult(kind:"spawn-actions",result:0)]
+        c.retain("G",owner); try c.registerEngine(f.e)
+        let samples = [100,110].map{NormalSample(at_ms:UInt64($0),pid:131,proc_result:0,proc_errno:ESRCH,pgid_result:-1,pgid_errno:ESRCH)}
+        owner.releaseBarrier = { try c.observeOrphan(NormalOrphan(kind:"os_orphan",birth:f.e,heldLeader:f.g,samples:samples),owner:owner); return true }
+        var output = try Drainer([20,21],prepare:{_ in true},closeFD:{_ in 0},readCall:{_,_ in (0,0,Data())}); try output.tick(); output.closeAll()
+        guard owner.held, try owner.releaseBarrier!() else { return false }; owner.barrierProved = true
+        var held = HeldChild(birth:f.g,owner:owner); let api = NormalInjectedWaitKernel(status:9); _ = try held.reap(api,until:115); try c.closeChild("G",output)
+        var resources = output.normalCloses
+        let peers: [(String,pid_t,[Int32])] = [("H",122,[22,23]),("echo",123,[24,25])]
+        for (role,pid,fds) in peers {
+            let birth = Birth(pid:pid,parent:111,uid:7,group:111,session:111,seconds:11,micros:UInt64(pid),status:1)
+            let (direct,drain) = try f.closed(role,birth,fds:fds); c.retain(role,direct); try c.closeChild(role,drain); resources += drain.normalCloses
+        }
+        let value = try c.seal(resources:resources,work:f.work); try value.validate(input:f.input,supervisor:f.s,engineMode:true)
+        let raw = try normalData(value,maximum:16384)
+        let zero = String(decoding:raw,as:UTF8.self).replacingOccurrences(of:"\"wait\":{\"kind\":\"direct_wait\",\"pid\":121,\"status\":9}",with:"\"wait\":{\"kind\":\"direct_wait\",\"pid\":121,\"status\":0}")
+        guard zero != String(decoding:raw,as:UTF8.self) else { return false }
+        let changed = try normalDecode(NormalOwnerEnvelope.self,Data(zero.utf8),maximum:16384)
+        guard refuses({try changed.validate(input:f.input,supervisor:f.s,engineMode:true)}) else { return false }
+        return value.outcome == "passed" && value.terminal == nil && value.registeredEngine == f.e && api.base.waits == [f.g.pid] && owner.registered == f.g
+    }
+    check("held-release-cannot-skip-barrier") {
+        let f = try NormalInjectedOwnerFixture(); let api = NormalInjectedWaitKernel(status:0); let owner = DirectOwner(pid:121,parent:111,policyWitness:true)
+        owner.releaseBarrier = { false }; var held = HeldChild(birth:f.g,owner:owner)
+        return refuses { _ = try held.reap(api,until:115) } && api.base.waits.isEmpty && owner.held
+    }
+    check("terminal-release-before-EOF-refused") {
+        let f = try NormalInjectedOwnerFixture(); var output = try Drainer([20,21],prepare:{_ in true},closeFD:{_ in 0},readCall:{_,_ in (0,0,Data())})
+        try output.tick(); let owner = DirectOwner(pid:121,parent:111,policyWitness:true); owner.registered = f.g
+        var reader = NormalStatusReader(); try reader.feed(normalData(f.terminal,maximum:8192))
+        return refuses { _ = try normalTerminalRelease(reader,output:output,owner:owner) } && owner.held && owner.normalWait == nil
+    }
+    check("terminal-release-shared-gate") {
+        let f = try NormalInjectedOwnerFixture(); var output = try Drainer([20,21],prepare:{_ in true},closeFD:{_ in 0},readCall:{_,_ in (0,0,Data())})
+        try output.tick(); let owner = DirectOwner(pid:121,parent:111,policyWitness:true); owner.registered = f.g
+        var reader = NormalStatusReader(); try reader.feed(normalData(f.terminal,maximum:8192)); try reader.feed(Data(),eof:true)
+        guard try normalTerminalRelease(reader,output:output,owner:owner) else { return false }
+        let api = InjectedKernel(); api.term = true; var held = HeldChild(birth:f.g,owner:owner); _ = try held.reap(api,until:115)
+        return api.waits == [f.g.pid] && owner.normalWait?.pid == f.g.pid && owner.registered == f.g
+    }
+    check("fresh-normal-generation-dispatch") { let test = guardianCases.first(where:{$0.action == "crash-restart"})!; return try normalEpochCase(test,generation:1).action == "crash-restart" && normalEpochCase(test,generation:2).action == "cycle" }
+    check("C26-normal-route-refused") { let test = guardianCases.first(where:{$0.action == "supervisor-death"})!; return refuses { _ = try normalEpochCase(test,generation:1) } }
+    return ["schema":1,"result":failed.isEmpty ? "passed" : "failed","testCount":count,"failures":failed,"disposition":"injected-source-only","runtimeEligible":false]
+}

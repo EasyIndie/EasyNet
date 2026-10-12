@@ -1659,6 +1659,276 @@ class GuardianBuildTests(unittest.TestCase):
 
 
 
+    def normal_owner_data(self, index=0, generation=1, ctx=None, fixture_hash=None):
+        cases, base, fixture, _, raw = self.fixture_input_data()
+        if ctx is None:
+            contexts=b.guardian_case_contexts(cases,base["packageToken"])
+            ledger=[g["nonce"] for c in contexts for g in c["generations"]][:index*3+generation-1]
+            ctx=b.guardian_case_contexts(cases,base["packageToken"],ledger)[index]
+        fixture={**fixture,"nonce":ctx["generations"][generation-1]["nonce"]}
+        fixture_hash=fixture_hash or b.digest(b.guardian_normal_encode(fixture))
+        def birth(pid,parent,group,status=1):
+            return dict(pid=pid,parent=parent,uid=7,group=group,session=111,seconds=10+generation,micros=2,status=status)
+        def close(fd): return dict(fd=fd,rc=0,errno=0)
+        def drain(fds): return dict(fds=fds,eof=fds.copy(),bytes=[0,0],closes=[close(fd) for fd in fds])
+        def child(role,pid,group,fds): return dict(role=role,birth=birth(pid,111,group),wait=dict(kind="direct_wait",pid=pid,status=0),drain=drain(fds),resources=[dict(kind="spawn-actions",rc=0)])
+        s=birth(111,101,111); terminal=None; engine=None; registered=None
+        if cases[index]["engine"]:
+            children=[child("G",121,121,[20,21]),child("H",122,111,[22,23]),child("echo",123,111,[24,25])]
+            if cases[index]["action"] != "cancel-before": registered=birth(131,121,121)
+            if cases[index]["action"] == "guardian-kill":
+                children[0]["wait"]["status"]=9
+                engine=dict(kind="os_orphan",birth=registered,heldLeader=children[0]["birth"],samples=[dict(at_ms=t,pid=131,proc_result=0,proc_errno=errno.ESRCH,pgid_result=-1,pgid_errno=errno.ESRCH) for t in (100,110)])
+            else:
+                inherited=[close(fd) for fd in (7,8,3,4,6)]; output=drain([9,10])
+                e=None if registered is None else dict(birth=registered,wait=dict(kind="direct_wait",pid=131,status=0),drain=output,writers=inherited[:2],resources=[dict(kind="spawn-actions",rc=0)])
+                terminal=dict(v=1,kind="normal-terminal",run=ctx["caseToken"],generation=generation,guardian=birth(121,111,121,9),engine=e,error="none",inherited=inherited,output=output)
+                if e is not None: engine=dict(kind="direct_terminal",pid=131,terminalHash=b.digest(b.guardian_normal_encode(terminal,8192)))
+        else: children=[child("helper",121,111,[20,21])]
+        value=dict(v=1,kind="normal-owner",run=ctx["caseToken"],generation=generation,caseIndex=index,caseName=cases[index]["name"],
+            contextHash=b.digest(b.guardian_normal_encode(ctx)),fixtureHash=fixture_hash,s=s,outcome="passed",error="none",children=children,
+            engine=engine,resources=[close(fd) for c in children for fd in c["drain"]["fds"]],errors=[],disposition="normal-owner-candidate",runtimeEligible=False,
+            terminal=terminal,registeredEngine=registered)
+        return cases,ctx,fixture,value
+
+    @contextlib.contextmanager
+    def normal_capture_fixture(self, fault=None, writer=None, prepare=True, index=0, generation=1):
+        if writer is None: writer,state,ctx,fixture=self.fixture_io_mock(index,generation)
+        else:
+            state={}; ctx=b.guardian_case_contexts(writer.cases,writer.package,writer.ledger)[index]
+            _,_,fixture,_,_=self.fixture_input_data(); fixture={**fixture,"nonce":ctx["generations"][generation-1]["nonce"]}
+        clock=[100.0]; proc=Mock(pid=111,returncode=None); records=[]; active={}; packets={}; selector=Mock(); disposed=[False]
+        cleanup_events=[]; group_killed=[False]; timed=fault in ("timeout","timeout-unreapable")
+        for i,name in enumerate(("stdout","stderr")):
+            stream=Mock(closed=False); stream.fileno.return_value=30+i
+            def close(stream=stream,name=name):
+                cleanup_events.append((name+"-close",clock[0]))
+                if fault==name+"-close": raise RuntimeError("injected close")
+                stream.closed=True
+            stream.close.side_effect=close; setattr(proc,name,stream)
+        def wait(**kw):
+            cleanup_events.append(("wait",clock[0],kw["timeout"],proc))
+            if fault in ("wait","timeout-unreapable"): raise b.subprocess.TimeoutExpired("injected",kw["timeout"])
+            if fault=="restore": state["snapshot_fault"]="immutable"
+            proc.returncode=-signal.SIGKILL if fault=="timeout" else 0; return proc.returncode
+        proc.wait.side_effect=wait
+        def select(timeout):
+            clock[0]=round(clock[0]+(timeout if timed else 0.01),10)
+            if timed and (not group_killed[0] or fault=="timeout-unreapable"): return []
+            return [(k,None) for k in list(active.values())]
+        selector.register.side_effect=lambda stream,_,index:active.__setitem__(stream.fileno(),Mock(fileobj=stream,data=index))
+        selector.unregister.side_effect=lambda stream:active.pop(stream.fileno())
+        selector.select.side_effect=select; selector.get_map.side_effect=lambda:None if disposed[0] else active
+        def close_selector():
+            cleanup_events.append(("selector-close",clock[0])); disposed[0]=True
+        selector.close.side_effect=close_selector
+        if fault=="selector-close": selector.close.side_effect=RuntimeError("injected selector")
+        def spawn(*args,**kw):
+            disposed[0]=False
+            nonlocal proc
+            if proc.returncode is not None:
+                fresh=Mock(pid=111,returncode=None)
+                for i,name in enumerate(("stdout","stderr")):
+                    stream=Mock(closed=False); stream.fileno.return_value=30+i
+                    stream.close.side_effect=lambda stream=stream:setattr(stream,"closed",True); setattr(fresh,name,stream)
+                fresh.wait.side_effect=lambda **kw:(setattr(fresh,"returncode",0) or 0); proc=fresh
+            self.assertEqual(writer.state,"EXPOSED"); self.assertEqual(kw["pass_fds"],())
+            if fault=="spawn": raise OSError(errno.EAGAIN,"injected spawn")
+            hook=writer.hook; c=writer.active["ctx"]; g=writer.active["generation"]
+            _,_,_,value=self.normal_owner_data(c["caseIndex"],g,c,hook.fixture_hash)
+            if fault=="blocked": value["outcome"]="blocked"
+            case=writer.cases[c["caseIndex"]]
+            record=dict(row=case["row"],name=case["name"],run=c["caseToken"],generation=g,result="passed",error="none")
+            package=dict(schema=1,result="passed",tool={},cases=[record],expandedCases=[x["name"] for x in writer.cases],error="none",gaps=["unqualified"],externalEffects="trusted-vendor-not-denied",normal_owner=value)
+            packet=(json.dumps(package,sort_keys=True,separators=(",",":"))+"\n").encode()
+            packets.update({30:[packet,b""],31:[b""]}); return proc
+        def read(fd,cap):
+            if fault=="no-report" and fd==30: return b""
+            cleanup_events.append(("read",clock[0],fd))
+            q=packets[fd]; chunk=q.pop(0); self.assertLessEqual(len(chunk),cap); return chunk
+        def group_signal(pid,sig):
+            self.assertIsNone(proc.returncode); self.assertEqual(pid,proc.pid)
+            cleanup_events.append(("group-signal",clock[0],sig,proc))
+            if sig==signal.SIGKILL: group_killed[0]=True
+        def direct_signal(pid,sig):
+            self.assertIsNone(proc.returncode); self.assertEqual(pid,proc.pid)
+            cleanup_events.append(("direct-signal",clock[0],sig,proc))
+        with contextlib.ExitStack() as stack:
+            for target,name,value in ((b.os,"getpid",dict(return_value=101)),(b.os,"getuid",dict(return_value=7)),
+                (b.os,"getpgid",dict(return_value=111)),(b.os,"getsid",dict(return_value=111)),(b.os,"set_blocking",dict(return_value=None)),
+                (b.os,"read",dict(side_effect=read)),(b.os,"kill",dict(side_effect=direct_signal)),(b.os,"killpg",dict(side_effect=group_signal)),
+                (b.signal,"getsignal",dict(return_value=signal.SIG_DFL)),(b.time,"monotonic",dict(side_effect=lambda:clock[0])),
+                (b.subprocess,"Popen",dict(side_effect=spawn)),(b.selectors,"DefaultSelector",dict(return_value=selector))):
+                stack.enter_context(patch.object(target,name,**value))
+            hook=None
+            if prepare:
+                writer.prepare(ctx,index,generation,fixture)
+                fh=next(s["sha256"] for s in writer.active["slots"] if s["path"]=="config/fixture.json")
+                hook=b.GuardianNormalOwnerHook(ctx,writer.cases,generation,fh,115)
+            env=dict(HOME=str(writer.root/"work"),TMPDIR=str(writer.root/"tmp"),PATH="/usr/bin:/bin",LC_ALL="C",LANG="C",DEVELOPER_DIR=str(b.DEV))
+            yield dict(writer=writer,state=state,ctx=ctx,fixture=fixture,hook=hook,proc=proc,selector=selector,records=records,env=env,clock=clock,cleanup_events=cleanup_events)
+
+    def test_normal_owner_schema(self):
+        cases,_,_,_=self.normal_owner_data()
+        indices=[0]+[next(i for i,c in enumerate(cases) if c["action"]==action) for action in ("cycle","cancel-before","guardian-kill")]
+        for index in indices:
+            cases,ctx,_,value=self.normal_owner_data(index)
+            parse=lambda v:b.guardian_normal_envelope(b.guardian_normal_encode(v),ctx,cases,1,value["fixtureHash"],111,101,7)
+            self.assertEqual(parse(value),value)
+            for key in ("terminal","registeredEngine","engine","children","resources"):
+                changed=json.loads(json.dumps(value)); changed.pop(key)
+                self.reject("reap_unproved",parse,changed)
+            for key in ("v","generation","caseIndex"):
+                changed=json.loads(json.dumps(value)); changed[key]=True; self.reject("reap_unproved",parse,changed)
+            changed=json.loads(json.dumps(value)); changed["s"]["status"]=True; self.reject("reap_unproved",parse,changed)
+            if value["terminal"] is not None:
+                for field in ("pid","parent","uid","group","session","seconds","micros","status"):
+                    changed=json.loads(json.dumps(value)); changed["terminal"]["guardian"][field]+=1
+                    if field=="status":
+                        if changed["engine"] is not None: changed["engine"]["terminalHash"]=b.digest(b.guardian_normal_encode(changed["terminal"],8192))
+                        self.assertEqual(parse(changed),changed)
+                    else: self.reject("reap_unproved",parse,changed)
+                for bad in (True,-1,1<<32):
+                    changed=json.loads(json.dumps(value)); changed["terminal"]["guardian"]["status"]=bad; self.reject("reap_unproved",parse,changed)
+            self.assertEqual(b.guardian_normal_json(b.guardian_normal_encode("a"*256),16384),"a"*256)
+            self.reject("reap_unproved",b.guardian_normal_json,b.guardian_normal_encode("a"*257),16384)
+            duplicate=b.guardian_normal_encode(value).replace(b'"v":1',b'"v":1,"v":1')
+            self.reject("reap_unproved",b.guardian_normal_json,duplicate,16384)
+            changed=json.loads(json.dumps(value)); changed["children"][0]["drain"]["eof"]=[]; self.reject("reap_unproved",parse,changed)
+            changed=json.loads(json.dumps(value)); changed["resources"][0]["errno"]=errno.EIO; self.reject("reap_unproved",parse,changed)
+            if value["engine"] and value["terminal"] is not None:
+                changed=json.loads(json.dumps(value)); changed["engine"]["terminalHash"]="0"*64; self.reject("reap_unproved",parse,changed)
+                changed=json.loads(json.dumps(value)); changed["registeredEngine"]["status"]+=1; self.reject("reap_unproved",parse,changed)
+            if value["terminal"] is None and cases[index]["engine"]:
+                changed=json.loads(json.dumps(value)); changed["children"][0]["wait"]["status"]=0; self.reject("reap_unproved",parse,changed)
+                changed=json.loads(json.dumps(value)); changed["engine"]["samples"][1]["at_ms"]=109; self.reject("reap_unproved",parse,changed)
+
+    def test_normal_owner_capture_receipt(self):
+        with self.normal_capture_fixture() as x:
+            writer,hook=x["writer"],x["hook"]
+            text=b.capture([str(writer.root/"bin/guardian"),"supervisor",str(writer.root),hook.token,"1","0","115"],writer.root,x["env"],120,15,x["records"],Mock(cancelled=False),hook,writer,normal_end=115)
+            rec=x["records"][0]; self.assertEqual(writer.state,"UNEXPOSED"); self.assertIsInstance(hook.wait_receipt,b.NormalOwnerWaitReceipt)
+            self.assertIs(hook.wait_receipt.proc,x["proc"]); self.assertEqual(hook.wait_receipt.status,0); self.assertTrue(hook.fd_closed_proved)
+            self.assertEqual(len(hook._closed),3); x["proc"].wait.assert_called_once()
+            for stream in (x["proc"].stdout,x["proc"].stderr): stream.close.assert_called_once()
+            x["selector"].close.assert_called_once(); self.assertEqual(json.loads(text)["normal_owner"],rec["normal_owner"])
+            self.assertEqual(hook.publish(rec),rec["normal_owner"])
+            self.reject("reap_unproved",hook.publish,dict(rec)); self.reject("reap_unproved",hook.publish,rec,b"{}\n")
+            rec["exit"]=9; self.reject("reap_unproved",hook.publish,rec)
+
+    def test_normal_owner_capture_failures(self):
+        for fault in ("spawn","wait","stdout-close","stderr-close","selector-close","no-report","blocked"):
+            with self.normal_capture_fixture(fault) as x:
+                w,h=x["writer"],x["hook"]
+                with self.assertRaises(b.Reject): b.capture([str(w.root/"bin/guardian")],w.root,x["env"],120,15,x["records"],Mock(cancelled=False),h,w,normal_end=115)
+                self.assertEqual(w.state,"BLOCKED"); self.assertIsNone(w._normal_completion); self.assertEqual(len(w.ledger),1)
+                if fault!="spawn":
+                    for stream in (x["proc"].stdout,x["proc"].stderr): stream.close.assert_called_once()
+                    x["selector"].close.assert_called_once()
+                if fault.endswith("close"): self.assertFalse(h.fd_closed_proved); self.assertTrue(h.close_errors)
+                if fault in ("no-report","blocked"): self.assertTrue(x["records"][0]["reaped"])
+
+        for fault in ("timeout","timeout-unreapable"):
+            with self.normal_capture_fixture(fault,prepare=False) as x:
+                w=x["writer"]; runner=b.GuardianFixtureEpochRunner(w,130)
+                with self.assertRaises(b.Reject): runner.run(0,1,x["fixture"],115,x["records"],Mock(cancelled=False))
+                rec=x["records"][0]; events=x["cleanup_events"]; group=[e for e in events if e[0]=="group-signal"]
+                self.assertEqual([e[2] for e in group],[signal.SIGTERM,signal.SIGKILL])
+                self.assertEqual([e[1] for e in group],[111,113]); self.assertTrue(all(e[3] is x["proc"] for e in group))
+                direct=[e for e in events if e[0]=="direct-signal"]
+                self.assertEqual([(e[1],e[2]) for e in direct],[(113,signal.SIGKILL)])
+                waits=[e for e in events if e[0]=="wait"]; self.assertEqual(len(waits),1)
+                self.assertIs(waits[0][3],x["proc"]); self.assertLessEqual(waits[0][1]+waits[0][2],115)
+                self.assertTrue(all(100<=e[1]<=115 for e in events)); self.assertLessEqual(x["clock"][0],115)
+                self.assertEqual(w.state,"BLOCKED"); self.assertEqual(len(w.ledger),1); self.assertIsNone(w._normal_completion)
+                self.assertEqual(runner._epochs,0); self.assertIsNone(runner._completion)
+                self.assertNotIn("normal_owner",rec); self.assertNotIn("fixture_writer",rec)
+                for stream in (x["proc"].stdout,x["proc"].stderr): stream.close.assert_called_once()
+                x["selector"].close.assert_called_once(); self.assertTrue(rec["fd_closed"])
+                if fault=="timeout":
+                    self.assertTrue(rec["reaped"]); self.assertTrue(rec["drained"]); self.assertEqual(rec["ownership"],"released")
+                    self.assertEqual(rec["exit"],-signal.SIGKILL); self.assertEqual(rec["primary_error"],"reap_unproved")
+                    self.assertLess(waits[0][1],115); self.assertIsNone(w.hook.wait_receipt)
+                    self.assertTrue(all(e[1]>=113 for e in events if e[0]=="read"))
+                else:
+                    self.assertFalse(rec["reaped"]); self.assertFalse(rec["drained"]); self.assertEqual(rec["ownership"],"ambiguous")
+                    self.assertIsNone(rec["exit"]); self.assertEqual(waits[0][1:3],(115,0)); self.assertIsNone(w.hook.wait_receipt)
+                before=list(x["state"]["events"]); count=len(events)
+                with self.assertRaises(b.Reject): runner.run(0,2,x["fixture"],115,x["records"],Mock(cancelled=False))
+                self.assertEqual(before,x["state"]["events"]); self.assertEqual(count,len(events)); self.assertEqual(len(w.ledger),1)
+
+    def test_normal_owner_restore_linkage(self):
+        with self.normal_capture_fixture() as x:
+            w,h=x["writer"],x["hook"]
+            self.reject("cleanup",w.rollback_unexposed) if w.state=="EXPOSED" else None
+            self.reject("cleanup",w.restore_normal,h,{})
+            self.assertEqual(w.state,"BLOCKED"); self.assertIsNone(w._normal_completion)
+        with self.normal_capture_fixture("restore") as x:
+            w,h=x["writer"],x["hook"]
+            # Fault restoration after actual captured S closure, retaining the same nominal receipt.
+            with self.assertRaises(b.Reject): b.capture([str(w.root/"bin/guardian")],w.root,x["env"],120,15,x["records"],Mock(cancelled=False),h,w,normal_end=115)
+            self.assertEqual(w.state,"BLOCKED"); self.assertTrue(w.errors); self.assertIsNone(w._normal_completion)
+            self.assertNotIn("fixture_writer",x["records"][0])
+
+    def test_normal_epoch_order_and_nonce(self):
+        with self.normal_capture_fixture(prepare=False) as x:
+            w=x["writer"]; runner=b.GuardianFixtureEpochRunner(w,130)
+            first=runner.run(0,1,x["fixture"],115,x["records"],Mock(cancelled=False))
+            self.assertEqual(first["epoch"],1); self.assertEqual(len(w.ledger),1); self.assertIs(runner._completion,w._normal_completion)
+            before=list(x["state"]["events"])
+            with self.assertRaises(b.Reject): runner.run(0,1,x["fixture"],115,x["records"],Mock(cancelled=False))
+            self.assertEqual(before,x["state"]["events"]); self.assertEqual(len(w.ledger),1); self.assertTrue(runner._blocked)
+        with self.normal_capture_fixture(prepare=False) as x:
+            w=x["writer"]; runner=b.GuardianFixtureEpochRunner(w,130)
+            runner.run(0,1,x["fixture"],115,x["records"],Mock(cancelled=False))
+            old=bytes.fromhex(w.baseline_bytes.hex()); first_nonce=w.ledger[-1]
+            second=runner.run(0,2,x["fixture"],115,x["records"],Mock(cancelled=False))
+            self.assertNotEqual(first_nonce,second["nonce"]); self.assertEqual(len(w.ledger),2)
+            self.assertEqual(x["state"]["files"]["config/fixture.json"]["raw"],old)
+            self.assertEqual(len(x["records"]),2); self.assertFalse(second["restartComplete"])
+
+    def test_normal_epoch_deadlines(self):
+        for end in (100,116,float("inf"),True):
+            with self.normal_capture_fixture(prepare=False) as x:
+                runner=b.GuardianFixtureEpochRunner(x["writer"],115); before=list(x["state"]["events"])
+                with self.assertRaises(b.Reject): runner.run(0,1,x["fixture"],end,x["records"],Mock(cancelled=False))
+                self.assertEqual(before,x["state"]["events"]); self.assertFalse(x["records"]); self.assertFalse(x["writer"].ledger)
+        with self.normal_capture_fixture() as x:
+            w,h=x["writer"],x["hook"]
+            self.reject("cleanup",lambda:b.capture([str(w.root/"bin/guardian")],w.root,x["env"],130,15,x["records"],Mock(cancelled=False),h,w,normal_end=116))
+            self.assertEqual(w.state,"ACTIVE_UNEXPOSED"); x["proc"].wait.assert_not_called()
+        with self.normal_capture_fixture(prepare=False) as x:
+            runner=b.GuardianFixtureEpochRunner(x["writer"],115); runner.package_end=130
+            self.reject("cleanup",runner._deadline,115); self.assertEqual(x["writer"].end,115)
+
+    def test_normal_epoch_restart_births(self):
+        with self.normal_capture_fixture(prepare=False) as x:
+            runner=b.GuardianFixtureEpochRunner(x["writer"],130)
+            index=next(i for i,c in enumerate(x["writer"].cases) if c["action"]=="restart")
+            _,_,_,one=self.normal_owner_data(index,1); runner._fresh(index,1,one)
+            two=json.loads(json.dumps(one)); two["registeredEngine"]["status"]+=1
+            self.reject("reap_unproved",runner._fresh,index,2,two)
+            two["registeredEngine"]["seconds"]+=1; runner._fresh(index,2,two)
+            self.reject("reap_unproved",runner._fresh,index,2,two)
+            three=json.loads(json.dumps(two)); three["registeredEngine"]["micros"]+=1; runner._fresh(index,3,three)
+            self.assertEqual(runner._births[index][0],3)
+            # A fresh generation is source-checked; synthetic birth mutations do not qualify native restart.
+            self.assertEqual(runner._epochs,0); self.assertFalse(x["records"])
+
+    def test_normal_epoch_partial_failures(self):
+        for fault in ("spawn","blocked","stdout-close"):
+            with self.normal_capture_fixture(fault,prepare=False) as x:
+                w=x["writer"]; runner=b.GuardianFixtureEpochRunner(w,130)
+                with self.assertRaises(b.Reject): runner.run(0,1,x["fixture"],115,x["records"],Mock(cancelled=False))
+                self.assertEqual(len(w.ledger),1); self.assertEqual(w.state,"BLOCKED"); self.assertTrue(runner._blocked)
+                before=list(x["state"]["events"])
+                with self.assertRaises(b.Reject): runner.run(0,2,x["fixture"],115,x["records"],Mock(cancelled=False))
+                self.assertEqual(before,x["state"]["events"]); self.assertIsNone(runner._completion)
+        with self.normal_capture_fixture(prepare=False) as x:
+            runner=b.GuardianFixtureEpochRunner(x["writer"],130); runner.writer=Mock()
+            self.reject("cleanup",runner._deadline,115); self.assertEqual(x["writer"].state,"UNEXPOSED")
+
+
 if __name__ == "__main__":
     class BoundedOutput(io.StringIO):
         def write(self, value):

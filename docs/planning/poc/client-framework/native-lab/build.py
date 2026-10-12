@@ -256,12 +256,19 @@ def checkpoint(deadline, cancel=None):
     require(time.monotonic() < deadline, "timeout")
 
 
-def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=None, fixture_writer=None):
+def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=None, fixture_writer=None, normal_end=None):
     """14s metadata has 10s work + 2s TERM + 2s KILL/drain/reap allowance."""
     if cancel is None:
         with Cancellation() as local:
-            return capture(argv, root, env, whole, budget, records, local, guardian_hook, fixture_writer)
-    end = min(whole, time.monotonic() + budget)
+            return capture(argv, root, env, whole, budget, records, local, guardian_hook, fixture_writer, normal_end)
+    normal_mode = type(guardian_hook) is GuardianNormalOwnerHook
+    if normal_end is not None:
+        require(normal_mode and type(normal_end) in (int,float) and math.isfinite(normal_end)
+                and time.monotonic() < normal_end <= min(whole,time.monotonic()+15)
+                and normal_end == guardian_hook.deadline,"cleanup")
+    else: require(not normal_mode,"cleanup")
+    end = normal_end if normal_mode else min(whole, time.monotonic() + budget)
+    work_end = end - 4
     rec = {"command": len(records), "exit": None, "deadline": budget, "bytes": [0, 0],
            "drained": False, "fd_closed": False, "reaped": False, "cancelled": False,
            "group_observation": "not-requested", "ownership": "not-spawned",
@@ -279,6 +286,7 @@ def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=
                 data = os.read(key.fileobj.fileno(), 8192)
                 index = key.data
                 if not data:
+                    if normal_mode: guardian_hook.observed_eof(key.fileobj)
                     sel.unregister(key.fileobj)
                 else:
                     rec["bytes"][index] += len(data)
@@ -305,11 +313,12 @@ def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=
             raise
         rec["group_observation"] = "signals-issued-unproven"
     try:
-        checkpoint(end - 4, cancel)
+        if normal_mode: guardian_hook.bind_selector(sel)
+        checkpoint(work_end, cancel)
         if fixture_writer is not None:
             require(type(fixture_writer) is GuardianFixtureWriter and str(root) == str(fixture_writer.root)
                     and Path(root).is_absolute() and str(Path(root)) == str(root) and ".." not in Path(root).parts
-                    and type(guardian_hook) is GuardianCaptureHook
+                    and type(guardian_hook) in (GuardianCaptureHook,GuardianNormalOwnerHook)
                     and all(type(t) in (int,float) and 0 < t < float("inf") for t in
                             (end,fixture_writer.end,guardian_hook.deadline))
                     and end == fixture_writer.end == guardian_hook.deadline, "cleanup")
@@ -320,21 +329,23 @@ def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=
         rec["ownership"] = "held"
         if guardian_hook is not None:
             guardian_hook.bind(proc)
+        if normal_mode: guardian_hook.bind_outputs((proc.stdout,proc.stderr),sel)
         require(os.getpgid(proc.pid) == proc.pid, "cleanup")
         rec["ownership"] = "held"
         for index, stream in enumerate((proc.stdout, proc.stderr)):
             os.set_blocking(stream.fileno(), False)
             sel.register(stream, selectors.EVENT_READ, index)
         # No poll/wait before EOF: inherited writers may still hold the pipes.
-        drain(end - 4, True)
+        drain(work_end, True)
         require(rec["drained"], "timeout")
-        checkpoint(end - 4, cancel)
+        checkpoint(work_end, cancel)
         if guardian_hook is not None:
             guardian_hook.tick()
             guardian_hook.before_reap()
         try:
-            wait_status = proc.wait(timeout=max(0.001, end - 4 - time.monotonic()))
-            if type(guardian_hook) is GuardianCaptureHook: guardian_hook.record_wait(proc, wait_status)
+            wait_status = proc.wait(timeout=max(0,work_end-time.monotonic()) if normal_mode else max(0.001,end-4-time.monotonic()))
+            if normal_mode: rec["reaped"] = True; rec["ownership"] = "released"
+            if type(guardian_hook) in (GuardianCaptureHook,GuardianNormalOwnerHook): guardian_hook.record_wait(proc, wait_status)
         except subprocess.TimeoutExpired:
             raise Reject("timeout") from None
         rec["reaped"] = True
@@ -367,10 +378,11 @@ def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=
                     drain(end - 2, False)
                     if rec["drained"]:
                         try:
-                            if guardian_hook is not None:
+                            if guardian_hook is not None and not normal_mode:
                                 guardian_hook.tick(); guardian_hook.before_reap()
                             wait_status = proc.wait(timeout=max(0, end - 2 - time.monotonic()))
-                            if type(guardian_hook) is GuardianCaptureHook: guardian_hook.record_wait(proc, wait_status)
+                            if normal_mode: rec["reaped"] = True; rec["ownership"] = "released"
+                            if type(guardian_hook) in (GuardianCaptureHook,GuardianNormalOwnerHook): guardian_hook.record_wait(proc, wait_status)
                             rec["reaped"] = True
                             rec["ownership"] = "released"
                         except subprocess.TimeoutExpired:
@@ -390,6 +402,9 @@ def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=
                         os.kill(proc.pid, signal.SIGKILL)
                     except OSError:
                         error = "cleanup"
+                    except Exception:
+                        if not normal_mode: raise
+                        error = "cleanup"
                 try:
                     drain(end, False)
                 except Exception:
@@ -397,22 +412,39 @@ def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=
                 try:
                     if not rec["reaped"]:
                         if guardian_hook is not None:
-                            guardian_hook.tick(); guardian_hook.before_reap()
+                            if not normal_mode: guardian_hook.tick(); guardian_hook.before_reap()
                         wait_status = proc.wait(timeout=max(0, end - time.monotonic()))
-                        if type(guardian_hook) is GuardianCaptureHook: guardian_hook.record_wait(proc, wait_status)
+                        if normal_mode: rec["reaped"] = True; rec["ownership"] = "released"
+                        if type(guardian_hook) in (GuardianCaptureHook,GuardianNormalOwnerHook): guardian_hook.record_wait(proc, wait_status)
                         rec["reaped"] = True
                         rec["ownership"] = "released"
                 except Exception:
-                    rec["ownership"] = "ambiguous"
-                    error = "cleanup"
+                    if normal_mode and rec["reaped"]:
+                        rec["ownership"] = "released"
+                        error = "reap_unproved"
+                    else:
+                        rec["ownership"] = "ambiguous"
+                        error = "cleanup"
             rec["exit"] = proc.returncode
+            if normal_mode and not guardian_hook._streams:
+                try: guardian_hook.bind_outputs((proc.stdout,proc.stderr),sel)
+                except Exception: error = "cleanup"
             for stream in (proc.stdout, proc.stderr):
                 if stream is not None:
                     try:
-                        stream.close()
+                        if normal_mode and stream in guardian_hook._streams: guardian_hook.close_object(stream)
+                        else: stream.close()
                     except OSError:
                         error = "cleanup"
-        sel.close()
+                    except Exception:
+                        if not normal_mode: raise
+                        error = "cleanup"
+        if normal_mode:
+            try:
+                if guardian_hook._selector is sel: guardian_hook.close_object(sel)
+                else: sel.close(); error = error or "cleanup"
+            except Exception: error = error or "cleanup"
+        else: sel.close()
         if guardian_hook is not None:
             try: guardian_hook.close()
             except Exception: error = "cleanup"
@@ -420,7 +452,14 @@ def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=
         rec["fd_closed"] = (proc is None or all(stream is None or stream.closed for stream in (proc.stdout, proc.stderr)))
         if guardian_hook is not None:
             rec["fd_closed"] = rec["fd_closed"] and getattr(guardian_hook, "fd_closed_proved", False) is True
-            if not rec["fd_closed"]: error = "cleanup"
+            if not rec["fd_closed"]: error = (error or "cleanup") if normal_mode else "cleanup"
+            if error is None and normal_mode:
+                try:
+                    rec["normal_owner"] = guardian_hook.publish(rec,bytes(chunks[0]))
+                    if fixture_writer is not None: rec["fixture_writer"] = fixture_writer.restore_normal(guardian_hook,rec)
+                except Exception as failure:
+                    error = "reap_unproved" if getattr(failure,"code",None) == "reap_unproved" else "cleanup"
+                    if hasattr(failure,"writer_receipt"): rec["fixture_writer_error"] = failure.writer_receipt
             if error is None and type(guardian_hook) is GuardianCaptureHook and guardian_hook.verified:
                 try: rec["c26"] = guardian_hook.publish(rec)
                 except Exception: error = "reap_unproved"
@@ -1178,8 +1217,8 @@ class GuardianCaptureHook:
 # One additional pair in the existing driver. The source-only binding never matches it.
 GUARDIAN_PAIR = ("one-guardian-control-suite", "native-guardian-hosted-v1")
 GUARDIAN_CONTRACT = "docs/planning/poc/client-framework/native-guardian-sandbox-contract.md"
-GUARDIAN_FILES = {**INPUT_FILES, f"{P}/build.py": 147456, f"{P}/Tests/test_build.py": 131072,
-                  f"{P}/Guardian.swift": 147456, f"{P}/Tests/GuardianTests.swift": 65536}
+GUARDIAN_FILES = {**INPUT_FILES, f"{P}/build.py": 196608, f"{P}/Tests/test_build.py": 196608,
+                  f"{P}/Guardian.swift": 196608, f"{P}/Tests/GuardianTests.swift": 98304}
 ENGINE_SIZE = 83818578
 ENGINE_SHA = "d652879eed7e38b866fa980bc2e119dcdb13968fe5e6583670293a258686d0e7"
 ARCHIVE_SIZE = 29161521
@@ -1649,6 +1688,7 @@ class GuardianFixtureWriter:
         self.owned, self.fd_results, self.stages, self.errors, self.created, self.verified, self.prefix = {}, [], [], [], {}, {}, {}
         self.expected = {}; self.current = self.baseline; self.hook = None; self.published = False; self.root_fd = self.config_fd = None
         self.publication = None; self._restoring = None; self.stage = "initial"
+        self._epoch_runner = None; self._normal_completion = None
         self.pins = {a["path"]:a for e in self.baseline for a in e["ancestors"]}
         self.pins[str(self.root/"config")] = {"path":str(self.root/"config"), **{k:by_path["config"][k] for k in ("dev","inode","uid","mode")}}
     def _acquire(self, name, flags, kind, dir_fd=None):
@@ -1821,7 +1861,9 @@ class GuardianFixtureWriter:
         return receipt
     def rollback_unexposed(self):
         permitted = self.state == "ACTIVE_UNEXPOSED" or (self.state == "EXPOSED" and self.hook is not None
-                     and type(self._restoring) is C26WaitReceipt and self._restoring is self.hook.wait_receipt)
+                     and ((type(self._restoring) is C26WaitReceipt and self._restoring is self.hook.wait_receipt)
+                     or (type(self._restoring) is NormalRestoreBarrier and type(self.hook) is GuardianNormalOwnerHook
+                         and self._restoring is self.hook._barrier and self._restoring.receipt is self.hook.wait_receipt)))
         require(permitted and self.active is not None and not self.owned
                 and self.fd_results and all(c["rc"] == 0 for c in self.fd_results),"cleanup")
         try:
@@ -1852,10 +1894,13 @@ class GuardianFixtureWriter:
         return receipt
     def arm(self, hook):
         require(type(self) is GuardianFixtureWriter and self.state == "ACTIVE_UNEXPOSED" and self.published
-                and not self.errors and not self.owned and type(hook) is GuardianCaptureHook and hook.proc is None
+                and not self.errors and not self.owned and type(hook) in (GuardianCaptureHook,GuardianNormalOwnerHook) and hook.proc is None
                 and hook.token == self.active["ctx"]["caseToken"] and type(hook.generation) is int
                 and hook.generation == self.active["generation"] and self.verified.keys() == self.created.keys()
                 and len(self.verified) == 2 and self.fd_results and all(c["rc"] == 0 for c in self.fd_results),"cleanup")
+        if type(hook) is GuardianNormalOwnerHook:
+            require(hook.deadline == self.end and hook.ctx == self.active["ctx"] and hook.fixture_hash ==
+                    next(s["sha256"] for s in self.active["slots"] if s["path"] == "config/fixture.json"),"cleanup")
         self._check_inventory(); self.hook = hook; self.state = "EXPOSED"
     def restore_c26(self, hook, record, envelope):
         try:
@@ -1869,6 +1914,283 @@ class GuardianFixtureWriter:
             self.state = "BLOCKED"; self.errors.append(dict(stage="C26-restore",code=getattr(failure,"code","cleanup")))
             error = Reject("cleanup"); error.writer_receipt = self._receipt(); raise error from None
         finally: self._restoring = None
+
+    def restore_normal(self, hook, record):
+        try:
+            require(self.state == "EXPOSED" and self.active is not None and hook is self.hook
+                    and type(hook) is GuardianNormalOwnerHook and type(hook._barrier) is NormalRestoreBarrier
+                    and hook._barrier.hook is hook and hook._barrier.receipt is hook.wait_receipt
+                    and hook.ctx == self.active["ctx"] and hook.generation == self.active["generation"]
+                    and hook.deadline == self.end,"reap_unproved")
+            hook.publish(record)
+            self._restoring = hook._barrier
+            receipt = self.rollback_unexposed()
+            self._normal_completion = hook._barrier
+            return receipt
+        except Exception as failure:
+            self.state = "BLOCKED"; self.errors.append(dict(stage="normal-restore",code=getattr(failure,"code","cleanup")))
+            error = Reject("cleanup"); error.writer_receipt = self._receipt(); raise error from None
+        finally: self._restoring = None
+
+# Normal-only proof admission; C26 v1 parsing and authority remain separate.
+def guardian_normal_encode(value, maximum=16384):
+    raw = (json.dumps(value,sort_keys=True,separators=(",",":"),ensure_ascii=True)+"\n").encode("ascii")
+    require(0 < len(raw) <= maximum and b"\\" not in raw,"reap_unproved")
+    return raw
+
+def guardian_normal_json(raw, maximum):
+    def pairs(items):
+        result = {}
+        for k,v in items:
+            require(k not in result,"reap_unproved"); result[k] = v
+        return result
+    def bad(_): raise Reject("reap_unproved")
+    require(type(raw) is bytes and 0 < len(raw) <= maximum and raw.endswith(b"\n")
+            and raw.count(b"\n") == 1 and raw.isascii() and b"\\" not in raw,"reap_unproved")
+    try: value = json.loads(raw,object_pairs_hook=pairs,parse_float=bad,parse_constant=bad)
+    except (ValueError,TypeError,RecursionError): raise Reject("reap_unproved") from None
+    nodes = [0]
+    def bounded(v, depth=0):
+        nodes[0] += 1; require(depth <= 12 and nodes[0] <= 2048,"reap_unproved")
+        if type(v) is dict:
+            require(len(v) <= 24,"reap_unproved")
+            for k,x in v.items(): require(type(k) is str and len(k) <= 256,"reap_unproved"); bounded(x,depth+1)
+        elif type(v) is list:
+            require(len(v) <= 64,"reap_unproved")
+            for x in v: bounded(x,depth+1)
+        elif type(v) is str: require(len(v) <= 256 and all(32 <= ord(c) <= 126 for c in v),"reap_unproved")
+        else: require(v is None or type(v) in (int,bool),"reap_unproved")
+    bounded(value); require(guardian_normal_encode(value,maximum) == raw,"reap_unproved"); return value
+
+def guardian_normal_envelope(raw, ctx, cases, generation, fixture_hash, s_pid, b_pid, uid):
+    err = "reap_unproved"
+    integer = lambda n,a,z: type(n) is int and a <= n < z
+    def keys(v,k): require(type(v) is dict and set(v) == set(k.split()),err)
+    def birth(v):
+        keys(v,"pid parent uid group session seconds micros status")
+        require(all(integer(v[k],2,1<<31) for k in ("pid","parent","group","session"))
+                and integer(v["uid"],0,1<<32) and v["uid"] == uid and integer(v["seconds"],1,1<<64)
+                and integer(v["micros"],0,1000000) and integer(v["status"],0,1<<32),err)
+    def closes(v, expected=None):
+        require(type(v) is list and 0 < len(v) <= 64,err)
+        for c in v:
+            keys(c,"fd rc errno"); require(integer(c["fd"],0,1<<31) and type(c["rc"]) is int and c["rc"] == 0
+                                           and type(c["errno"]) is int and c["errno"] == 0,err)
+        fds = [c["fd"] for c in v]; require(len(set(fds)) == len(fds) and (expected is None or set(fds) == set(expected)),err)
+    def drain(v):
+        keys(v,"fds eof bytes closes"); require(type(v["fds"]) is list and len(v["fds"]) == 2
+            and all(integer(n,0,1<<31) for n in v["fds"]) and len(set(v["fds"])) == 2
+            and type(v["eof"]) is list and len(v["eof"]) == 2 and all(type(n) is int for n in v["eof"])
+            and set(v["eof"]) == set(v["fds"]) and type(v["bytes"]) is list and len(v["bytes"]) == 2
+            and all(integer(n,0,65537) for n in v["bytes"]),err); closes(v["closes"],v["fds"])
+    def resources(v):
+        require(type(v) is list and 0 < len(v) <= 64,err)
+        for r in v:
+            keys(r,"kind rc"); require(type(r["kind"]) is str and re.fullmatch(r'[!#-\[\]-~]{1,64}',r["kind"])
+                                         and type(r["rc"]) is int and r["rc"] == 0,err)
+    def wait(v,pid):
+        keys(v,"kind pid status"); require(v["kind"] == "direct_wait" and integer(v["pid"],2,1<<31)
+            and v["pid"] == pid and integer(v["status"],-(1<<31),1<<31),err)
+    faults = {"none","invalid_fixture","identity","profile","denial","spawn","readiness","overflow","timeout","cancelled","cleanup","reap_unproved"}
+    value = guardian_normal_json(raw,16384)
+    keys(value,"v kind run generation caseIndex caseName contextHash fixtureHash s outcome error children engine resources errors disposition runtimeEligible terminal registeredEngine")
+    guardian_case_contexts(cases,ctx["packageToken"],ctx["consumedNonces"],ctx)
+    index = ctx["caseIndex"]; case = cases[index]
+    require(integer(value["v"],1,2) and value["kind"] == "normal-owner" and value["run"] == ctx["caseToken"]
+            and integer(value["generation"],1,4) and value["generation"] == generation
+            and integer(value["caseIndex"],0,70) and value["caseIndex"] == index and value["caseName"] == case["name"]
+            and value["contextHash"] == digest(guardian_normal_encode(ctx)) and value["fixtureHash"] == fixture_hash
+            and re.fullmatch(r"[0-9a-f]{64}",fixture_hash) and value["outcome"] == "passed" and value["error"] == "none"
+            and value["errors"] == [] and value["disposition"] == "normal-owner-candidate" and value["runtimeEligible"] is False,err)
+    birth(value["s"]); supervisor = value["s"]
+    require(supervisor["pid"] == supervisor["group"] == supervisor["session"] == s_pid and supervisor["parent"] == b_pid,err)
+    children = value["children"]; require(type(children) is list and len(children) == (3 if case["engine"] else 1),err)
+    owned = {}
+    for c in children:
+        keys(c,"role birth wait drain resources"); require(c["role"] in ("G","H","echo","helper") and c["role"] not in owned,err)
+        birth(c["birth"]); require(c["birth"]["parent"] == s_pid and c["birth"]["session"] == s_pid
+            and c["birth"]["group"] == (c["birth"]["pid"] if c["role"] == "G" else s_pid),err)
+        wait(c["wait"],c["birth"]["pid"]); drain(c["drain"]); resources(c["resources"]); owned[c["role"]] = c
+    require(set(owned) == ({"G","H","echo"} if case["engine"] else {"helper"})
+            and len({c["birth"]["pid"] for c in children}) == len(children),err); closes(value["resources"])
+    closed = {c["fd"]:c for c in value["resources"]}
+    require(all(closed.get(c["fd"]) == c for child in children for c in child["drain"]["closes"]),err)
+    require(len({fd for child in children for fd in child["drain"]["fds"]}) == 2*len(children),err)
+    terminal, registered, engine = value["terminal"],value["registeredEngine"],value["engine"]
+    if not case["engine"]:
+        require(terminal is registered is engine is None and case["action"] not in
+                ("fork","double-fork","setsid","setpgid","inherited-read","inherited-write","inherited-network"),err); return value
+    g = owned["G"]["birth"]; require(g["group"] == g["pid"],err)
+    if registered is not None:
+        birth(registered); require(registered["parent"] == g["pid"] and registered["group"] == g["group"]
+                                   and registered["session"] == g["session"],err)
+    if terminal is None:
+        require(case["action"] == "guardian-kill" and registered is not None and owned["G"]["wait"]["status"] != 0,err)
+        keys(engine,"kind birth heldLeader samples"); require(engine["kind"] == "os_orphan" and engine["birth"] == registered and engine["heldLeader"] == g,err)
+        samples = engine["samples"]; require(type(samples) is list and len(samples) == 2,err)
+        for x in samples:
+            keys(x,"at_ms pid proc_result proc_errno pgid_result pgid_errno")
+            require(integer(x["at_ms"],0,1<<53) and integer(x["pid"],2,1<<31) and x["pid"] == registered["pid"]
+                and all(type(x[k]) is int for k in ("proc_result","proc_errno","pgid_result","pgid_errno"))
+                and (x["proc_result"],x["proc_errno"],x["pgid_result"],x["pgid_errno"]) == (0,errno.ESRCH,-1,errno.ESRCH),err)
+        require(samples[1]["at_ms"] >= samples[0]["at_ms"]+10,err); return value
+    keys(terminal,"v kind run generation guardian engine error inherited output")
+    require(integer(terminal["v"],1,2) and terminal["kind"] == "normal-terminal" and terminal["run"] == value["run"]
+            and type(terminal["generation"]) is int and terminal["generation"] == generation and terminal["error"] in faults,err)
+    birth(terminal["guardian"]); require(all(terminal["guardian"][k] == g[k] for k in g if k != "status") and owned["G"]["wait"]["status"] == 0,err)
+    guardian_normal_encode(terminal,8192); closes(terminal["inherited"],[3,4,6,7,8]); drain(terminal["output"])
+    e = terminal["engine"]
+    if e is None:
+        require(case["action"] == "cancel-before" and registered is engine is None,err); return value
+    keys(e,"birth wait drain writers resources"); birth(e["birth"]); require(e["birth"] == registered and registered is not None,err)
+    wait(e["wait"],registered["pid"]); drain(e["drain"]); closes(e["writers"],[7,8]); resources(e["resources"])
+    require(e["drain"] == terminal["output"] and e["writers"] == [c for c in terminal["inherited"] if c["fd"] in (7,8)],err)
+    keys(engine,"kind pid terminalHash"); require(engine["kind"] == "direct_terminal" and type(engine["pid"]) is int
+        and engine["pid"] == registered["pid"] and engine["terminalHash"] == digest(guardian_normal_encode(terminal,8192)),err)
+    return value
+
+class NormalOwnerWaitReceipt:
+    def __init__(self, hook, proc, status, authority):
+        require(type(hook) is GuardianNormalOwnerHook and authority is hook._authority and proc is hook.proc
+                and type(status) is int and status == proc.returncode == 0,"reap_unproved")
+        self.hook, self.proc, self.status, self._authority = hook,proc,status,authority
+
+class NormalRestoreBarrier:
+    def __init__(self, hook, receipt, raw, authority):
+        require(type(hook) is GuardianNormalOwnerHook and authority is hook._authority
+                and receipt is hook.wait_receipt and type(receipt) is NormalOwnerWaitReceipt
+                and raw is hook._raw and hook.fd_closed_proved,"reap_unproved")
+        self.hook, self.receipt, self.raw, self._authority = hook,receipt,raw,authority
+
+class GuardianNormalOwnerHook:
+    def __init__(self, ctx, cases, generation, fixture_hash, deadline):
+        guardian_case_contexts(cases,ctx["packageToken"],ctx["consumedNonces"],ctx)
+        require(type(generation) is int and 1 <= generation <= 3 and type(deadline) in (int,float)
+                and math.isfinite(deadline) and deadline > time.monotonic(),"cleanup")
+        self.ctx = json.loads(json.dumps(ctx)); self.cases = json.loads(json.dumps(cases)); self.generation = generation
+        self.token,self.fixture_hash,self.deadline = ctx["caseToken"],fixture_hash,deadline
+        self.proc = None; self.pass_fds = (); self.wait_receipt = None; self._authority = object()
+        self._streams = (); self._selector = None; self._eof = set(); self._closed = {}; self._raw = None
+        self._record = None; self._record_bytes = None; self._stdout = None; self._barrier = None; self.close_errors = []
+        self.fd_closed_proved = False; self.b_pid = self.uid = None
+    def environment(self, env):
+        root = "/private/tmp/easynet-qb-guardian-"+self.ctx["packageToken"]
+        expected = dict(HOME=root+"/work",TMPDIR=root+"/tmp",PATH="/usr/bin:/bin",LC_ALL="C",LANG="C",DEVELOPER_DIR=str(DEV))
+        require(env == expected and not any(k.startswith("EASYNET_C26_") for k in env),"reap_unproved"); return dict(env)
+    def bind(self, proc):
+        require(self.proc is None,"reap_unproved"); self.proc = proc
+        self.b_pid,self.uid = os.getpid(),os.getuid()
+        require(type(proc.pid) is int and proc.pid > 1 and type(self.b_pid) is int and self.b_pid > 1
+                and type(self.uid) is int and 0 <= self.uid < 1<<32 and signal.getsignal(signal.SIGCHLD) == signal.SIG_DFL
+                and os.getpgid(proc.pid) == os.getsid(proc.pid) == proc.pid,"reap_unproved")
+    def bind_selector(self, selector):
+        require(self._selector is None,"reap_unproved"); self._selector = selector
+    def bind_outputs(self, streams, selector):
+        require(self.proc is not None and not self._streams and tuple(streams) == (self.proc.stdout,self.proc.stderr)
+                and selector is self._selector and all(s is not None for s in streams) and streams[0] is not streams[1],"reap_unproved")
+        self._streams = tuple(streams); self._selector = selector
+    def tick(self): require(time.monotonic() < self.deadline,"timeout")
+    def observed_eof(self, stream):
+        require(stream in self._streams and stream not in self._eof,"reap_unproved"); self._eof.add(stream)
+    def before_reap(self): require(len(self._eof) == 2,"reap_unproved")
+    def record_wait(self, proc, status):
+        require(self.wait_receipt is None,"reap_unproved"); self.before_reap()
+        self.wait_receipt = NormalOwnerWaitReceipt(self,proc,status,self._authority)
+    def close_object(self, obj):
+        require(obj in self._streams or obj is self._selector,"reap_unproved")
+        require(id(obj) not in self._closed,"reap_unproved"); self._closed[id(obj)] = None
+        try:
+            result = obj.close(); require(result is None and (obj.get_map() is None if obj is self._selector else obj.closed is True),"cleanup")
+            self._closed[id(obj)] = 0
+        except Exception as error:
+            self._closed[id(obj)] = -1; self.close_errors.append(dict(kind="selector" if obj is self._selector else "stream",exception=type(error).__name__,errno=getattr(error,"errno",None)))
+    def close(self):
+        self.fd_closed_proved = len(self._streams) == 2 and self._selector is not None and len(self._closed) == 3 and all(v == 0 for v in self._closed.values()) and not self.close_errors
+    def publish(self, record, stdout=None):
+        require(type(self.wait_receipt) is NormalOwnerWaitReceipt and self.wait_receipt.proc is self.proc
+                and self.wait_receipt.hook is self and self.fd_closed_proved and len(self._eof) == 2
+                and all(record.get(k) is True for k in ("reaped","drained","fd_closed")) and record.get("exit") == 0
+                and record.get("primary_error") == "none", "reap_unproved")
+        if self._raw is not None:
+            require(record is self._record and (stdout is None or stdout == self._stdout)
+                    and self._record_bytes == guardian_normal_record_bytes(record),"reap_unproved")
+            return guardian_normal_json(self._raw,16384)
+        require(type(stdout) is bytes and 0 < len(stdout) <= 65536,"reap_unproved")
+        # PackageRecord may retain its historical escaped path encoding. Reject duplicate keys/extra stdout before selecting the normal field.
+        def pairs(items):
+            obj = {}
+            for k,v in items: require(k not in obj,"reap_unproved"); obj[k] = v
+            return obj
+        try: package = json.loads(stdout,object_pairs_hook=pairs)
+        except (ValueError,TypeError,UnicodeError,RecursionError): raise Reject("reap_unproved") from None
+        require(type(package) is dict and set(package) == {"schema","result","tool","cases","expandedCases","error","gaps","externalEffects","normal_owner"}
+                and type(package["schema"]) is int and package["schema"] == 1 and package["result"] == "passed"
+                and package["error"] == "none" and type(package["cases"]) is list and len(package["cases"]) == 1
+                and package["expandedCases"] == [c["name"] for c in self.cases],"reap_unproved")
+        case = package["cases"][0]; expected = self.cases[self.ctx["caseIndex"]]
+        require(type(case) is dict and all(case.get(k) == v for k,v in dict(row=expected["row"],name=expected["name"],run=self.token,generation=self.generation,result="passed",error="none").items())
+                and type(case.get("generation")) is int,"reap_unproved")
+        raw = guardian_normal_encode(package["normal_owner"])
+        value = guardian_normal_envelope(raw,self.ctx,self.cases,self.generation,self.fixture_hash,self.proc.pid,self.b_pid,self.uid)
+        self._raw,self._stdout,self._record = raw,bytes(stdout),record
+        self._record_bytes = guardian_normal_record_bytes(record)
+        self._barrier = NormalRestoreBarrier(self,self.wait_receipt,self._raw,self._authority)
+        return value
+
+def guardian_normal_record_bytes(record):
+    return json.dumps({k:v for k,v in record.items() if k not in ("normal_owner","fixture_writer")},sort_keys=True,separators=(",",":")).encode()
+
+class GuardianFixtureEpochRunner:
+    def __init__(self, writer, package_end):
+        require(type(writer) is GuardianFixtureWriter and writer.state == "UNEXPOSED" and writer.active is None
+                and not writer.owned and not writer.ledger and writer.publication is None and type(package_end) in (int,float)
+                and math.isfinite(package_end) and package_end > time.monotonic(),"cleanup")
+        self.writer,self.package_end,self._writer = writer,package_end,writer
+        self._package_end = package_end
+        self._authority = object(); self._completion = None; self._epochs = 0; self._blocked = False; self._births = {}
+        writer._epoch_runner = self
+    def _deadline(self, end):
+        instant = time.monotonic()
+        require(not self._blocked and self.writer is self._writer and type(end) in (int,float) and math.isfinite(end)
+                and self.package_end == self._package_end and instant < end <= min(self._package_end,instant+15)
+                and self.writer.state == "UNEXPOSED" and self.writer.active is None and not self.writer.owned
+                and self.writer._epoch_runner is self,"cleanup")
+        if self._epochs:
+            require(type(self._completion) is NormalRestoreBarrier and self._completion is self.writer._normal_completion
+                    and self._completion.hook._barrier is self._completion,"cleanup")
+        else: require(self._completion is None and self.writer._normal_completion is None and not self.writer.ledger,"cleanup")
+        self.writer.end = end
+    def _fresh(self, index, generation, envelope):
+        case = self.writer.cases[index]
+        if case["action"] not in ("restart","crash-restart"): return
+        birth = envelope["registeredEngine"]; require(type(birth) is dict,"reap_unproved")
+        previous = self._births.get(index)
+        require((generation == 1 and previous is None) or (previous is not None and previous[0] == generation-1
+                and tuple(birth[k] for k in ("pid","uid","group","session","seconds","micros")) != previous[1]),"reap_unproved")
+        self._births[index] = generation,tuple(birth[k] for k in ("pid","uid","group","session","seconds","micros"))
+    def run(self, index, generation, fixture, end, records, cancel):
+        require(type(index) is int and type(generation) is int and 0 <= index < 70 and 1 <= generation <= 3
+                and self._epochs < 210 and self.writer.cases[index]["action"] != "supervisor-death","cleanup")
+        try:
+            self._deadline(end)
+            ctx = guardian_case_contexts(self.writer.cases,self.writer.package,self.writer.ledger)[index]
+            require(index*3+generation-1 == len(self.writer.ledger),"invalid_fixture")
+            receipt = self.writer.prepare(ctx,index,generation,fixture)
+            require(self.writer.state == "ACTIVE_UNEXPOSED" and self.writer.published,"cleanup")
+            fixture_hash = next(s["sha256"] for s in self.writer.active["slots"] if s["path"] == "config/fixture.json")
+            hook = GuardianNormalOwnerHook(ctx,self.writer.cases,generation,fixture_hash,end)
+            root = self.writer.root
+            env = dict(HOME=str(root/"work"),TMPDIR=str(root/"tmp"),PATH="/usr/bin:/bin",LC_ALL="C",LANG="C",DEVELOPER_DIR=str(DEV))
+            capture([str(root/"bin/guardian"),"supervisor",str(root),ctx["caseToken"],str(generation),str(index),str(end)],root,env,self.package_end,15,records,cancel,hook,self.writer,normal_end=end)
+            envelope = hook.publish(records[-1]); self._fresh(index,generation,envelope)
+            require(self.writer.state == "UNEXPOSED" and self.writer.active is None and self.writer._normal_completion is hook._barrier,"cleanup")
+            self._completion = hook._barrier; self._epochs += 1
+            return dict(epoch=self._epochs,index=index,generation=generation,nonce=self.writer.ledger[-1],owner=envelope,
+                        restartComplete=self.writer.cases[index]["action"] in ("restart","crash-restart") and generation == 3,runtimeEligible=False)
+        except Exception as error:
+            self._blocked = True; self.writer.state = "BLOCKED"
+            self.writer.errors.append(dict(stage="normal-epoch",code=getattr(error,"code","cleanup")))
+            raise
 
 
 def guardian_package(repo, binding, cancel, whole):

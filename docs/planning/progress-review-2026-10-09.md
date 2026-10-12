@@ -470,3 +470,9 @@ SOURCE报告native-fixture-consumer-source-review.md5290B SHA50fe7f6589a401b2145
 compiler/cache/probe仍依赖该证明，不把普通wait/drain冒充writer全退出。
 全链路425024非缓存输入/53689输出、人工root+R86.97%；含低档主会话恢复输入开销，
 比例反弹，无单会话费用胜者；成本记录不隐藏暂停/恢复。
+
+Consumer checkpoint8cf883912038c8cd85aec76a966a8ffdbf621843已推送feature；
+Tests38188618802SUCCESS，native38188618833SKIPPED/禁用。31原生检查未运行；
+下一ready准备normal-case owner-free restore/freshBepoch，仍不提升G0或合并main。
+
+2026-10-12 normal owner/fresh epoch：限定SOURCE接受；LOCAL1实际六方法开始但报告异常，八项均未接受。保存原失败后仅修复测试lambda调用与无IO异常记录器，新LOCAL2八项mock全部PASS（0.584235s，68 guards全部0，owned根清理）。Swift新增50项仅编写未运行；原生/真实FS/完整70/签名/NE/G0仍未验收。证据：task-results/G0/native-normal-owner-epoch-local-2-result.json；消费记录local0。

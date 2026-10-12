@@ -1,0 +1,16 @@
+{
+  "task": "NATIVE-NORMAL-OWNER-EPOCH-LOCAL-2",
+  "binding_sha256": "d007306185f8c3612d5ca9569fdbed5f4f9d7ff71b9366dfbdcf5564e14779d1",
+  "state": "completed-pass",
+  "local_remaining": 0,
+  "attempts_reserved": 1,
+  "runtime_attempts": 1,
+  "guest_remaining": 0,
+  "extract_remaining": 0,
+  "retrieval_remaining": 0,
+  "outcome": "PASS",
+  "testsRun": 8,
+  "result_sha256": "d906575c96b400ec1b966923ca25db3bc765ef20d5ab501c45ae926228d720b7",
+  "result_bytes": 12466,
+  "fixture_cleanup": "owned-root-removed"
+}
