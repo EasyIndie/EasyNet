@@ -1179,7 +1179,7 @@ class GuardianCaptureHook:
 GUARDIAN_PAIR = ("one-guardian-control-suite", "native-guardian-hosted-v1")
 GUARDIAN_CONTRACT = "docs/planning/poc/client-framework/native-guardian-sandbox-contract.md"
 GUARDIAN_FILES = {**INPUT_FILES, f"{P}/build.py": 147456, f"{P}/Tests/test_build.py": 131072,
-                  f"{P}/Guardian.swift": 131072, f"{P}/Tests/GuardianTests.swift": 65536}
+                  f"{P}/Guardian.swift": 147456, f"{P}/Tests/GuardianTests.swift": 65536}
 ENGINE_SIZE = 83818578
 ENGINE_SHA = "d652879eed7e38b866fa980bc2e119dcdb13968fe5e6583670293a258686d0e7"
 ARCHIVE_SIZE = 29161521

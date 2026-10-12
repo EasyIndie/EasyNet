@@ -455,3 +455,18 @@ result6359a887e3adbd481495f084b39d9fc0569d3b51571648142780db631ef414b5；
 仅关闭SOURCE/注入证据；真实FS/nativeowner/normal69恢复/context消费兼容/编译器probe/
 CURRENTsocket/effects/full70/Swift/GUI/签名NE/ADR仍未验证，G0状态不变。
 全链路283373非缓存输入/90878输出，人工root+R49.35%；非配对样本，无费用胜者。
+
+Writer checkpoint5ebbd6ab52d55bca6c4852c117af3c605dfebaf0已推送，Tests38169708618SUCCESS，
+native38169708593SKIPPED/禁用。后继依赖检查：compiler/cache/probe不独立ready，
+缺normal-case全writer退出证据；先补native fixture/context生产消费（package-root/caseToken/
+generation/nonce一致），再补normal-case owner proof；不以ordinarywait/drain冒充安全发布。
+
+2026-10-12 native consumer限定SOURCE首次接受：实际main两槽只读/close证明、
+package-root与caseToken/index/generation/nonce/prefix验证、精确G/H/echo/helper读取规则接入。
+E规则保持；旧restartnonce/二次engine路径改为fresh-B-epoch前置拒绝，所有矩阵/gaps保留。
+31项独立注入检查已编写但未编译/执行；nativeowner/真实profile/IO/完整G0未验收。
+SOURCE报告native-fixture-consumer-source-review.md5290B SHA50fe7f6589a401b2145c5569d8ceb249826c610fad6dcb6e02da0848d9d71178。
+三候选pins中断前后保持，沿用R恢复，未重写或重跑。下一前置normalowner回收/freshBepoch，
+compiler/cache/probe仍依赖该证明，不把普通wait/drain冒充writer全退出。
+全链路425024非缓存输入/53689输出、人工root+R86.97%；含低档主会话恢复输入开销，
+比例反弹，无单会话费用胜者；成本记录不隐藏暂停/恢复。

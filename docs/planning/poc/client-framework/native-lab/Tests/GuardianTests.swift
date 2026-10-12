@@ -381,3 +381,211 @@ func c26InjectedTests() -> [String:Any] {
     }
     return ["schema":1,"result":failed.isEmpty ? "passed" : "failed","tests":count,"failed_cases":failed,"runtimeEligible":false]
 }
+
+// Read-only injected model. Every adapter call is replaced; no nominal kernel proof.
+private enum NativeFixtureInjectedError: Error { case close, read }
+private final class NativeFixtureInjectedIO {
+    let root: String; let context: NativeFixtureContext; let generation: Int
+    var bytes: [String:Data] = [:]; var metadata: [String:NativeFixtureObserved] = [:]
+    var handles: [Int32:String] = [:]; var offsets: [Int32:Int] = [:]; var opened: [Int32] = []; var closed: [Int32] = []
+    var effects = 0; var time = 100.0; var owner: uid_t = 7; var faults: Set<String> = []; var stats: [String:Int] = [:]
+    var reads = 0; var lastFailure: NativeFixtureFailure?; var events: [String] = []
+    static func observed(inode: UInt64, uid: uid_t, mode: UInt32, size: Int, links: UInt64 = 1) -> NativeFixtureObserved {
+        var st = stat(); st.st_dev = 1; st.st_ino = inode; st.st_uid = uid; st.st_mode = mode_t(mode); st.st_size = Int64(size)
+        st.st_mtimespec.tv_sec = 10; st.st_mtimespec.tv_nsec = 1; st.st_ctimespec.tv_sec = 11; st.st_ctimespec.tv_nsec = 2
+        return NativeFixtureObserved(identity:FileIdentity(st),links:links)
+    }
+    init(index: Int = 0, generation: Int = 1, rootPackage: String? = nil) throws {
+        let package = String(repeating:"a",count:32); let token = try nativeFixtureCaseToken(package,index)
+        self.generation = generation; root = "/private/tmp/easynet-qb-guardian-"+(rootPackage ?? package)
+        var history: [String] = []
+        for i in guardianCases.indices { let t = try nativeFixtureCaseToken(package,i); for g in 1...3 { history.append(try nativeFixtureNonce(t,g)) } }
+        context = NativeFixtureContext(package:package,index:index,name:guardianCases[index].name,token:token,
+            nonces:try (1...3).map{try nativeFixtureNonce(token,$0)},consumed:Array(history.prefix(index*3+generation-1)))
+        for (i,path) in ["/","/private","/private/tmp",root,root+"/config"].enumerated() {
+            metadata[path] = Self.observed(inode:UInt64(i+1),uid:i < 3 ? 0 : 7,mode:UInt32(S_IFDIR) | (i < 3 ? 0o755 : 0o700),size:0,links:2)
+        }
+        set("case.json",context.data)
+        set("fixture.json",Data("{\"echo_port\":18081,\"nonce\":\"\(context.nonces[generation-1])\",\"socks_port\":18080,\"version\":1}\n".utf8))
+    }
+    var argv: [String] { ["supervisor",root,context.token,String(generation),String(context.index),"115"] }
+    func set(_ slot: String, _ data: Data) {
+        let path = root+"/config/"+slot; bytes[path] = data
+        metadata[path] = Self.observed(inode:slot == "case.json" ? 10 : 11,uid:7,mode:UInt32(S_IFREG) | 0o600,size:data.count)
+    }
+    func change(_ slot: String, _ transform: (String) -> String) {
+        set(slot,Data(transform(String(decoding:bytes[root+"/config/"+slot]!,as:UTF8.self)).utf8))
+    }
+    func api() -> NativeFixtureReadAPI {
+        var api = NativeFixtureReadAPI()
+        api.clock = { self.events.append("clock"); return self.time }
+        api.uid = { self.events.append("uid"); return self.owner }
+        api.lstatCall = { path in
+            self.events.append("lstat"); self.stats[path,default:0] += 1
+            guard !self.faults.contains("missing") || !path.hasSuffix("case.json"), let value = self.metadata[path] else {
+                throw NativeFixtureIOFailure(operation:"lstat",number:ENOENT)
+            }
+            let drift = self.faults.contains("ancestor") && path == self.root && self.stats[path]! >= 2 ||
+                        self.faults.contains("mixed") && path.hasSuffix("case.json") && self.stats[path]! >= 3
+            if drift { let i = value.identity; return Self.observed(inode:i.ino+1,uid:i.uid,mode:i.mode,size:Int(i.size),links:value.links) }; return value
+        }
+        api.openCall = { path,flags in
+            self.events.append("open")
+            guard flags == O_RDONLY | O_NOFOLLOW | O_NONBLOCK else { throw GuardianFault.identity }
+            if self.faults.contains("open") && path.hasSuffix("fixture.json") { return (-1,EACCES) }
+            let fd = Int32(30+self.opened.count); self.handles[fd] = path; self.offsets[fd] = 0; self.opened.append(fd); return (fd,0)
+        }
+        api.fstatCall = { fd in
+            self.events.append("fstat")
+            if self.faults.contains("fstat") && fd == 31 { throw NativeFixtureIOFailure(operation:"fstat",number:EIO) }
+            guard let path = self.handles[fd], let value = self.metadata[path] else { throw GuardianFault.identity }; return value
+        }
+        api.readCall = { fd,cap in
+            self.events.append("read"); self.reads += 1
+            if self.faults.contains("timeout") { self.time += 1; return (-1,EINTR,Data()) }
+            if self.faults.contains("eintr") && self.reads == 1 { return (-1,EINTR,Data()) }
+            if self.faults.contains("read") && fd == 31 { throw NativeFixtureInjectedError.read }
+            if self.faults.contains("early-eof") { return (0,0,Data()) }
+            if self.faults.contains("overflow") { let data = Data(repeating:65,count:cap+1); return (data.count,0,data) }
+            guard let path = self.handles[fd], let data = self.bytes[path] else { throw GuardianFault.identity }
+            let at = self.offsets[fd]!; let count = min(self.faults.contains("short") ? 3 : cap,data.count-at)
+            self.offsets[fd] = at+count; return (count,0,Data(data[at..<at+count]))
+        }
+        api.closeCall = { fd in
+            self.events.append("close"); self.closed.append(fd)
+            guard self.handles.removeValue(forKey:fd) != nil else { return (-1,EBADF) }
+            if self.faults.contains("ordinary-close") { throw NativeFixtureInjectedError.close }
+            if self.faults.contains("close") { return (-1,EBADF) }
+            if self.faults.contains("late-close") { self.time = 116 }; return (0,0)
+        }
+        return api
+    }
+    func admit(_ args: [String]? = nil) throws -> NativeFixtureInput {
+        try nativeFixtureAdmission(args ?? argv,api:api()) { input in
+            guard self.handles.isEmpty, self.closed.count == 2, input.observed.proof.proved,
+                  !input.runtimeEligible, !input.producerQualified else { throw GuardianFault.cleanup }
+            self.events.append("effect"); self.effects += 1
+        }
+    }
+    func refuses(_ args: [String]? = nil) -> Bool {
+        do { _ = try admit(args); return false }
+        catch let error as NativeFixtureFailure { lastFailure = error }
+        catch {}
+        return effects == 0 && handles.isEmpty && Set(closed).count == closed.count && closed.sorted() == opened.sorted()
+    }
+}
+func nativeFixtureInjectedTests() -> [String:Any] {
+    var failed: [String] = []; var count = 0
+    func check(_ name: String, _ body: () throws -> Bool) { count += 1; do { if try !body() { failed.append(name) } } catch { failed.append(name) } }
+    let package = String(repeating:"a",count:32)
+    check("canonical-g1") { let m = try NativeFixtureInjectedIO(); let input = try m.admit(); return m.effects == 1 && input.context.data == m.context.data && input.contextHash == sha(m.context.data) }
+    check("canonical-g2") { let m = try NativeFixtureInjectedIO(generation:2); let input = try m.admit(); return input.fixture.nonce == "4983a4bd52f2871389806b3d3eb1bdf0" && input.context.consumed.count == 1 }
+    check("canonical-last-g3") { let m = try NativeFixtureInjectedIO(index:69,generation:3); let input = try m.admit(); return input.context.consumed.count == 209 && input.fixture.nonce == "42d517fe1b5da409b0dc958991e26346" }
+    check("token-vectors") {
+        guard try nativeFixtureCaseToken(package,0) == "fe201e50146099c0bcf8467ee0e6a3be", try nativeFixtureCaseToken(package,69) == "9c27222e260380bf21fabb42cd513293",
+              try nativeFixtureNonce("fe201e50146099c0bcf8467ee0e6a3be",1) == "6ac9034eb9da502420e2664da34912fb" else { return false }
+        var tokens: Set<String> = []; var nonces: Set<String> = []
+        for i in guardianCases.indices { let t = try nativeFixtureCaseToken(package,i); tokens.insert(t)
+            for g in 1...3 { let m = try NativeFixtureInjectedIO(index:i,generation:g); let parsed = try NativeFixtureContext.parse(m.context.data,index:i,generation:g,token:t)
+                guard parsed.consumed.count == i*3+g-1 else { return false }; nonces.insert(try nativeFixtureNonce(t,g)) }
+        }; return tokens.count == 70 && nonces.count == 210
+    }
+    check("wrong-package-root") { let m = try NativeFixtureInjectedIO(rootPackage:String(repeating:"b",count:32)); return m.refuses() && m.closed.count == 2 }
+    check("wrong-case-token") { let m = try NativeFixtureInjectedIO(); var args = m.argv; args[2] = String(repeating:"b",count:32); return m.refuses(args) && m.closed.count == 2 }
+    check("wrong-index-name") { let m = try NativeFixtureInjectedIO(); m.change("case.json"){$0.replacingOccurrences(of:"owned-read",with:"owned-write")}; return m.refuses() }
+    check("wrong-active-generation") { let m = try NativeFixtureInjectedIO(); var args = m.argv; args[3] = "2"; return m.refuses(args) }
+    check("wrong-active-nonce") { let m = try NativeFixtureInjectedIO(generation:2); m.change("fixture.json"){$0.replacingOccurrences(of:m.context.nonces[1],with:m.context.nonces[0])}; return m.refuses() }
+    check("wrong-ledger-prefix") { let m = try NativeFixtureInjectedIO(generation:2); m.change("case.json"){$0.replacingOccurrences(of:m.context.consumed[0],with:String(repeating:"b",count:32))}; return m.refuses() }
+    check("duplicate-ledger") { let m = try NativeFixtureInjectedIO(generation:3); m.change("case.json"){$0.replacingOccurrences(of:m.context.consumed[1],with:m.context.consumed[0])}; return m.refuses() }
+    check("active-already-consumed") { let m = try NativeFixtureInjectedIO(); m.change("case.json"){$0.replacingOccurrences(of:"\"consumedNonces\":[]",with:"\"consumedNonces\":[\"\(m.context.nonces[0])\"]")}; return m.refuses() }
+    check("context-numeric-types") {
+        for value in ["true","false","null","1.0","1e0","+1","01","-1"] {
+            let m = try NativeFixtureInjectedIO(); m.change("case.json"){$0.replacingOccurrences(of:"\"schema\":1",with:"\"schema\":\(value)")}; if !m.refuses() { return false }
+        }; return true
+    }
+    check("context-duplicate-unknown-fields") {
+        for extra in ["\"schema\":1,","\"unknown\":1,"] { let m = try NativeFixtureInjectedIO(); m.change("case.json"){"{"+extra+String($0.dropFirst())}; if !m.refuses() { return false } }; return true
+    }
+    check("noncanonical-context") {
+        for fault in 0..<6 { let m = try NativeFixtureInjectedIO(); m.change("case.json") { text in
+            switch fault { case 0: return text.replacingOccurrences(of:":",with:": "); case 1: return text+"\n"
+            case 2: return text.replacingOccurrences(of:"owned-read",with:"owned\\u002dread"); case 3: return text.replacingOccurrences(of:"owned-read",with:"é")
+            case 4: return String(text.dropLast()); default: return " "+text }
+        }; if !m.refuses() { return false } }; return true
+    }
+    check("fixture-schema-ports") {
+        for pair in [("\"version\":1","\"version\":true"),("18081","18080"),("18081","65535"),("18080","1023"),("18080","18080.0")] {
+            let m = try NativeFixtureInjectedIO(); m.change("fixture.json"){$0.replacingOccurrences(of:pair.0,with:pair.1)}; if !m.refuses() { return false }
+        }; return true
+    }
+    check("fixture-noncanonical-nonce") {
+        for fault in 0..<4 { let m = try NativeFixtureInjectedIO(); m.change("fixture.json") { text in
+            if fault == 0 { return text.replacingOccurrences(of:m.context.nonces[0],with:String(repeating:"b",count:32)) }
+            if fault == 1 { return text.replacingOccurrences(of:":",with:": ") }
+            if fault == 2 { return text.replacingOccurrences(of:"\"version\":1",with:"\"version\":1,\"version\":1") }; return text+"x"
+        }; if !m.refuses() { return false } }; return true
+    }
+    check("missing-slot") { let m = try NativeFixtureInjectedIO(); m.faults = ["missing"]; return m.refuses() && m.opened.isEmpty }
+    check("file-mode-owner-link") {
+        for fault in 0..<4 { let m = try NativeFixtureInjectedIO(); let path = m.root+"/config/case.json"; let old = m.metadata[path]!.identity
+            m.metadata[path] = NativeFixtureInjectedIO.observed(inode:old.ino,uid:fault == 1 ? 8 : 7,
+                mode:UInt32(fault == 2 ? S_IFLNK : S_IFREG) | (fault == 0 ? 0o644 : 0o600),size:Int(old.size),links:fault == 3 ? 2 : 1)
+            if !m.refuses() || !m.opened.isEmpty { return false }
+        }; return true
+    }
+    check("ancestor-identity-drift") { let m = try NativeFixtureInjectedIO(); m.faults = ["ancestor"]; return m.refuses() && m.closed.count == 2 }
+    check("partial-read-and-EINTR") { let m = try NativeFixtureInjectedIO(); m.faults = ["short","eintr"]; let input = try m.admit(); return input.observed.context == m.context.data && m.reads > 10 && m.closed.count == 2 }
+    check("open-fstat-read-failures-close-once") {
+        for fault in ["open","fstat","read","early-eof","overflow","timeout","late-close"] {
+            let m = try NativeFixtureInjectedIO(); m.faults = [fault]; guard m.refuses(), let e = m.lastFailure, e.proof.results.count == m.opened.count, e.closes.count == m.closed.count else { return false }
+        }; return true
+    }
+    check("close-failure-refuses-continuation") {
+        for fault in ["close","ordinary-close"] { let m = try NativeFixtureInjectedIO(); m.faults = [fault]
+            guard m.refuses(), m.closed.count == 2, let error = m.lastFailure, !error.proof.proved, error.closes.count == 2 else { return false }
+        }
+        let m = try NativeFixtureInjectedIO(); m.faults = ["read","ordinary-close"]
+        return m.refuses() && m.lastFailure?.stage.hasPrefix("read:") == true && m.lastFailure?.proof.proved == false && m.closed.count == 2
+    }
+    check("mixed-epoch-drift") { let m = try NativeFixtureInjectedIO(); m.faults = ["mixed"]; return m.refuses() && m.closed.count == 2 }
+    check("production-admission-effect-order") { let m = try NativeFixtureInjectedIO(); _ = try m.admit(); return Array(m.events.suffix(2)) == ["clock","effect"] && m.events.filter{$0 == "close"}.count == 2 && m.effects == 1 }
+    check("exact-native-read-rules") {
+        let m = try NativeFixtureInjectedIO(); let named = try nativeFixtureReadRules(m.root)
+        return named.reads == [m.root+"/config/case.json",m.root+"/config/fixture.json"] && named.metadata == [m.root,m.root+"/config"] &&
+            named.text == "(allow file-read* (literal \"\(m.root)/config/case.json\") (literal \"\(m.root)/config/fixture.json\"))\n(allow file-read-metadata (literal \"\(m.root)\") (literal \"\(m.root)/config\"))\n"
+    }
+    check("engine-profile-unchanged") {
+        let m = try NativeFixtureInjectedIO(); let fixture = try m.context.fixture(m.bytes[m.root+"/config/fixture.json"]!,generation:1)
+        let paths = Paths(root:m.root,selfPath:m.root+"/bin/guardian"); let engine = try Profile.make(role:.guardian,engine:true,paths:paths,fixture:fixture)
+        let expected = "(version 1)\n(deny default)\n(allow file-read* (literal (param \"SELF\")) (literal (param \"CONFIG\")) (literal \"/dev/null\") (subpath \"/usr/lib\") (subpath \"/System/Library/Frameworks\"))\n(allow file-read-metadata (literal \"/\") (literal \"/private\") (literal \"/private/tmp\"))\n(allow file-read* file-write* (subpath (param \"WORK\")))\n(allow network-bind (local ip (param \"BIND\")))\n(allow network-inbound (local ip (param \"BIND\")))\n(allow network-outbound (remote ip (param \"CONNECT\")))\n(allow process-exec (literal (param \"SELF\")))\n"
+        return engine.data == Data(expected.utf8) && engine.allowedReads == [paths.engine,paths.config,"/dev/null","/usr/lib","/System/Library/Frameworks"] && engine.parameters == ["SELF="+paths.engine,"CONFIG="+paths.config,"WORK="+paths.ework,"BIND=127.0.0.1:18080","CONNECT=127.0.0.1:18081"]
+    }
+    check("helper-profile-literals") {
+        let m = try NativeFixtureInjectedIO(); let fixture = try m.context.fixture(m.bytes[m.root+"/config/fixture.json"]!,generation:1)
+        let paths = Paths(root:m.root,selfPath:m.root+"/bin/guardian"); let helper = try nativeFixtureHelperProfile(paths:paths,fixture:fixture)
+        let named = try nativeFixtureReadRules(m.root); let engine = try Profile.make(role:.guardian,engine:true,paths:paths,fixture:fixture)
+        guard helper.data == engine.data+Data(named.text.utf8), helper.allowedReads == [paths.selfPath]+Array(engine.allowedReads.dropFirst())+named.reads else { return false }
+        for role in [Role.guardian,.hostShim,.echo,.controlHelper] {
+            let profile = try Profile.make(role:role,paths:paths,fixture:fixture)
+            guard named.reads.allSatisfy({profile.allowedReads.contains($0)}), String(decoding:profile.data,as:UTF8.self).contains(named.text) else { return false }
+        }; return true
+    }
+    check("fresh-epoch-restart-refusal") {
+        var effects = 0
+        for action in ["restart","crash-restart"] { do { try nativeFixtureFreshEpoch(action){effects += 1}; return false } catch GuardianFault.reapUnproved {} catch { return false } }
+        try nativeFixtureFreshEpoch("cycle"){effects += 1}; return effects == 1
+    }
+    check("invocation-uid-clock-bounds") {
+        for (field,value) in [(0,"unknown"),(3,"01"),(3,"+1"),(3," 1"),(4,"00"),(4,"70"),(5,"nan"),(5,"116"),(5,"100")] {
+            let m = try NativeFixtureInjectedIO(); var args = m.argv; args[field] = value; if !m.refuses(args) || !m.opened.isEmpty { return false }
+        }
+        let uid = try NativeFixtureInjectedIO(); uid.owner = 8; guard uid.refuses(), uid.opened.isEmpty else { return false }
+        let clock = try NativeFixtureInjectedIO(); clock.time = .nan; return clock.refuses() && clock.opened.isEmpty
+    }
+    check("old-prepare-refused") {
+        let m = try NativeFixtureInjectedIO(); guard m.refuses(["--prepare",m.root,package]), m.events.isEmpty else { return false }
+        let valid = try NativeFixtureInjectedIO(); var args = valid.argv; args[0] = "--prepare"; let input = try valid.admit(args)
+        return input.invocation.prepare && valid.effects == 1
+    }
+    return ["schema":1,"result":failed.isEmpty ? "passed" : "failed","tests":count,"failed_cases":failed,"runtimeEligible":false,"producerQualified":false]
+}

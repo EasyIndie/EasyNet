@@ -76,3 +76,7 @@
    不以更换昂贵模型或新增代理替代流程修正。没有匹配样本时不声称费用胜者。
 
 当前 C26 输入已冻结，按该完整边界实现和审查；未完成系统验证仍明确保留。
+
+2026-10-12 后继依赖明确：native fixture/context生产消费SOURCE已接受（31项原生检查未运行）；
+compiler/cache/probe不独立ready。先补normal-case完整owner退出证明/fresh B epoch接线，
+再冻结缓存/probe发布。真实FS/原生编译/profile/回收与全部70资格仍留给完整验收，不删范围。

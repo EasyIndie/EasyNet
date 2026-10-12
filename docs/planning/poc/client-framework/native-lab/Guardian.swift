@@ -577,6 +577,250 @@ struct FrameReader {
     }
 }
 
+// Canonical B input candidate: snapshot concordance assumes the trusted exclusive B namespace.
+indirect enum NativeFixtureValue {
+    case string(String), number(Int), array([NativeFixtureValue]), object([String:NativeFixtureValue])
+    var text: String {
+        switch self {
+        case .string(let s): return "\""+s+"\""
+        case .number(let n): return String(n)
+        case .array(let a): return "["+a.map{$0.text}.joined(separator:",")+"]"
+        case .object(let o): return "{"+o.keys.sorted().map{"\""+$0+"\":"+o[$0]!.text}.joined(separator:",")+"}"
+        }
+    }
+    var string: String? { if case .string(let s) = self { return s }; return nil }
+    var number: Int? { if case .number(let n) = self { return n }; return nil }
+    var array: [NativeFixtureValue]? { if case .array(let a) = self { return a }; return nil }
+    var object: [String:NativeFixtureValue]? { if case .object(let o) = self { return o }; return nil }
+}
+struct NativeFixtureRecognizer {
+    let bytes: [UInt8]; var at = 0; var nodes = 0
+    mutating func take(_ byte: UInt8) throws {
+        guard at < bytes.count, bytes[at] == byte else { throw GuardianFault.invalidFixture }; at += 1
+    }
+    mutating func value(_ depth: Int = 0) throws -> NativeFixtureValue {
+        nodes += 1; guard depth <= 6, nodes <= 512, at < bytes.count else { throw GuardianFault.invalidFixture }
+        switch bytes[at] {
+        case 34:
+            at += 1; let start = at
+            while at < bytes.count && bytes[at] != 34 {
+                guard (32...126).contains(bytes[at]), bytes[at] != 92, at-start < 512 else { throw GuardianFault.invalidFixture }; at += 1
+            }
+            let s = String(decoding:bytes[start..<at],as:UTF8.self); try take(34); return .string(s)
+        case 91:
+            at += 1; var a: [NativeFixtureValue] = []
+            if at < bytes.count && bytes[at] == 93 { at += 1; return .array(a) }
+            while true {
+                guard a.count < 210 else { throw GuardianFault.invalidFixture }; a.append(try value(depth+1))
+                if at < bytes.count && bytes[at] == 93 { at += 1; return .array(a) }; try take(44)
+            }
+        case 123:
+            at += 1; var o: [String:NativeFixtureValue] = [:]
+            while true {
+                guard o.count < 16, let key = try value(depth+1).string, o[key] == nil else { throw GuardianFault.invalidFixture }
+                try take(58); o[key] = try value(depth+1)
+                if at < bytes.count && bytes[at] == 125 { at += 1; return .object(o) }; try take(44)
+            }
+        case 48...57:
+            let start = at
+            while at < bytes.count && (48...57).contains(bytes[at]) { at += 1; guard at-start <= 6 else { throw GuardianFault.invalidFixture } }
+            guard at-start == 1 || bytes[start] != 48, let n = Int(String(decoding:bytes[start..<at],as:UTF8.self)) else { throw GuardianFault.invalidFixture }
+            return .number(n)
+        default: throw GuardianFault.invalidFixture
+        }
+    }
+    static func parse(_ data: Data, maximum: Int) throws -> NativeFixtureValue {
+        guard !data.isEmpty, data.count <= maximum, data.last == 10, data.filter({$0 == 10}).count == 1 else { throw GuardianFault.invalidFixture }
+        var reader = NativeFixtureRecognizer(bytes:Array(data.dropLast())); let result = try reader.value()
+        guard reader.at == reader.bytes.count, Data((result.text+"\n").utf8) == data else { throw GuardianFault.invalidFixture }; return result
+    }
+}
+func nativeFixtureCaseToken(_ package: String, _ index: Int) throws -> String {
+    guard validToken(package), guardianCases.indices.contains(index) else { throw GuardianFault.invalidFixture }
+    return String(sha(Data("[\"EasyNet-case-v1\",\"\(package)\",\(index),\"\(guardianCases[index].name)\"]".utf8)).prefix(32))
+}
+func nativeFixtureNonce(_ token: String, _ generation: Int) throws -> String {
+    guard validToken(token), (1...3).contains(generation) else { throw GuardianFault.invalidFixture }
+    return String(sha(Data("[\"EasyNet-fixture-v1\",\"\(token)\",\(generation)]".utf8)).prefix(32))
+}
+struct NativeFixtureContext {
+    let package: String; let index: Int; let name: String; let token: String; let nonces: [String]; let consumed: [String]
+    var data: Data {
+        let gens = (1...3).map{"{\"generation\":\($0),\"nonce\":\"\(nonces[$0-1])\"}"}.joined(separator:",")
+        let ledger = consumed.map{"\""+$0+"\""}.joined(separator:",")
+        return Data("{\"caseIndex\":\(index),\"caseName\":\"\(name)\",\"caseToken\":\"\(token)\",\"consumedNonces\":[\(ledger)],\"generations\":[\(gens)],\"packageToken\":\"\(package)\",\"schema\":1}\n".utf8)
+    }
+    static func parse(_ raw: Data, index: Int, generation: Int, token: String) throws -> NativeFixtureContext {
+        guard let o = try NativeFixtureRecognizer.parse(raw,maximum:16384).object,
+              Set(o.keys) == Set(["caseIndex","caseName","caseToken","consumedNonces","generations","packageToken","schema"]),
+              o["schema"]?.number == 1, o["caseIndex"]?.number == index, guardianCases.indices.contains(index), (1...3).contains(generation),
+              let package = o["packageToken"]?.string, validToken(package), o["caseName"]?.string == guardianCases[index].name,
+              let caseToken = o["caseToken"]?.string, caseToken == token, caseToken == (try nativeFixtureCaseToken(package,index)),
+              let gens = o["generations"]?.array, gens.count == 3, let ledger = o["consumedNonces"]?.array, ledger.count <= 209 else { throw GuardianFault.invalidFixture }
+        var nonces: [String] = []; var consumed: [String] = []; var history: [String] = []
+        for (offset,g) in gens.enumerated() {
+            guard let item = g.object, Set(item.keys) == Set(["generation","nonce"]), item["generation"]?.number == offset+1,
+                  let nonce = item["nonce"]?.string, nonce == (try nativeFixtureNonce(caseToken,offset+1)) else { throw GuardianFault.invalidFixture }
+            nonces.append(nonce)
+        }
+        for item in ledger { guard let n = item.string, validToken(n) else { throw GuardianFault.invalidFixture }; consumed.append(n) }
+        for i in guardianCases.indices { let t = try nativeFixtureCaseToken(package,i); for g in 1...3 { history.append(try nativeFixtureNonce(t,g)) } }
+        guard consumed == Array(history.prefix(index*3+generation-1)), Set(consumed).count == consumed.count,
+              !consumed.contains(nonces[generation-1]) else { throw GuardianFault.invalidFixture }
+        let result = NativeFixtureContext(package:package,index:index,name:guardianCases[index].name,token:caseToken,nonces:nonces,consumed:consumed)
+        guard result.data == raw else { throw GuardianFault.invalidFixture }; return result
+    }
+    func fixture(_ data: Data, generation: Int) throws -> FixtureSpec {
+        guard (1...3).contains(generation), nonces.count == 3,
+              let o = try NativeFixtureRecognizer.parse(data,maximum:1024).object,
+              Set(o.keys) == Set(["echo_port","nonce","socks_port","version"]), o["version"]?.number == 1,
+              let socks = o["socks_port"]?.number, let echo = o["echo_port"]?.number, socks != echo,
+              (1024...65534).contains(socks), (1024...65534).contains(echo), o["nonce"]?.string == nonces[generation-1] else { throw GuardianFault.invalidFixture }
+        return try parseEngineFixture(data,consumedNonces:Set(consumed))
+    }
+}
+struct NativeFixtureObserved: Equatable { let identity: FileIdentity; let links: UInt64 }
+struct NativeFixtureIOFailure: Error { let operation: String; let number: Int32 }
+struct NativeFixtureClose { let fd: Int32; let result: Int32; let number: Int32; let ordinaryError: Bool }
+struct NativeFixtureFailure: Error {
+    let code: GuardianFault; let stage: String; let primary: String; let primaryNumber: Int32?; let primaryOperation: String?
+    let proof: ResourceProof; let closes: [NativeFixtureClose]
+}
+struct NativeFixtureReadResult {
+    let context: Data; let fixture: Data; let identities: [String:NativeFixtureObserved]; let proof: ResourceProof; let closes: [NativeFixtureClose]
+}
+struct NativeFixtureReadAPI {
+    var clock: () -> Double = now; var uid: () -> uid_t = getuid
+    var lstatCall: (String) throws -> NativeFixtureObserved = { path in
+        var st = stat(); errno = 0; guard Darwin.lstat(path,&st) == 0 else { throw NativeFixtureIOFailure(operation:"lstat",number:errno) }
+        guard st.st_dev >= 0, st.st_size >= 0 else { throw GuardianFault.identity }; return NativeFixtureObserved(identity:FileIdentity(st),links:UInt64(st.st_nlink))
+    }
+    var openCall: (String,Int32) throws -> (Int32,Int32) = { path,flags in errno = 0; let fd = Darwin.open(path,flags); return (fd,errno) }
+    var fstatCall: (Int32) throws -> NativeFixtureObserved = { fd in
+        var st = stat(); errno = 0; guard Darwin.fstat(fd,&st) == 0 else { throw NativeFixtureIOFailure(operation:"fstat",number:errno) }
+        guard st.st_dev >= 0, st.st_size >= 0 else { throw GuardianFault.identity }; return NativeFixtureObserved(identity:FileIdentity(st),links:UInt64(st.st_nlink))
+    }
+    var readCall: (Int32,Int) throws -> (Int,Int32,Data) = { fd,cap in
+        var buffer = [UInt8](repeating:0,count:cap); errno = 0; let count = Darwin.read(fd,&buffer,cap); let number = errno
+        return (count,number,count > 0 ? Data(buffer.prefix(count)) : Data())
+    }
+    var closeCall: (Int32) throws -> (Int32,Int32) = { fd in errno = 0; let rc = Darwin.close(fd); return (rc,errno) }
+}
+func nativeFixtureRead(root: String, until end: Double, api: NativeFixtureReadAPI) throws -> NativeFixtureReadResult {
+    let resources = OwnedResources(); var closes: [NativeFixtureClose] = []; var stage = "root"; var bytes: [Data] = []
+    var observed: [String:NativeFixtureObserved] = [:]; var ancestors: [String:NativeFixtureObserved] = [:]; var fds: [Int32] = []
+    var primary: Error?; var code = GuardianFault.identity
+    func check() throws { let t = api.clock(); guard t.isFinite, t < end else { throw GuardianFault.timeout } }
+    func directories(_ uid: uid_t) throws -> [String:NativeFixtureObserved] {
+        var result: [String:NativeFixtureObserved] = [:]
+        for p in ["/","/private","/private/tmp",root,root+"/config"] {
+            try check(); let st = try api.lstatCall(p); let i = st.identity
+            guard i.ino > 0, i.mode & UInt32(S_IFMT) == UInt32(S_IFDIR), [uid,0].contains(i.uid) else { throw GuardianFault.identity }
+            if p == root || p == root+"/config" { guard i.uid == uid, i.mode == UInt32(S_IFDIR) | 0o700 else { throw GuardianFault.identity } }
+            result[p] = st
+        }; return result
+    }
+    func sameDirectories(_ first: [String:NativeFixtureObserved], _ last: [String:NativeFixtureObserved]) -> Bool {
+        first.allSatisfy { p,st in guard let i = last[p]?.identity else { return false }; let a = st.identity
+            if p == root || p == root+"/config" { return st == last[p] }
+            return a.dev == i.dev && a.ino == i.ino && a.uid == i.uid && a.mode == i.mode }
+    }
+    do {
+        guard root.hasPrefix("/private/tmp/easynet-qb-guardian-"), validToken(String(root.dropFirst("/private/tmp/easynet-qb-guardian-".count))) else { throw GuardianFault.identity }
+        try check(); let uid = api.uid(); ancestors = try directories(uid)
+        for (path,cap) in [(root+"/config/case.json",16384),(root+"/config/fixture.json",1024)] {
+            stage = "path:"+path; try check(); let before = try api.lstatCall(path); let i = before.identity
+            guard i.ino > 0, i.uid == uid, i.mode == UInt32(S_IFREG) | 0o600, before.links == 1, i.size > 0, i.size <= Int64(cap) else { throw GuardianFault.identity }
+            stage = "open:"+path; let (fd,number) = try api.openCall(path,O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+            guard fd >= 0 else { throw NativeFixtureIOFailure(operation:"open",number:number) }
+            guard !fds.contains(fd) else { throw GuardianFault.identity } // Already owned; never close the same number twice.
+            resources.own("fixture-fd-\(fd)") {
+                let result: NativeFixtureClose
+                do { let (rc,n) = try api.closeCall(fd); result = NativeFixtureClose(fd:fd,result:rc,number:n,ordinaryError:false) }
+                catch { result = NativeFixtureClose(fd:fd,result:-1,number:0,ordinaryError:true) }
+                closes.append(result); return result.result == 0 && result.number == 0 && !result.ordinaryError ? 0 : -1
+            }
+            fds.append(fd); guard number == 0 else { throw GuardianFault.identity }
+            stage = "fstat:"+path; try check(); guard try api.fstatCall(fd) == before else { throw GuardianFault.identity }
+            var raw = Data(); stage = "read:"+path
+            while true {
+                try check(); let request = min(4096,Int(i.size)-raw.count+1); let (count,n,data) = try api.readCall(fd,request)
+                if count < 0 {
+                    guard count == -1, data.isEmpty else { throw GuardianFault.identity }
+                    if n == EINTR { continue }; throw NativeFixtureIOFailure(operation:"read",number:n)
+                }
+                guard n == 0, count <= request, count == data.count, Int64(raw.count+count) <= i.size else { throw GuardianFault.identity }
+                if count == 0 { guard Int64(raw.count) == i.size else { throw GuardianFault.identity }; break }; raw.append(data)
+            }
+            stage = "final:"+path; try check()
+            guard try api.fstatCall(fd) == before, try api.lstatCall(path) == before else { throw GuardianFault.identity }
+            bytes.append(raw); observed[path] = before
+        }
+        stage = "concordance"; try check(); guard api.uid() == uid, sameDirectories(ancestors,try directories(uid)) else { throw GuardianFault.identity }
+        for (path,st) in observed { try check(); guard try api.lstatCall(path) == st else { throw GuardianFault.identity } }
+    } catch { primary = error; if let fault = error as? GuardianFault { code = fault } }
+    let proof = resources.finish()
+    if let primary {
+        let io = primary as? NativeFixtureIOFailure
+        throw NativeFixtureFailure(code:code,stage:stage,primary:io != nil ? "io-error" : primary is GuardianFault ? code.rawValue : "ordinary-error",
+                                   primaryNumber:io?.number,primaryOperation:io?.operation,proof:proof,closes:closes)
+    }
+    guard fds.count == 2, proof.results.count == 2, closes.count == 2, proof.proved else {
+        throw NativeFixtureFailure(code:.cleanup,stage:"close",primary:"cleanup",primaryNumber:nil,primaryOperation:nil,proof:proof,closes:closes)
+    }
+    return NativeFixtureReadResult(context:bytes[0],fixture:bytes[1],identities:observed.merging(ancestors){a,_ in a},proof:proof,closes:closes)
+}
+struct NativeFixtureInvocation {
+    let role: Role?; let prepare: Bool; let root: String; let token: String; let generation: Int; let index: Int; let end: Double
+    init(_ argv: [String], clock: () -> Double) throws {
+        func decimal(_ s: String) -> Int? { guard !s.isEmpty, s.utf8.allSatisfy({(48...57).contains($0)}), s == "0" || !s.hasPrefix("0") else { return nil }; return Int(s) }
+        guard argv.count == 6, argv[0] == "--prepare" || Role(rawValue:argv[0]) != nil, validToken(argv[2]),
+              let g = decimal(argv[3]), (1...3).contains(g), let i = decimal(argv[4]), guardianCases.indices.contains(i) else { throw GuardianFault.identity }
+        let t = clock(); guard argv[5].utf8.count <= 64, let end = Double(argv[5]), end.isFinite, t.isFinite, end > t, end <= t+15 else { throw GuardianFault.timeout }
+        _ = try safePath(argv[1]); role = Role(rawValue:argv[0]); prepare = argv[0] == "--prepare"
+        root = argv[1]; token = argv[2]; generation = g; index = i; self.end = end
+    }
+}
+struct NativeFixtureInput {
+    let invocation: NativeFixtureInvocation; let context: NativeFixtureContext; let fixture: FixtureSpec; let observed: NativeFixtureReadResult
+    let disposition = "input-consumer-candidate"; let producerQualified = false; let runtimeEligible = false
+    var contextHash: String { sha(observed.context) }; var fixtureHash: String { sha(observed.fixture) }
+}
+@discardableResult func nativeFixtureAdmission(_ argv: [String], api: NativeFixtureReadAPI = NativeFixtureReadAPI(),
+                                              continuation: (NativeFixtureInput) throws -> Void) throws -> NativeFixtureInput {
+    let invocation = try NativeFixtureInvocation(argv,clock:api.clock)
+    let read = try nativeFixtureRead(root:invocation.root,until:invocation.end,api:api)
+    let input: NativeFixtureInput
+    do {
+        let context = try NativeFixtureContext.parse(read.context,index:invocation.index,generation:invocation.generation,token:invocation.token)
+        guard invocation.root == "/private/tmp/easynet-qb-guardian-"+context.package else { throw GuardianFault.identity }
+        input = NativeFixtureInput(invocation:invocation,context:context,fixture:try context.fixture(read.fixture,generation:invocation.generation),observed:read)
+    } catch { throw NativeFixtureFailure(code:.invalidFixture,stage:"canonical-context",primary:"invalid_fixture",primaryNumber:nil,primaryOperation:nil,proof:read.proof,closes:read.closes) }
+    let t = api.clock()
+    guard t.isFinite, t < invocation.end else {
+        throw NativeFixtureFailure(code:.timeout,stage:"admission-deadline",primary:"timeout",primaryNumber:nil,primaryOperation:nil,proof:read.proof,closes:read.closes)
+    }
+    try continuation(input); return input
+}
+struct NativeFixtureRules { let text: String; let reads: [String]; let metadata: [String] }
+func nativeFixtureReadRules(_ root: String) throws -> NativeFixtureRules {
+    _ = try safePath(root)
+    let reads = [root+"/config/case.json",root+"/config/fixture.json"]; let metadata = [root,root+"/config"]
+    let literal = { (paths: [String]) in paths.map{"(literal \""+$0+"\")"}.joined(separator:" ") }
+    let text = "(allow file-read* \(literal(reads)))\n(allow file-read-metadata \(literal(metadata)))\n"
+    guard text.utf8.count <= 4096 else { throw GuardianFault.profile }; return NativeFixtureRules(text:text,reads:reads,metadata:metadata)
+}
+func nativeFixtureHelperProfile(paths: Paths, fixture: FixtureSpec) throws -> Profile {
+    let engine = try Profile.make(role:.guardian,engine:true,paths:paths,fixture:fixture); let named = try nativeFixtureReadRules(paths.root)
+    var data = engine.data; data.append(Data(named.text.utf8)); guard data.count <= 8192 else { throw GuardianFault.profile }
+    var params = engine.parameters; params[0] = "SELF="+paths.selfPath
+    return Profile(data:data,parameters:params,role:.controlHelper,allowedReads:[paths.selfPath]+Array(engine.allowedReads.dropFirst())+named.reads,
+                   writes:engine.writes,execs:[],binds:engine.binds,connects:engine.connects)
+}
+func nativeFixtureFreshEpoch(_ action: String, continuation: () throws -> Void = {}) throws {
+    guard !["restart","crash-restart"].contains(action) else { throw GuardianFault.reapUnproved }; try continuation()
+}
+
 // Complete embedded candidate templates, never profile text from fixture input.
 struct Profile {
     let data: Data; let parameters: [String]; let role: Role; let allowedReads: [String]
@@ -610,6 +854,9 @@ struct Profile {
         } else if role == .echo {
             let bind = "127.0.0.1:\(fixture.echoPort)"; params.append("BIND=\(bind)"); binds = [bind]
             rules += ["(allow network-bind (local ip (param \"BIND\")))","(allow network-inbound (local ip (param \"BIND\")))"]
+        }
+        if !engine && [.guardian,.hostShim,.echo,.controlHelper].contains(role) {
+            let named = try nativeFixtureReadRules(paths.root); rules.append(named.text); reads += named.reads
         }
         let data = Data((rules.joined(separator:"\n")+"\n").utf8)
         guard data.count <= 8192 else { throw GuardianFault.profile }
@@ -1300,27 +1547,19 @@ let sourceGaps = [
     "C13-C16 live admission fault injections remain unimplemented; pure source/bootstrap refusals are separate synthetic evidence",
     "C29 early G/E held topology controls remain unimplemented; synthetic held-child tests are separate",
     "C30-C32 kernel/drain/source/report/manifest live fault injection controls remain unimplemented",
-    "Cross-case fresh nonce/root publication and complete observed listeners/connections/effects inventory remain unqualified"
+    "Cross-case fresh nonce/root publication and complete observed listeners/connections/effects inventory remain unqualified",
+    "Restart/crash-restart require a fresh B epoch and normal-owner proof before engine spawn; native input consumer is not target-qualified"
 
 ]
 func supervisorCase(_ test: GuardianCase, paths: Paths, fixture: FixtureSpec, run: String, generation: Int, until end: Double) throws -> CaseRecord {
     var refused = CaseRecord(row:test.row,name:test.name,run:run,generation:generation)
+    try nativeFixtureFreshEpoch(test.action)
     if ["bad-config","occupied","stale-ready","early-engine","early-guardian","inherited-read","inherited-write","inherited-network"].contains(test.action) {
         refused.error = GuardianFault.reapUnproved.rawValue; refused.negativeTarget = sourceGaps.joined(separator:"; "); return refused
     }
     if test.action == "supervisor-death" { _ = try C26Channels.lexical(action:test.action) }
     if test.engine {
-        let first = try supervisedEngine(test,paths:paths,fixture:fixture,run:run,generation:generation,until:end)
-        if ["restart","crash-restart"].contains(test.action), first.result == "passed" {
-            guard first.reapOwner == "guardian", first.fdClosed, first.portsReusable, generation < 3 else { throw GuardianFault.reapUnproved }
-            let secondFixture = try FixtureSpec.validated(socksPort:fixture.socksPort,echoPort:fixture.echoPort,
-                nonce:String(sha(Data((run+String(generation+1)).utf8)).prefix(32)),consumedNonces:[fixture.nonce])
-            let second = try supervisedEngine(GuardianCase(row:test.row,name:test.name,action:"cycle",engine:true),paths:paths,fixture:secondFixture,
-                                             run:run,generation:generation+1,until:end)
-            guard second.result == "passed", second.births.allSatisfy({ birth in !first.births.contains(where:{$0.sameIdentity(birth)}) }) else { throw GuardianFault.reapUnproved }
-            var combined = second; combined.births = first.births+second.births; combined.engineSpawns += first.engineSpawns; return combined
-        }
-        return first
+        return try supervisedEngine(test,paths:paths,fixture:fixture,run:run,generation:generation,until:end)
     }
     guard ["read-owned","write-owned","baseline-read","baseline-write","read-outside","write-outside","read-runtime","listen-owned","connect-owned","baseline-connect",
         "connect-wrong-port","connect-wrong-ip","connect-extra","connect-ipv6","connect-domain","connect-udp","connect-dns","listen-wrong-port",
@@ -1346,11 +1585,7 @@ func supervisorCase(_ test: GuardianCase, paths: Paths, fixture: FixtureSpec, ru
     let stdoutPipe = try Pipe.make(); defer { stdoutPipe.closeAll() }
     let stderrPipe = try Pipe.make(); defer { stderrPipe.closeAll() }
     var drain = try Drainer([stdoutPipe.takeRead(),stderrPipe.takeRead()]); defer { drain.closeAll() }
-    let profile = try Profile.make(role:.guardian,engine:true,paths:Paths(root:paths.root,selfPath:paths.selfPath),fixture:fixture)
-    // Helper profile uses exact helper SELF, not engine bytes; confines helper like E without exec/fork grants.
-    let helperData = profile.data
-    var parameters = profile.parameters; parameters[0] = "SELF="+paths.selfPath
-    let helper = Profile(data:helperData,parameters:parameters,role:.controlHelper,allowedReads:[paths.selfPath,paths.config],writes:[paths.ework],execs:[],binds:profile.binds,connects:profile.connects)
+    let helper = try nativeFixtureHelperProfile(paths:paths,fixture:fixture)
     let profilePath = paths.root+"/profiles/probe-\(test.name).sb"; try profileFile(helper,path:profilePath,until:end)
     let args = [Role.controlHelper.rawValue,paths.root,run,String(generation),String(guardianCases.firstIndex(where:{$0.name == test.name})!),String(end)]
     let baseline = test.action.hasPrefix("baseline-")
@@ -1404,44 +1639,42 @@ func supervisorCase(_ test: GuardianCase, paths: Paths, fixture: FixtureSpec, ru
 #if !GUARDIAN_TESTS
 @main struct GuardianMain {
     static func main() {
-        _ = signal(SIGPIPE,SIG_IGN)
         var package = PackageRecord(schema:1,result:"failed",tool:nil,cases:[],expandedCases:guardianCases.map{$0.name},error:"identity",gaps:sourceGaps,externalEffects:"trusted-vendor-not-denied")
         do {
             let argv = Array(CommandLine.arguments.dropFirst())
             if argv == ["--pure-tests"] {
                 let data = try JSONSerialization.data(withJSONObject:guardianPureTests(),options:[.sortedKeys]); _ = data.withUnsafeBytes{Darwin.write(1,$0.baseAddress,data.count)}; return
             }
-            if argv.count == 3, argv[0] == "--prepare", validToken(argv[2]), argv[1] == "/private/tmp/easynet-qb-guardian-"+argv[2] {
-                let end = now()+5; let paths = Paths(root:argv[1],selfPath:argv[1]+"/bin/guardian")
-                let fixture = try parseEngineFixture(readSmall(argv[1]+"/config/fixture.json",maximum:1024,until:end),consumedNonces:[])
-                try exclusive(renderEngineConfig(fixture),paths.config,until:end)
-                for (role,path) in [(Role.guardian,paths.gprofile),(.hostShim,paths.root+"/profiles/host.sb"),(.echo,paths.root+"/profiles/echo.sb")] {
-                    try profileFile(Profile.make(role:role,paths:paths,fixture:fixture),path:path,until:end)
+            try nativeFixtureAdmission(argv) { admitted in
+                let invocation = admitted.invocation; let fixture = admitted.fixture; let context = admitted.context
+                let root = invocation.root; let paths = Paths(root:root,selfPath:root+"/bin/guardian")
+                let end = invocation.end; let generation = invocation.generation; let index = invocation.index; let run = context.token
+                let test = guardianCases[index]
+                try nativeFixtureFreshEpoch(test.action)
+                _ = signal(SIGPIPE,SIG_IGN)
+                if invocation.prepare {
+                    try exclusive(renderEngineConfig(fixture),paths.config,until:end)
+                    for (role,path) in [(Role.guardian,paths.gprofile),(.hostShim,paths.root+"/profiles/host.sb"),(.echo,paths.root+"/profiles/echo.sb")] {
+                        try profileFile(Profile.make(role:role,paths:paths,fixture:fixture),path:path,until:end)
+                    }
+                    try profileFile(Profile.make(role:.guardian,engine:true,paths:paths,fixture:fixture),path:paths.eprofile,until:end)
+                    try send(Data("{\"schema\":1,\"result\":\"prepared\"}\n".utf8),fd:1,until:end); return
                 }
-                try profileFile(Profile.make(role:.guardian,engine:true,paths:paths,fixture:fixture),path:paths.eprofile,until:end)
-                try send(Data("{\"schema\":1,\"result\":\"prepared\"}\n".utf8),fd:1,until:end); return
-            }
-            guard argv.count == 6, let role = Role(rawValue:argv[0]), validToken(argv[2]), let generation = Int(argv[3]), (1...3).contains(generation),
-                  let index = Int(argv[4]), guardianCases.indices.contains(index), argv[1] == "/private/tmp/easynet-qb-guardian-"+argv[2] else { throw GuardianFault.identity }
-            let root = try safePath(argv[1]); let selfPath = root+"/bin/guardian"; let paths = Paths(root:root,selfPath:selfPath)
-            guard let end = Double(argv[5]), end.isFinite, end > now(), end <= now()+15 else { throw GuardianFault.timeout }; let data = try readSmall(root+"/config/fixture.json",maximum:1024,until:end)
-            let original = try parseEngineFixture(data,consumedNonces:[])
-            let fixture = generation == 1 ? original : try FixtureSpec.validated(socksPort:original.socksPort,echoPort:original.echoPort,
-                nonce:String(sha(Data((argv[2]+String(generation)).utf8)).prefix(32)),consumedNonces:[original.nonce])
-            let test = guardianCases[index]
-            let c26Keys = ProcessInfo.processInfo.environment.keys.filter{$0.hasPrefix("EASYNET_C26_")}
-            if role == .supervisor { _ = try C26Channels.lexical(action:test.action) }
-            else { guard c26Keys.isEmpty else { throw GuardianFault.reapUnproved } }
-            switch role {
-            case .guardian: try guardianRole(paths:paths,fixture:fixture,run:argv[2],generation:generation,action:test.action,until:end)
-            case .hostShim: try hostRole(run:argv[2],generation:generation,until:end)
-            case .echo: try echoRole(fixture,until:end)
-            case .controlHelper: let record = try helperProbe(test,paths:paths,fixture:fixture,run:argv[2],generation:generation,until:end); try send(encode(record),fd:1,until:end)
-            case .supervisor:
-                let tool = try bootstrap(until:end-4)
-                let record = try supervisorCase(test,paths:paths,fixture:fixture,run:argv[2],generation:generation,until:end)
-                package = PackageRecord(schema:1,result:record.result == "passed" ? "passed" : "failed",tool:tool,cases:[record],expandedCases:guardianCases.map{$0.name},error:record.error,gaps:sourceGaps,externalEffects:"trusted-vendor-not-denied")
-                try send(encode(package),fd:1,until:end)
+                guard let role = invocation.role else { throw GuardianFault.identity }
+                let c26Keys = ProcessInfo.processInfo.environment.keys.filter{$0.hasPrefix("EASYNET_C26_")}
+                if role == .supervisor { _ = try C26Channels.lexical(action:test.action) }
+                else { guard c26Keys.isEmpty else { throw GuardianFault.reapUnproved } }
+                switch role {
+                case .guardian: try guardianRole(paths:paths,fixture:fixture,run:run,generation:generation,action:test.action,until:end)
+                case .hostShim: try hostRole(run:run,generation:generation,until:end)
+                case .echo: try echoRole(fixture,until:end)
+                case .controlHelper: let record = try helperProbe(test,paths:paths,fixture:fixture,run:run,generation:generation,until:end); try send(encode(record),fd:1,until:end)
+                case .supervisor:
+                    let tool = try bootstrap(until:end-4)
+                    let record = try supervisorCase(test,paths:paths,fixture:fixture,run:run,generation:generation,until:end)
+                    package = PackageRecord(schema:1,result:record.result == "passed" ? "passed" : "failed",tool:tool,cases:[record],expandedCases:guardianCases.map{$0.name},error:record.error,gaps:sourceGaps,externalEffects:"trusted-vendor-not-denied")
+                    try send(encode(package),fd:1,until:end)
+                }
             }
         } catch let error as GuardianFault {
             package = PackageRecord(schema:1,result:"failed",tool:nil,cases:[],expandedCases:guardianCases.map{$0.name},error:error.rawValue,gaps:sourceGaps,externalEffects:"trusted-vendor-not-denied")
