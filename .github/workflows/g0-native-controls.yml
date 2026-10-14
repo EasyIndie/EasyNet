@@ -1,0 +1,255 @@
+name: G0 native controls (single reviewed guest)
+on:
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Exact independently reviewed entry commit (40 lowercase hex)
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  controls:
+    if: ${{ github.repository == 'EasyIndie/EasyNet' && github.ref == 'refs/heads/codex/feature/self-hosted-byos-byoc' && github.run_attempt == 1 && inputs.approved_sha == github.sha }}
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - name: Checkout fixed reviewed driver
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 'abe299ed67cb84855f9478c577511888d589924e'
+          path: source
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Checkout independently reviewed launch authority
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: authority
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Verify before import and consume sole controls attempt
+        env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          WORKFLOW_SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          ATTEMPT: ${{ github.run_attempt }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          /usr/bin/python3 -I -B - <<'PY'
+          import hashlib, importlib.util, json, os, pathlib, re, selectors, signal, stat, subprocess, sys, tempfile, time
+          SOURCE_SHA = 'abe299ed67cb84855f9478c577511888d589924e'
+          BINDING_SHA = 'a60036b90c1f34cb703c5d9a24d5f510a2ed81e5ad092cb69ad269b22c259be5'
+          PERMISSION_SHA = '88b6cf273c4fdaaf46f24aaca9fc716307eba95e93c2e83151cf3f3fa3cbc1fd'
+          BASE = 'docs/planning/poc/client-framework/native-lab/'
+          FILES = {BASE+n for n in ('Host.swift','Info.plist','build.py','Tests/test_build.py','Lifecycle.swift','Tests/LifecycleTests.swift','Guardian.swift','Tests/GuardianTests.swift')} | {'.github/workflows/g0-client-native-build.yml'}
+          CONTRACTS = {'docs/planning/poc/client-framework/native-guardian-sandbox-contract.md': 'guardian_contract', 'docs/planning/poc/client-framework/native-hosted-controls-wiring-contract.md': 'controls_contract'}
+          def canonical(value):
+              return json.dumps(value,sort_keys=True,separators=(',', ':'),ensure_ascii=True).encode('ascii')
+          def digest(raw):
+              return hashlib.sha256(raw).hexdigest()
+          def pairs(items):
+              obj = {}
+              for key,value in items:
+                  assert key not in obj
+                  obj[key] = value
+              return obj
+          def decode(raw):
+              return json.loads(raw.decode('ascii'),object_pairs_hook=pairs,parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
+          def regular(path,cap=303104):
+              assert all(not p.is_symlink() for p in (path,*path.parents))
+              before = path.lstat()
+              assert stat.S_ISREG(before.st_mode) and stat.S_IMODE(before.st_mode)==0o644 and before.st_size<=cap
+              fd = os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
+              try:
+                  assert os.fstat(fd)==before
+                  raw = os.read(fd,cap+1)
+                  assert len(raw)==before.st_size and os.fstat(fd)==before and path.lstat()==before
+                  return raw
+              finally:
+                  os.close(fd)
+          def verify():
+              assert sys.flags.isolated and sys.flags.dont_write_bytecode and (3,9)<=sys.version_info[:2]<(3,14)
+              root = pathlib.Path.cwd()
+              source = root/'source'
+              assert subprocess.check_output(['/usr/bin/git','-C',str(source),'rev-parse','HEAD'],timeout=5).decode().strip()==SOURCE_SHA
+              binding_raw = regular(root/'authority/docs/planning/task-bindings/native-hosted-controls-runtime.json',32768)
+              permission = regular(root/'authority/docs/planning/task-bindings/native-hosted-controls-permission.json',8192)
+              assert digest(binding_raw)==BINDING_SHA and digest(permission)==PERMISSION_SHA
+              binding = decode(binding_raw); permit = decode(permission)
+              assert canonical(binding)==binding_raw and canonical(permit)==permission
+              assert binding['feature']==binding['checkout']==SOURCE_SHA and binding['status']=='frozen'
+              assert (binding['grant'],binding['qualification'])==('one-guardian-control-suite','native-guardian-hosted-v1')
+              assert binding['guest_remaining']==1 and binding['python_verified'] is False and binding['preimport_verified'] is False
+              assert set(binding['sources'])==FILES and digest(canonical(binding['sources']))==binding['manifest']==permit['sourceManifest']
+              for name,item in binding['sources'].items():
+                  assert set(item)=={'sha256','size','mode','type'} and item['mode']==420 and item['type']=='regular'
+                  raw = regular(source/name)
+                  assert len(raw)==item['size'] and digest(raw)==item['sha256']
+              assert binding['workflow']==binding['sources']['.github/workflows/g0-client-native-build.yml']['sha256']
+              for name,key in CONTRACTS.items():
+                  assert digest(regular(source/name,32768))==binding[key]
+              assert binding['controls_permission_sha256']==PERMISSION_SHA
+              return source,binding,permission,permit
+          WORKER = r'''
+          source,binding,permission,permit = verify()
+          binding['python_verified'] = True
+          binding['preimport_verified'] = True
+          spec = importlib.util.spec_from_file_location('reviewed_native_driver',source/BASE/'build.py')
+          driver = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(driver)
+          driver.emit(driver.build(source,binding,permission))
+          '''
+          def report_ok(out,permit):
+              assert set(out)=={'schema','phase','report','reportSha256'} and type(out['schema']) is int and out['schema']==2 and out['phase']=='guardian-control-suite'
+              report = out['report']
+              assert set(report)==set('schema stage result error primaryError sourceManifest recipeSha256 matrixSha256 schedule target tool symbols profiles names epochCount epochs cleanup runtimeEligible'.split())
+              assert digest(canonical(report))==out['reportSha256'] and report['schema']==2 and report['stage']=='controls'
+              assert report['result']=='controls-tested' and report['error']==report['primaryError']=='none' and report['cleanup']=='removed' and report['runtimeEligible'] is False
+              for key in ('sourceManifest','recipeSha256','matrixSha256','schedule'):
+                  assert report[key]==permit[key]
+              assert report['target']==permit['targetPredicates'] and report['names']==permit['names'] and type(report['epochCount']) is int and report['epochCount']==52
+              assert len(report['epochs'])==52 and len(report['profiles'])==56 and all(re.fullmatch('[0-9a-f]{64}',v) for v in report['profiles'].values())
+              tool=report['tool']; symbols=report['symbols']
+              assert type(tool) is dict and set(tool)==set('identityMode path identity sha256 requirement identifier cdhash flags platformIdentifier'.split())
+              assert tool['identityMode']=='trusted-vendor-bootstrap' and tool['path']=='/usr/bin/sandbox-exec' and tool['requirement']=='anchor apple'
+              assert re.fullmatch('[0-9a-f]{64}',tool['sha256']) and re.fullmatch('[ -~]{1,128}',tool['identifier']) and re.fullmatch('(?:[0-9a-f]{2}){1,64}',tool['cdhash'])
+              assert type(tool['flags']) is int and 0<=tool['flags']<=0xffffffff
+              assert tool['platformIdentifier'] is None or type(tool['platformIdentifier']) is int and 0<=tool['platformIdentifier']<=0xffffffff
+              identity=tool['identity']
+              assert type(identity) is dict and set(identity)==set('dev ino uid mode size mtime nanos ctime cnanos'.split()) and all(type(n) is int for n in identity.values())
+              assert identity['uid']==0 and identity['mode']&0o022==0 and stat.S_ISREG(identity['mode']) and 0<identity['size']<=8*1024*1024
+              namespaces=dict(fdType={'socket','pipe','vnode'},family={'inet'},type={'stream'},protocol={'tcp'},kind={'tcp'},state={'listen','established'},vflag={'ipv4'})
+              assert type(symbols) is dict and set(symbols)==set(namespaces)
+              for namespace,keys in namespaces.items():
+                  fields=symbols[namespace]
+                  assert type(fields) is dict and set(fields)==keys and all(type(n) is int and 0<=n<1<<32 for n in fields.values()) and len(set(fields.values()))==len(fields)
+              flag=symbols['vflag']['ipv4']; assert flag>0 and flag&(flag-1)==0
+              source_text = regular(pathlib.Path.cwd()/'source'/BASE/'Guardian.swift').decode()
+              cases = re.findall(r'\.init\(row:"(C[0-9]{2})",name:"([a-z0-9-]+)",action:"([a-z0-9-]+)",engine:(true|false)\)',source_text)
+              controls = [(i,c) for i,c in enumerate(cases) if c[3]=='false']
+              assert [c[1] for i,c in controls]==permit['names']
+              assert set(report['profiles'])=={'profiles/'+n+'.sb' for n in ('guardian','host','echo','engine')} | {'profiles/probe-'+n+'.sb' for n in permit['names']}
+              nonces=set(); pids=set()
+              for epoch,(index,case) in zip(report['epochs'],controls):
+                  assert set(epoch)==set('index generation name nonce closure proofSha256 effectsSha256 inventories wait drain closes resources control engineSpawns'.split()) and len(canonical(epoch))<=1536
+                  assert type(epoch['index']) is type(epoch['generation']) is int and epoch['index']==index and epoch['generation']==1 and epoch['name']==case[1]
+                  assert re.fullmatch('[0-9a-f]{32}',epoch['nonce']) and epoch['nonce'] not in nonces
+                  nonces.add(epoch['nonce'])
+                  assert epoch['closure']==('b-unexposed' if case[2] in {'wrong-tool','wrong-platform','wrong-profile','wrong-engine','symlink','root-replacement','environment','argv','source-limit','report-limit','manifest-limit','bad-config'} else 'normal') and type(epoch['engineSpawns']) is int and epoch['engineSpawns']==0
+                  assert re.fullmatch('[0-9a-f]{64}',epoch['proofSha256'])
+                  assert len(epoch['inventories'])==2 and epoch['inventories'][0]==epoch['inventories'][1] and re.fullmatch('[0-9a-f]{64}',epoch['inventories'][0])
+                  for key,size in (('drain',4),('closes',3),('resources',2)):
+                      assert len(epoch[key])==size and all(type(n) is int and n>=0 for n in epoch[key])
+                  assert epoch['drain'][0]==epoch['drain'][1] and epoch['closes'][1:]==[0,0] and epoch['resources'][1]==0
+                  assert type(epoch['wait']) is list
+                  for wait in epoch['wait']:
+                      assert len(wait)==3 and type(wait[0]) is int and wait[0]>0 and re.fullmatch('[0-9a-f]{64}',wait[1]) and type(wait[2]) is int and -255<=wait[2]<=65535
+                  if epoch['closure']=='normal':
+                      assert len(epoch['wait'])==(3 if index in (18,19,20,34,35,61) else 2) and epoch['wait'][0][2]==0 and len({w[0] for w in epoch['wait']})==len(epoch['wait'])
+                      assert epoch['drain'][0]==2*len(epoch['wait']) and epoch['resources'][0]>=len(epoch['wait'])-1 and epoch['closes'][0]>0
+                      assert re.fullmatch('[0-9a-f]{64}',epoch['effectsSha256'])
+                  else:
+                      assert epoch['wait']==[] and epoch['effectsSha256'] is None and epoch['drain']==[0,0,0,0] and epoch['resources']==[0,0]
+                  assert epoch['control'] is not None or case[0] not in ('C09','C13','C14','C15','C16','C20','C22','C29','C30','C31','C32')
+                  if epoch['control'] is not None:
+                      assert set(epoch['control'])=={'kind','stage','inputHash','expected','observed'} and re.fullmatch('[0-9a-f]{64}',epoch['control']['inputHash'])
+                      control=epoch['control']; assert control['kind'] in ('owned-mutation','boundary-injection','injected-api','held-topology','inherited-child') and re.fullmatch('[!-~]{1,64}',control['stage'])
+                      assert 'stage' in control['observed']
+                      for measured in (control['expected'],control['observed']):
+                          assert type(measured) is dict and set(measured)<=set('rc errno count sha256 birth identity argvHash envHash stage bytes at_ms'.split())
+                          for key,value in measured.items():
+                              if key in ('rc','errno','count','at_ms'): assert type(value) is int
+                              elif key in ('sha256','argvHash','envHash'): assert re.fullmatch('[0-9a-f]{64}',value)
+                              elif key=='stage': assert re.fullmatch('[!-~]{1,64}',value)
+                              elif key in ('birth','identity'): assert type(value) is list and len(value)==(8 if key=='birth' else 9) and all(type(n) is int for n in value)
+                              elif key=='bytes': assert type(value) is list and len(value)==2 and type(value[0]) is int and 0<=value[0]<=512 and re.fullmatch('[0-9a-f]{64}',value[1])
+              assert len(canonical({k:v for k,v in report.items() if k!='epochs'}))<=12288
+          
+          def main():
+              cancelled = [False]
+              def mark_cancel(*_): cancelled[0] = True
+              for sig in (signal.SIGTERM,signal.SIGINT): signal.signal(sig,mark_cancel)
+              assert os.environ['EVENT']=='workflow_dispatch' and os.environ['REPOSITORY']=='EasyIndie/EasyNet'
+              assert os.environ['REF']=='refs/heads/codex/feature/self-hosted-byos-byoc' and os.environ['ATTEMPT']=='1'
+              assert re.fullmatch('[0-9a-f]{40}',os.environ['APPROVED_SHA']) and os.environ['APPROVED_SHA']==os.environ['WORKFLOW_SHA']
+              assert subprocess.check_output(['/usr/bin/git','-C','authority','rev-parse','HEAD'],timeout=5).decode().strip()==os.environ['APPROVED_SHA']
+              source,binding,permission,permit = verify()
+              if os.environ.get('ImageOS')!=permit['targetPredicates']['baseline']['image_os'] or os.environ.get('ImageVersion')!=permit['targetPredicates']['baseline']['image_version']:
+                  print('{"schema":1,"phase":"guardian-control-suite","result":"failed","error":"target-baseline","cleanup":"not-created"}',flush=True)
+                  return 1
+              assert not cancelled[0]
+              # Independent authority is consumed once by this sole direct worker; run_attempt=1 prohibits reruns.
+              prefix = pathlib.Path.cwd()/'authority/.github/workflows/g0-native-controls.yml'
+              text = regular(prefix,32768).decode()
+              start = text.index('          import hashlib, importlib.util')
+              stop = text.index('\n          try:\n',start)+1
+              worker_prefix = '\n'.join(line[10:] for line in text[start:stop].splitlines())+'\n'
+              # Fixed trusted launcher definitions only; worker mode never invokes main or reads candidate argv.
+              with tempfile.TemporaryDirectory(prefix='easynet-controls-launch-') as temp:
+                  owned = pathlib.Path(temp); os.chmod(owned,0o700)
+                  (owned/'home').mkdir(mode=0o700); (owned/'tmp').mkdir(mode=0o700)
+                  env = dict(PATH='/usr/bin:/bin',LANG='C',LC_ALL='C',HOME=str(owned/'home'),TMPDIR=str(owned/'tmp'),ImageOS=os.environ['ImageOS'],ImageVersion=os.environ['ImageVersion'])
+                  proc = subprocess.Popen(['/usr/bin/python3','-I','-B','-c',worker_prefix+WORKER],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env,close_fds=True,start_new_session=True)
+                  sel = selectors.DefaultSelector(); buffers = [bytearray(),bytearray()]; ended = time.monotonic()+185; failure=None; term_sent=False
+                  def signal_worker(sig):
+                      assert proc.returncode is None and signal.getsignal(signal.SIGCHLD)==signal.SIG_DFL
+                      assert os.getpgid(proc.pid)==os.getsid(proc.pid)==proc.pid
+                      os.killpg(proc.pid,sig)
+                  for i,stream in enumerate((proc.stdout,proc.stderr)):
+                      os.set_blocking(stream.fileno(),False); sel.register(stream,selectors.EVENT_READ,i)
+                  try:
+                      while sel.get_map() and time.monotonic()<ended:
+                          if cancelled[0]: failure=failure or 'cancelled'
+                          if failure and not term_sent:
+                              signal_worker(signal.SIGTERM); term_sent=True
+                          for key,_ in sel.select(min(0.2,max(0,ended-time.monotonic()))):
+                              chunk = os.read(key.fileobj.fileno(),4096)
+                              if not chunk: sel.unregister(key.fileobj); key.fileobj.close(); continue
+                              if len(buffers[key.data])+len(chunk)>65536: failure=failure or 'overflow'
+                              else: buffers[key.data].extend(chunk)
+                      if not sel.get_map() and proc.returncode is None:
+                          try: proc.wait(timeout=0.2)
+                          except subprocess.TimeoutExpired: pass
+                      if sel.get_map() or proc.returncode is None: failure=failure or 'timeout'
+                      if cancelled[0]: failure=failure or 'cancelled'
+                  finally:
+                      if proc.returncode is None:
+                          if not term_sent: signal_worker(signal.SIGTERM); term_sent=True
+                          # Retain the leader unreaped while signaling its verified session/group.
+                          # The reviewed driver cooperatively closes its separately owned sessions.
+                          try: proc.wait(timeout=max(0.001,ended-time.monotonic()))
+                          except subprocess.TimeoutExpired:
+                              signal_worker(signal.SIGKILL); proc.wait(timeout=1.5)
+                      else: proc.wait(timeout=1)
+                      drain_end=time.monotonic()+1
+                      while sel.get_map() and time.monotonic()<drain_end:
+                          for key,_ in sel.select(0.05):
+                              chunk=os.read(key.fileobj.fileno(),4096)
+                              if not chunk: sel.unregister(key.fileobj); key.fileobj.close()
+                              elif len(buffers[key.data])+len(chunk)<=65536: buffers[key.data].extend(chunk)
+                              else: failure='overflow'
+                      if sel.get_map(): failure=failure or 'drain'
+                      for stream in (proc.stdout,proc.stderr): stream.close()
+                      sel.close()
+                  if failure or proc.returncode!=0 or buffers[1]:
+                      print(json.dumps(dict(schema=1,phase='guardian-control-suite',result='failed',error=failure or 'worker',cleanup='unknown',stdoutBytes=len(buffers[0]),stderrBytes=len(buffers[1]))),flush=True)
+                      return 1
+                  out=decode(bytes(buffers[0]))
+                  # Finite driver failure stays available as a bounded redacted record.
+                  if out.get('schema')!=2:
+                      assert out.get('phase')=='guardian-control-suite' and out.get('result')=='failed' and len(canonical(out))<=65536
+                      print(canonical(out).decode(),flush=True); return 1
+                  report_ok(out,permit)
+                  print(canonical(out).decode(),flush=True)
+                  return 0
+          try:
+              sys.exit(main())
+          except BaseException as error:
+              if isinstance(error,SystemExit): raise
+              print('{"schema":1,"phase":"guardian-control-suite","result":"failed","error":"launch-or-report","cleanup":"unknown"}',flush=True)
+              sys.exit(1)
+          PY
