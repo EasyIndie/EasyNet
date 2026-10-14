@@ -518,3 +518,11 @@ repair1 四文件 SOURCE 经集中定向 R 接受（771176B、正增长170036B�
 ## 2026-10-14: injected model failures resolved
 
 The eight selected methods now have cumulative PASS evidence (four receipt-run successes, two alignment-run successes, two final C26 PID-run successes). Final full-chain pair: each74epochs/70cases;49.303s;68deny guards0;owned root removed. This is model-only and not one eight-method run. G0 stays85 verified/10 blocked/7 locked; native/engine/GUI/signature/NE/VPN gates remain. Consolidated defects and exact evidence: [resolution report](task-results/G0/native-guardian-model-resolution-2026-10-14.md). Intermediate failures and exhausted grants remain preserved. Return next to the route-reset hosted macOS mainline after bounded result review.
+
+## 2026-10-14: feature checkpoint and hosted stage preparation
+
+Reviewed model checkpoint d4f884e2739a905b5b72fa6187debf2fb2665a6a was committed and pushed only to codex/feature/self-hosted-byos-byoc. [Tests run38506395731](https://github.com/EasyIndie/EasyNet/actions/runs/38506395731) completed success; [native run38506395736](https://github.com/EasyIndie/EasyNet/actions/runs/38506395736) completed skipped with workflow disabled. Main and release gates untouched.
+
+Root accepted the bounded SOURCE preparation card in [hosted package proposal](poc/client-framework/native-hosted-package-proposal-2026-10-14.md), amended to bind exact ordered52 control names in independent trusted acceptance. NATIVE-HOSTED-STAGE-SOURCE-1 is frozen with runtime/local/guest0; only pure stage/receipt validator plus two authored tests, two files≤200changedlines. Public producer-blocked/extraction gates remain closed. Actual target/tool identities, controls receipts, extraction, engine, GUI and NE gates remain separate and unverified.
+
+NATIVE-HOSTED-STAGE-SOURCE-1 closed:131changedlines/2files, independent SOURCE review accepted; sole bounded local test PASS2/0.217672s/68guards0/owned root removed. Actual runtime entry unchanged producer-blocked; no G0 increment. [Completion](task-results/G0/native-hosted-stage-completion.md). Next is exact existing-driver controls runtime/receipt preparation, not another mock framework.

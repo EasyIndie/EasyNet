@@ -1,0 +1,9 @@
+{
+  "task": "NATIVE-HOSTED-STAGE-LOCAL-1",
+  "attempts_reserved": 1,
+  "remaining": 0,
+  "binding_sha256": "150539303b05b1fb892d2c7d5162a5b8009b8c6a8cb913f0c853c18dd0ab3cca",
+  "reserved_at": "2026-10-14T03:42:37.250541+00:00",
+  "preflight": "all-pins-branch-base-root-AST-pass",
+  "source_grant_review_sha256": "8c1d0a1c3c4af9d698d434df5584b0e9e3a4077914b7670f31616a59e3fb6ccc"
+}

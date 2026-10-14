@@ -1300,6 +1300,67 @@ def engine_digest(path, deadline):
     return value
 
 
+def guardian_stage_eligibility(binding, receipt, accepted):
+    """Dormant admission only; accepted must be independently pinned before import."""
+    err = "producer-blocked"
+    def keys(value, names):
+        require(type(value) is dict and set(value) == set(names.split()), err)
+    def hash_value(value):
+        require(type(value) is str and re.fullmatch(r"[0-9a-f]{64}", value), err)
+    def encode(value):
+        return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("ascii")
+    fields = "schema stage sourceManifest targetSha256 toolSha256 symbolSha256 profiles matrixSha256 schedule names receiptSha256 reviewSha256 extract"
+    identities = "sourceManifest targetSha256 toolSha256 symbolSha256 profiles matrixSha256 schedule names".split()
+    require(type(binding) is dict and "hosted_stage" in binding, err)
+    stage = binding["hosted_stage"]
+    for value in (stage, accepted):
+        keys(value, fields)
+        require(type(value["schema"]) is int and value["schema"] == 1
+                and type(value["stage"]) is str and value["stage"] in ("controls", "engine"), err)
+        for name in identities[:4] + ["matrixSha256"]: hash_value(value[name])
+        require(value["matrixSha256"] == GUARDIAN_MATRIX_SHA
+                and type(value["schedule"]) is str and value["schedule"] == GUARDIAN_SCHEDULE, err)
+        profiles = value["profiles"]; names = value["names"]
+        require(type(profiles) is dict and len(profiles) == 56, err)
+        for path, sha in profiles.items():
+            require(type(path) is str and re.fullmatch(r"profiles/[a-z0-9-]{1,80}\.sb", path), err)
+            hash_value(sha)
+        require(type(names) is list and len(names) == 52
+                and all(type(n) is str and re.fullmatch(r"[a-z0-9-]{1,64}", n) for n in names)
+                and len(set(names)) == 52, err)
+        require(set(profiles) == {"profiles/"+n+".sb" for n in ("guardian", "host", "engine", "echo")}
+                | {"profiles/probe-"+n+".sb" for n in names}, err)
+        if value["stage"] == "controls":
+            require(all(value[k] is None for k in ("receiptSha256", "reviewSha256", "extract")), err)
+        else:
+            hash_value(value["receiptSha256"]); hash_value(value["reviewSha256"])
+            grant = value["extract"]
+            keys(grant, "archiveSize archiveSha256 binarySize binarySha256 memberManifestSha256 remaining")
+            for name in ("archiveSha256", "binarySha256", "memberManifestSha256"): hash_value(grant[name])
+            require(all(type(grant[k]) is int for k in ("archiveSize", "binarySize", "remaining"))
+                    and (grant["archiveSize"], grant["binarySize"], grant["remaining"]) == (ARCHIVE_SIZE, ENGINE_SIZE, 1)
+                    and (grant["archiveSha256"], grant["binarySha256"]) == (ARCHIVE_SHA, ENGINE_SHA)
+                    and grant["memberManifestSha256"] == digest(encode(MEMBERS)), err)
+    require(stage == accepted, err)
+    if stage["stage"] == "controls":
+        require(receipt is None, err)
+        return "controls"
+    keys(receipt, "schema stage sourceManifest targetSha256 toolSha256 symbolSha256 profiles matrixSha256 schedule names epochCount reportSha256 cleanup")
+    require(type(receipt["schema"]) is int and receipt["schema"] == 1
+            and type(receipt["stage"]) is str and receipt["stage"] == "controls"
+            and type(receipt["epochCount"]) is int and receipt["epochCount"] == 52
+            and type(receipt["cleanup"]) is str and receipt["cleanup"] == "removed", err)
+    hash_value(receipt["reportSha256"])
+    # Canonical-byte equality also rejects bool/int aliases and non-JSON container types.
+    for name in identities:
+        require(type(receipt[name]) is type(accepted[name]) and receipt[name] == accepted[name], err)
+    require(all(type(k) is str and type(v) is str for k,v in receipt["profiles"].items())
+            and all(type(n) is str for n in receipt["names"]), err)
+    raw = encode(receipt)
+    require(len(raw) <= 32768 and digest(raw) == accepted["receiptSha256"], err)
+    return "engine"
+
+
 def guardian_sources(repo, binding, deadline):
     require(binding.get("schema") == 1 and binding.get("status") == "frozen"
             and (binding.get("grant"), binding.get("qualification")) == GUARDIAN_PAIR
@@ -1828,6 +1889,7 @@ def guardian_inventory_transition(before, after, publications=()):
 
 
 GUARDIAN_SCHEDULE = "guardian-controls-first-v1"
+GUARDIAN_MATRIX_SHA = "ddd7999cd497d7adbc226e5efa1ef5c8c98af891acf9b192f07f95d11606e1f7"
 
 
 def guardian_epoch_schedule(cases, schedule=None):
@@ -1846,7 +1908,7 @@ def guardian_case_contexts(cases, package, consumed=(), ctx=None, schedule=None)
     require(isinstance(cases, list) and len(cases) == 70 and isinstance(package, str)
             and re.fullmatch(r"[0-9a-f]{32}", package) and isinstance(consumed, (list, tuple)), err)
     require(digest(json.dumps(cases, sort_keys=True, separators=(",", ":")).encode()) ==
-            "ddd7999cd497d7adbc226e5efa1ef5c8c98af891acf9b192f07f95d11606e1f7", err)
+            GUARDIAN_MATRIX_SHA, err)
     require(len(consumed) <= 210 and all(isinstance(n, str) and re.fullmatch(r"[0-9a-f]{32}", n) for n in consumed)
             and len(set(consumed)) == len(consumed), err)
     guardian_epoch_schedule(cases, schedule)

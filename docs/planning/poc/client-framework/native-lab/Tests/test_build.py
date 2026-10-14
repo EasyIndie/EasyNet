@@ -922,6 +922,73 @@ class GuardianBuildTests(unittest.TestCase):
             call(*args)
         self.assertEqual(raised.exception.code, code)
 
+    def test_hosted_stage_eligibility_closed(self):
+        cases, _, _, _, _ = self.fixture_input_data()
+        names = [c["name"] for c in cases if not c["engine"]]
+        profiles = {"profiles/probe-"+n+".sb": "a"*64 for n in names}
+        profiles.update({"profiles/"+n+".sb": "b"*64 for n in ("guardian", "host", "engine", "echo")})
+        accepted = dict(schema=1, stage="controls", sourceManifest="a"*64, targetSha256="b"*64,
+                        toolSha256="c"*64, symbolSha256="d"*64, profiles=profiles,
+                        matrixSha256=b.GUARDIAN_MATRIX_SHA, schedule=b.GUARDIAN_SCHEDULE, names=names,
+                        receiptSha256=None, reviewSha256=None, extract=None)
+        call = b.guardian_stage_eligibility; clone = lambda v: json.loads(json.dumps(v))
+        with patch.object(b, "streaming_digest", side_effect=AssertionError("archive accessed")), patch.object(b, "regular", side_effect=AssertionError("source accessed")):
+            self.assertEqual(call({"hosted_stage": clone(accepted)}, None, accepted), "controls")
+            for binding in ({}, {"scope": "candidate-source-only"}, {"hosted_stage": None}):
+                self.reject("producer-blocked", call, binding, None, accepted)
+            for key, bad in (("stage", "SOURCE"), ("stage", "unknown"), ("stage", True), ("schema", True),
+                             ("sourceManifest", "A"*64), ("targetSha256", "e"*64), ("toolSha256", True),
+                             ("matrixSha256", "f"*64), ("schedule", None), ("profiles", {}),
+                             ("names", names[:-1]), ("names", list(reversed(names))), ("names", [True]+names[1:]),
+                             ("receiptSha256", "e"*64), ("reviewSha256", "f"*64), ("extract", {})):
+                self.reject("producer-blocked", call, {"hosted_stage": dict(accepted, **{key: bad})}, None, accepted)
+            for changed in (dict(accepted, extra=1), {k:v for k,v in accepted.items() if k != "stage"}):
+                self.reject("producer-blocked", call, {"hosted_stage": changed}, None, accepted)
+            self.reject("producer-blocked", call, {"hosted_stage": accepted}, {}, accepted)
+            self.reject("producer-blocked", call, {"hosted_stage": accepted}, None, dict(accepted, extra=1))
+            for bad_names in ([names[0]]*52, ["x"*65]+names[1:], ["é"]+names[1:]):
+                changed = dict(accepted, names=bad_names)
+                self.reject("producer-blocked", call, {"hosted_stage": changed}, None, clone(changed))
+            changed = clone(accepted); changed["profiles"][next(iter(profiles))] = True
+            self.reject("producer-blocked", call, {"hosted_stage": changed}, None, clone(changed))
+            changed = clone(accepted); sha = changed["profiles"].pop(next(iter(profiles)))
+            changed["profiles"]["profiles/probe-foreign.sb"] = sha
+            self.reject("producer-blocked", call, {"hosted_stage": changed}, None, clone(changed))
+
+    def test_hosted_stage_receipt_independent(self):
+        cases, _, _, _, _ = self.fixture_input_data(); names = [c["name"] for c in cases if not c["engine"]]
+        profiles = {"profiles/probe-"+n+".sb": "a"*64 for n in names}
+        profiles.update({"profiles/"+n+".sb": "b"*64 for n in ("guardian", "host", "engine", "echo")})
+        receipt = dict(schema=1, stage="controls", sourceManifest="a"*64, targetSha256="b"*64,
+                       toolSha256="c"*64, symbolSha256="d"*64, profiles=profiles,
+                       matrixSha256=b.GUARDIAN_MATRIX_SHA, schedule=b.GUARDIAN_SCHEDULE, names=names,
+                       epochCount=52, reportSha256="e"*64, cleanup="removed")
+        hashed = lambda v: b.digest(json.dumps(v, sort_keys=True, separators=(",", ":")).encode("ascii"))
+        extract = dict(archiveSize=b.ARCHIVE_SIZE, archiveSha256=b.ARCHIVE_SHA, binarySize=b.ENGINE_SIZE,
+                       binarySha256=b.ENGINE_SHA, memberManifestSha256=hashed(b.MEMBERS), remaining=1)
+        accepted = {k:v for k,v in receipt.items() if k not in ("epochCount", "reportSha256", "cleanup")}
+        accepted.update(stage="engine", receiptSha256=hashed(receipt), reviewSha256="f"*64, extract=extract)
+        clone = lambda v: json.loads(json.dumps(v)); call = b.guardian_stage_eligibility
+        with patch.object(b, "streaming_digest", side_effect=AssertionError("archive accessed")), patch.object(b, "regular", side_effect=AssertionError("source accessed")):
+            self.assertEqual(call({"hosted_stage": clone(accepted)}, clone(receipt), accepted), "engine")
+            for bad in (None, {}, dict(receipt, extra=1), {k:v for k,v in receipt.items() if k != "cleanup"}):
+                self.reject("producer-blocked", call, {"hosted_stage": accepted}, bad, accepted)
+            for key, bad in (("schema", True), ("stage", "engine"), ("epochCount", True), ("epochCount", 51),
+                             ("cleanup", "pending"), ("reportSha256", True), ("reportSha256", "A"*64),
+                             ("targetSha256", "e"*64), ("profiles", {}), ("names", list(reversed(names)))):
+                changed = dict(receipt, **{key: bad})
+                self.reject("producer-blocked", call, {"hosted_stage": accepted}, changed, accepted)
+            for key, bad in (("receiptSha256", "0"*64), ("reviewSha256", None), ("reviewSha256", "0"*64), ("extract", None)):
+                self.reject("producer-blocked", call, {"hosted_stage": dict(accepted, **{key: bad})}, receipt, accepted)
+            for key, bad in (("archiveSize", True), ("binarySize", 1), ("remaining", True), ("remaining", 0),
+                             ("archiveSha256", "0"*64), ("binarySha256", "0"*64), ("memberManifestSha256", "0"*64)):
+                changed = dict(accepted, extract=dict(extract, **{key: bad}))
+                self.reject("producer-blocked", call, {"hosted_stage": changed}, receipt, clone(changed))
+            for grant in (dict(extract, extra=1), {k:v for k,v in extract.items() if k != "remaining"}):
+                changed = dict(accepted, extract=grant)
+                self.reject("producer-blocked", call, {"hosted_stage": changed}, receipt, clone(changed))
+            self.reject("producer-blocked", call, {"hosted_stage": accepted}, receipt, None)
+
     def test_guardian_closed_pair_and_source_grant_refusal(self):
         self.assertEqual(b.GUARDIAN_PAIR, ("one-guardian-control-suite", "native-guardian-hosted-v1"))
         for grant, qualification in [(b.GUARDIAN_PAIR[0], "wrong"), ("wrong", b.GUARDIAN_PAIR[1])]:
