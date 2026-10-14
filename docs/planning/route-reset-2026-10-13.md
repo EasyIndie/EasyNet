@@ -54,3 +54,7 @@ G0要证明技术路线可交付，不开发完整客户端或通用安全实验
 5. 提前列明签名凭据名称/编码映射、NE profile和测试目标要求，独立推进外部条件；不读凭据值或操作个人Keychain。
 
 参考：[原路线](product-evolution-roadmap.md)、[G0汇合门槛](poc/client-framework/g0-closure-decision.md)、[执行政策](agent-execution-policy.md)、[当前失败](task-results/G0/native-guardian-integrated-local-result.json)。
+
+## 2026-10-15 实际 runner 结果
+
+[controls 单次运行](https://github.com/EasyIndie/EasyNet/actions/runs/38654553310)已实际启动，固定配置4d8239c、driverABE；入口修复经审查。运行10秒失败，仅返回launch-or-report/cleanup unknown，未取得52控制完成证据，G0 verified不增加。镜像版本匹配，不能归因为镜像漂移。一次有界源码复核发现读取前后全stat相等存在atime脆弱点，但不能据此断言实际根因。入口已关闭、消费0保留。详见[执行记录](task-results/G0/native-hosted-controls-ci-execution.md)。当前真实controls资格blocked，engine/GUI/NE/签名门槛不变；不继续无证据重跑或扩大实验框架。

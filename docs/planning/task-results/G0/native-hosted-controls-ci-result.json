@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "run": "https://github.com/EasyIndie/EasyNet/actions/runs/38654553310",
+  "feature": "4d8239cd2a916cb0cd67ede9650e97e67c2ae84d",
+  "conclusion": "failure",
+  "rawLogSha256": "65887a50355f3770638d243d2911a5433a2ea7b1058b05fca58db49715cc7fd6",
+  "rawLogBytes": 83387,
+  "retainedLines": [
+    "controls\tSet up job\t2026-10-14T23:31:10.7557950Z ##[group]Runner Image Provisioner",
+    "controls\tSet up job\t2026-10-14T23:31:10.7558930Z Version: 20260828.587",
+    "controls\tSet up job\t2026-10-14T23:31:10.7561950Z ##[group]Operating System",
+    "controls\tSet up job\t2026-10-14T23:31:10.7562340Z macOS",
+    "controls\tSet up job\t2026-10-14T23:31:10.7563710Z ##[group]Runner Image",
+    "controls\tSet up job\t2026-10-14T23:31:10.7564100Z Image: macos-15-arm64",
+    "controls\tSet up job\t2026-10-14T23:31:10.7564500Z Version: 20260907.0337.1",
+    "controls\tSet up job\t2026-10-14T23:31:10.7566380Z Image Release: https://github.com/actions/runner-images/releases/tag/macos-15-arm64%2F20260907.0337",
+    "controls\tVerify before import and consume sole controls attempt\t2026-10-14T23:31:17.1166390Z {\"schema\":1,\"phase\":\"guardian-control-suite\",\"result\":\"failed\",\"error\":\"launch-or-report\",\"cleanup\":\"unknown\"}"
+  ],
+  "candidateExecution": "not-proven",
+  "controlsCompleted": null,
+  "cleanup": "unknown",
+  "remaining": 0,
+  "controlsCompletedEvidence": "no controls completion record"
+}
