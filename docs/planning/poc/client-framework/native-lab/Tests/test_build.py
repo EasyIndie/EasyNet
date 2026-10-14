@@ -2522,7 +2522,7 @@ class GuardianBuildTests(unittest.TestCase):
         self._model_packet = dict(schema=2,result="passed",tool=json.loads(hook.publication_controller._tool_current),cases=[record],expandedCases=[c["name"] for c in writer.cases],error="none",gaps=[],qualificationGaps=["synthetic-model-only"],externalEffects="trusted-vendor-not-denied",normal_owner=owner)
         return self._model_packet
 
-    def integrated_model_chain(self, negatives=False):
+    def integrated_model_chain(self, negatives=False, controls_observer=None):
         with patch.object(b.time,"monotonic",return_value=100.0):
             for deadline in (None, True, "115", 0, 100, 116, float("nan"), float("inf")):
                 hook = b.GuardianCaptureHook.__new__(b.GuardianCaptureHook); hook.deadline = deadline; hook.close = Mock()
@@ -2637,15 +2637,19 @@ class GuardianBuildTests(unittest.TestCase):
             runner=b.GuardianFixtureEpochRunner(writer,130); writer._model_controller=controller
             refused={"wrong-tool","wrong-platform","wrong-profile","wrong-engine","symlink","root-replacement","environment","argv","source-limit","report-limit","manifest-limit","bad-config"}
             for index,generation in b.guardian_epoch_schedule(writer.cases,b.GUARDIAN_SCHEDULE):
+                if controls_observer is not None and writer.cases[index]["engine"]: continue
                 ctx=b.guardian_case_contexts(writer.cases,writer.package,writer.ledger,schedule=b.GUARDIAN_SCHEDULE)[index]
                 fixture=dict(x["fixture"],nonce=ctx["generations"][generation-1]["nonce"]); end=min(125,state["clock"]+15)
                 action=writer.cases[index]["action"]; call=runner.run_c26 if action=="supervisor-death" else runner.run_refusal if action in refused else runner.run
                 outcome=call(index,generation,fixture,end,records,Mock(cancelled=False),controller); outcomes.append(outcome)
                 self.assertEqual(writer.state,"UNEXPOSED"); self.assertFalse(state["handles"]); self.assertIs(runner._completion,runner.closures[-1][1])
+                if controls_observer is not None: controls_observer(runner,controller,index,generation,outcome)
                 if negatives: self.integrated_packet_negatives(self._model_packet if call != runner.run_refusal else None,writer.cases[index],outcome,ctx,controller,end)
-            self.assertEqual(len(outcomes),74); self.assertEqual(len(writer.ledger),74); self.assertEqual(len({(o["index"],o["generation"]) for o in outcomes}),74)
-            self.assertEqual(len({o["index"] for o in outcomes}),70); self.assertEqual({kind for kind,proof in runner.closures},{"normal","c26","b-unexposed"})
-            self.assertTrue(all(o["runtimeEligible"] is False for o in outcomes)); self.assertEqual(len(set(writer.ledger)),74)
+            count = 74 if controls_observer is None else 52
+            self.assertEqual(len(outcomes),count); self.assertEqual(len(writer.ledger),count); self.assertEqual(len({(o["index"],o["generation"]) for o in outcomes}),count)
+            self.assertEqual(len({o["index"] for o in outcomes}),70 if controls_observer is None else 52)
+            self.assertEqual({kind for kind,proof in runner.closures},{"normal","c26","b-unexposed"} if controls_observer is None else {"normal","b-unexposed"})
+            self.assertTrue(all(o["runtimeEligible"] is False for o in outcomes)); self.assertEqual(len(set(writer.ledger)),count)
             self.assertEqual({e["path"] for e in writer.current},{e["path"] for e in writer.baseline})
         return outcomes
 
@@ -2737,6 +2741,69 @@ class GuardianBuildTests(unittest.TestCase):
         # Distinct inert labels, not Darwin ABI guesses. This fixture is never target evidence.
         return dict(fdType=dict(socket=101,pipe=102,vnode=103),family=dict(inet=201),type=dict(stream=202),
                     protocol=dict(tcp=203),kind=dict(tcp=204),state=dict(listen=301,established=302),vflag=dict(ipv4=4))
+
+    def test_hosted_controls_permission_lineage(self):
+        cases,_,_,_,_ = self.fixture_input_data(); encode = b.guardian_controls_bytes
+        target = dict(baseline=b.BASE,compiler=dict(path=str(b.SWIFT),hash_path=str(b.SWIFT),version="inert",sha256="a"*64,size=4),
+                      sdk=dict(path=str(b.SDK),Version="15.5.0",CanonicalName="macosx15.5",MaximumDeploymentTarget="15.5.0",sha256="b"*64,size=4))
+        binding = dict(feature="a"*40,workflow="b"*64,controls_contract="c"*64,sources={},guest_remaining=1,controls_target_predicates=target)
+        manifest = b.digest(encode(binding["sources"]))
+        recipe = dict(sourceManifest=manifest,matrixSha256=b.GUARDIAN_MATRIX_SHA,schedule=b.GUARDIAN_SCHEDULE,
+                      profilePaths=sorted(b.guardian_publication_paths(cases,True)),recipe="Guardian.swift/--prepare/v1")
+        value = dict(schema=1,stage="controls",feature=binding["feature"],workflowSha256=binding["workflow"],sourceManifest=manifest,
+            contractSha256=binding["controls_contract"],matrixSha256=b.GUARDIAN_MATRIX_SHA,schedule=b.GUARDIAN_SCHEDULE,
+            names=[c["name"] for c in cases if not c["engine"]],recipeSha256=b.digest(encode(recipe)),targetPredicates=target,
+            toolPolicy="trusted-vendor-bootstrap",seconds=180,guestRemaining=1)
+        permission = encode(value); binding["controls_permission_sha256"] = b.digest(permission)
+        self.assertEqual(b.guardian_controls_permission(binding,permission),value)
+        bad_values = [None,value,dict(value,stage="SOURCE"),dict(value,stage="engine"),dict(value,extra=1),dict(value,guestRemaining=True)]
+        bad_values += [dict(value,targetPredicates=dict(target,sdk=dict(target["sdk"],path="/unknown"))),dict(value,feature="d"*40)]
+        with patch.object(b,"guardian_sources",side_effect=b.Reject("identity")) as source, patch.object(Path,"mkdir") as mkdir, patch.object(b,"extract_guardian_engine") as extractor:
+            for bad in bad_values:
+                raw = encode(bad) if type(bad) is dict and bad is not value else bad
+                trial = dict(binding,controls_permission_sha256=b.digest(raw) if type(raw) is bytes else binding["controls_permission_sha256"])
+                self.assertEqual(b.guardian_package(Path("/inert"),trial,Mock(),180,raw)["error"],"producer-blocked")
+            self.assertEqual(b.guardian_package(Path("/inert"),dict(binding,permission=permission),Mock(),180)["error"],"producer-blocked")
+            source.assert_not_called(); mkdir.assert_not_called(); extractor.assert_not_called()
+            self.assertEqual(b.guardian_package(Path("/inert"),binding,Mock(),180,permission)["error"],"identity")
+            source.assert_called_once(); mkdir.assert_not_called(); extractor.assert_not_called()
+            binding.update(expanded_cases=[c["name"] for c in cases],local_mock_reviewed=True,source_reviewed=True,controls_contract=b.digest(b"reviewed"))
+            value["contractSha256"] = binding["controls_contract"]; permission = encode(value); binding["controls_permission_sha256"] = b.digest(permission)
+            source.side_effect = None; source.return_value = {f"{b.P}/Guardian.swift":"\n".join('.init(row:"{row}",name:"{name}",action:"{action}",engine:{engine})'.format(**dict(c,engine=str(c["engine"]).lower())) for c in cases).encode()}
+            with patch.object(b,"regular",return_value=b"reviewed"), patch.object(b.uuid,"uuid4",side_effect=b.Reject("denial")) as token:
+                self.assertEqual(b.guardian_package(Path("/inert"),binding,Mock(),180,permission)["error"],"denial")
+                token.assert_called_once(); mkdir.assert_not_called(); extractor.assert_not_called()
+        with patch.object(b,"guardian_package",return_value={}) as package:
+            b.build_owned(Path("/inert"),dict(binding,grant=b.GUARDIAN_PAIR[0],qualification=b.GUARDIAN_PAIR[1]),Mock(),permission)
+            self.assertIs(package.call_args.args[-1],permission)
+
+    def test_hosted_controls_terminal_projection(self):
+        projections = []; metadata = {}; encode = b.guardian_controls_bytes
+        def observed(runner,controller,index,generation,epoch):
+            projection = b.guardian_controls_epoch(runner,controller,index,generation,epoch); projections.append(projection)
+            self.assertLessEqual(len(encode(projection)),1536)
+            with patch.object(runner,"_completion",True): self.reject("cleanup",b.guardian_controls_epoch,runner,controller,index,generation,epoch)
+            if runner.closures[-1][0] == "b-unexposed":
+                evidence = epoch["owner"]["controlEvidence"]; old = evidence["observed"]["stage"]; evidence["observed"]["stage"] = None
+                self.reject("identity",b.guardian_controls_epoch,runner,controller,index,generation,epoch); evidence["observed"]["stage"] = old
+            with patch.object(b,"guardian_controls_bytes",side_effect=lambda v:encode(v)+(b"x"*1536 if type(v) is dict and "proofSha256" in v else b"")):
+                self.reject("overflow",b.guardian_controls_epoch,runner,controller,index,generation,epoch)
+            metadata.update(tool=json.loads(controller._tool_current),symbols=json.loads(controller._symbol_current),
+                            profiles={e["path"]:e["sha256"] for e in runner.writer.baseline if e["path"].startswith("profiles/")})
+            metadata["target"] = dict(baseline=json.loads(controller.platform),compiler=controller.identity,
+                sdk=dict(path=str(b.SDK),Version="15.5.0",CanonicalName="macosx15.5",MaximumDeploymentTarget="15.5.0",sha256="c"*64,size=4))
+        with patch.object(b,"extract_guardian_engine") as extractor:
+            self.integrated_model_chain(controls_observer=observed); extractor.assert_not_called()
+        payload = dict(schema=2,stage="controls",result="pending",error="none",primaryError="none",sourceManifest="a"*64,
+            recipeSha256="b"*64,matrixSha256=b.GUARDIAN_MATRIX_SHA,schedule=b.GUARDIAN_SCHEDULE,
+            names=[p["name"] for p in projections],epochCount=52,epochs=projections,cleanup="pending",runtimeEligible=False,**metadata)
+        out = b.guardian_controls_terminal(payload,"removed")
+        self.assertEqual(out["report"]["result"],"controls-tested"); self.assertLessEqual(len(encode(out)),65536)
+        self.assertEqual(out["reportSha256"],b.digest(encode(out["report"])))
+        self.assertEqual(len(set(p["nonce"] for p in projections)),52); self.assertEqual(len(projections),52)
+        self.reject("cleanup",b.guardian_controls_terminal,payload,"retained","cleanup","none")
+        self.reject("overflow",b.guardian_controls_terminal,dict(payload,profiles={"oversized":"x"*12288}),"removed")
+        self.reject("overflow",b.guardian_controls_terminal,dict(payload,epochs=[dict(p,padding="x"*1536) for p in projections]),"removed")
 
     def test_integrated_shared_clock_chain(self):
         self.test_publication_production_order()

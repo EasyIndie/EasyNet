@@ -841,12 +841,12 @@ def adoption(root, expected, deadline):
     return current
 
 
-def build(repo, binding):
+def build(repo, binding, permission=None):
     with Cancellation() as cancel:
-        return build_owned(repo, binding, cancel)
+        return build_owned(repo, binding, cancel, permission)
 
 
-def build_owned(repo, binding, cancel):
+def build_owned(repo, binding, cancel, permission=None):
     out = result()
     whole = time.monotonic() + 180
     root = None
@@ -854,7 +854,7 @@ def build_owned(repo, binding, cancel):
     try:
         require(isinstance(binding, dict), "source-mismatch")
         if (binding.get("grant"), binding.get("qualification")) == GUARDIAN_PAIR:
-            return guardian_package(Path(repo), binding, cancel, whole)
+            return guardian_package(Path(repo), binding, cancel, whole, permission)
         require(binding.get("grant") != GUARDIAN_PAIR[0] and binding.get("qualification") != GUARDIAN_PAIR[1], "identity")
         diagnostic = binding.get("grant") == "one-driver-jobs-only"
         fixture = (binding.get("grant"), binding.get("qualification")) == INPUT_PAIR
@@ -3470,17 +3470,126 @@ class GuardianBRestoreReceipt:
         self.inventory = json.loads(json.dumps(runner.writer.baseline))
 
 
-def guardian_package(repo, binding, cancel, whole):
+def guardian_controls_bytes(value):
+    return json.dumps(value,sort_keys=True,separators=(",",":"),ensure_ascii=True).encode("ascii")
+
+def guardian_controls_permission(binding, permission):
+    err = "producer-blocked"
+    require(type(binding) is dict and type(permission) is bytes and 0 < len(permission) <= 8192,err)
+    def pairs(items):
+        obj = {}
+        for k,v in items: require(k not in obj,err); obj[k] = v
+        return obj
+    try: value = json.loads(permission.decode("ascii"),object_pairs_hook=pairs)
+    except (ValueError,UnicodeError,RecursionError): raise Reject(err) from None
+    fields = "schema stage feature workflowSha256 sourceManifest contractSha256 matrixSha256 schedule names recipeSha256 targetPredicates toolPolicy seconds guestRemaining"
+    require(type(value) is dict and set(value) == set(fields.split()) and guardian_controls_bytes(value) == permission
+            and digest(permission) == binding.get("controls_permission_sha256"),err)
+    require(all(type(value[k]) is int and value[k] == n for k,n in (("schema",1),("seconds",180),("guestRemaining",1)))
+            and type(binding.get("guest_remaining")) is int and binding["guest_remaining"] == 1
+            and value["stage"] == "controls" and value["toolPolicy"] == "trusted-vendor-bootstrap",err)
+    for k in ("workflowSha256","sourceManifest","contractSha256","matrixSha256","recipeSha256"):
+        require(type(value[k]) is str and re.fullmatch(r"[0-9a-f]{64}",value[k]),err)
+    require(type(value["feature"]) is str and re.fullmatch(r"[0-9a-f]{40}",value["feature"])
+            and value["feature"] == binding.get("feature") and value["workflowSha256"] == binding.get("workflow")
+            and value["contractSha256"] == binding.get("controls_contract")
+            and value["sourceManifest"] == digest(guardian_controls_bytes(binding.get("sources")))
+            and value["matrixSha256"] == GUARDIAN_MATRIX_SHA and value["schedule"] == GUARDIAN_SCHEDULE,err)
+    names = value["names"]; target = value["targetPredicates"]
+    require(type(names) is list and len(names) == 52 and all(type(n) is str and re.fullmatch(r"[a-z0-9-]{1,64}",n) for n in names)
+            and len(set(names)) == 52 and type(target) is dict and set(target) == {"baseline","compiler","sdk"}
+            and guardian_controls_bytes(target) == guardian_controls_bytes(binding.get("controls_target_predicates"))
+            and guardian_controls_bytes(target["baseline"]) == guardian_controls_bytes(BASE),err)
+    for kind,keys,cap in (("compiler","path hash_path version sha256 size",512*1024*1024),
+                          ("sdk","path Version CanonicalName MaximumDeploymentTarget sha256 size",256*1024)):
+        item = target[kind]; require(type(item) is dict and set(item) == set(keys.split()),err)
+        require(type(item["size"]) is int and 0 < item["size"] <= cap and type(item["sha256"]) is str
+                and re.fullmatch(r"[0-9a-f]{64}",item["sha256"]),err)
+        for key in set(item)-{"size","sha256"}:
+            require(type(item[key]) is str and 0 < len(item[key]) <= (2048 if key == "version" else 4096)
+                    and item[key].isascii() and all(c == "\n" or 32 <= ord(c) <= 126 for c in item[key]),err)
+        require(item["path"] == str(SWIFT if kind == "compiler" else SDK),err)
+        if kind == "compiler": require(Path(item["hash_path"]).is_absolute() and Path(item["hash_path"]).is_relative_to(DEV),err)
+        else: require(item["CanonicalName"] == "macosx15.5" and all(re.fullmatch(r"[0-9]{1,5}(?:\.[0-9]{1,5}){0,2}",item[k]) for k in ("Version","MaximumDeploymentTarget")),err)
+    return value
+
+def guardian_controls_epoch(runner,controller,index,generation,epoch):
+    require(type(runner) is GuardianFixtureEpochRunner and type(controller) is GuardianPublicationController
+            and type(index) is type(generation) is int and type(epoch) is dict and epoch.get("runtimeEligible") is False,"cleanup")
+    writer = runner.writer; case = writer.cases[index]; kind,proof = runner.closures[-1]
+    require(not case["engine"] and not runner._blocked and writer.state == "UNEXPOSED" and writer.active is None
+            and not writer.owned and proof is runner._completion and epoch["epoch"] == runner._epochs
+            and (epoch["index"],epoch["generation"],epoch["nonce"]) == (index,generation,writer.ledger[-1]),"cleanup")
+    writer._check_inventory(); require(writer.current == writer.baseline,"cleanup")
+    require(set(epoch) == set("epoch index generation nonce owner runtimeEligible".split()) | ({"restartComplete"} if kind == "normal" else set()),"identity")
+    ctx = controller._current_observation[4]; authority = controller.effect_authority(case)
+    waits = []; drains = []; closes = list(writer.fd_results); resources = []; effects = None
+    if kind == "normal":
+        require(type(proof) is NormalRestoreBarrier and proof is writer._normal_completion
+                and proof.hook._barrier is proof and proof.receipt is proof.hook.wait_receipt,"reap_unproved")
+        hook = proof.hook; owner = hook.publish(hook._record)
+        require(epoch["owner"] == owner and hook.ctx == ctx and hook.generation == generation,"identity")
+        packet = guardian_record(hook._stdout.decode(),case,ctx["caseToken"],hook._record,
+                                [c["name"] for c in writer.cases],controller,hook.deadline)
+        record = packet["cases"][0]; effects = record["effects"]
+        waits.append([proof.receipt.proc.pid,digest(guardian_controls_bytes(owner["s"])),proof.receipt.status])
+        drains.append(dict(fds=hook._streams,eof=hook._eof,bytes=hook._record["bytes"]))
+        closes += [dict(rc=rc,errno=0) for rc in hook._closed.values()]+owner["resources"]
+        held = owner["children"]+([owner["controlChild"]] if owner["controlChild"] is not None else [])
+        for child in held:
+            waits.append([child["wait"]["pid"],digest(guardian_controls_bytes(child["birth"])),child["wait"]["status"]])
+            drains.append(child["drain"]); resources += child["resources"]; closes += child.get("writers",[])
+        if owner["controlChild"] is not None: closes += owner["controlChild"]["drain"]["closes"]
+    else:
+        require(kind == "b-unexposed" and type(proof) is GuardianBRestoreReceipt and proof is writer._b_completion
+                and proof.runner is runner and proof.authority is runner._authority and proof.record is runner._refusal_record
+                and proof.inventory == writer.baseline and proof.restore["state"] == "UNEXPOSED"
+                and epoch["owner"] is proof.record,"cleanup")
+        record = proof.record; closes += record["fdCloses"]
+    evidence = record["controlEvidence"]
+    guardian_control_validate(evidence,case,owner if kind == "normal" else record,ctx,record,authority)
+    def measure(value):
+        result = {k:v for k,v in value.items() if v is not None}
+        for key,keys in (("birth","pid parent uid group session seconds micros status"),("identity","dev ino uid mode size mtime nanos ctime cnanos")):
+            if key in result: result[key] = [result[key][k] for k in keys.split()]
+        if "bytes" in result:
+            raw = bytes.fromhex(result["bytes"]); result["bytes"] = [len(raw),digest(raw)]
+        return result
+    control = None if evidence is None else dict(kind=evidence["kind"],stage=evidence["stage"],inputHash=evidence["inputHash"],
+                                                expected=measure(evidence["expected"]),observed=measure(evidence["observed"]))
+    value = dict(index=index,generation=generation,name=case["name"],nonce=epoch["nonce"],closure=kind,
+        proofSha256=digest(guardian_controls_bytes(epoch)),effectsSha256=None if effects is None else digest(guardian_controls_bytes(effects)),
+        inventories=[digest(guardian_controls_bytes(writer.baseline)),digest(guardian_controls_bytes(writer.current))],wait=waits,
+        drain=[sum(len(d[k]) for d in drains) for k in ("fds","eof")]+[sum(d["bytes"][i] for d in drains) for i in (0,1)],
+        closes=[len(closes),sum(c["rc"] != 0 for c in closes),sum(c["errno"] != 0 for c in closes)],
+        resources=[len(resources),sum(r["rc"] != 0 for r in resources)],control=control,engineSpawns=record["engineSpawns"])
+    require(value["engineSpawns"] == 0 and len(guardian_controls_bytes(value)) <= 1536,"overflow")
+    return value
+
+def guardian_controls_terminal(payload, cleanup_state, error="none", primary="none"):
+    require(cleanup_state == "removed" and error == primary == "none","cleanup")
+    payload = dict(payload,result="controls-tested",cleanup=cleanup_state,error=error,primaryError=primary)
+    require(len(payload["epochs"]) == payload["epochCount"] == 52,"denial")
+    require(len(guardian_controls_bytes({k:v for k,v in payload.items() if k != "epochs"})) <= 12288,"overflow")
+    out = dict(schema=2,phase="guardian-control-suite",report=payload,reportSha256=digest(guardian_controls_bytes(payload)))
+    require(len(guardian_controls_bytes(out)) <= 65536,"overflow"); return out
+
+def guardian_package(repo, binding, cancel, whole, permission=None):
     out = result(); out.update(phase="guardian-control-suite", cases=[], expanded_cases=[], gaps=[], tool=None)
-    root = None; expected = None; decoy = None; decoy_expected = None
+    root = None; expected = None; decoy = None; decoy_expected = None; pending = None; commands = []
     try:
+        permit = guardian_controls_permission(binding,permission)
         data = guardian_sources(repo, binding, whole - 4)
         cases = expanded_guardian_cases(data[f"{P}/Guardian.swift"].decode("utf-8"))
         names = [case["name"] for case in cases]; out["expanded_cases"] = names
         require(binding.get("expanded_cases") == names and binding.get("local_mock_reviewed") is True, "identity")
         # Source card grants zero. A future immutable pre-import binding must supply these exact authorizations.
         require(binding.get("guest_remaining") == 1 and binding.get("source_reviewed") is True, "identity")
-        require(False, "producer-blocked")
+        control_names = [c["name"] for c in cases if not c["engine"]]
+        recipe = dict(sourceManifest=permit["sourceManifest"],matrixSha256=GUARDIAN_MATRIX_SHA,schedule=GUARDIAN_SCHEDULE,
+                      profilePaths=sorted(guardian_publication_paths(cases,True)),recipe="Guardian.swift/--prepare/v1")
+        require(permit["names"] == control_names and permit["recipeSha256"] == digest(guardian_controls_bytes(recipe))
+                and digest(regular(repo / "docs/planning/poc/client-framework/native-hosted-controls-wiring-contract.md",32768,0o644,whole-4)) == permit["contractSha256"],"producer-blocked")
         token = uuid.uuid4().hex; root = Path("/private/tmp") / ("easynet-qb-guardian-" + token)
         require(root.parent.resolve() == root.parent and not root.parent.is_symlink(), "cleanup")
         root.mkdir(mode=0o700); owner, inode = root.stat().st_uid, root.stat().st_ino
@@ -3514,9 +3623,9 @@ def guardian_package(repo, binding, cancel, whole):
             require(all(isinstance(item, dict) and set(item) == {"path", "type", "size", "sha256", "uid", "mode", "ancestors"}
                         for item in publications), "unplanned-publication")
             try:
-                return capture(argv, root, env, whole, budget, out["commands"], cancel, hook)
+                return capture(argv, root, env, whole, budget, commands, cancel, hook)
             finally:
-                rec = out["commands"][-1] if out["commands"] else {}
+                rec = commands[-1] if commands else {}
                 if all(rec.get(k) is True for k in ("reaped", "drained", "fd_closed")):
                     current = inventory(root, sorted(p.name for p in root.iterdir()), whole - 1,
                                         root / "bin/sing-box" if (root / "bin/sing-box").exists() else None, 128, True)
@@ -3533,12 +3642,14 @@ def guardian_package(repo, binding, cancel, whole):
                     "image_os": os.environ.get("ImageOS"), "image_version": os.environ.get("ImageVersion")}
         require(all(observed[k] == v for k, v in BASE.items()), "identity"); out["baseline"] = observed
         compiler, sdk = identity(run, observed, whole - 4); out["sdk_metadata"] = read_sdk_metadata(sdk, whole - 4)
+        target = dict(baseline=observed,compiler=compiler,sdk=dict(path=str(sdk),**{k:v for k,v in out["sdk_metadata"].items() if k != "sdkroot-qualified"}))
+        require(guardian_controls_bytes(target) == guardian_controls_bytes(permit["targetPredicates"]),"identity")
         env["SDKROOT"] = str(sdk)
         executable = root / "bin/guardian"
         publication_controller = GuardianPublicationController(root,env,
             {name:digest(data[f"{P}/"+({"GuardianTests.swift":"Tests/GuardianTests.swift"}.get(name,name))])
              for name in ("Lifecycle.swift","Guardian.swift","GuardianTests.swift")},compiler,whole,platform=observed)
-        publication_controller.compile(out["commands"],cancel,min(whole-4,time.monotonic()+120))
+        publication_controller.compile(commands,cancel,min(whole-4,time.monotonic()+120))
         frozen,expected = publication_controller.compiler_inventories()
         pure = json.loads(run([str(executable), "--pure-tests"]))
         require(pure.get("schema") == 1 and pure.get("result") == "passed" and pure.get("failed_cases") == [], "pure-test")
@@ -3553,17 +3664,20 @@ def guardian_package(repo, binding, cancel, whole):
             context = guardian_case_contexts(cases,token,writer.ledger,schedule=GUARDIAN_SCHEDULE)[index]
             active_fixture = dict(fixture,nonce=context["generations"][generation-1]["nonce"])
             dispatch = runner.run_refusal if cases[index]["action"] in refusal_actions else runner.run
-            value = dispatch(index,generation,active_fixture,end,out["commands"],cancel,publication_controller)
-            epochs.append(value); completed[index] = value
+            value = dispatch(index,generation,active_fixture,end,commands,cancel,publication_controller)
+            epochs.append(guardian_controls_epoch(runner,publication_controller,index,generation,value)); completed[index] = True
             require(writer.state == "UNEXPOSED" and writer.active is None and not writer.owned,"cleanup")
         require(len(controls) == len(completed) == 52 and len(epochs) == 52 and not runner._blocked,"denial")
-        out["tool"] = publication_controller.admit_tool(json.loads(publication_controller._tool_current))
-        out["controls"] = [cases[i]["name"] for i in completed]; out["epochs"] = epochs
-        out["control_report"] = dict(schema=2,schedule=GUARDIAN_SCHEDULE,source=publication_controller.sources,
-            toolSha256=digest(publication_controller._tool_current),symbolSha256=digest(publication_controller._symbol_current),target=observed,
-            profiles={e["path"]:e["sha256"] for e in writer.baseline if e["path"].startswith("profiles/")},names=out["controls"],runtimeEligible=False)
+        pending = dict(schema=2,stage="controls",result="pending",error="none",primaryError="none",
+            sourceManifest=permit["sourceManifest"],recipeSha256=permit["recipeSha256"],matrixSha256=GUARDIAN_MATRIX_SHA,
+            schedule=GUARDIAN_SCHEDULE,target=target,tool=publication_controller.admit_tool(json.loads(publication_controller._tool_current)),
+            symbols=json.loads(publication_controller._symbol_current),profiles={e["path"]:e["sha256"] for e in writer.baseline if e["path"].startswith("profiles/")},
+            names=control_names,epochCount=len(epochs),epochs=epochs,cleanup="pending",runtimeEligible=False)
+        require(set(pending["profiles"]) == set(recipe["profilePaths"]),"profile")
         frozen = writer.baseline
         expected = [{k:e[k] for k in (("path","inode","type","size","sha256") if e["type"] == "regular" else ("path","inode","type"))} for e in frozen]
+        out["error"] = "none"
+        return out
         # No independently accepted control receipt/runtime engine binding exists under SOURCE.
         # This exact stop remains before archive access; a control report is not an extraction grant.
         require(False,"producer-blocked")
@@ -3608,6 +3722,9 @@ def guardian_package(repo, binding, cancel, whole):
                 out["cleanup"] = "removed"
             except Exception:
                 out.update(result="failed", **{"primary-error": out["error"]}, error="cleanup", cleanup="retained")
+        if pending is not None and out["error"] == "none":
+            try: final = guardian_controls_terminal(pending,out["cleanup"]); out.clear(); out.update(final)
+            except Reject as exc: out.update(result="failed",error=exc.code)
     return out
 
 

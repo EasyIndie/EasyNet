@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "task": "NATIVE-HOSTED-CONTROLS-WIRING-SOURCE-1",
+  "status": "frozen-source-only",
+  "branch": "codex/feature/self-hosted-byos-byoc",
+  "base": "4de594e827e5a5eddb4334ee21ecfbf2a0cca056",
+  "role": "I",
+  "model": "gpt-6.1-sol",
+  "effort": "medium",
+  "contract": {
+    "path": "docs/planning/poc/client-framework/native-hosted-controls-wiring-contract.md",
+    "sha256": "2b0af9204ff99c458a46185889f3d7abba5a357ed310b78801d373350999cc8e"
+  },
+  "input_pins": {
+    "docs/planning/poc/client-framework/native-lab/build.py": {
+      "bytes": 267210,
+      "sha256": "2ad0e663d14030cd153998b64b64a089f1b787f2f7a478156b63cc73f3866201"
+    },
+    "docs/planning/poc/client-framework/native-lab/Tests/test_build.py": {
+      "bytes": 225450,
+      "sha256": "0c0491f9389bd03c1e2d1de87b52cdd8f24516d8f7aac5e57ecdb7c4e05c6cb8"
+    },
+    "docs/planning/poc/client-framework/native-lab/Guardian.swift": {
+      "bytes": 219498,
+      "sha256": "7e6f3a060ad93c0c1e8950887f72387e80a9d628748fdf617e58cf4246a9bb94"
+    },
+    "docs/planning/poc/client-framework/native-lab/Tests/GuardianTests.swift": {
+      "bytes": 81591,
+      "sha256": "30172706efb136a7c63c8d390b53276387266229cab5fa3a7d445709caf26100"
+    }
+  },
+  "allowed_writes": [
+    "docs/planning/poc/client-framework/native-lab/build.py",
+    "docs/planning/poc/client-framework/native-lab/Tests/test_build.py"
+  ],
+  "snapshot": "/private/tmp/easynet-hosted-controls-source-4de594e",
+  "caps": {
+    "total_changed_lines": 240
+  },
+  "local_remaining": 0,
+  "guest_remaining": 0,
+  "runtime_remaining": 0,
+  "root_disposition": "Accepted independent controls launch permission, current-root observed facts, bounded nominal epoch reduction and cleanup-bound report; no engine/runtime grant",
+  "prohibitions": [
+    "no candidate import/tests/compiler/SDK/network/workflow/credentials/guest",
+    "no commit/push",
+    "no new driver/framework",
+    "no edits outside two source files",
+    "archive hardstop unchanged; default main/source/engine must refuse beforeeffects"
+  ],
+  "revision": {
+    "prior_contract_sha256": "3975c84eb84bf035c84a305e61c8f56c92b6d211114dde2b76a01511efe5fa14",
+    "reason": "R clarified exact permission-to-binding mapping before any candidate edits or effects",
+    "mapping_contract_sha256": "ff285bf7fdc1f3fab51f5abaa871c10cd426271ffde3faa113877e821b33059a",
+    "projection_disposition": "R accepted proven C16 lower-bound blocker: epoch1536B; actual total still65536B, metadata12288B; no dropped field/truncation, aggregate test required"
+  }
+}

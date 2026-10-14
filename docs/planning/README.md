@@ -4,6 +4,8 @@
 
 - [Native hosted successor package](poc/client-framework/native-hosted-package-proposal-2026-10-14.md) — current controls/engine/GUI preparation; only bounded source card accepted, runtime0
 
+- [Native controls execution wiring](poc/client-framework/native-hosted-controls-wiring-contract.md) — independent launch permission and cleanup-bound reports; source/model accepted, real guest pending
+
 These documents describe proposed evolution, not already implemented features.
 The current implementation remains the Bash deployment tool documented in the
 root README. Technical choices require evidence and an ADR before implementation.
