@@ -482,3 +482,39 @@ normal owner/epoch checkpoint `fde1eb1d1b5c7c37c5e83838af0e7d7b9954d443` 已推�
 编译/cache/publication首候选集中SOURCE评审REJECTED（task-results/G0/native-compiler-publication-source-review.md）：F1 chmod/close实际证明及故障触达；F2 cache/tmp regular严格0600；F3已验证compiler manifest接入后继inventory并打通真实字典IO发布/恢复。当前由同I修复，8Python/28Swift仅编写，runtime0；不得将首候选标记verified。candidate-1/2完整快照已保留，无需历史重建。
 
 2026-10-12 publication后继：F1–F3及mock补项SOURCE接受；实际LOCAL1八项执行7PASS/最后集成项cleanup error；仅最后方法修复mock缺失文件/写粒度后LOCAL2仍cleanup error，实际guards全部0/root均清理。两条失败结果与local0消费记录保留，不再自动第三次单项重试。当前卡未verified；按两次失败升级R及主线纠偏，将未关闭项纳入完整链路集成决策，完整G0计数不变。
+
+2026-10-12 主线集成包已冻结：`NATIVE-GUARDIAN-INTEGRATED-SOURCE-1`，base b67ae2333107f016528e0ac509ff4217ae3bc4f9；R合同 SHA e49d42055ecd3154d49d1325fa4da65eba1ba378ffd0046f77ea938c68a4ade7，binding SHA abe1b1019b94c4a3ca608edf7e2c65833f7bc5533a17df5f222e51713e023085。root核对输入/readonly/branch-base接受SOURCE范围，fresh I Solmedium执行，fresh R Solhigh集中审查。一次涵盖共享时钟链路、schedule2/v1、config恢复、剩余controls/CURRENT/effects及driver串联；runtime/import/compiler/guest/network/extract0，producer-blocked保持。历史最后测试两次FAILED由本包显式接管，未改成verified；G0计数不变。
+
+集成包amendment1：edit前发现CURRENT non-socket FD集合未定义，R在同一合同补齐symbolic SOCKET/PIPE/VNODE闭合集合及role/channel/stdio实际证明要求，未知或无证明拒绝；符号导入可用性仍targetqualified。当前合同 SHA ec9d70873b0d78154122b94c7418e9c2f1dc77ff3126c5a9b93c49b47676fb22，binding SHA f2ec4c11d56324e042a7d06db07564ee911d9f5454279ad8c9b9a8c1d67edf69；输入快照不变，I恢复同一集成包。没有新卡/调研/运行额度。
+
+集成readscope机械补充：同一Guardian.swift的Control parser与Pipe/Drainer/FrameReader为C15/C31已冻结recipe所需，允许有界读取，及四允许文件中已冻结seam的直接既有callee；不新增文件/SDK读取/实现边界/运行授权，避免因遗漏行号不断停工。合同语义及caps保持。
+
+集成amendment2补齐C13的实际tool观测时序：复用既有held --prepare取得bootstrap真实tool及hash FD close，将原始输出绑定到同renderer实际wait/EOF/close私有receipt；candidate wrong-tool数据变更由B在arm/S/E之前拒绝。没有新role/driver/运行，v1保持；target资格不宣称通过。当前合同SHA5171aafc5c10746104b0904066305904c6bc16896d664748b2a7eac833882588，binding SHAdb7aa773923153aae8323e00e3bba0725bdc65fd5a5fe3431c1ba46db372763f；I继续同包并一次核对其余接口矛盾。
+
+集成final amendment3集中闭合剩余接口：C15仅schema2固定{G,H}与H→G实际帧hash/normal terminal/held G/H退出证明；CURRENT自有socket同FD地址布局校准，E仅proc端点与held G/echo peer反向关联，不声称跨进程getsockname/FDtransfer。I一次可实现性核对未发现其他已知矛盾，继续完整四文件候选；旧v1与所有真实资格保持。当前合同SHAae6eecddf7fc8faa2754533ad8d67cee89f13ceecc94fccaac8cd45f526b891e，binding SHA5a9e4408a2ecc692fbaa7ec57fef33e46be3bcd2f17c6e69e01c81af24ba0390；runtime0。
+
+2026-10-13 同一集成包恢复：原I因usage limit中断，当前四文件partial未审查、未运行；Python ASTonly通过。原/tmp基线快照不再存在，root从b67ae23四个精确Git blob重建且标注非历史snapshot，另保存当前partial。恢复记录task-results/G0/native-integrated-resume-2026-10-13.json。旧agents不可用，fresh I Solmedium按当前冻结合同继续剩余链路；未重开架构/新卡/运行，G0状态不变。
+
+2026-10-13 同一 integrated SOURCE 包的 R amendment4 已接受：prepare v2 的 currentSymbols 经实际 renderer raw 与 nominal receipt 固定到同一 controller/tool，包含 FD 与 TCP/IPv4 socket 的闭合符号映射，禁止猜 ABI 或由 candidate 自授类型。v1、文件/runtime caps 与真实平台资格门槛不变。合同 SHA 976e591fea58fde39dbdb64f970d7b0be93a5e147eeab664cb86c08e5e3a8583；binding SHA 0dfb6738284ae55d75048c751d9c105543a98cf1e861d8c781f0441e805d0952。Root 静态 JSON/hash/whitespace 核对通过，I 已恢复同一卡四文件实现；本条不代表实现或 G0 验收完成。
+
+Integrated SOURCE 中期用量（包括原准备、接口返工、quota 中断与恢复，2026-10-12T06:34:09Z 至19:04:34Z）已存 metrics/native-integrated-source-interim-usage.json：未缓存输入854238、输出111671、缓存命中97.46%；main/R/I 未缓存分别291908/207998/333036，auto另列21296。尚无完成验收或匹配单会话样本，不能据此认定多代理省费用；保留全部前期成本，终验后追加完整窗口而非重置。
+
+2026-10-13 用户确认额度恢复后，同一 integrated SOURCE 包恢复。R amendment5 接受 schema2 canonical index60 的固定单 helper 进程组首领例外：parent/session=S.pid，group=helper.pid，实际所有权与终止/EOF/drain/wait/reclaim 证明保留；v1/其他用例不变，无 caller topology 选项。合同 SHA 47cecfc1758b3eeb5f3b9219a423d5abb220a44880442af8817f44f193cf4ce2，binding SHA fc45d87e5735b624cba736f321968901576a7365caad03ba4fd521aaac67ba61。Root 静态核对通过，原 I 恢复同一 partial；运行权限仍未开放，G0 状态未增加。
+
+同包 C20 amendment6 的 R/Root 静态审查通过：index44 active generation1 固定注入 same-run generation3 的合法状态作为不同代拒绝用例，不宣称历史流量；实际 fresh readiness 与正常闭合仍强制。合同 SHA 8858e0c1a7542f63b101b8ebead7de7d8f57746c8554e4d99253e399cd724069，binding SHA b4893fadaf2a34e5e0ab736710c7c1c1e91185f930582abd5dd5d8dff1fd4bfd。剩余 C26 的实际 source/dup/close 与 Birth/receipt 关联正在同包 R 冻结，未授权执行或宣称完成。
+
+同包 C26 amendment7 经 R/Root 接受：schema2 现有 Status 追加固定 launch/nullClose/closed 原始实际资源证据，保守483B含LF，512B硬上限保留；effects.fdManifest 关联 held Birth、actual registered raw 与 C26 nominal receipt，禁止 candidate allowlist/合成 close/晚于 sample 关闭替代。合同 SHA f1797bdf864e80e8add616161d81a39717f52633d50447655d54741ae2b5d6f3；binding SHA 7be2c52873d128afae1ebb121befb046f1a6528f0cf033fb99c7573d8e573bcf。I 已收到最终两接口并继续同四文件 SOURCE；runtime 仍0，G0 状态不增加。集中剩余语义检查未发现其他明确接口冲突；后续以完整候选与集中审查收敛。
+
+同包 amendment8 经 R/Root 静态审查接受，集中核对70子例/32行的角色与观察阶段：B-unexposed规则优先（含index47），index45真实3角色无E且取消前采样；46/48在实际starting注册后ACK前采样，再要求真实取消/占端口拒绝及完整清理，禁止虚构ready/HTTP成功。合同 SHA c586653dbd0ee913acfd4385920e6e14c5f0027db11a7d8af78c80187ad77fe9；binding SHA 1a4c466ecdf8ed2836c956a8d49a873567653d1cd3e3499cc5430c07133e6555。原I继续同四文件SOURCE；运行权限仍0，未提交完成或增加G0 verified。
+
+完整四文件候选已冻结：749585B、正增长148445B、changed1985行；AST2/hash/diffcheck/caps静态通过，但集中 R SOURCE REJECTED。五项可行动问题见 task-results/G0/native-guardian-integrated-source-review.md（C26字符串边界、逐recipe谓词/owner关联、C26 nominal角色绑定、精确监听socket约束、B可信profile绑定）。原I执行同卡一次有界返修，旧snapshot/report保留；所有行为测试仍UNRUN，无runtimegrant/runner/资格或G0状态增量。
+
+SOURCE集中审查后的完整中期窗口（2026-10-12T06:34:09Z–2026-10-13T07:19:50Z，未重置原准备/返工/额度中断）存 metrics/native-integrated-source-review-usage.json：未缓存输入2230865、输出290244、缓存命中96.77%；main low 497971/43871，R high586202/84175，I medium1125396/161263，自动审批另列21296/935。当前SOURCE rejected，无真实G0增量及匹配单会话样本，不能证明多代理更省；本包接口未定与集中审查发现的证据缺口带来显著返工，成本优化尚未验证。继续同I有界返修，不能通过重置窗口掩盖成本。
+
+repair1 四文件 SOURCE 经集中定向 R 接受（771176B、正增长170036B、changed2220）；五项原 finding 已在源码/负例层闭合，详见 native-guardian-integrated-source-repair1-review.md。五方法/Swift仍UNRUN，target/g0无增量。Root复用稳定guarded harness准备唯一后继5method mock binding/executor，正进行限定grant审查；新root/新一次消费，不复活旧额度，编译/network/engine/guest/extraction仍0。
+
+唯一 integrated local attempt1 在完整预检/专属reserve1→0后实际执行：首方法 publication_production_order 报 Reject(cleanup)，其余4方法UNRUN；68guard调用0、临时root已移除、无外部limit，原始失败报告 SHA999edba68cf20f223ed0bda2226022cfc622aea7c9f0c754e518308fbbbb6db8。不是5PASS，也不复活预算或自动重试。限定R正在归因，需可行动同包修复及独立后继grant；G0/真实资格仍无增量。
+
+## 2026-10-14: injected model failures resolved
+
+The eight selected methods now have cumulative PASS evidence (four receipt-run successes, two alignment-run successes, two final C26 PID-run successes). Final full-chain pair: each74epochs/70cases;49.303s;68deny guards0;owned root removed. This is model-only and not one eight-method run. G0 stays85 verified/10 blocked/7 locked; native/engine/GUI/signature/NE/VPN gates remain. Consolidated defects and exact evidence: [resolution report](task-results/G0/native-guardian-model-resolution-2026-10-14.md). Intermediate failures and exhausted grants remain preserved. Return next to the route-reset hosted macOS mainline after bounded result review.

@@ -846,5 +846,65 @@ func publicationInjectedTests() -> [String:Any] {
             return accepted == ["none","eintr","short"].contains(fault) && closes == opens && effects == (accepted ? 1 : 0)
         }
     }
+    check("integrated-control-received-recipes-refuse-before-engine") {
+        let run = String(repeating:"a",count:32)
+        return refuses { _ = try Control.parse(controlRecipe(run,1,"invalid-control"),run:run,generation:1) }
+            && refuses { _ = try Control.parse(controlRecipe(run,1,"stale-generation"),run:run,generation:1) }
+            && (try Control.parse(Control(run:run,generation:1,op:.start).data,run:run,generation:1)).op == .start
+    }
+    check("integrated-current-pair-owned-symbolic-fd-manifest") {
+        let b = Birth(pid:100,parent:200,uid:getuid(),group:100,session:200,seconds:10,micros:1,status:1)
+        let close = NormalClose(fd:32,rc:0,errno:0)
+        let mappings = [CurrentMappedFD(source:32,destination:0,type:UInt32(PROX_FDTYPE_VNODE),sourceClosed:close)]
+        let first = CurrentSample(at_ms:100000,birth:b,fds:[CurrentFD(fd:0,type:UInt32(PROX_FDTYPE_VNODE))],sockets:[])
+        let second = CurrentSample(at_ms:100011,birth:b,fds:first.fds,sockets:[])
+        try currentValidate(first,birth:b,mappings:mappings,closed:[]); try currentPair(first,second,until:115)
+        let short = CurrentSample(at_ms:100009,birth:b,fds:first.fds,sockets:[])
+        let unregistered = CurrentSample(at_ms:100011,birth:b,fds:[CurrentFD(fd:1,type:UInt32(PROX_FDTYPE_PIPE))],sockets:[])
+        let wrong = CurrentSample(at_ms:100011,birth:b,fds:[CurrentFD(fd:0,type:UInt32(PROX_FDTYPE_SOCKET))],sockets:[])
+        return refuses { try currentPair(first,short,until:115) } && refuses { try currentValidate(unregistered,birth:b,mappings:mappings,closed:[]) }
+            && refuses { try currentValidate(wrong,birth:b,mappings:mappings,closed:[]) }
+            && refuses { try currentValidate(first,birth:b,mappings:[],closed:[]) }
+    }
+    check("integrated-current-actual-source-close-and-birth-required") {
+        let b = Birth(pid:100,parent:200,uid:getuid(),group:100,session:200,seconds:10,micros:1,status:1)
+        let sample = CurrentSample(at_ms:100000,birth:b,fds:[CurrentFD(fd:0,type:UInt32(PROX_FDTYPE_VNODE))],sockets:[])
+        let bad = CurrentMappedFD(source:32,destination:0,type:UInt32(PROX_FDTYPE_VNODE),sourceClosed:NormalClose(fd:32,rc:-1,errno:EBADF))
+        let foreign = Birth(pid:100,parent:200,uid:getuid(),group:100,session:200,seconds:11,micros:1,status:1)
+        return refuses { try currentValidate(sample,birth:b,mappings:[bad],closed:[]) }
+            && refuses { try currentValidate(sample,birth:foreign,mappings:[],closed:[]) }
+    }
+    check("integrated-injected-call-fault-preserves-real-owner") {
+        let b = Birth(pid:100,parent:getpid(),uid:getuid(),group:100,session:100,seconds:10,micros:1,status:1)
+        let base = InjectedKernel(); base.births[100] = b; base.term = true
+        let decoy = Birth(pid:200,parent:getpid(),uid:getuid(),group:200,session:200,seconds:10,micros:1,status:1)
+        let mismatch = ControlKernel(base:base,action:"birth-mismatch",subject:b,decoy:decoy)
+        guard refuses({try HeldChild(birth:b).signal(mismatch,value:SIGTERM,parent:getpid())}), base.signals.isEmpty else { return false }
+        try HeldChild(birth:b).signal(base,value:SIGTERM,parent:getpid())
+        let fault = ControlKernel(base:base,action:"wait-error",subject:b,decoy:decoy)
+        return refuses { _ = try fault.terminal(100,until:115) } && fault.fired && fault.faultErrno == EIO && mismatch.faultErrno == nil && (try base.terminal(100,until:115)) && base.signals.count == 1
+    }
+    check("integrated-starting-status-actual-launch-before-release") {
+        let run = String(repeating:"a",count:32)
+        let g = Birth(pid:121,parent:111,uid:getuid(),group:121,session:111,seconds:10,micros:1,status:1)
+        let e = Birth(pid:131,parent:121,uid:getuid(),group:121,session:111,seconds:11,micros:1,status:1)
+        var status = Status(v:2,run:run,generation:1,state:"starting",error:"none",birth:e,reapOwner:"unproved",bytes:[0,0],drained:false,exit:nil)
+        status.launch = [[5,32,0,Int64(PROX_FDTYPE_VNODE),0,0],[7,33,1,Int64(PROX_FDTYPE_PIPE),0,0],[8,34,2,Int64(PROX_FDTYPE_PIPE),0,0]]
+        status.nullClose = [5,0,0]; status.closed = [[7,0,0],[8,0,0]]
+        let raw = try normalData(status,maximum:512)
+        let proof = try fdStatusAdmission(status,raw:raw,guardian:g,run:run,generation:1)
+        guard proof.registeredRaw == currentHexData(raw), proof.closed.isEmpty, proof.launch.count == 3 else { return false }
+        var missing = status; missing.launch = nil
+        var badClose = status; badClose.closed = [[7,-1,Int64(EBADF)],[8,0,0]]
+        var badOrigin = status; badOrigin.launch![1][0] = 9
+        var badNull = status; badNull.nullClose = [6,0,0]
+        var badClone = status; badClone.launch![1][1] = 32
+        for value in [missing,badClose,badOrigin,badNull,badClone] {
+            if !refuses({ _ = try fdStatusAdmission(value,raw:normalData(value,maximum:512),guardian:g,run:run,generation:1) }) { return false }
+        }
+        return refuses { _ = try fdStatusAdmission(status,raw:raw+Data([32]),guardian:g,run:run,generation:1) }
+            && refuses { _ = try fdStatusAdmission(status,raw:raw,guardian:g,run:run,generation:2) }
+            && refuses { try statusAdmission(Status(v:2,run:run,generation:3,state:"ready",error:"none",birth:nil,reapOwner:"unproved",bytes:[0,0],drained:false,exit:nil),run:run,generation:1,schema:2) }
+    }
     return ["schema":1,"result":failed.isEmpty ? "passed":"failed","cases":count,"failed_cases":failed,"runtimeEligible":false]
 }

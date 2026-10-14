@@ -1,0 +1,9 @@
+{
+  "task": "NATIVE-GUARDIAN-MODEL-ORDER-LOCAL-1",
+  "attempts_reserved": 1,
+  "remaining": 0,
+  "binding_sha256": "a3c35f055dde4b528d5489e066668ae593a7962b9f293618b36ddaeac0514631",
+  "reserved_at": "2026-10-14T00:35:40.728782+00:00",
+  "preflight": "all-pins-branch-base-root-AST-pass",
+  "source_grant_review_sha256": "cf1b0e017dce066e975df06e559e8fc2b325c5a9c05b30a91181d13c91977eb5"
+}

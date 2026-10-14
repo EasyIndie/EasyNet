@@ -1,0 +1,9 @@
+{
+  "task": "NATIVE-GUARDIAN-INTEGRATED-DIAGNOSTIC-1",
+  "attempts_reserved": 1,
+  "remaining": 0,
+  "binding_sha256": "a0f8eb369af90eb352440561e735221682abf65c670b599f9f4bba74ed42b1fc",
+  "reserved_at": "2026-10-13T14:27:52.191088+00:00",
+  "preflight": "PASS",
+  "grant_review": "native-guardian-integrated-diagnostic1-review.md"
+}

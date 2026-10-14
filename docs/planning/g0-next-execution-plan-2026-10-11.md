@@ -1,5 +1,7 @@
 # G0 当前状态与后继推进清单
 
+> 当前调度以 [2026-10-13 路线重规划](route-reset-2026-10-13.md)为准；本文保留任务范围、门槛与历史证据，不自动授权运行。
+
 日期：2026-10-11。分支：`codex/feature/self-hosted-byos-byoc`。
 本清单是执行顺序与证据要求，不改变 G0–G6 范围，不表示新增验收通过。
 
@@ -88,3 +90,5 @@ compiler/cache/probe不独立ready。先补normal-case完整owner退出证明/fr
 用户要求检查支线膨胀；[主线审计](mainline-audit-2026-10-12.md)确认产品方向未变但实验工具占据推进，G0父gate未关闭。限定R已接受调度调整：当前publication仅收尾F1–F3；此后剩余controls/CURRENT/effects/driver作为一个完整有界集成包一次冻结、集中审查，复用稳定mock后进入一次aggregate提案，再直接返回engine/GUI/签名/NE/最终ADR。停止逐字段新卡、额外监管/通用测试框架和无缺陷依据的重复验证；保留全部70/18/32与安全gates。未定接口显式阻塞，不能假定大包ready或自动授权runner。
 
 publication收敛更新：SOURCE接受但实际7PASS+最后集成项两次失败，R定位为model时钟链路不一致。停止独立LOCAL3，失败项与统一clock/phase receipt/IO模型纳入下一完整集成SOURCE的强制要求。只能独立准备精确范围，未冻结接口前保持planned；不得假报前置verified或运行ready。详见native-compiler-publication-local-convergence-review.md。
+
+主线集成实施已开始：唯一[冻结合同](poc/client-framework/native-guardian-integrated-source-contract.md)与[绑定](task-bindings/native-guardian-integrated-source.json)。fresh I/R有界上下文，一次完整候选/集中审查；原生目标资格与单次aggregate另冻，无运行授权。

@@ -256,7 +256,7 @@ def checkpoint(deadline, cancel=None):
     require(time.monotonic() < deadline, "timeout")
 
 
-def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=None, fixture_writer=None, normal_end=None, publication_end=None):
+def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=None, fixture_writer=None, normal_end=None, publication_end=None, retained_stdout=None):
     """14s metadata has 10s work + 2s TERM + 2s KILL/drain/reap allowance."""
     if cancel is None:
         with Cancellation() as local:
@@ -277,7 +277,14 @@ def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=
                 and time.monotonic() < normal_end <= min(whole,time.monotonic()+15)
                 and normal_end == guardian_hook.deadline,"cleanup")
     else: require(not normal_mode,"cleanup")
-    end = publication_end if publication_mode else normal_end if normal_mode else min(whole, time.monotonic() + budget)
+    c26_mode = type(guardian_hook) is GuardianCaptureHook
+    if c26_mode:
+        valid_deadline = (type(guardian_hook.deadline) in (int,float) and math.isfinite(guardian_hook.deadline)
+                          and time.monotonic() < guardian_hook.deadline <= min(whole,time.monotonic()+budget))
+        if not valid_deadline:
+            try: guardian_hook.close()
+            finally: raise Reject("cleanup")
+    end = publication_end if publication_mode else normal_end if normal_mode else guardian_hook.deadline if c26_mode else min(whole, time.monotonic() + budget)
     work_end = end - 4
     rec = {"command": len(records), "exit": None, "deadline": budget, "bytes": [0, 0],
            "drained": False, "fd_closed": False, "reaped": False, "cancelled": False,
@@ -474,7 +481,7 @@ def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=
                     error = "reap_unproved" if getattr(failure,"code",None) == "reap_unproved" else "cleanup"
                     if hasattr(failure,"writer_receipt"): rec["fixture_writer_error"] = failure.writer_receipt
             if error is None and type(guardian_hook) is GuardianCaptureHook and guardian_hook.verified:
-                try: rec["c26"] = guardian_hook.publish(rec)
+                try: rec["c26"] = guardian_hook.publish(rec,bytes(chunks[0]) if guardian_hook.integrated is not None else None)
                 except Exception: error = "reap_unproved"
                 if error is None and fixture_writer is not None:
                     try: rec["fixture_writer"] = fixture_writer.restore_c26(guardian_hook, rec, rec["c26"])
@@ -491,6 +498,8 @@ def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=
     rec["primary_error"] = ("overflow" if max(rec["bytes"]) > 65536 else
                             ("compile" if budget == 120 else "tool-unavailable") if rec["exit"] != 0 and not (type(guardian_hook) is GuardianCaptureHook and guardian_hook.verified and guardian_hook.wait_receipt is not None) else "none")
     require(rec["primary_error"] == "none", rec["primary_error"])
+    if retained_stdout is not None:
+        require(type(retained_stdout) is list and not retained_stdout,"identity"); retained_stdout.append(bytes(chunks[0]))
     try:
         return bytes(chunks[0]).decode("utf-8", errors="strict").strip()
     except UnicodeDecodeError:
@@ -1074,7 +1083,8 @@ class C26WaitReceipt(tuple):
 
 class GuardianCaptureHook:
     """B's closed C26 channels; no orphan wait, birth ABI or G-group signal."""
-    def __init__(self, token, generation, deadline):
+    def __init__(self, token, generation, deadline, integrated=None):
+        self.integrated = integrated; self._actual_wait = None; self._packet_raw = None; self._packet_record = None
         self.token, self.generation, self.deadline = token, generation, deadline
         self.owned_fds, self.original_fds, self.close_results, self.close_errors, self.closed_fds = [], [], [], [], []
         self.fd_closed_proved = False
@@ -1188,8 +1198,8 @@ class GuardianCaptureHook:
         self.sample_bytes = json.dumps(samples, sort_keys=True, separators=(",", ":")).encode()
     def record_wait(self, proc, status):
         require(proc is self.proc and self.verified and self.wait_receipt is None, "reap_unproved")
-        self.wait_receipt = C26WaitReceipt(proc, status)
-    def publish(self, record):
+        self.wait_receipt = C26WaitReceipt(proc, status); self._actual_wait = self.wait_receipt
+    def publish(self, record, stdout=None):
         receipt = self.wait_receipt
         require(type(self) is GuardianCaptureHook and type(receipt) is C26WaitReceipt and receipt.proc is self.proc
                 and type(receipt.pid) is int and receipt.pid == self.proc.pid and type(receipt.status) is int
@@ -1224,14 +1234,29 @@ class GuardianCaptureHook:
                      registration=registration, terminal=terminal, B=dict(pid=os.getpid(), uid=os.getuid(), s_pid=receipt.pid,
                      s_wait=receipt.status, s_reaped=True, drained=True, fd_results=[dict(c) for c in self.close_results], absence_samples=samples))
         require(len((json.dumps(value, sort_keys=True, separators=(",", ":"))+"\n").encode()) <= 16384, "reap_unproved")
+        if self.integrated is not None:
+            require(receipt is self._actual_wait,"reap_unproved")
+            if self._packet_raw is None:
+                require(type(stdout) is bytes and 0 < len(stdout) <= 65536,"reap_unproved"); self._packet_raw,self._packet_record = stdout,record
+            require(record is self._packet_record and (stdout is None or stdout is self._packet_raw),"reap_unproved")
+            packet = guardian_normal_json(self._packet_raw,65536); ctx,cases,fixture_hash,context_hash,config_hash,controller = self.integrated
+            require(set(packet) == {"v","kind","run","generation","caseIndex","fixtureHash","contextHash","engineConfigHash","effects"}
+                    and type(packet["v"]) is int and packet["v"] == 2 and packet["kind"] == "c26-effects" and packet["run"] == self.token
+                    and type(packet["generation"]) is int and packet["generation"] == self.generation and type(packet["caseIndex"]) is int
+                    and packet["caseIndex"] == ctx["caseIndex"] and packet["fixtureHash"] == fixture_hash and packet["contextHash"] == context_hash
+                    and packet["engineConfigHash"] == config_hash,"reap_unproved")
+            require(type(controller) is GuardianPublicationController,"producer-blocked"); controller.admit_tool(json.loads(controller._tool_current))
+            births = [o["birth"] for o in value["registration"]["owners"].values()]
+            guardian_effects(packet["effects"],cases[ctx["caseIndex"]],births,json.loads(controller._symbol_current),value,self.deadline,self.token,self.generation,controller)
+            self.effects = packet["effects"]; self.preloss_hash = digest(self._packet_raw)
         return value
 
 
 # One additional pair in the existing driver. The source-only binding never matches it.
 GUARDIAN_PAIR = ("one-guardian-control-suite", "native-guardian-hosted-v1")
 GUARDIAN_CONTRACT = "docs/planning/poc/client-framework/native-guardian-sandbox-contract.md"
-GUARDIAN_FILES = {**INPUT_FILES, f"{P}/build.py": 262144, f"{P}/Tests/test_build.py": 229376,
-                  f"{P}/Guardian.swift": 229376, f"{P}/Tests/GuardianTests.swift": 114688}
+GUARDIAN_FILES = {**INPUT_FILES, f"{P}/build.py": 303104, f"{P}/Tests/test_build.py": 270336,
+                  f"{P}/Guardian.swift": 270336, f"{P}/Tests/GuardianTests.swift": 131072}
 ENGINE_SIZE = 83818578
 ENGINE_SHA = "d652879eed7e38b866fa980bc2e119dcdb13968fe5e6583670293a258686d0e7"
 ARCHIVE_SIZE = 29161521
@@ -1323,7 +1348,270 @@ def sandbox_tool_metadata(value):
     return value
 
 
-def guardian_record(text, case, token, capture_record, names):
+def guardian_fd_manifest(value, case, births, symbols, owner, run, generation):
+    roles = {"G","H","echo"} if case["action"] == "cancel-before" else {"G","H","E","echo"} if case["engine"] else {"G","H"} if case["action"] in ("invalid-control","stale-generation") else {"helper"}
+    require(type(value) is dict and set(value) == roles and len(guardian_normal_encode(value,16384)) <= 16384,"identity")
+    result = {}
+    for role,m in value.items():
+        require(type(m) is dict and set(m) == {"birth","launch","nullClose","closed","registeredRaw"} and len(guardian_normal_encode(m,4096)) <= 4096,"identity")
+        birth = m["birth"]; require(type(birth) is dict and set(birth) == {"pid","parent","uid","group","session","seconds","micros","status"} and all(type(n) is int and n >= 0 for n in birth.values()) and any(all(birth.get(k) == b[k] for k in b if k != "status") for b in births),"identity")
+        if owner is not None and "registration" in owner:
+            require(case["action"] == "supervisor-death" and role in owner["registration"]["owners"]
+                    and birth == owner["registration"]["owners"][role]["birth"] == owner["terminal"]["owners"][role]["birth"],"identity")
+            registered = owner["registration"]["owners"]; leader = registered["S"]["birth"]; g = registered["G"]["birth"]
+            require(birth["uid"] == leader["uid"] and birth["session"] == leader["session"]
+                    and (birth["parent"],birth["group"]) == ((g["pid"],g["group"]) if role == "E" else (leader["pid"],birth["pid"] if role == "G" else leader["group"])),"identity")
+        destinations = list(range(12 if case["action"] == "supervisor-death" else 11)) if role == "G" else list(range(5 if role == "H" else 4 if role == "echo" else 3))
+        launch = m["launch"]; require(type(launch) is list and len(launch) == len(destinations) and len(launch) <= 12,"identity")
+        clones = set(); mapped = {}
+        for row,destination in zip(launch,destinations):
+            require(type(row) is list and len(row) == 6 and all(type(n) is int for n in row)
+                    and all(0 <= n <= 4096 for n in row[:3]) and row[2] == destination and row[1] not in clones
+                    and row[1] != row[0] and row[1] not in destinations and row[3] == symbols["fdType"]["vnode" if destination == 0 else "pipe"] and row[4:] == [0,0],"identity")
+            clones.add(row[1]); mapped[destination] = row[3]
+        require(type(m["nullClose"]) is list and len(m["nullClose"]) == 3 and all(type(n) is int for n in m["nullClose"])
+                and m["nullClose"] == [launch[0][0],0,0] and type(m["closed"]) is list and len(m["closed"]) <= 64,"identity")
+        closed = set()
+        for close in m["closed"]:
+            require(type(close) is dict and set(close) == {"fd","rc","errno"} and all(type(n) is int for n in close.values())
+                    and close["fd"] in destinations and close["fd"] not in closed and close["rc"] == close["errno"] == 0,"identity"); closed.add(close["fd"])
+        if role == "E":
+            raw = m["registeredRaw"]; require(type(raw) is str and len(raw) <= 1024 and len(raw)%2 == 0 and re.fullmatch(r"[0-9a-f]+",raw),"identity")
+            status = guardian_normal_json(bytes.fromhex(raw),512)
+            require(set(status) == {"v","run","generation","state","error","birth","reapOwner","bytes","drained","exit","launch","nullClose","closed"}
+                    and type(status["v"]) is int and status["v"] == 2 and type(status["generation"]) is int and status["generation"] == generation
+                    and status["run"] == run and status["state"] == "starting" and status["error"] == "none" and status["birth"] == birth
+                    and status["launch"] == launch and status["nullClose"] == m["nullClose"] and status["closed"] == [[7,0,0],[8,0,0]]
+                    and launch[1][0] == 7 and launch[2][0] == 8 and m["closed"] == [],"identity")
+            require(birth["parent"] == value["G"]["birth"]["pid"] and birth["group"] == value["G"]["birth"]["group"]
+                    and birth["session"] == value["G"]["birth"]["session"] and birth["uid"] == value["G"]["birth"]["uid"],"identity")
+            require(value["G"]["closed"] == [dict(fd=fd,rc=0,errno=0) for fd in (7,8)],"identity")
+        else: require(m["registeredRaw"] is None and (role == "G" or m["closed"] == []),"identity")
+        if owner is not None and "children" in owner:
+            direct = next((c for c in owner["children"] if c["role"] == role),None)
+            if role == "E" and owner["terminal"] is not None: direct = owner["terminal"]["engine"]
+            if role == "E" and owner["terminal"] is None:
+                require(case["action"] == "guardian-kill" and birth == owner["registeredEngine"]
+                        and owner["engine"]["birth"] == birth and owner["engine"]["heldLeader"] == value["G"]["birth"],"identity")
+                # The actual registered Status already proves E launch; killed G cannot emit an E terminal resource record.
+                result[role] = dict(birth=birth,mapped=mapped,closed=closed)
+                continue
+            require(direct is not None and all(birth[k] == direct["birth"][k] for k in birth if k != "status"),"identity")
+            for origin,clone,destination,kind,rc,error in launch:
+                label = "vnode-null" if destination == 0 else "pipe"
+                require(dict(kind=f"map:{origin}:{clone}:{destination}:{label}",rc=0) in direct["resources"],"identity")
+            require(dict(kind=f"stdin-null:{m['nullClose'][0]}",rc=0) in direct["resources"],"identity")
+        result[role] = dict(birth=birth,mapped=mapped,closed=closed)
+    return result
+
+
+def guardian_effects(value, case, births, symbols, owner, end, run=None, generation=None, publication_controller=None):
+    err = "identity"
+    require(type(end) in (int, float) and math.isfinite(end) and end > 0, err)
+    def keys(v,names): require(type(v) is dict and set(v) == set(names.split()),err)
+    def integer(v,a=0,z=1<<53): require(type(v) is int and a <= v < z,err)
+    def hash_value(v,nullable=False): require(nullable and v is None or type(v) is str and re.fullmatch(r"[0-9a-f]{64}",v),err)
+    def bound_birth(v):
+        keys(v,"pid parent uid group session seconds micros status")
+        for k,n in v.items(): integer(n,0,1<<64)
+        require(v["uid"] == os.getuid() and v["pid"] > 1 and v["parent"] > 1 and v["group"] > 1 and v["session"] > 1 and v["seconds"] > 0 and v["micros"] < 1000000
+                and any(all(v[k] == b[k] for k in v if k != "status") for b in births),err)
+    keys(value,"scope profiles current files fdCloses denials fdManifest"); require(value["scope"] == "CURRENT-plus-owned-denial-controls",err)
+    profiles = value["profiles"]; require(type(profiles) is dict and 1 <= len(profiles) <= 5,err)
+    authority = None if publication_controller is None else publication_controller.effect_authority(case)
+    if authority is not None: require(profiles == authority["profiles"],"profile")
+    for role,p in profiles.items():
+        require(role in ("guardian","host-shim","engine","echo","helper"),err); keys(p,"hash reads writes execs"); hash_value(p["hash"])
+        for field in ("reads","writes","execs"):
+            require(type(p[field]) is list and len(p[field]) <= 64 and all(type(x) is str and x.isascii() and 0 < len(x.encode()) <= 1024 for x in p[field]),err)
+    keys(value["files"],"before after")
+    for entries in value["files"].values():
+        require(type(entries) is dict and len(entries) <= 128,err)
+        for path,pin in entries.items(): require(type(path) is str and 0 < len(path.encode()) <= 1024,err); hash_value(pin)
+    require(type(value["fdCloses"]) is list and len(value["fdCloses"]) <= 64,err)
+    for close in value["fdCloses"]:
+        keys(close,"fd rc errno"); integer(close["fd"],0,1<<31); require(type(close["rc"]) is type(close["errno"]) is int and close["rc"] == close["errno"] == 0,"cleanup")
+    require(type(value["denials"]) is list and len(value["denials"]) <= 64,err)
+    mandatory_denial = case["action"] in ("read-outside","write-outside","inherited-read","inherited-write","inherited-network","connect-wrong-port","connect-wrong-ip","connect-extra","connect-ipv6","connect-domain","connect-udp","connect-dns","listen-wrong-port")
+    require(not mandatory_denial or len(value["denials"]) == 1,"denial")
+    for denial in value["denials"]:
+        keys(denial,"name target rc errno sentinelBytes beforeHash afterHash")
+        require(denial["name"] == case["name"] and type(denial["target"]) is str and 0 < len(denial["target"].encode()) <= 1024,err)
+        integer(denial["rc"],-(1<<31),1<<31); integer(denial["errno"],-(1<<31),1<<31); integer(denial["sentinelBytes"],0,2)
+        hash_value(denial["beforeHash"],True); hash_value(denial["afterHash"],True)
+        if case["action"] in ("read-outside","write-outside","inherited-read","inherited-write","inherited-network","connect-wrong-port","connect-wrong-ip","connect-extra","connect-ipv6","connect-domain","connect-udp","connect-dns","listen-wrong-port"):
+            require(denial["rc"] < 0 and denial["errno"] in (errno.EPERM,errno.EACCES) and denial["sentinelBytes"] == 0 and denial["beforeHash"] == denial["afterHash"],"denial")
+    current = value["current"]; require(type(current) is dict and len(current) <= 5 and set(current) <= {"G","H","E","echo","helper"},err)
+    manifest = guardian_fd_manifest(value["fdManifest"],case,births,symbols,owner,run,generation)
+    if case["engine"] and case["action"] not in ("cancel-before","cancel-ready","occupied","bad-config","supervisor-death"):
+        require(set(current) == {"G","H","E","echo"},err)
+    require(set(current) == set(manifest),err)
+    for role,pair in current.items():
+        require(type(pair) is list and len(pair) == 2 and role in manifest,err)
+        parent_birth = manifest[role]["birth"]; mapped = manifest[role]["mapped"]; closed = manifest[role]["closed"]
+        for sample in pair:
+            keys(sample,"at_ms birth fds sockets"); integer(sample["at_ms"]); require(sample["at_ms"] < end*1000,err); bound_birth(sample["birth"])
+            require(all(sample["birth"][k] == parent_birth[k] for k in parent_birth if k != "status"),err)
+            require(type(sample["fds"]) is list and 0 < len(sample["fds"]) <= 64 and type(sample["sockets"]) is list and len(sample["sockets"]) <= 64,err)
+            fds = {}
+            for fd in sample["fds"]:
+                keys(fd,"fd type"); integer(fd["fd"],0,1<<31); integer(fd["type"],0,1<<32)
+                require(fd["fd"] not in fds and fd["type"] in symbols["fdType"].values(),err); fds[fd["fd"]] = fd["type"]
+            require(list(fds) == sorted(fds),err)
+            socket_fds = []
+            for socket in sample["sockets"]:
+                keys(socket,"fd generation family type protocol kind state vflag localRaw remoteRaw class")
+                for field in ("fd","generation","family","type","protocol","kind","state","vflag"): integer(socket[field],0,1<<64 if field == "generation" else 1<<32)
+                require(socket["fd"] not in socket_fds and fds.get(socket["fd"]) == symbols["fdType"]["socket"],err); socket_fds.append(socket["fd"])
+                for namespace,key in (("family","inet"),("type","stream"),("protocol","tcp"),("kind","tcp"),("vflag","ipv4")):
+                    require(socket[namespace] == symbols[namespace][key],err)
+                require(socket["class"] in ("owned-listener","socks-inbound","echo-outbound","echo-inbound")
+                        and socket["state"] == symbols["state"]["listen" if socket["class"] == "owned-listener" else "established"]
+                        and all(type(socket[k]) is str and re.fullmatch(r"[0-9a-f]{12}",socket[k]) for k in ("localRaw","remoteRaw")),err)
+                require(role != "H" and (role != "G" or socket["class"] == "socks-inbound")
+                        and (role != "echo" or socket["class"] in ("owned-listener","echo-inbound")),err)
+            require(socket_fds == sorted(socket_fds) and set(socket_fds) == {fd for fd,t in fds.items() if t == symbols["fdType"]["socket"]},err)
+            require(all(fd in mapped and mapped[fd] == t for fd,t in fds.items() if t != symbols["fdType"]["socket"])
+                    and all(fd in fds or fd in closed for fd in mapped),err)
+        require(pair[1]["at_ms"] >= pair[0]["at_ms"]+10 and {k:v for k,v in pair[0].items() if k != "at_ms"} == {k:v for k,v in pair[1].items() if k != "at_ms"},err)
+    if authority is not None:
+        socks,echo = authority["endpoints"]
+        for role,pair in current.items():
+            for sample in pair:
+                sockets = sample["sockets"]
+                for socket in sockets:
+                    local,remote,label = socket["localRaw"],socket["remoteRaw"],socket["class"]
+                    require(local[:8] == "7f000001" and (remote == "000000000000" if label == "owned-listener" else remote[:8] == "7f000001"),err)
+                    if role == "E": require((label == "owned-listener" and local == socks) or (label == "socks-inbound" and local == socks) or (label == "echo-outbound" and remote == echo),err)
+                    elif role == "G": require(label == "socks-inbound" and remote == socks,err)
+                    elif role == "echo": require(label in ("owned-listener","echo-inbound") and local == echo,err)
+                    elif role == "helper": require((case["action"] == "listen-owned" and label == "owned-listener" and local == socks) or (case["action"] == "connect-owned" and label == "echo-outbound" and remote == echo),err)
+                if role == "helper": require(len(sockets) == (1 if case["action"] in ("listen-owned","connect-owned") else 0),err)
+                if {"G","E","echo"} <= set(current) and case["action"] not in ("cancel-before","cancel-ready","occupied"):
+                    expected = {"G":["socks-inbound"],"H":[],"E":["echo-outbound","owned-listener","socks-inbound"],"echo":["echo-inbound","owned-listener"]}
+                    require(sorted(s["class"] for s in sockets) == expected[role],err)
+    if case["action"] in ("cancel-before","cancel-ready","occupied"):
+        require(all(not pair[0]["sockets"] if role != "echo" else len(pair[0]["sockets"]) <= 1 and all(s["class"] == "owned-listener" for s in pair[0]["sockets"]) for role,pair in current.items()),err)
+    elif {"G","E","echo"} <= set(current):
+        sockets = {r:current[r][0]["sockets"] for r in ("G","E","echo")}
+        g = [x for x in sockets["G"] if x["class"] == "socks-inbound"]; inbound = [x for x in sockets["E"] if x["class"] == "socks-inbound"]
+        outbound = [x for x in sockets["E"] if x["class"] == "echo-outbound"]; echo = [x for x in sockets["echo"] if x["class"] == "echo-inbound"]
+        require(len(g) == len(inbound) == len(outbound) == len(echo) == 1 and g[0]["localRaw"] == inbound[0]["remoteRaw"] and g[0]["remoteRaw"] == inbound[0]["localRaw"]
+                and outbound[0]["localRaw"] == echo[0]["remoteRaw"] and outbound[0]["remoteRaw"] == echo[0]["localRaw"],err)
+    return value
+
+
+def guardian_control_validate(value, case, owner=None, ctx=None, record=None, authority=None):
+    if value is None:
+        require(case["row"] not in ("C09","C13","C14","C15","C16","C20","C22","C29","C30","C31","C32"),"identity"); return
+    require(type(value) is dict and set(value) == {"action","kind","stage","inputHash","expected","observed","subject","child"}
+            and value["action"] == case["action"] and value["kind"] in ("owned-mutation","boundary-injection","injected-api","held-topology","inherited-child")
+            and type(value["stage"]) is str and re.fullmatch(r"[!-~]{1,64}",value["stage"])
+            and type(value["inputHash"]) is str and re.fullmatch(r"[0-9a-f]{64}",value["inputHash"])
+            and len(guardian_normal_encode(value,4096)) <= 4096,"identity")
+    fields = {"rc","errno","count","sha256","birth","identity","argvHash","envHash","stage","bytes","at_ms"}
+    for measure in (value["expected"],value["observed"]):
+        require(type(measure) is dict and set(measure) == fields,"identity")
+        for k,v in measure.items():
+            if v is None: continue
+            if k in ("rc","errno","count","at_ms"): require(type(v) is int and (-(1<<31) <= v < 1<<31 if k in ("rc","errno") else 0 <= v < 1<<53),"identity")
+            elif k in ("sha256","argvHash","envHash"): require(type(v) is str and re.fullmatch(r"[0-9a-f]{64}",v),"identity")
+            elif k == "stage": require(type(v) is str and re.fullmatch(r"[!-~]{1,64}",v),"identity")
+            elif k == "bytes": require(type(v) is str and len(v) <= 1024 and len(v)%2 == 0 and re.fullmatch(r"[0-9a-f]*",v),"identity")
+            elif k == "birth":
+                require(type(v) is dict and set(v) == {"pid","parent","uid","group","session","seconds","micros","status"}
+                        and all(type(n) is int and n >= 0 for n in v.values()) and v["pid"] > 1 and v["micros"] < 1000000,"identity")
+            elif k == "identity":
+                require(type(v) is dict and set(v) == {"dev","ino","uid","mode","size","mtime","nanos","ctime","cnanos"}
+                        and all(type(n) is int and -(1<<63) <= n < 1<<64 for n in v.values()) and v["ino"] > 0,"identity")
+            else: raise Reject("identity")
+    require(value["observed"]["stage"] is not None,"identity")
+    for birth in (value["subject"],value["child"]["birth"] if type(value["child"]) is dict else None):
+        require(birth is None or type(birth) is dict and set(birth) == {"pid","parent","uid","group","session","seconds","micros","status"} and all(type(n) is int and n >= 0 for n in birth.values()),"identity")
+    if case["row"] == "C09":
+        require(value["kind"] == "inherited-child" and value["child"] is not None and type(value["observed"]["rc"]) is type(value["observed"]["errno"]) is int,"identity")
+        require(value["observed"]["rc"] < 0 and value["observed"]["errno"] in (errno.EPERM,errno.EACCES),"denial")
+    if case["row"] == "C13": require(value["kind"] == "boundary-injection" and value["expected"]["sha256"] != value["observed"]["sha256"],"identity")
+    if case["row"] == "C15": require(value["child"] is None and value["observed"]["stage"] == "invalid_fixture" and value["observed"]["count"] == 0 and value["observed"]["sha256"] == value["inputHash"],"identity")
+    if case["row"] == "C20":
+        require(value["kind"] == "boundary-injection" and value["observed"]["stage"] == "generation-refused" and value["observed"]["sha256"] == value["inputHash"]
+                and type(value["observed"]["bytes"]) is str,"identity")
+        raw = bytes.fromhex(value["observed"]["bytes"]); status = guardian_normal_json(raw,512)
+        require(set(status) == {"v","run","generation","state","error","birth","reapOwner","bytes","drained","exit","launch","nullClose","closed"}
+                and digest(raw) == value["inputHash"] and type(status["generation"]) is int and status["generation"] == 3
+                and type(status["v"]) is int and status["v"] == 2 and status["state"] == "ready" and status["error"] == "none"
+                and status["reapOwner"] == "unproved" and status["bytes"] == [0,0] and status["drained"] is False
+                and all(status[k] is None for k in ("birth","exit","launch","nullClose","closed")),"identity")
+    if case["row"] == "C30": require(value["kind"] == "injected-api" and value["observed"]["count"] == 0 and value["expected"]["birth"] != value["observed"]["birth"],"identity")
+    if case["row"] == "C32": require(value["observed"]["sha256"] is not None and value["observed"]["stage"] is not None,"identity")
+    action = case["action"]; e,o = value["expected"],value["observed"]
+    def exact(measure,required):
+        require({k for k,v in measure.items() if v is not None} == set(required),"identity")
+    helper = None if owner is None or "children" not in owner else next((c for c in owner["children"] if c["role"] == "helper"),None)
+    if ctx is not None:
+        require(type(record) is dict and record["run"] == ctx["caseToken"] and record["generation"] in (1,2,3)
+                and case["name"] == record.get("name",case["name"]) and value is record["controlEvidence"],"identity")
+    if case["row"] in ("C13","C14","C16","C32") or action == "bad-config":
+        require(owner is record and record is not None and record["closure"] == "b-unexposed" and record["engineSpawns"] == 0
+                and value["subject"] is value["child"] is None and record["run"] == ctx["caseToken"] and record["caseIndex"] == ctx["caseIndex"],"identity")
+        if case["row"] == "C13":
+            exact(e,{"sha256","stage"}); exact(o,{"sha256","stage"}); require(value["kind"] == "boundary-injection" and o["stage"] == ("profile" if action == "wrong-profile" else "identity"),"identity")
+        elif case["row"] == "C14":
+            exact(e,{"stage","count"}); exact(o,{"sha256","stage","count"})
+            require(value["kind"] == "owned-mutation" and e["count"] > 0 and o["count"] > 0 and e["count"] != o["count"]
+                    and o["sha256"] == value["inputHash"] and o["stage"] in ("identity","cleanup","source-mismatch") and record["before"] == record["after"],"identity")
+            original = next((entry for entry in record["before"] if entry["path"] == ("config/case.json" if action == "symlink" else "config")),None)
+            require(original is not None and e["count"] == original["inode"],"identity")
+        elif case["row"] == "C16":
+            exact(e,{"argvHash","envHash","stage"}); exact(o,{"argvHash","envHash","stage"})
+            require(value["kind"] == "boundary-injection" and e["stage"] == o["stage"] == "identity"
+                    and (e["envHash"] != o["envHash"] and e["argvHash"] == o["argvHash"] if action == "environment" else e["argvHash"] != o["argvHash"] and e["envHash"] == o["envHash"]),"identity")
+        elif action == "bad-config":
+            exact(e,{"rc","stage"}); exact(o,{"rc","count","sha256","stage"}); captured = record["capture"]
+            require(value["kind"] == "owned-mutation" and e["rc"] == -1 and e["stage"] == o["stage"] == "engine-check" and type(captured) is dict
+                    and o["rc"] == captured["exit"] != 0 and o["count"] == sum(captured["bytes"]) and o["sha256"] == value["inputHash"]
+                    and all(captured[k] is True for k in ("drained","reaped","fd_closed")),"identity")
+        else:
+            exact(e,{"count","stage"}); exact(o,{"count","sha256","stage"}); cap = 65536 if action == "report-limit" else 128 if action == "manifest-limit" else GUARDIAN_FILES[f"{P}/Guardian.swift"]
+            require(e["count"] == cap and o["count"] == cap+1 and o["sha256"] == value["inputHash"] and o["stage"] in ("reap_unproved","cleanup","source-mismatch"),"identity")
+    elif case["row"] in ("C09","C29","C30","C31"):
+        require(helper is not None and value["subject"] == helper["birth"] and helper["wait"]["pid"] == helper["birth"]["pid"],"identity")
+        if case["row"] == "C09" or action == "early-engine":
+            exact(e,{"stage"}); exact(o,{"rc","errno","count","birth","stage"})
+            require(value["child"] == owner["controlChild"] and value["child"] is not None and o["birth"] == value["child"]["birth"]
+                    and o["count"] == sum(value["child"]["drain"]["bytes"])
+                    and e["stage"] == o["stage"] == ("before-readiness" if action == "early-engine" else "denial")
+                    and (o["rc"] == 0 and value["kind"] == "held-topology" if action == "early-engine" else o["rc"] == -1 and o["errno"] in (errno.EPERM,errno.EACCES)),"identity")
+        elif action == "early-guardian":
+            exact(e,{"stage"}); exact(o,{"rc","count","birth","stage"})
+            require(value["kind"] == "held-topology" and value["child"] is None and e["stage"] == "before-registration" and o["stage"] == "direct-wait"
+                    and o["rc"] == helper["wait"]["status"] == 0 and o["count"] == 0 and o["birth"] == helper["birth"]
+                    and helper["birth"]["group"] == helper["birth"]["pid"] and owner["registeredEngine"] is owner["terminal"] is owner["engine"] is None,"identity")
+        else:
+            exact(e,{"birth","stage"}); exact(o,{"count","stage","birth"} if case["row"] == "C30" else {"errno","count","stage"})
+            require(value["kind"] == "injected-api" and value["child"] is None and e["birth"] == helper["birth"] and e["stage"] == value["stage"] == action
+                    and o["count"] == 0 and (o["errno"] is None if case["row"] == "C30" else o["errno"] == errno.EIO)
+                    and o["stage"] == ("reap_unproved" if action == "wait-error" else "identity" if case["row"] == "C30" else "cleanup"),"identity")
+            if case["row"] == "C30":
+                observed_birth = o["birth"]; expected_birth = e["birth"]
+                require(observed_birth == owner["s"] if action == "unrelated" else observed_birth == dict(expected_birth,micros=(expected_birth["micros"]+1)%1000000),"identity")
+    elif action == "occupied":
+        exact(e,{"count","stage"}); exact(o,{"rc","count","birth","stage","bytes"})
+        require(owner is not None and authority is not None and value["kind"] == "owned-mutation" and value["subject"] == owner["s"] == o["birth"]
+                and e["stage"] == o["stage"] == "before-release" and e["count"] == o["count"] == int(authority["endpoints"][0][8:],16)
+                and o["rc"] == 0 and o["bytes"] == authority["endpoints"][0].encode("ascii").hex() and value["inputHash"] == digest(authority["endpoints"][0].encode("ascii"))
+                and owner["terminal"] is not None and owner["terminal"]["error"] != "none" and record["state"] != "ready","identity")
+    elif case["row"] == "C15":
+        exact(e,{"stage"}); exact(o,{"count","sha256","stage"}); require(e["stage"] == o["stage"] == "invalid_fixture","identity")
+        if owner is not None:
+            g = next(c for c in owner["children"] if c["role"] == "G"); require(value["subject"] == g["birth"] and owner["terminal"]["controlInputHash"] == value["inputHash"] and record["engineSpawns"] == 0,"identity")
+    elif case["row"] == "C20":
+        exact(e,{"stage"}); exact(o,{"sha256","stage","bytes"}); require(e["stage"] == o["stage"] == "generation-refused","identity")
+        if ctx is not None: require(status["run"] == ctx["caseToken"] and record["generation"] == 1 and value["subject"] == owner["registeredEngine"],"identity")
+    return value
+
+
+def guardian_record(text, case, token, capture_record, names, publication_controller=None, normal_deadline=None):
     def pairs(items):
         obj = {}
         for key, value in items:
@@ -1333,17 +1621,24 @@ def guardian_record(text, case, token, capture_record, names):
     require(len(text.encode()) <= 65536 and capture_record.get("bytes", [0, 1])[1] == 0
             and all(capture_record.get(k) is True for k in ("drained", "reaped", "fd_closed")), "cleanup")
     obj = json.loads(text, object_pairs_hook=pairs, parse_constant=lambda _: require(False, "identity"))
-    require(isinstance(obj, dict) and set(obj) == {"schema", "result", "tool", "cases", "expandedCases", "error", "gaps", "externalEffects"}
-            and type(obj["schema"]) is int and obj["schema"] == 1 and obj["expandedCases"] == names
+    integrated = type(obj) is dict and type(obj.get("schema")) is int and obj["schema"] == 2
+    root_keys = {"schema", "result", "tool", "cases", "expandedCases", "error", "gaps", "externalEffects"}
+    require(isinstance(obj, dict) and set(obj) == root_keys | ({"qualificationGaps","normal_owner"} if integrated else set())
+            and type(obj["schema"]) is int and obj["schema"] in (1,2) and obj["expandedCases"] == names
             and obj["externalEffects"] == "trusted-vendor-not-denied" and obj["result"] in ("passed", "failed")
             and obj["gaps"] == [], "identity")
     sandbox_tool_metadata(obj["tool"])
+    if integrated:
+        require(type(publication_controller) is GuardianPublicationController,"producer-blocked")
+        publication_controller.admit_tool(obj["tool"])
+        require(type(obj["qualificationGaps"]) is list and obj["qualificationGaps"] and len(obj["qualificationGaps"]) <= 64,"identity")
     require(isinstance(obj["cases"], list) and len(obj["cases"]) == 1, "identity")
     record = obj["cases"][0]
     required = {"schema", "row", "name", "run", "generation", "result", "error", "state", "births", "fds", "bytes",
                 "reapOwner", "drained", "fdClosed", "portsReusable", "profileHashes", "reads", "writes", "execs",
                 "listeners", "connections", "filesBefore", "filesAfter", "outputLowerBound", "engineSpawns", "signals", "gui"}
     optional = {"exit", "negativeTarget", "syscallResult", "syscallErrno"}
+    if integrated: required |= {"effects","controlEvidence"}
     require(isinstance(record, dict) and required <= set(record) <= required | optional
             and type(record["schema"]) is int and type(record["generation"]) is int
             and all(type(record[key]) is bool for key in ("drained", "fdClosed", "portsReusable", "outputLowerBound"))
@@ -1369,7 +1664,7 @@ def guardian_record(text, case, token, capture_record, names):
             and all(type(sig) is int and sig in (signal.SIGTERM, signal.SIGKILL, signal.SIGCONT) for sig in record["signals"]), "identity")
     for key in ("exit", "syscallResult", "syscallErrno"):
         require(key not in record or record[key] is None or type(record[key]) is int and -(1 << 31) <= record[key] < (1 << 31), "identity")
-    require(record.get("schema") == 1 and record.get("row") == case["row"] and record.get("name") == case["name"]
+    require(record.get("schema") == (2 if integrated else 1) and record.get("row") == case["row"] and record.get("name") == case["name"]
             and record.get("run") == token and record.get("generation") in (1, 2, 3)
             and record.get("result") in ("passed", "failed"), "identity")
     if obj["result"] == "passed":
@@ -1378,6 +1673,14 @@ def guardian_record(text, case, token, capture_record, names):
                 and record.get("reapOwner") in ("guardian", "os_orphan") and record.get("births")
                 and len(record["births"]) <= 16 and len(record.get("fds", [])) <= 16
                 and len(record.get("bytes", [])) == 2 and all(type(n) is int and n >= 0 for n in record["bytes"]), "cleanup")
+    if integrated:
+        ctx = publication_controller._current_observation[4]; generation = publication_controller._current_observation[6]
+        require(record["run"] == ctx["caseToken"] and record["generation"] == generation and names[ctx["caseIndex"]] == record["name"],"identity")
+        require(all(record["effects"]["profiles"][role]["hash"] == pin for role,pin in record["profileHashes"].items()),"profile")
+        guardian_effects(record["effects"],case,record["births"],json.loads(publication_controller._symbol_current),obj["normal_owner"],normal_deadline,record["run"],record["generation"],publication_controller)
+        guardian_control_validate(record["controlEvidence"],case,obj["normal_owner"],ctx,record,publication_controller.effect_authority(case))
+        if case["row"] == "C20": require(guardian_normal_json(bytes.fromhex(record["controlEvidence"]["observed"]["bytes"]),512)["run"] == record["run"] and record["generation"] == 1,"identity")
+        if case["action"] == "cancel-before": require(record["engineSpawns"] == 0 and obj["normal_owner"]["registeredEngine"] is obj["normal_owner"]["engine"] is obj["normal_owner"]["terminal"]["engine"] is None,"identity")
     return obj
 
 
@@ -1524,7 +1827,21 @@ def guardian_inventory_transition(before, after, publications=()):
     return after
 
 
-def guardian_case_contexts(cases, package, consumed=(), ctx=None):
+GUARDIAN_SCHEDULE = "guardian-controls-first-v1"
+
+
+def guardian_epoch_schedule(cases, schedule=None):
+    require(schedule in (None, GUARDIAN_SCHEDULE), "invalid_fixture")
+    if schedule is None:
+        return tuple((i, g) for i in range(70) for g in (1, 2, 3))
+    controls = tuple((i, 1) for i, c in enumerate(cases) if not c["engine"])
+    engines = tuple((i, g) for i, c in enumerate(cases) if c["engine"]
+                    for g in ((1, 2, 3) if c["action"] in ("restart", "crash-restart") else (1,)))
+    require(len(controls) == 52 and len(engines) == 22 and len(set(controls+engines)) == 74, "invalid_fixture")
+    return controls + engines
+
+
+def guardian_case_contexts(cases, package, consumed=(), ctx=None, schedule=None):
     err = "invalid_fixture"
     require(isinstance(cases, list) and len(cases) == 70 and isinstance(package, str)
             and re.fullmatch(r"[0-9a-f]{32}", package) and isinstance(consumed, (list, tuple)), err)
@@ -1532,31 +1849,35 @@ def guardian_case_contexts(cases, package, consumed=(), ctx=None):
             "ddd7999cd497d7adbc226e5efa1ef5c8c98af891acf9b192f07f95d11606e1f7", err)
     require(len(consumed) <= 210 and all(isinstance(n, str) and re.fullmatch(r"[0-9a-f]{32}", n) for n in consumed)
             and len(set(consumed)) == len(consumed), err)
+    guardian_epoch_schedule(cases, schedule)
     encode = lambda value: json.dumps(value, separators=(",", ":")).encode()
     contexts = []
     for index, case in enumerate(cases):
         token = digest(encode(["EasyNet-case-v1", package, index, case["name"]]))[:32]
         gens = [{"generation": g, "nonce": digest(encode(["EasyNet-fixture-v1", token, g]))[:32]} for g in (1, 2, 3)]
-        contexts.append(dict(schema=1, packageToken=package, caseIndex=index, caseName=case["name"], caseToken=token, generations=gens, consumedNonces=list(consumed)))
+        context = dict(schema=1 if schedule is None else 2, packageToken=package, caseIndex=index, caseName=case["name"], caseToken=token, generations=gens, consumedNonces=list(consumed))
+        if schedule is not None: context["schedule"] = schedule
+        contexts.append(context)
     require(len({c["caseToken"] for c in contexts}) == 70 and len({g["nonce"] for c in contexts for g in c["generations"]}) == 210, err)
     if ctx is not None:
         require(isinstance(ctx, dict) and type(ctx.get("caseIndex")) is int and 0 <= ctx["caseIndex"] < 70, err)
         require(json.dumps(ctx, sort_keys=True) == json.dumps(contexts[ctx["caseIndex"]], sort_keys=True), err)
     return contexts
-def guardian_fixture_replay_guard(ctx, cases, index, generation, ledger):
+def guardian_fixture_replay_guard(ctx, cases, index, generation, ledger, schedule=None):
     err = "invalid_fixture"
     require(isinstance(ctx, dict) and type(index) is int and type(generation) is int and 1 <= generation <= 3 and isinstance(ledger, list), err)
-    contexts = guardian_case_contexts(cases, ctx.get("packageToken"), ledger, ctx)
+    contexts = guardian_case_contexts(cases, ctx.get("packageToken"), ledger, ctx, schedule)
     require(ctx["caseIndex"] == index, err)
-    ordered = [g["nonce"] for c in contexts for g in c["generations"]]
+    plan = guardian_epoch_schedule(cases, schedule)
+    ordered = [contexts[i]["generations"][g-1]["nonce"] for i,g in plan]
     nonce = ctx["generations"][generation - 1]["nonce"]
-    require(len(ledger) < 210 and ledger == ordered[:len(ledger)] and index * 3 + generation - 1 == len(ledger), err)
+    require(len(ledger) < len(plan) and ledger == ordered[:len(ledger)] and plan[len(ledger)] == (index,generation), err)
     ledger.append(nonce)
     return nonce
 def guardian_fixture_slots(ctx, cases, fixture, before, current, uid):
     err = "invalid_fixture"
     require(type(uid) is int and 0 <= uid < 1 << 32 and isinstance(ctx, dict), err)
-    guardian_case_contexts(cases, ctx.get("packageToken"), ctx.get("consumedNonces"), ctx)
+    guardian_case_contexts(cases, ctx.get("packageToken"), ctx.get("consumedNonces"), ctx, ctx.get("schedule"))
     require(isinstance(fixture, dict) and set(fixture) == {"version", "socks_port", "echo_port", "nonce"}
             and type(fixture["version"]) is int and fixture["version"] == 1
             and all(type(fixture[p]) is int and 1024 <= fixture[p] <= 65534 for p in ("socks_port", "echo_port"))
@@ -1593,8 +1914,8 @@ def guardian_fixture_slots(ctx, cases, fixture, before, current, uid):
         raw = (json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n").encode(); require(len(raw) <= cap, err)
         slots.append(dict(path=path, bytes=raw.hex(), sha256=digest(raw), size=len(raw), mode=0o600, priorIdentity=next((e for e in before if e["path"] == path), None), afterIdentity=None))
     return dict(disposition="planned-only", producerQualified=False, runtimeEligible=False, slots=json.loads(json.dumps(slots)))
-def guardian_fixture_epoch(ctx, cases, index, generation, ledger, fixture, before, current, uid, fault=None, owner_evidence=None):
-    nonce = guardian_fixture_replay_guard(ctx, cases, index, generation, ledger)
+def guardian_fixture_epoch(ctx, cases, index, generation, ledger, fixture, before, current, uid, fault=None, owner_evidence=None, schedule=None):
+    nonce = guardian_fixture_replay_guard(ctx, cases, index, generation, ledger, schedule)
     require(isinstance(fixture, dict) and fault in (None, "create", "write", "fsync", "close", "restore"), "invalid_fixture")
     plan = guardian_fixture_slots(ctx, cases, {**fixture, "nonce": nonce}, before, current, uid)
     plan.update(ctx=ctx, nonce=nonce, consumedNonces=list(ledger), blocked=True, failure=fault,
@@ -1616,17 +1937,18 @@ def guardian_fixture_restore(plan, baseline, cases, before, current, uid):
 
 
 
-def guardian_fixture_io_identity(info, kind, uid):
+def guardian_fixture_io_identity(info, kind, uid, maximum=16384):
     values = {k: getattr(info, "st_" + a) for k, a in (("dev","dev"),("inode","ino"),("uid","uid"),("mode","mode"),("nlink","nlink"),("size","size"))}
     require(type(uid) is int and 0 <= uid < 1 << 32 and all(type(v) is int and 0 <= v < 1 << 64 for v in values.values())
             and values["inode"] > 0 and values["uid"] == uid and values["mode"] < 1 << 32 and not values["mode"] & 0o022
-            and (stat.S_ISREG(values["mode"]) and values["nlink"] == 1 and values["size"] <= 16384 if kind == "regular"
+            and (stat.S_ISREG(values["mode"]) and values["nlink"] == 1 and values["size"] <= maximum if kind == "regular"
                  else stat.S_ISDIR(values["mode"]) and values["nlink"] > 0), "cleanup")
     return values if kind == "regular" else {k: values[k] for k in ("dev","inode","uid","mode")}
 
 
-def guardian_fixture_slot_transition(before, after, replacements, root, uid):
-    slots = {"config/fixture.json", "config/case.json"}; pins = {}
+def guardian_fixture_slot_transition(before, after, replacements, root, uid, epoch_config=False):
+    require(type(epoch_config) is bool,"cleanup")
+    slots = {"config/fixture.json", "config/case.json"} | ({"config/engine.json"} if epoch_config else set()); pins = {}
     require(isinstance(before, list) and isinstance(after, list) and isinstance(replacements, dict)
             and set(replacements) <= slots and type(uid) is int and 0 <= uid < 1 << 32, "cleanup")
     def validate(items):
@@ -1671,6 +1993,47 @@ def guardian_fixture_slot_transition(before, after, replacements, root, uid):
     return json.loads(json.dumps(after))
 
 
+def guardian_receipt_inventory(value, root, uid, epoch_config=False, pack=False):
+    """Reversible receipt encoding; live inventories keep their strict full shape."""
+    ancestor_keys = ("path", "dev", "inode", "uid", "mode")
+    entry_keys = ("path", "type", "dev", "inode", "uid", "mode")
+    if pack:
+        full = guardian_fixture_slot_transition(value, value, {}, root, uid, epoch_config)
+        pool = {}
+        for entry in full:
+            for ancestor in entry["ancestors"]:
+                require(ancestor["path"] not in pool or pool[ancestor["path"]] == ancestor, "cleanup")
+                pool[ancestor["path"]] = ancestor
+        names = sorted(pool); refs = {name: i for i, name in enumerate(names)}
+        packed = dict(encoding="ancestor-pool-v1",
+            ancestors=[[pool[name][key] for key in ancestor_keys] for name in names],
+            entries=[[entry[key] for key in entry_keys] +
+                [[refs[a["path"]] for a in entry["ancestors"]], entry.get("size"), entry.get("sha256")]
+                for entry in full])
+        expanded = guardian_receipt_inventory(packed, root, uid, epoch_config)
+        require(json.dumps(expanded, sort_keys=True) == json.dumps(value, sort_keys=True), "cleanup")
+        return packed
+    require(type(value) is dict and set(value) == {"encoding", "ancestors", "entries"}
+            and value["encoding"] == "ancestor-pool-v1", "cleanup")
+    pool, rows = value["ancestors"], value["entries"]
+    require(type(pool) is list and 1 <= len(pool) <= 2048 and type(rows) is list
+            and 1 <= len(rows) <= 128 and all(type(a) is list and len(a) == 5 for a in pool)
+            and all(type(a[0]) is str for a in pool), "cleanup")
+    names = [a[0] for a in pool]
+    require(names == sorted(set(names)), "cleanup")
+    full, used = [], set()
+    for row in rows:
+        require(type(row) is list and len(row) == 9 and type(row[6]) is list
+                and 1 <= len(row[6]) <= 16 and all(type(i) is int and 0 <= i < len(pool) for i in row[6]), "cleanup")
+        used.update(row[6]); entry = dict(zip(entry_keys, row[:6]))
+        entry["ancestors"] = [dict(zip(ancestor_keys, pool[i])) for i in row[6]]
+        if row[1] == "regular": entry.update(size=row[7], sha256=row[8])
+        else: require(row[1] == "directory" and row[7] is None and row[8] is None, "cleanup")
+        full.append(entry)
+    require(used == set(range(len(pool))), "cleanup")
+    return guardian_fixture_slot_transition(full, full, {}, root, uid, epoch_config)
+
+
 class GuardianFixtureIO:
     """Actual IO defaults; only explicitly supplied call seams replace them in injected tests."""
     def __init__(self, **calls):
@@ -1683,17 +2046,19 @@ class GuardianFixtureIO:
 
 
 class GuardianFixtureWriter:
-    def __init__(self, root, cases, package, baseline, baseline_bytes, owner_uid, deadline, io=None):
+    def __init__(self, root, cases, package, baseline, baseline_bytes, owner_uid, deadline, io=None, schedule=None):
         self.io = GuardianFixtureIO() if io is None else io
         require(type(self.io) is GuardianFixtureIO and type(owner_uid) is int and self.io.getuid() == owner_uid
                 and type(self.io.getuid()) is int and 0 <= owner_uid < 1 << 32
                 and isinstance(package, str) and re.fullmatch(r"[0-9a-f]{32}",package)
                 and str(root) == "/private/tmp/easynet-qb-guardian-" + package, "cleanup")
-        guardian_case_contexts(cases, package)
+        guardian_case_contexts(cases, package, schedule=schedule)
+        self.schedule = schedule
+        self.epoch_config = schedule == GUARDIAN_SCHEDULE
         self.root, self.cases, self.package, self.uid, self.end = Path(root), json.loads(json.dumps(cases)), package, owner_uid, deadline
-        self.baseline = guardian_fixture_slot_transition(baseline, baseline, {}, self.root, self.uid)
+        self.baseline = guardian_fixture_slot_transition(baseline, baseline, {}, self.root, self.uid, self.epoch_config)
         by_path = {e["path"]:e for e in self.baseline}
-        require("config/fixture.json" in by_path and "config/case.json" not in by_path and isinstance(baseline_bytes, bytes)
+        require("config/fixture.json" in by_path and "config/case.json" not in by_path and (not self.epoch_config or "config/engine.json" not in by_path) and isinstance(baseline_bytes, bytes)
                 and 0 < len(baseline_bytes) <= 1024 and by_path["config/fixture.json"]["size"] == len(baseline_bytes)
                 and by_path["config/fixture.json"]["sha256"] == digest(baseline_bytes)
                 and by_path["config/fixture.json"]["mode"] == stat.S_IFREG | 0o600, "cleanup")
@@ -1701,9 +2066,35 @@ class GuardianFixtureWriter:
         self.owned, self.fd_results, self.stages, self.errors, self.created, self.verified, self.prefix = {}, [], [], [], {}, {}, {}
         self.expected = {}; self.current = self.baseline; self.hook = None; self.published = False; self.root_fd = self.config_fd = None
         self.publication = None; self._restoring = None; self.stage = "initial"
-        self._epoch_runner = None; self._normal_completion = None
+        self._receipt_publication = None
+        self._epoch_runner = None; self._normal_completion = None; self._c26_completion = None; self._b_completion = None
         self.pins = {a["path"]:a for e in self.baseline for a in e["ancestors"]}
         self.pins[str(self.root/"config")] = {"path":str(self.root/"config"), **{k:by_path["config"][k] for k in ("dev","inode","uid","mode")}}
+    def _slot_caps(self):
+        return {"config/fixture.json":1024,"config/case.json":16384} | ({"config/engine.json":32768} if self.epoch_config else {})
+    def install_engine_config(self, raw, controller, hook):
+        require(self.epoch_config and self.state == "ACTIVE_UNEXPOSED" and self.active is not None
+                and len(self.active["slots"]) == 2 and not self.owned and not self.errors
+                and type(controller) is GuardianPublicationController and controller.hook is hook
+                and type(hook) is GuardianPublicationHook and hook.phase == "renderer"
+                and hook.wait_receipt is hook._actual_wait and hook.fd_closed_proved and hook._consumed and not hook._published
+                and type(raw) is bytes and 0 < len(raw) <= 32768,"cleanup")
+        try:
+            self.root_fd = self._acquire(str(self.root),os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,"engine-root")
+            self.config_fd = self._acquire("config",os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,"engine-config",self.root_fd)
+            entry = self._write_slot("config/engine.json",raw)
+            self.active["slots"].append(dict(path="config/engine.json",bytes=raw.hex(),sha256=digest(raw),size=len(raw),mode=0o600,
+                                           priorIdentity=None,afterIdentity=entry))
+        except Exception as error:
+            self.state = "BLOCKED"; self.errors.append(dict(stage=self.stage,code=getattr(error,"code","cleanup")))
+            raise
+        finally:
+            for fd in list(self.owned): self._close(fd)
+            self.root_fd = self.config_fd = None
+            if any(c["rc"] != 0 for c in self.fd_results): self.state = "BLOCKED"
+        require(self.state == "ACTIVE_UNEXPOSED" and not self.errors,"cleanup")
+        return entry
+
     def begin_publication_read(self, controller, hook):
         require(type(controller) is GuardianPublicationController and controller.root == self.root
                 and type(hook) is GuardianPublicationHook and hook.controller is controller and controller.hook is hook
@@ -1737,7 +2128,7 @@ class GuardianFixtureWriter:
     def _check_inventory(self):
         self.stage = "inventory"; self.io.check(self.end)
         current = self.io.snapshot(self.root, self.end)
-        self.current = guardian_fixture_slot_transition(self.baseline, current, self.expected, self.root, self.uid)
+        self.current = guardian_fixture_slot_transition(self.baseline, current, self.expected, self.root, self.uid, self.epoch_config)
         for path, fd in ((str(self.root),self.root_fd),(str(self.root/"config"),self.config_fd)):
             if fd is not None:
                 actual = guardian_fixture_io_identity(self.io.fstat(fd), "directory", self.uid)
@@ -1745,14 +2136,14 @@ class GuardianFixtureWriter:
                 require(actual == observed == {k:self.pins[path][k] for k in actual}, "cleanup")
         return self.current
     def _verify_slot(self, path, identity, raw):
-        require(path in ("config/fixture.json","config/case.json") and isinstance(raw, bytes) and len(raw) <= (1024 if path.endswith("fixture.json") else 16384), "cleanup")
+        require(path in self._slot_caps() and isinstance(raw, bytes) and len(raw) <= self._slot_caps()[path], "cleanup")
         self.stage = "verify:"+path
-        name = Path(path).name; before = guardian_fixture_io_identity(self.io.stat(name,dir_fd=self.config_fd,follow_symlinks=False),"regular",self.uid)
+        name = Path(path).name; before = guardian_fixture_io_identity(self.io.stat(name,dir_fd=self.config_fd,follow_symlinks=False),"regular",self.uid, self._slot_caps()[path])
         require(before == identity and before["size"] == len(raw), "cleanup")
         fd = self._acquire(name,os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,"verify:"+path,self.config_fd)
         primary = None
         try:
-            require(guardian_fixture_io_identity(self.io.fstat(fd),"regular",self.uid) == identity,"cleanup")
+            require(guardian_fixture_io_identity(self.io.fstat(fd),"regular",self.uid, self._slot_caps()[path]) == identity,"cleanup")
             data = bytearray(); self.stage = "read:"+path
             while True:
                 self.io.check(self.end)
@@ -1761,37 +2152,37 @@ class GuardianFixtureWriter:
                 require(isinstance(chunk,bytes) and len(data)+len(chunk) <= len(raw),"cleanup")
                 if not chunk: break
                 data.extend(chunk)
-            require(bytes(data) == raw and guardian_fixture_io_identity(self.io.fstat(fd),"regular",self.uid) == identity,"cleanup")
+            require(bytes(data) == raw and guardian_fixture_io_identity(self.io.fstat(fd),"regular",self.uid, self._slot_caps()[path]) == identity,"cleanup")
         except Exception as error:
             primary = error; raise
         finally:
             closed = self._close(fd)
             if not closed and primary is None:
                 self.stage = "close:"+self.fd_results[-1]["kind"]; raise Reject("cleanup")
-        require(guardian_fixture_io_identity(self.io.stat(name,dir_fd=self.config_fd,follow_symlinks=False),"regular",self.uid) == identity,"cleanup")
+        require(guardian_fixture_io_identity(self.io.stat(name,dir_fd=self.config_fd,follow_symlinks=False),"regular",self.uid, self._slot_caps()[path]) == identity,"cleanup")
         self._check_inventory(); self.stages.append(dict(op="verify",path=path,sha256=digest(raw),size=len(raw)))
         return before
     def _remove_registered(self, path, entry, raw):
         self._check_inventory(); require(entry is not None and entry["path"] == path,"cleanup")
-        info = guardian_fixture_io_identity(self.io.stat(Path(path).name,dir_fd=self.config_fd,follow_symlinks=False),"regular",self.uid)
+        info = guardian_fixture_io_identity(self.io.stat(Path(path).name,dir_fd=self.config_fd,follow_symlinks=False),"regular",self.uid, self._slot_caps()[path])
         require(all(info[k] == entry[k] for k in ("dev","inode","uid","mode","size")) and digest(raw) == entry["sha256"],"cleanup")
         self._verify_slot(path,info,raw); self.io.check(self.end)
         self.stage = "unlink:"+path
         require(self.io.unlink(Path(path).name,dir_fd=self.config_fd) is None,"cleanup"); self.expected[path] = None
         self.stages.append(dict(op="unlink",path=path,inode=info["inode"])); self._check_inventory()
     def _write_slot(self, path, raw):
-        self._check_inventory(); require(path in ("config/fixture.json","config/case.json") and isinstance(raw,bytes)
-                and 0 < len(raw) <= (1024 if path.endswith("fixture.json") else 16384),"cleanup")
+        self._check_inventory(); require(path in self._slot_caps() and isinstance(raw,bytes)
+                and 0 < len(raw) <= self._slot_caps()[path],"cleanup")
         try: self.io.stat(Path(path).name,dir_fd=self.config_fd,follow_symlinks=False)
         except FileNotFoundError: pass
         else: raise Reject("cleanup")
         fd = self._acquire(Path(path).name,os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK,"write:"+path,self.config_fd)
         primary = None
         try:
-            initial = guardian_fixture_io_identity(self.io.fstat(fd),"regular",self.uid); require(initial["size"] == 0,"cleanup")
+            initial = guardian_fixture_io_identity(self.io.fstat(fd),"regular",self.uid, self._slot_caps()[path]); require(initial["size"] == 0,"cleanup")
             self.created[path] = dict(initial); self.prefix[path] = b""
             self.stage = "fchmod:"+path
-            require(self.io.fchmod(fd,0o600) is None,"cleanup"); actual = guardian_fixture_io_identity(self.io.fstat(fd),"regular",self.uid)
+            require(self.io.fchmod(fd,0o600) is None,"cleanup"); actual = guardian_fixture_io_identity(self.io.fstat(fd),"regular",self.uid, self._slot_caps()[path])
             require(all(actual[k] == initial[k] for k in ("dev","inode","uid","nlink")) and actual["mode"] == stat.S_IFREG | 0o600,"cleanup")
             self.created[path] = dict(actual)
             chain = next(e["ancestors"] for e in self.baseline if e["path"] == "config/fixture.json")
@@ -1805,13 +2196,13 @@ class GuardianFixtureWriter:
                 except InterruptedError: continue
                 require(type(count) is int and 0 < count <= len(raw)-len(self.prefix[path]),"cleanup")
                 self.prefix[path] += raw[len(self.prefix[path]):len(self.prefix[path])+count]
-                actual = guardian_fixture_io_identity(self.io.fstat(fd),"regular",self.uid)
+                actual = guardian_fixture_io_identity(self.io.fstat(fd),"regular",self.uid, self._slot_caps()[path])
                 require(all(actual[k] == self.created[path][k] for k in ("dev","inode","uid","mode","nlink")) and actual["size"] == len(self.prefix[path]),"cleanup")
                 self.created[path] = dict(actual); self.expected[path] = entry(actual,self.prefix[path])
                 self.stages.append(dict(op="write",path=path,count=count))
             self.stage = "fsync:"+path
             require(self.io.fsync(fd) is None,"cleanup"); self.stages.append(dict(op="fsync",path=path))
-            require(guardian_fixture_io_identity(self.io.fstat(fd),"regular",self.uid) == self.created[path],"cleanup")
+            require(guardian_fixture_io_identity(self.io.fstat(fd),"regular",self.uid, self._slot_caps()[path]) == self.created[path],"cleanup")
         except Exception as error:
             primary = error; raise
         finally:
@@ -1822,6 +2213,17 @@ class GuardianFixtureWriter:
         self.stage = "directory-fsync"
         self.io.check(self.end); require(self.io.fsync(self.config_fd) is None,"cleanup"); self.stages.append(dict(op="directory-fsync",path="config"))
         return self.expected[path]
+    def _enable_pooled_receipt(self, controller, hook):
+        require(type(controller) is GuardianPublicationController and controller.root == self.root
+                and controller.state == "PUBLISHED" and type(hook) is GuardianPublicationHook
+                and hook is controller.hook and hook.controller is controller and hook.phase == "renderer"
+                and type(hook.wait_receipt) is PublicationWaitReceipt and hook.wait_receipt.hook is hook
+                and hook.wait_receipt.proc is hook.proc and hook.wait_receipt.status == 0
+                and hook.fd_closed_proved and len(hook._eof) == 2 and controller.published is not None, "cleanup")
+        require(self._receipt_publication is None or self._receipt_publication[0] is controller, "cleanup")
+        if self._receipt_publication is None:
+            self._receipt_publication = (controller, hook, hook.wait_receipt)
+
     def _receipt(self, preflight=False):
         def encoded(value): return json.dumps(value,sort_keys=True,separators=(",",":")).encode()
         def identity(entry):
@@ -1839,6 +2241,15 @@ class GuardianFixtureWriter:
                      stages=self.stages,fd_results=self.fd_results,currentInventory=self.current,
                      publication=dict(sha256=digest(self.publication.encode()),size=len(self.publication.encode())) if self.publication is not None else None)
         raw = encoded(value)
+        if len(raw) > 12288 and self._receipt_publication is not None:
+            controller, hook, receipt = self._receipt_publication
+            require(type(controller) is GuardianPublicationController and controller.root == self.root
+                    and type(hook) is GuardianPublicationHook and hook.controller is controller
+                    and hook.phase == "renderer" and type(receipt) is PublicationWaitReceipt
+                    and receipt is hook.wait_receipt and receipt.hook is hook and receipt.proc is hook.proc
+                    and receipt.status == 0 and hook.fd_closed_proved and len(hook._eof) == 2, "cleanup")
+            value["currentInventory"] = guardian_receipt_inventory(self.current, self.root, self.uid, self.epoch_config, pack=True)
+            raw = encoded(value)
         if preflight:
             # Reserve 20 KiB for two replacement identities, <=128 write stages,
             # both transaction close proofs, restoration and bounded failures.
@@ -1864,7 +2275,7 @@ class GuardianFixtureWriter:
         ledger_size = len(self.ledger)
         try:
             self.fd_results = []; self.stages = []; self.errors = []; self.publication = None; self._restoring = None; self.stage = "prepare"
-            plan = guardian_fixture_epoch(ctx,self.cases,index,generation,self.ledger,fixture,self.baseline,self.baseline,self.uid)
+            plan = guardian_fixture_epoch(ctx,self.cases,index,generation,self.ledger,fixture,self.baseline,self.baseline,self.uid,schedule=self.schedule)
             plan = json.loads(json.dumps(plan)); plan["generation"] = generation; self.active = plan; self.state = "ACTIVE_UNEXPOSED"
             self.expected = {}; self.created = {}; self.verified = {}; self.prefix = {}; self.published = False
             self._check_inventory(); self._receipt(preflight=True)
@@ -1900,7 +2311,7 @@ class GuardianFixtureWriter:
             self._check_inventory()
             self.root_fd = self._acquire(str(self.root),os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,"restore-root")
             self.config_fd = self._acquire("config",os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,"restore-config",self.root_fd)
-            for path in ("config/case.json","config/fixture.json"):
+            for path in (("config/engine.json","config/case.json","config/fixture.json") if self.epoch_config else ("config/case.json","config/fixture.json")):
                 e = next((item for item in self.current if item["path"] == path),None)
                 if e is not None:
                     if path in self.created:
@@ -1919,7 +2330,9 @@ class GuardianFixtureWriter:
             if any(c["rc"] != 0 for c in self.fd_results): self.state = "BLOCKED"
         if self.state != "BLOCKED": self.state = "UNEXPOSED"
         receipt = self._receipt()
-        if self.state == "UNEXPOSED": self.active = None
+        if self.state == "UNEXPOSED":
+            self.active = None
+            if self.epoch_config: self.hook = None
         else: error = Reject("cleanup"); error.writer_receipt = receipt; raise error
         return receipt
     def arm(self, hook):
@@ -1927,7 +2340,7 @@ class GuardianFixtureWriter:
                 and not self.errors and not self.owned and type(hook) in (GuardianCaptureHook,GuardianNormalOwnerHook) and hook.proc is None
                 and hook.token == self.active["ctx"]["caseToken"] and type(hook.generation) is int
                 and hook.generation == self.active["generation"] and self.verified.keys() == self.created.keys()
-                and len(self.verified) == 2 and self.fd_results and all(c["rc"] == 0 for c in self.fd_results),"cleanup")
+                and len(self.verified) == (3 if self.epoch_config else 2) and self.fd_results and all(c["rc"] == 0 for c in self.fd_results),"cleanup")
         if type(hook) is GuardianNormalOwnerHook:
             require(hook.deadline == self.end and hook.ctx == self.active["ctx"] and hook.fixture_hash ==
                     next(s["sha256"] for s in self.active["slots"] if s["path"] == "config/fixture.json"),"cleanup")
@@ -1980,15 +2393,19 @@ def guardian_normal_json(raw, maximum):
     try: value = json.loads(raw,object_pairs_hook=pairs,parse_float=bad,parse_constant=bad)
     except (ValueError,TypeError,RecursionError): raise Reject("reap_unproved") from None
     nodes = [0]
-    def bounded(v, depth=0):
+    schema2 = type(value) is dict and value.get("v") == 2 and type(value.get("v")) is int and value.get("kind") == "c26-effects"
+    def bounded(v, depth=0, path=()):
         nodes[0] += 1; require(depth <= 12 and nodes[0] <= 2048,"reap_unproved")
         if type(v) is dict:
             require(len(v) <= 24,"reap_unproved")
-            for k,x in v.items(): require(type(k) is str and len(k) <= 256,"reap_unproved"); bounded(x,depth+1)
+            for k,x in v.items(): require(type(k) is str and len(k) <= 256,"reap_unproved"); bounded(x,depth+1,path+(k,))
         elif type(v) is list:
             require(len(v) <= 64,"reap_unproved")
-            for x in v: bounded(x,depth+1)
-        elif type(v) is str: require(len(v) <= 256 and all(32 <= ord(c) <= 126 for c in v),"reap_unproved")
+            for i,x in enumerate(v): bounded(x,depth+1,path+(i,))
+        elif type(v) is str:
+            hex_field = schema2 and path == ("effects","fdManifest","E","registeredRaw")
+            require(len(v) <= (1024 if hex_field else 256) and all(32 <= ord(c) <= 126 for c in v),"reap_unproved")
+            if hex_field: require(len(v) > 0 and len(v)%2 == 0 and re.fullmatch(r"[0-9a-f]+",v),"reap_unproved")
         else: require(v is None or type(v) in (int,bool),"reap_unproved")
     bounded(value); require(guardian_normal_encode(value,maximum) == raw,"reap_unproved"); return value
 
@@ -2023,10 +2440,11 @@ def guardian_normal_envelope(raw, ctx, cases, generation, fixture_hash, s_pid, b
             and v["pid"] == pid and integer(v["status"],-(1<<31),1<<31),err)
     faults = {"none","invalid_fixture","identity","profile","denial","spawn","readiness","overflow","timeout","cancelled","cleanup","reap_unproved"}
     value = guardian_normal_json(raw,16384)
-    keys(value,"v kind run generation caseIndex caseName contextHash fixtureHash s outcome error children engine resources errors disposition runtimeEligible terminal registeredEngine")
-    guardian_case_contexts(cases,ctx["packageToken"],ctx["consumedNonces"],ctx)
+    integrated = ctx.get("schedule") == GUARDIAN_SCHEDULE
+    keys(value,"v kind run generation caseIndex caseName contextHash fixtureHash s outcome error children engine resources errors disposition runtimeEligible terminal registeredEngine"+(" engineConfigHash controlChild" if integrated else ""))
+    guardian_case_contexts(cases,ctx["packageToken"],ctx["consumedNonces"],ctx,ctx.get("schedule"))
     index = ctx["caseIndex"]; case = cases[index]
-    require(integer(value["v"],1,2) and value["kind"] == "normal-owner" and value["run"] == ctx["caseToken"]
+    require(type(value["v"]) is int and value["v"] == (2 if integrated else 1) and value["kind"] == "normal-owner" and value["run"] == ctx["caseToken"]
             and integer(value["generation"],1,4) and value["generation"] == generation
             and integer(value["caseIndex"],0,70) and value["caseIndex"] == index and value["caseName"] == case["name"]
             and value["contextHash"] == digest(guardian_normal_encode(ctx)) and value["fixtureHash"] == fixture_hash
@@ -2034,22 +2452,29 @@ def guardian_normal_envelope(raw, ctx, cases, generation, fixture_hash, s_pid, b
             and value["errors"] == [] and value["disposition"] == "normal-owner-candidate" and value["runtimeEligible"] is False,err)
     birth(value["s"]); supervisor = value["s"]
     require(supervisor["pid"] == supervisor["group"] == supervisor["session"] == s_pid and supervisor["parent"] == b_pid,err)
-    children = value["children"]; require(type(children) is list and len(children) == (3 if case["engine"] else 1),err)
+    c15 = integrated and index in (34,35); early_g = integrated and index == 60
+    roles = {"G","H","echo"} if case["engine"] else {"G","H"} if c15 else {"helper"}
+    if integrated: require(type(value["engineConfigHash"]) is str and re.fullmatch(r"[0-9a-f]{64}",value["engineConfigHash"]),err)
+    children = value["children"]; require(type(children) is list and len(children) == len(roles),err)
     owned = {}
     for c in children:
         keys(c,"role birth wait drain resources"); require(c["role"] in ("G","H","echo","helper") and c["role"] not in owned,err)
         birth(c["birth"]); require(c["birth"]["parent"] == s_pid and c["birth"]["session"] == s_pid
-            and c["birth"]["group"] == (c["birth"]["pid"] if c["role"] == "G" else s_pid),err)
+            and c["birth"]["group"] == (c["birth"]["pid"] if c["role"] == "G" or c["role"] == "helper" and early_g else s_pid),err)
         wait(c["wait"],c["birth"]["pid"]); drain(c["drain"]); resources(c["resources"]); owned[c["role"]] = c
-    require(set(owned) == ({"G","H","echo"} if case["engine"] else {"helper"})
+    require(set(owned) == roles
             and len({c["birth"]["pid"] for c in children}) == len(children),err); closes(value["resources"])
     closed = {c["fd"]:c for c in value["resources"]}
     require(all(closed.get(c["fd"]) == c for child in children for c in child["drain"]["closes"]),err)
     require(len({fd for child in children for fd in child["drain"]["fds"]}) == 2*len(children),err)
     terminal, registered, engine = value["terminal"],value["registeredEngine"],value["engine"]
-    if not case["engine"]:
-        require(terminal is registered is engine is None and case["action"] not in
-                ("fork","double-fork","setsid","setpgid","inherited-read","inherited-write","inherited-network"),err); return value
+    if integrated and value["controlChild"] is not None:
+        require(index in (18,19,20,61),err); child = value["controlChild"]; keys(child,"birth wait drain writers resources")
+        birth(child["birth"]); parent = owned["helper"]["birth"]; require(child["birth"]["parent"] == parent["pid"] and child["birth"]["group"] == parent["group"] and child["birth"]["session"] == parent["session"],err)
+        wait(child["wait"],child["birth"]["pid"]); drain(child["drain"]); closes(child["writers"],[7,8]); resources(child["resources"])
+    elif integrated: require(index not in (18,19,20,61),err)
+    if not case["engine"] and not c15:
+        require(terminal is registered is engine is None and (integrated or case["action"] not in ("fork","double-fork","setsid","setpgid","inherited-read","inherited-write","inherited-network")),err); return value
     g = owned["G"]["birth"]; require(g["group"] == g["pid"],err)
     if registered is not None:
         birth(registered); require(registered["parent"] == g["pid"] and registered["group"] == g["group"]
@@ -2064,11 +2489,17 @@ def guardian_normal_envelope(raw, ctx, cases, generation, fixture_hash, s_pid, b
                 and all(type(x[k]) is int for k in ("proc_result","proc_errno","pgid_result","pgid_errno"))
                 and (x["proc_result"],x["proc_errno"],x["pgid_result"],x["pgid_errno"]) == (0,errno.ESRCH,-1,errno.ESRCH),err)
         require(samples[1]["at_ms"] >= samples[0]["at_ms"]+10,err); return value
-    keys(terminal,"v kind run generation guardian engine error inherited output")
-    require(integer(terminal["v"],1,2) and terminal["kind"] == "normal-terminal" and terminal["run"] == value["run"]
+    keys(terminal,"v kind run generation guardian engine error inherited output"+(" controlInputHash" if integrated else ""))
+    require(type(terminal["v"]) is int and terminal["v"] == (2 if integrated else 1) and terminal["kind"] == "normal-terminal" and terminal["run"] == value["run"]
             and type(terminal["generation"]) is int and terminal["generation"] == generation and terminal["error"] in faults,err)
     birth(terminal["guardian"]); require(all(terminal["guardian"][k] == g[k] for k in g if k != "status") and owned["G"]["wait"]["status"] == 0,err)
     guardian_normal_encode(terminal,8192); closes(terminal["inherited"],[3,4,6,7,8]); drain(terminal["output"])
+    if integrated:
+        if c15:
+            expected = ('{"v":1,"v":1,"run":"'+value["run"]+'","generation":'+str(generation)+',"op":"start"}\n').encode() if index == 34 else ('{"v":1,"run":"'+value["run"]+'","generation":'+str(generation+1)+',"op":"start"}\n').encode()
+            require(terminal["engine"] is registered is engine is value["controlChild"] is None and terminal["error"] == "invalid_fixture"
+                    and terminal["controlInputHash"] == digest(expected) and terminal["output"]["bytes"] == [0,0],err); return value
+        require(terminal["controlInputHash"] is None,err)
     e = terminal["engine"]
     if e is None:
         require(case["action"] == "cancel-before" and registered is engine is None,err); return value
@@ -2142,7 +2573,7 @@ class GuardianPublicationHook:
                 and self._record_bytes == guardian_publication_record_bytes(self._record) and self.wait_receipt is self._actual_wait and self.wait_receipt.hook is self
                 and self.wait_receipt.proc is self.proc and self.wait_receipt._authority is self._authority
                 and self.wait_receipt.status == self.proc.returncode == 0 and self.fd_closed_proved,"reap_unproved")
-        self._published = False; return self._output
+        self._published = False; self._consumed = True; return self._output
 
 
 def guardian_publication_snapshot(root, end):
@@ -2211,7 +2642,18 @@ def guardian_compiler_transition(before, after, root, uid):
     return after
 
 
-def guardian_publication_manifest(raw, ctx, cases, generation, fixture_hash, context_hash, root):
+def guardian_current_symbols(value):
+    namespaces = dict(fdType={"socket","pipe","vnode"},family={"inet"},type={"stream"},protocol={"tcp"},kind={"tcp"},state={"listen","established"},vflag={"ipv4"})
+    require(type(value) is dict and set(value) == set(namespaces),"identity")
+    for namespace,keys in namespaces.items():
+        fields = value[namespace]
+        require(type(fields) is dict and set(fields) == keys and all(type(n) is int and 0 <= n < 1<<32 for n in fields.values())
+                and len(set(fields.values())) == len(fields),"identity")
+    flag = value["vflag"]["ipv4"]; require(flag > 0 and flag & (flag-1) == 0,"identity")
+    return (json.dumps(value,sort_keys=True,separators=(",",":"))+"\n").encode()
+
+
+def guardian_publication_manifest(raw, ctx, cases, generation, fixture_hash, context_hash, root, epoch_config=False):
     require(type(raw) is bytes and 0 < len(raw) <= 65536 and raw.endswith(b"\n"),"profile")
     def pairs(items):
         obj = {}
@@ -2219,9 +2661,9 @@ def guardian_publication_manifest(raw, ctx, cases, generation, fixture_hash, con
         return obj
     try: obj = json.loads(raw,object_pairs_hook=pairs)
     except (ValueError,UnicodeError,RecursionError): raise Reject("profile") from None
-    require(type(obj) is dict and set(obj) == {"schema","kind","root","caseToken","generation","index","fixtureSha256","contextSha256","templates","probes"}
+    require(type(epoch_config) is bool and type(obj) is dict and set(obj) == {"schema","kind","root","caseToken","generation","index","fixtureSha256","contextSha256","templates","probes"} | ({"tool","toolCloses","currentSymbols"} if epoch_config else set())
             and raw == (json.dumps(obj,sort_keys=True,separators=(",",":"),ensure_ascii=True)+"\n").encode("ascii")
-            and type(obj["schema"]) is int and obj["schema"] == 1 and obj["kind"] == "guardian-publication-v1"
+            and type(obj["schema"]) is int and obj["schema"] == (2 if epoch_config else 1) and obj["kind"] == ("guardian-publication-v2" if epoch_config else "guardian-publication-v1")
             and obj["root"] == str(root) and obj["caseToken"] == ctx["caseToken"]
             and type(obj["generation"]) is int and obj["generation"] == generation
             and type(obj["index"]) is int and obj["index"] == ctx["caseIndex"]
@@ -2233,6 +2675,13 @@ def guardian_publication_manifest(raw, ctx, cases, generation, fixture_hash, con
     probes = [dict(index=i,name=c["name"]) for i,c in enumerate(cases) if not c["engine"]]
     require(len(probes) == 52 and type(obj["probes"]) is list and obj["probes"] == probes
             and all(type(p) is dict and set(p) == {"index","name"} and type(p["index"]) is int for p in obj["probes"]),"profile")
+    if epoch_config:
+        sandbox_tool_metadata(obj["tool"]); guardian_current_symbols(obj["currentSymbols"])
+        require(type(obj["toolCloses"]) is list and 0 < len(obj["toolCloses"]) <= 64,"cleanup")
+        for close in obj["toolCloses"]:
+            require(type(close) is dict and set(close) == {"fd","rc","errno"} and all(type(n) is int for n in close.values())
+                    and close["fd"] >= 0 and close["rc"] == close["errno"] == 0,"cleanup")
+        require(len({c["fd"] for c in obj["toolCloses"]}) == len(obj["toolCloses"]),"cleanup")
     return obj
 
 
@@ -2249,8 +2698,9 @@ class GuardianPublicationIO:
                 and values["uid"] == uid and values["mode"] == (stat.S_IFDIR|0o700 if kind == "directory" else stat.S_IFREG|0o600)
                 and (values["nlink"] > 0 if kind == "directory" else values["nlink"] == 1 and values["size"] <= 32768),"cleanup")
         return values
-    def publish(self,root,plan,end):
-        require(type(plan) is dict and len(plan) == 57,"profile")
+    def publish(self,root,plan,end,epoch_config=False):
+        require(type(epoch_config) is bool and type(plan) is dict and len(plan) == (56 if epoch_config else 57)
+                and (not epoch_config or "config/engine.json" not in plan),"profile")
         uid = self.getuid(); owned = {}; created = {}; events = []; errors = []; primary = None
         def close(fd):
             owned.pop(fd)
@@ -2319,7 +2769,7 @@ class GuardianPublicationIO:
 
 
 class GuardianPublicationController:
-    def __init__(self,root,env,sources,identity,package_end,io=None):
+    def __init__(self,root,env,sources,identity,package_end,io=None,platform=None):
         self.root,self.env,self.package_end = Path(root),dict(env),package_end
         self.io = GuardianPublicationIO() if io is None else io
         require(type(self.io) is GuardianPublicationIO and self.root.is_absolute() and str(self.root) == str(root)
@@ -2340,6 +2790,10 @@ class GuardianPublicationController:
         self._package_end = package_end
         self.hook = None; self.state = "NEW"; self.before = None; self.compiler_manifest = None; self.published = None; self.template_inputs = None; self.binary_identity = None
         self.compiler_resources = []; self._compiler_hook = None; self._compiler_manifest_bytes = None; self._handed_off = False
+        self.platform = None if platform is None else json.dumps(platform,sort_keys=True,separators=(",",":"))
+        self._tool_first = None; self._tool_current = None; self._tool_manifest = None; self._tool_hook = None
+        self._symbol_first = self._symbol_current = self._first_observation = self._current_observation = None
+        self._published_profile_pins = None
     def _hook(self,phase,argv,env,end,budget):
         require(self.package_end == self._package_end and type(end) in (int,float) and math.isfinite(end) and self.io.clock() < end <= min(self.package_end,self.io.clock()+budget),"timeout")
         self.hook = GuardianPublicationHook(self,phase,argv,env,end); return self.hook
@@ -2415,13 +2869,16 @@ class GuardianPublicationController:
         require(self.binary_identity is not None and json.dumps(binary,sort_keys=True,separators=(",",":")) == self.binary_identity,"identity")
         writer._check_inventory()
         relevant = (str(self.root),fixture["socks_port"],fixture["echo_port"],digest(self.binary_identity.encode()))
-        if self.state == "PUBLISHED":
-            require(relevant == self.template_inputs,"profile"); return self.published
-        require(self.state == "COMPILED","cleanup"); self.state = "RENDERING"
+        cached = self.state == "PUBLISHED"
+        if cached:
+            require(relevant == self.template_inputs,"profile")
+            if not writer.epoch_config: return self.published
+        require(self.state in ("COMPILED","PUBLISHED"),"cleanup"); self.state = "RENDERING"
         try:
-            destinations = guardian_publication_paths(writer.cases)
+            self._publication_cases = writer.cases
+            destinations = guardian_publication_paths(writer.cases,writer.epoch_config)
             current = self.io.snapshot(self.root,end-4)
-            require(not set(destinations) & {e["path"] for e in current["entries"]},"profile")
+            require(cached or not set(destinations) & {e["path"] for e in current["entries"]},"profile")
             env = dict(self.env); env.pop("SDKROOT")
             argv = [str(self.root/"bin/guardian"),"--prepare",str(self.root),ctx["caseToken"],str(generation),str(index),str(end)]
             render_end = min(end,self.io.clock()+14)
@@ -2430,17 +2887,99 @@ class GuardianPublicationController:
             lease = writer.begin_publication_read(self,hook)
             capture(argv,self.root,env,self.package_end,14,records,cancel,hook,publication_end=render_end)
             stdout,stderr = hook.consume("renderer"); require(not stderr,"profile")
-            manifest = guardian_publication_manifest(stdout,ctx,writer.cases,generation,fixture_slot["sha256"],context_slot["sha256"],self.root)
+            manifest = guardian_publication_manifest(stdout,ctx,writer.cases,generation,fixture_slot["sha256"],context_slot["sha256"],self.root,writer.epoch_config)
             writer.finish_publication_read(self,hook,lease)
+            if writer.epoch_config:
+                tool_bytes = json.dumps(manifest["tool"],sort_keys=True,separators=(",",":")).encode()
+                require(self._tool_first is None or tool_bytes == self._tool_first,"identity")
+                symbol_bytes = guardian_current_symbols(manifest["currentSymbols"])
+                require(self._symbol_first is None or symbol_bytes == self._symbol_first,"identity")
+                observation = (stdout,digest(stdout),hook,hook.wait_receipt,ctx,index,generation,fixture_slot["sha256"],context_slot["sha256"],binary)
+                if self._tool_first is None:
+                    self._tool_first = tool_bytes; self._symbol_first = symbol_bytes; self._first_observation = observation
+                self._symbol_current = symbol_bytes; self._current_observation = observation
+                self._tool_current = tool_bytes; self._tool_manifest = stdout; self._tool_hook = hook
+                self._tool_receipt = hook.wait_receipt; self._tool_record = hook._record_bytes
+                self.admit_tool(manifest["tool"])
             plan = {path:manifest["templates"][key].encode("ascii") for path,key in destinations.items()}
-            self.published,after = self.io.publish(self.root,plan,end)
-            # Exact immutable publication additions join both writer inventories; slot identities remain untouched.
-            additions = [e for e in after["entries"] if e["path"] in plan]
-            writer.baseline += json.loads(json.dumps(additions)); writer.current += json.loads(json.dumps(additions))
-            writer.pins.update({a["path"]:a for e in additions for a in e["ancestors"]})
-            self.template_inputs = relevant; self.state = "PUBLISHED"; return self.published
+            if cached:
+                pinned = {e["path"]:e for e in current["entries"]}
+                require(all(pinned[p]["size"] == len(raw) and pinned[p]["sha256"] == digest(raw) for p,raw in plan.items()),"profile")
+            else:
+                self.published,after = self.io.publish(self.root,plan,end,epoch_config=writer.epoch_config)
+                additions = [e for e in after["entries"] if e["path"] in plan]
+                writer.baseline += json.loads(json.dumps(additions)); writer.current += json.loads(json.dumps(additions))
+                writer.pins.update({a["path"]:a for e in additions for a in e["ancestors"]})
+            if writer.epoch_config:
+                profile_pins = {e["path"]:e for e in writer.baseline if e["path"].startswith("profiles/")}
+                encoded_pins = json.dumps(profile_pins,sort_keys=True,separators=(",",":"))
+                require(self._published_profile_pins is None or self._published_profile_pins == encoded_pins,"profile")
+                self._published_profile_pins = encoded_pins
+            if writer.epoch_config: writer.install_engine_config(manifest["templates"]["engineConfig"].encode("ascii"),self,hook)
+            self.template_inputs = relevant; self.state = "PUBLISHED"
+            writer._enable_pooled_receipt(self, hook)
+            return self.published
         except Exception:
             self.state = "BLOCKED"; writer.state = "BLOCKED"; raise
+    def effect_authority(self,case):
+        self.admit_tool(json.loads(self._tool_current))
+        ctx = self._current_observation[4]; index = ctx["caseIndex"]
+        require(case == self._publication_cases[index] and self.state == "PUBLISHED" and self._published_profile_pins is not None,"profile")
+        manifest = json.loads(self._tool_manifest); pins = json.loads(self._published_profile_pins)
+        paths = guardian_publication_paths(self._publication_cases,True); root = str(self.root)
+        roles = ["guardian","host-shim"] if index in (34,35) else ["guardian","host-shim","echo"] if case["action"] == "cancel-before" else ["guardian","host-shim","engine","echo"] if case["engine"] else ["helper"]
+        result = {}; named = [root+"/config/case.json",root+"/config/fixture.json"]
+        for role in roles:
+            path = "profiles/probe-"+case["name"]+".sb" if role == "helper" else "profiles/"+{"guardian":"guardian","host-shim":"host","engine":"engine","echo":"echo"}[role]+".sb"
+            template = paths[path]; raw = manifest["templates"][template].encode("ascii"); pin = pins[path]
+            require(pin["sha256"] == digest(raw) and pin["size"] == len(raw),"profile")
+            guardian = role == "guardian" or role == "helper" and index in (18,19,20,61)
+            engine = role == "engine"; helper = role == "helper" and not guardian
+            reads = [root+("/bin/sing-box" if engine else "/bin/guardian"),root+"/config/engine.json","/dev/null","/usr/lib","/System/Library/Frameworks"]
+            if guardian: reads += ["/usr/bin/sandbox-exec",root+"/bin/sing-box",root+"/profiles/engine.sb"]
+            if not engine: reads += named
+            writes = [root+("/work/guardian/engine" if engine or helper else "/work/guardian")] if engine or helper or guardian else []
+            execs = ["/usr/bin/sandbox-exec",root+"/bin/sing-box"] if guardian else [root+"/bin/sing-box"] if engine else []
+            result[role] = dict(hash=pin["sha256"],reads=reads,writes=writes,execs=execs)
+        require(type(self.template_inputs) is tuple and self.template_inputs[0] == root,"identity")
+        socks,echo = self.template_inputs[1:3]
+        config = json.loads(manifest["templates"]["engineConfig"])
+        require(config["inbounds"][0]["listen"] == "127.0.0.1" and config["inbounds"][0]["listen_port"] == socks,"identity")
+        return dict(profiles=result,endpoints=("7f000001"+socks.to_bytes(2,"big").hex(),"7f000001"+echo.to_bytes(2,"big").hex()))
+    def admit_platform(self,candidate):
+        require(self.platform is not None and type(candidate) is dict and all(candidate.get(k) == v for k,v in BASE.items())
+                and json.dumps(candidate,sort_keys=True,separators=(",",":")) == self.platform,"identity")
+        return candidate
+    def admit_tool(self, candidate):
+        hook = self._tool_hook
+        require(type(hook) is GuardianPublicationHook and hook is self.hook and hook.controller is self
+                and hook.phase == "renderer" and type(self._tool_receipt) is PublicationWaitReceipt
+                and self._tool_receipt is hook.wait_receipt is hook._actual_wait
+                and self._tool_receipt.proc is hook.proc and self._tool_receipt.status == hook.proc.returncode == 0
+                and hook.fd_closed_proved and len(hook._eof) == 2 and hook._consumed and not hook._published
+                and self._tool_record == hook._record_bytes == guardian_publication_record_bytes(hook._record)
+                and hook._output[0] is self._tool_manifest,"reap_unproved")
+        require(self.frozen_digest == digest(json.dumps([self.sources,self.identity,self.env,str(self.root)],sort_keys=True,separators=(",",":")).encode()),"identity")
+        for observation in (self._first_observation,self._current_observation):
+            require(type(observation) is tuple and len(observation) == 10,"reap_unproved")
+            raw,raw_hash,held,receipt,ctx,index,generation,fixture_hash,context_hash,binary = observation
+            require(type(raw) is bytes and raw is held._output[0] and digest(raw) == raw_hash
+                    and type(held) is GuardianPublicationHook and held.controller is self and held.phase == "renderer"
+                    and type(receipt) is PublicationWaitReceipt and receipt is held.wait_receipt is held._actual_wait
+                    and receipt.proc is held.proc and receipt.status == held.proc.returncode == 0 and held.fd_closed_proved
+                    and len(held._eof) == 2 and held._consumed and not held._published
+                    and held._record_bytes == guardian_publication_record_bytes(held._record)
+                    and json.dumps(binary,sort_keys=True,separators=(",",":")) == self.binary_identity,"reap_unproved")
+            observed = guardian_publication_manifest(raw,ctx,self._publication_cases,generation,fixture_hash,context_hash,self.root,True)
+            require(self._tool_first == json.dumps(observed["tool"],sort_keys=True,separators=(",",":")).encode()
+                    and self._symbol_first == guardian_current_symbols(observed["currentSymbols"]),"identity")
+        observed = json.loads(self._tool_manifest)
+        require(self._current_observation[0] is self._tool_manifest and self._tool_first == self._tool_current
+                and self._symbol_first == self._symbol_current and type(candidate) is dict,"identity")
+        sandbox_tool_metadata(candidate)
+        require(json.dumps(candidate,sort_keys=True,separators=(",",":")).encode() == self._tool_current,"identity")
+        return observed["tool"]
+
 
 
 def guardian_compiler_transition_preflight(snapshot,root,uid):
@@ -2457,10 +2996,15 @@ def guardian_compiler_transition_preflight(snapshot,root,uid):
                     and link == dict(dev=e["dev"],inode=e["inode"],nlink=1),"cleanup")
 
 
-def guardian_publication_paths(cases):
+def guardian_publication_paths(cases, epoch_config=False):
+    require(type(epoch_config) is bool,"profile")
     result = {"config/engine.json":"engineConfig","profiles/guardian.sb":"guardian","profiles/host.sb":"host","profiles/echo.sb":"echo","profiles/engine.sb":"engine"}
     result.update({"profiles/probe-"+c["name"]+".sb":"helper" for c in cases if not c["engine"]})
-    require(len(result) == 57,"profile"); return result
+    if epoch_config:
+        result.pop("config/engine.json")
+        for i,c in enumerate(cases):
+            if c["action"].startswith("inherited-") or c["action"] == "early-engine": result["profiles/probe-"+c["name"]+".sb"] = "guardian"
+    require(len(result) == (56 if epoch_config else 57),"profile"); return result
 
 def guardian_publication_record_bytes(record):
     return json.dumps({k:v for k,v in record.items() if k != "publication"},sort_keys=True,separators=(",",":")).encode()
@@ -2480,8 +3024,9 @@ class NormalRestoreBarrier:
         self.hook, self.receipt, self.raw, self._authority = hook,receipt,raw,authority
 
 class GuardianNormalOwnerHook:
-    def __init__(self, ctx, cases, generation, fixture_hash, deadline):
-        guardian_case_contexts(cases,ctx["packageToken"],ctx["consumedNonces"],ctx)
+    def __init__(self, ctx, cases, generation, fixture_hash, deadline, publication_controller=None, engine_config_hash=None):
+        self.publication_controller,self.engine_config_hash = publication_controller,engine_config_hash
+        guardian_case_contexts(cases,ctx["packageToken"],ctx["consumedNonces"],ctx,ctx.get("schedule"))
         require(type(generation) is int and 1 <= generation <= 3 and type(deadline) in (int,float)
                 and math.isfinite(deadline) and deadline > time.monotonic(),"cleanup")
         self.ctx = json.loads(json.dumps(ctx)); self.cases = json.loads(json.dumps(cases)); self.generation = generation
@@ -2540,8 +3085,8 @@ class GuardianNormalOwnerHook:
             return obj
         try: package = json.loads(stdout,object_pairs_hook=pairs)
         except (ValueError,TypeError,UnicodeError,RecursionError): raise Reject("reap_unproved") from None
-        require(type(package) is dict and set(package) == {"schema","result","tool","cases","expandedCases","error","gaps","externalEffects","normal_owner"}
-                and type(package["schema"]) is int and package["schema"] == 1 and package["result"] == "passed"
+        require(type(package) is dict and set(package) == {"schema","result","tool","cases","expandedCases","error","gaps","externalEffects","normal_owner"} | ({"qualificationGaps"} if self.ctx.get("schedule") == GUARDIAN_SCHEDULE else set())
+                and type(package["schema"]) is int and package["schema"] == (2 if self.ctx.get("schedule") == GUARDIAN_SCHEDULE else 1) and package["result"] == "passed"
                 and package["error"] == "none" and type(package["cases"]) is list and len(package["cases"]) == 1
                 and package["expandedCases"] == [c["name"] for c in self.cases],"reap_unproved")
         case = package["cases"][0]; expected = self.cases[self.ctx["caseIndex"]]
@@ -2549,6 +3094,9 @@ class GuardianNormalOwnerHook:
                 and type(case.get("generation")) is int,"reap_unproved")
         raw = guardian_normal_encode(package["normal_owner"])
         value = guardian_normal_envelope(raw,self.ctx,self.cases,self.generation,self.fixture_hash,self.proc.pid,self.b_pid,self.uid)
+        if self.ctx.get("schedule") == GUARDIAN_SCHEDULE:
+            require(value["engineConfigHash"] == self.engine_config_hash,"invalid_fixture")
+            guardian_record(stdout.decode(),expected,self.token,record,[c["name"] for c in self.cases],self.publication_controller,self.deadline)
         self._raw,self._stdout,self._record = raw,bytes(stdout),record
         self._record_bytes = guardian_normal_record_bytes(record)
         self._barrier = NormalRestoreBarrier(self,self.wait_receipt,self._raw,self._authority)
@@ -2564,6 +3112,7 @@ class GuardianFixtureEpochRunner:
                 and math.isfinite(package_end) and package_end > time.monotonic(),"cleanup")
         self.writer,self.package_end,self._writer = writer,package_end,writer
         self._package_end = package_end
+        self._plan = guardian_epoch_schedule(writer.cases,writer.schedule); self.closures = []
         self._authority = object(); self._completion = None; self._epochs = 0; self._blocked = False; self._births = {}
         writer._epoch_runner = self
     def _deadline(self, end):
@@ -2573,8 +3122,17 @@ class GuardianFixtureEpochRunner:
                 and self.writer.state == "UNEXPOSED" and self.writer.active is None and not self.writer.owned
                 and self.writer._epoch_runner is self,"cleanup")
         if self._epochs:
-            require(type(self._completion) is NormalRestoreBarrier and self._completion is self.writer._normal_completion
-                    and self._completion.hook._barrier is self._completion,"cleanup")
+            kind,proof = self.closures[-1]
+            if kind == "normal":
+                require(type(proof) is NormalRestoreBarrier and proof is self._completion is self.writer._normal_completion
+                        and proof.hook._barrier is proof,"cleanup")
+            elif kind == "c26":
+                require(type(proof) is C26WaitReceipt and proof is self._completion is self.writer._c26_completion
+                        and proof is self._c26_hook.wait_receipt and proof.proc is self._c26_hook.proc,"cleanup")
+            else:
+                require(kind == "b-unexposed" and type(proof) is GuardianBRestoreReceipt and proof is self._completion
+                        and proof is self.writer._b_completion and proof.runner is self and proof.authority is self._authority
+                        and proof.inventory == self.writer.baseline and proof.record is self._refusal_record,"cleanup")
         else: require(self._completion is None and self.writer._normal_completion is None and not self.writer.ledger,"cleanup")
         self.writer.end = end
     def _fresh(self, index, generation, envelope):
@@ -2585,32 +3143,269 @@ class GuardianFixtureEpochRunner:
         require((generation == 1 and previous is None) or (previous is not None and previous[0] == generation-1
                 and tuple(birth[k] for k in ("pid","uid","group","session","seconds","micros")) != previous[1]),"reap_unproved")
         self._births[index] = generation,tuple(birth[k] for k in ("pid","uid","group","session","seconds","micros"))
+    def _check_engine(self,index,end,records,cancel,controller):
+        if not self.writer.epoch_config or not self.writer.cases[index]["engine"]: return
+        require(type(controller) is GuardianPublicationController,"producer-blocked"); controller.admit_tool(json.loads(controller._tool_current))
+        root = self.writer.root; fixture = json.loads(bytes.fromhex(self.writer.active["slots"][0]["bytes"]))
+        parameters = ["SELF="+str(root/"bin/sing-box"),"CONFIG="+str(root/"config/engine.json"),"WORK="+str(root/"work/guardian/engine"),
+                      "BIND=127.0.0.1:"+str(fixture["socks_port"]),"CONNECT=127.0.0.1:"+str(fixture["echo_port"])]
+        argv = ["/usr/bin/sandbox-exec"]+[v for p in parameters for v in ("-D",p)]+["-f",str(root/"profiles/engine.sb"),str(root/"bin/sing-box"),"check","-c",str(root/"config/engine.json"),"-D",str(root/"work/guardian/engine"),"--disable-color"]
+        env = dict(HOME=str(root/"work"),TMPDIR=str(root/"tmp"),PATH="/usr/bin:/bin",LC_ALL="C",LANG="C",DEVELOPER_DIR=str(DEV))
+        count = len(records); capture(argv,root,env,min(self.package_end,end),14,records,cancel)
+        require(len(records) == count+1 and records[-1]["exit"] == 0 and all(records[-1][k] is True for k in ("drained","reaped","fd_closed")),"cleanup")
+        self._check_record = records[-1]; self.writer._check_inventory()
+
     def run(self, index, generation, fixture, end, records, cancel, publication_controller=None):
         require(type(index) is int and type(generation) is int and 0 <= index < 70 and 1 <= generation <= 3
-                and self._epochs < 210 and self.writer.cases[index]["action"] != "supervisor-death","cleanup")
+                and self._epochs < len(self._plan) and self.writer.cases[index]["action"] != "supervisor-death","cleanup")
         try:
             self._deadline(end)
-            ctx = guardian_case_contexts(self.writer.cases,self.writer.package,self.writer.ledger)[index]
-            require(index*3+generation-1 == len(self.writer.ledger),"invalid_fixture")
+            ctx = guardian_case_contexts(self.writer.cases,self.writer.package,self.writer.ledger,schedule=self.writer.schedule)[index]
+            require(guardian_epoch_schedule(self.writer.cases,self.writer.schedule)[len(self.writer.ledger)] == (index,generation),"invalid_fixture")
             receipt = self.writer.prepare(ctx,index,generation,fixture)
             require(self.writer.state == "ACTIVE_UNEXPOSED" and self.writer.published,"cleanup")
             if publication_controller is not None:
                 require(type(publication_controller) is GuardianPublicationController,"cleanup")
                 publication_controller.render_and_publish(self.writer,ctx,index,generation,end,records,cancel)
             fixture_hash = next(s["sha256"] for s in self.writer.active["slots"] if s["path"] == "config/fixture.json")
-            hook = GuardianNormalOwnerHook(ctx,self.writer.cases,generation,fixture_hash,end)
+            self._check_engine(index,end,records,cancel,publication_controller)
+            hook = GuardianNormalOwnerHook(ctx,self.writer.cases,generation,fixture_hash,end,publication_controller if self.writer.epoch_config else None,
+                self.writer.active["slots"][2]["sha256"] if self.writer.epoch_config else None)
             root = self.writer.root
             env = dict(HOME=str(root/"work"),TMPDIR=str(root/"tmp"),PATH="/usr/bin:/bin",LC_ALL="C",LANG="C",DEVELOPER_DIR=str(DEV))
             capture([str(root/"bin/guardian"),"supervisor",str(root),ctx["caseToken"],str(generation),str(index),str(end)],root,env,self.package_end,15,records,cancel,hook,self.writer,normal_end=end)
             envelope = hook.publish(records[-1]); self._fresh(index,generation,envelope)
             require(self.writer.state == "UNEXPOSED" and self.writer.active is None and self.writer._normal_completion is hook._barrier,"cleanup")
-            self._completion = hook._barrier; self._epochs += 1
+            self._completion = hook._barrier; self.closures.append(("normal",hook._barrier)); self._epochs += 1
             return dict(epoch=self._epochs,index=index,generation=generation,nonce=self.writer.ledger[-1],owner=envelope,
                         restartComplete=self.writer.cases[index]["action"] in ("restart","crash-restart") and generation == 3,runtimeEligible=False)
         except Exception as error:
             self._blocked = True; self.writer.state = "BLOCKED"
             self.writer.errors.append(dict(stage="normal-epoch",code=getattr(error,"code","cleanup")))
             raise
+
+    def _prepare_integrated(self,index,generation,fixture,end,records,cancel,controller):
+        require(self.writer.schedule == GUARDIAN_SCHEDULE and self._epochs < len(self._plan)
+                and self._plan[self._epochs] == (index,generation),"invalid_fixture")
+        self._deadline(end)
+        ctx = guardian_case_contexts(self.writer.cases,self.writer.package,self.writer.ledger,schedule=self.writer.schedule)[index]
+        self.writer.prepare(ctx,index,generation,fixture)
+        require(self.writer.state == "ACTIVE_UNEXPOSED" and self.writer.published,"cleanup")
+        require(type(controller) is GuardianPublicationController,"cleanup")
+        controller.render_and_publish(self.writer,ctx,index,generation,end,records,cancel)
+        require(len(self.writer.active["slots"]) == 3 and not self.writer.owned,"cleanup")
+        return ctx
+    def run_c26(self,index,generation,fixture,end,records,cancel,publication_controller=None):
+        require(type(index) is int and type(generation) is int and 0 <= index < 70
+                and self.writer.cases[index]["action"] == "supervisor-death","cleanup")
+        try:
+            ctx = self._prepare_integrated(index,generation,fixture,end,records,cancel,publication_controller)
+            self._check_engine(index,end,records,cancel,publication_controller)
+            hook = GuardianCaptureHook(ctx["caseToken"],generation,end,(ctx,self.writer.cases,self.writer.active["slots"][0]["sha256"],
+                self.writer.active["slots"][1]["sha256"],self.writer.active["slots"][2]["sha256"],publication_controller)); root = self.writer.root
+            env = dict(HOME=str(root/"work"),TMPDIR=str(root/"tmp"),PATH="/usr/bin:/bin",LC_ALL="C",LANG="C",DEVELOPER_DIR=str(DEV))
+            capture([str(root/"bin/guardian"),"supervisor",str(root),ctx["caseToken"],str(generation),str(index),str(end)],
+                    root,env,self.package_end,15,records,cancel,hook,self.writer)
+            record = records[-1]; envelope = hook.publish(record)
+            require(record.get("fixture_writer",{}).get("state") == "UNEXPOSED","reap_unproved")
+            require(type(hook.wait_receipt) is C26WaitReceipt and self.writer.state == "UNEXPOSED" and self.writer.active is None,"reap_unproved")
+            self._c26_hook = hook; self.writer._c26_completion = hook.wait_receipt; self._completion = hook.wait_receipt
+            self.closures.append(("c26",hook.wait_receipt)); self._epochs += 1
+            return dict(epoch=self._epochs,index=index,generation=generation,nonce=self.writer.ledger[-1],owner=envelope,
+                        effects=hook.effects,prelossHash=hook.preloss_hash,runtimeEligible=False)
+        except Exception as error:
+            self._blocked = True; self.writer.state = "BLOCKED"
+            self.writer.errors.append(dict(stage="c26-epoch",code=getattr(error,"code","cleanup"))); raise
+    def run_refusal(self,index,generation,fixture,end,records,cancel,publication_controller=None):
+        require(type(index) is int and type(generation) is int and 0 <= index < 70 and self.writer.cases[index]["action"] in
+                ("wrong-tool","wrong-platform","wrong-profile","wrong-engine","symlink","root-replacement","environment","argv",
+                 "source-limit","report-limit","manifest-limit","bad-config"),"cleanup")
+        try:
+            ctx = self._prepare_integrated(index,generation,fixture,end,records,cancel,publication_controller)
+            record = guardian_b_refusal(self.writer,publication_controller,index,generation,end,records,cancel,self.package_end)
+            require(self.writer.state == "ACTIVE_UNEXPOSED" and self.writer.hook is None and not self.writer.owned,"cleanup")
+            restore = self.writer.rollback_unexposed()
+            proof = GuardianBRestoreReceipt(self,record,restore,self._authority)
+            self.writer._b_completion = proof; self._completion = proof; self._refusal_record = record
+            self.closures.append(("b-unexposed",proof)); self._epochs += 1
+            return dict(epoch=self._epochs,index=index,generation=generation,nonce=self.writer.ledger[-1],owner=record,runtimeEligible=False)
+        except Exception as error:
+            self._blocked = True; self.writer.state = "BLOCKED"
+            self.writer.errors.append(dict(stage="b-refusal",code=getattr(error,"code","cleanup"))); raise
+
+def guardian_control_measure(**values):
+    fields = {k:None for k in ("rc","errno","count","sha256","birth","identity","argvHash","envHash","stage","bytes","at_ms")}
+    require(set(values) <= set(fields),"identity"); fields.update(values); return fields
+
+
+def guardian_control_evidence(action,kind,stage,raw,expected,observed,subject=None,child=None):
+    require(type(raw) is bytes and kind in ("owned-mutation","boundary-injection","injected-api","held-topology","inherited-child"),"identity")
+    value = dict(action=action,kind=kind,stage=stage,inputHash=digest(raw),expected=expected,observed=observed,subject=subject,child=child)
+    require(len(json.dumps(value,sort_keys=True,separators=(",",":")).encode()) <= 4096,"overflow")
+    return value
+
+
+def guardian_launch_admission(argv,env,root,ctx,generation,index,end):
+    expected_argv = [str(root/"bin/guardian"),"supervisor",str(root),ctx["caseToken"],str(generation),str(index),str(end)]
+    expected_env = dict(HOME=str(root/"work"),TMPDIR=str(root/"tmp"),PATH="/usr/bin:/bin",LC_ALL="C",LANG="C",DEVELOPER_DIR=str(DEV))
+    require(type(argv) is list and argv == expected_argv and type(env) is dict and env == expected_env,"identity")
+    return argv,env
+
+
+def guardian_b_refusal(writer,controller,index,generation,end,records,cancel,whole):
+    require(type(writer) is GuardianFixtureWriter and writer.epoch_config and writer.state == "ACTIVE_UNEXPOSED"
+            and writer.active is not None and len(writer.active["slots"]) == 3 and writer.hook is None and not writer.owned
+            and type(controller) is GuardianPublicationController and controller.state == "PUBLISHED","cleanup")
+    action = writer.cases[index]["action"]; ctx = writer.active["ctx"]; writer._check_inventory()
+    before = json.loads(json.dumps(writer.current)); record = None; raw = b""; close_results = []
+    expected = guardian_control_measure(); observed = guardian_control_measure(); kind = "boundary-injection"; failure = None
+    def encoded(value): return json.dumps(value,sort_keys=True,separators=(",",":")).encode()
+    def refuse(call,code):
+        try: call()
+        except Reject as error:
+            require(error.code == code,"identity"); return error.code
+        raise Reject("denial")
+    if action == "wrong-tool":
+        original = controller.admit_tool(json.loads(controller._tool_current)); candidate = json.loads(controller._tool_current)
+        candidate["sha256"] = ("0" if candidate["sha256"][0] != "0" else "1")+candidate["sha256"][1:]
+        raw = encoded(candidate); expected = guardian_control_measure(sha256=digest(encoded(original)),stage="identity")
+        observed = guardian_control_measure(sha256=digest(raw),stage=refuse(lambda:controller.admit_tool(candidate),"identity"))
+    elif action == "wrong-platform":
+        require(controller.platform is not None,"producer-blocked")
+        original = json.loads(controller.platform); candidate = dict(original); candidate["os"] = "unsupported"
+        raw = encoded(candidate); expected = guardian_control_measure(sha256=digest(encoded(original)),stage="identity")
+        observed = guardian_control_measure(sha256=digest(raw),stage=refuse(lambda:controller.admit_platform(candidate),"identity"))
+    elif action == "wrong-profile":
+        original = next(e for e in writer.baseline if e["path"] == "profiles/guardian.sb")
+        candidate = dict(original); candidate["sha256"] = ("0" if original["sha256"][0] != "0" else "1")+original["sha256"][1:]
+        raw = encoded(candidate); expected = guardian_control_measure(sha256=digest(encoded(original)),stage="profile")
+        def admission(): require(encoded(candidate) == encoded(original),"profile")
+        observed = guardian_control_measure(sha256=digest(raw),stage=refuse(admission,"profile"))
+    elif action == "wrong-engine":
+        inert = b"owned finite inert engine identity control\n"; expected_hash = digest(inert)
+        candidate = ("0" if expected_hash[0] != "0" else "1")+expected_hash[1:]; raw = candidate.encode()
+        expected = guardian_control_measure(sha256=expected_hash,stage="identity")
+        def admission(): require(candidate == digest(inert),"identity")
+        observed = guardian_control_measure(sha256=candidate,stage=refuse(admission,"identity"))
+    elif action in ("environment","argv"):
+        argv = [str(writer.root/"bin/guardian"),"supervisor",str(writer.root),ctx["caseToken"],str(generation),str(index),str(end)]
+        env = dict(HOME=str(writer.root/"work"),TMPDIR=str(writer.root/"tmp"),PATH="/usr/bin:/bin",LC_ALL="C",LANG="C",DEVELOPER_DIR=str(DEV))
+        guardian_launch_admission(argv,env,writer.root,ctx,generation,index,end)
+        expected = guardian_control_measure(argvHash=digest(encoded(argv)),envHash=digest(encoded(env)),stage="identity")
+        if action == "environment": env["DYLD_INSERT_LIBRARIES"] = ""
+        else: argv.append("-C")
+        raw = encoded([argv,env])
+        observed = guardian_control_measure(argvHash=digest(encoded(argv)),envHash=digest(encoded(env)),
+            stage=refuse(lambda:guardian_launch_admission(argv,env,writer.root,ctx,generation,index,end),"identity"))
+    elif action in ("report-limit","manifest-limit"):
+        if action == "report-limit":
+            value = "x"*65534; raw = (json.dumps(value)+"\n").encode(); limit = 65536
+            require(len(raw) == 65537,"identity")
+            guardian_normal_encode("x"*65533,65536)
+            code = refuse(lambda:guardian_normal_encode(value,65536),"reap_unproved")
+        else:
+            value = [{} for _ in range(129)]; raw = encoded(value); limit = 128
+            guardian_inventory_transition(writer.current,writer.current)
+            code = refuse(lambda:guardian_inventory_transition(writer.current,value),"cleanup")
+        expected = guardian_control_measure(count=limit,stage="overflow")
+        observed = guardian_control_measure(count=len(raw) if action == "report-limit" else len(value),sha256=digest(raw),stage=code)
+    elif action in ("symlink","root-replacement","source-limit"):
+        kind = "owned-mutation"; root = writer.root
+        # Mutation slots are exact, exclusively created and restored; uncertain identity retains both trees.
+        if action == "symlink":
+            original = root/"config/case.json"; saved = root/"config/case-control.saved"
+            pin = original.lstat(); require(stat.S_ISREG(pin.st_mode) and pin.st_uid == writer.uid and pin.st_nlink == 1,"cleanup")
+            require(not saved.exists() and not saved.is_symlink(),"cleanup"); os.rename(original,saved)
+            link_pin = None
+            try:
+                os.symlink(str(saved),original); link_pin = original.lstat(); require(stat.S_ISLNK(link_pin.st_mode),"cleanup")
+                raw = encoded(dict(path=str(original),target=str(saved),inode=link_pin.st_ino))
+                try: writer._check_inventory()
+                except (Reject,OSError) as error: failure = getattr(error,"code","source-mismatch")
+                require(failure is not None,"denial")
+            finally:
+                require(link_pin is not None and original.lstat() == link_pin and saved.lstat() == pin,"cleanup")
+                original.unlink(); os.rename(saved,original)
+        elif action == "root-replacement":
+            original = root/"config"; saved = root/"config-control.saved"; pin = original.lstat()
+            require(stat.S_ISDIR(pin.st_mode) and pin.st_uid == writer.uid and not saved.exists() and not saved.is_symlink(),"cleanup")
+            os.rename(original,saved); replacement = None
+            try:
+                original.mkdir(mode=0o700); replacement = original.lstat()
+                require(replacement.st_ino != pin.st_ino,"cleanup")
+                raw = encoded(dict(path=str(original),expectedInode=pin.st_ino,observedInode=replacement.st_ino))
+                try: writer._check_inventory()
+                except (Reject,OSError) as error: failure = getattr(error,"code","cleanup")
+                require(failure is not None,"denial")
+            finally:
+                require(replacement is not None and original.lstat() == replacement and saved.lstat().st_ino == pin.st_ino,"cleanup")
+                original.rmdir(); os.rename(saved,original)
+        else:
+            path = root/"work/source-limit.swift"; cap = GUARDIAN_FILES[f"{P}/Guardian.swift"]; payload = b"x"*(cap+1)
+            fd = os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600); pin = os.fstat(fd); offset = 0
+            try:
+                while offset < len(payload):
+                    checkpoint(end,cancel); count = os.write(fd,payload[offset:]); require(type(count) is int and count > 0,"cleanup"); offset += count
+                os.fsync(fd)
+            finally:
+                acquired,fd = fd,None; number = 0
+                try: os.close(acquired)
+                except OSError as error: number = error.errno
+                close_results.append(dict(fd=acquired,rc=0 if number == 0 else -1,errno=number))
+            try:
+                require(close_results[-1]["rc"] == 0 and path.lstat().st_ino == pin.st_ino,"cleanup")
+                raw = encoded(dict(path=str(path),count=len(payload),sha256=digest(payload),cap=cap))
+                failure = refuse(lambda:regular(path,cap,0o600,end),"source-mismatch")
+            finally:
+                require(path.lstat().st_ino == pin.st_ino and path.lstat().st_uid == writer.uid,"cleanup"); path.unlink()
+        require(failure is not None,"denial"); writer._check_inventory()
+        expected = guardian_control_measure(stage="identity",count=cap if action == "source-limit" else pin.st_ino)
+        observed = guardian_control_measure(sha256=digest(raw),stage=failure,count=cap+1 if action == "source-limit" else link_pin.st_ino if action == "symlink" else replacement.st_ino)
+    elif action == "bad-config":
+        kind = "owned-mutation"; slot = writer.active["slots"][2]; raw = b"{invalid owned JSON\n"
+        try:
+            writer.root_fd = writer._acquire(str(writer.root),os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,"bad-root")
+            writer.config_fd = writer._acquire("config",os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,"bad-config",writer.root_fd)
+            writer._remove_registered(slot["path"],slot["afterIdentity"],bytes.fromhex(slot["bytes"]))
+            entry = writer._write_slot(slot["path"],raw)
+            slot.update(bytes=raw.hex(),sha256=digest(raw),size=len(raw),afterIdentity=entry)
+        finally:
+            for fd in list(writer.owned): writer._close(fd)
+            writer.root_fd = writer.config_fd = None
+        require(all(c["rc"] == 0 for c in writer.fd_results),"cleanup")
+        argv = [str(writer.root/"bin/sing-box"),"check","-c",str(writer.root/"config/engine.json"),"-D",str(writer.root/"work/guardian/engine"),"--disable-color"]
+        env = dict(HOME=str(writer.root/"work"),TMPDIR=str(writer.root/"tmp"),PATH="/usr/bin:/bin",LC_ALL="C",LANG="C",DEVELOPER_DIR=str(DEV))
+        start = len(records)
+        try: capture(argv,writer.root,env,whole,14,records,cancel)
+        except Reject as error: require(error.code == "tool-unavailable","cleanup")
+        require(len(records) == start+1,"cleanup"); record = records[-1]
+        require(type(record["exit"]) is int and record["exit"] != 0 and all(record[k] is True for k in ("reaped","drained","fd_closed"))
+                and all(type(n) is int and 0 <= n <= 65536 for n in record["bytes"]),"cleanup")
+        expected = guardian_control_measure(rc=-1,stage="engine-check")
+        observed = guardian_control_measure(rc=record["exit"],count=sum(record["bytes"]),sha256=digest(raw),stage="engine-check")
+    else: raise Reject("identity")
+    writer._check_inventory(); require(writer.current == before and not writer.owned or action == "bad-config" and not writer.owned,"cleanup")
+    evidence = guardian_control_evidence(action,kind,"b-admission",raw,expected,observed)
+    result = dict(schema=2,closure="b-unexposed",caseIndex=index,generation=generation,run=ctx["caseToken"],engineSpawns=0,
+                fixtureHash=writer.active["slots"][0]["sha256"],contextHash=writer.active["slots"][1]["sha256"],
+                engineConfigHash=writer.active["slots"][2]["sha256"],controlEvidence=evidence,fdCloses=close_results,
+                effects=dict(scope="CURRENT-plus-owned-denial-controls",profiles={},current={},fdManifest={},
+                    files=dict(before={e["path"]:e["sha256"] for e in before if e["type"] == "regular"},after={e["path"]:e["sha256"] for e in writer.current if e["type"] == "regular"}),
+                    fdCloses=close_results+[{k:c[k] for k in ("fd","rc","errno")} for c in writer.fd_results],denials=[]),
+                before=before,after=json.loads(json.dumps(writer.current)),capture=record,runtimeEligible=False)
+    guardian_control_validate(evidence,writer.cases[index],result,ctx,result)
+    return result
+
+
+class GuardianBRestoreReceipt:
+    def __init__(self,runner,record,restore,authority):
+        require(type(runner) is GuardianFixtureEpochRunner and authority is runner._authority
+                and type(record) is dict and record["engineSpawns"] == 0 and record["closure"] == "b-unexposed"
+                and runner.writer.state == "UNEXPOSED" and runner.writer.active is None and not runner.writer.owned
+                and runner.writer.hook is None and restore["state"] == "UNEXPOSED"
+                and all(c["rc"] == 0 for c in runner.writer.fd_results),"cleanup")
+        self.runner,self.record,self.restore,self.authority = runner,record,restore,authority
+        self.inventory = json.loads(json.dumps(runner.writer.baseline))
 
 
 def guardian_package(repo, binding, cancel, whole):
@@ -2680,37 +3475,62 @@ def guardian_package(repo, binding, cancel, whole):
         executable = root / "bin/guardian"
         publication_controller = GuardianPublicationController(root,env,
             {name:digest(data[f"{P}/"+({"GuardianTests.swift":"Tests/GuardianTests.swift"}.get(name,name))])
-             for name in ("Lifecycle.swift","Guardian.swift","GuardianTests.swift")},compiler,whole)
+             for name in ("Lifecycle.swift","Guardian.swift","GuardianTests.swift")},compiler,whole,platform=observed)
         publication_controller.compile(out["commands"],cancel,min(whole-4,time.monotonic()+120))
         frozen,expected = publication_controller.compiler_inventories()
         pure = json.loads(run([str(executable), "--pure-tests"]))
         require(pure.get("schema") == 1 and pure.get("result") == "passed" and pure.get("failed_cases") == [], "pure-test")
-        # Renderer publication is reached only through the normal first-epoch controller seam.
-        # Full-suite dispatch remains producer-blocked until the other qualification gates close.
-        controls_ok = True
-        for index, case in enumerate(cases):
-            if case["engine"]:
-                continue
-            text = run([str(executable), "supervisor", str(root), token, "1", str(index), str(min(whole - 4, time.monotonic() + 15))], 15)
-            value = guardian_record(text, case, token, out["commands"][-1], names)
-            out["tool"] = value["tool"]; out["cases"].extend(value["cases"]); out["gaps"] = value["gaps"]
-            controls_ok &= value["result"] == "passed"
-        require(controls_ok and {r["name"] for r in out["cases"]} == {c["name"] for c in cases if not c["engine"]}
-                and len(out["cases"]) == sum(not c["engine"] for c in cases) and out["gaps"] == [], "denial")
-        archive = Path(binding.get("archive_path", ""))
-        require(archive.is_absolute(), "identity")
-        grant = dict(binding, controls_passed=True)
-        extract_guardian_engine(archive, root, whole - 4, grant)
-        expected = inventory(root, sorted(p.name for p in root.iterdir()), whole - 4, root / "bin/sing-box", 128)
-        out["engine"] = "admitted"
-        for index, case in enumerate(cases):
-            if not case["engine"]:
-                continue
-            hook = GuardianCaptureHook(token, 1, min(whole - 4, time.monotonic() + 15)) if case["action"] == "supervisor-death" else None
-            text = run([str(executable), "supervisor", str(root), token, "1", str(index), str(min(whole - 4, time.monotonic() + 15))], 15, hook)
-            value = guardian_record(text, case, token, out["commands"][-1], names)
-            out["cases"].extend(value["cases"]); controls_ok &= value["result"] == "passed"
-        require(controls_ok and len(out["cases"]) == len(cases), "denial")
+        writer = GuardianFixtureWriter(root,cases,token,frozen,(root/"config/fixture.json").read_bytes(),owner,whole,
+                                       schedule=GUARDIAN_SCHEDULE)
+        runner = GuardianFixtureEpochRunner(writer,whole); epochs = []; completed = {}
+        refusal_actions = {"wrong-tool","wrong-platform","wrong-profile","wrong-engine","symlink","root-replacement","environment","argv",
+                           "source-limit","report-limit","manifest-limit","bad-config"}
+        controls = [(i,g) for i,g in guardian_epoch_schedule(cases,GUARDIAN_SCHEDULE) if not cases[i]["engine"]]
+        for index,generation in controls:
+            checkpoint(whole-4,cancel); end = min(whole-4,time.monotonic()+15)
+            context = guardian_case_contexts(cases,token,writer.ledger,schedule=GUARDIAN_SCHEDULE)[index]
+            active_fixture = dict(fixture,nonce=context["generations"][generation-1]["nonce"])
+            dispatch = runner.run_refusal if cases[index]["action"] in refusal_actions else runner.run
+            value = dispatch(index,generation,active_fixture,end,out["commands"],cancel,publication_controller)
+            epochs.append(value); completed[index] = value
+            require(writer.state == "UNEXPOSED" and writer.active is None and not writer.owned,"cleanup")
+        require(len(controls) == len(completed) == 52 and len(epochs) == 52 and not runner._blocked,"denial")
+        out["tool"] = publication_controller.admit_tool(json.loads(publication_controller._tool_current))
+        out["controls"] = [cases[i]["name"] for i in completed]; out["epochs"] = epochs
+        out["control_report"] = dict(schema=2,schedule=GUARDIAN_SCHEDULE,source=publication_controller.sources,
+            toolSha256=digest(publication_controller._tool_current),symbolSha256=digest(publication_controller._symbol_current),target=observed,
+            profiles={e["path"]:e["sha256"] for e in writer.baseline if e["path"].startswith("profiles/")},names=out["controls"],runtimeEligible=False)
+        frozen = writer.baseline
+        expected = [{k:e[k] for k in (("path","inode","type","size","sha256") if e["type"] == "regular" else ("path","inode","type"))} for e in frozen]
+        # No independently accepted control receipt/runtime engine binding exists under SOURCE.
+        # This exact stop remains before archive access; a control report is not an extraction grant.
+        require(False,"producer-blocked")
+        archive = Path(binding.get("archive_path","")); require(archive.is_absolute(),"identity")
+        extract_guardian_engine(archive,root,whole-4,binding)
+        extracted = inventory(root,sorted(p.name for p in root.iterdir()),whole-4,root/"bin/sing-box",128,True)
+        old = {e["path"]:e for e in writer.baseline}; new = {e["path"]:e for e in extracted}
+        require(set(new) == set(old)|{"bin/sing-box"} and all(new[p] == e for p,e in old.items()),"cleanup")
+        engine_entry = new["bin/sing-box"]
+        require(engine_entry["type"] == "regular" and engine_entry["mode"] == stat.S_IFREG|0o700
+                and engine_entry["uid"] == writer.uid and engine_entry["sha256"] == ENGINE_SHA,"identity")
+        writer.baseline = json.loads(json.dumps(extracted)); writer.current = json.loads(json.dumps(extracted))
+        frozen = writer.baseline
+        expected = [{k:e[k] for k in (("path","inode","type","size","sha256") if e["type"] == "regular" else ("path","inode","type"))} for e in frozen]
+        version_raw = []
+        version = capture([str(root/"bin/sing-box"),"version","--name","--disable-color"],root,env,whole,14,out["commands"],cancel,retained_stdout=version_raw)
+        require(version == "1.14.2" and version_raw == [b"1.14.2\n"] and out["commands"][-1]["bytes"] == [7,0],"identity")
+        writer._check_inventory()
+        for index,generation in guardian_epoch_schedule(cases,GUARDIAN_SCHEDULE)[52:]:
+            context = guardian_case_contexts(cases,token,writer.ledger,schedule=GUARDIAN_SCHEDULE)[index]
+            active_fixture = dict(fixture,nonce=context["generations"][generation-1]["nonce"]); end = min(whole-4,time.monotonic()+15)
+            action = cases[index]["action"]
+            dispatch = runner.run_c26 if action == "supervisor-death" else runner.run_refusal if action in refusal_actions else runner.run
+            value = dispatch(index,generation,active_fixture,end,out["commands"],cancel,publication_controller)
+            epochs.append(value); completed[index] = value
+            require(writer.state == "UNEXPOSED" and writer.active is None and not writer.owned,"cleanup")
+        require(len(completed) == 70 and len(epochs) == 74 and len(writer.ledger) == 74
+                and len({c["row"] for c in cases}) == 32 and sum(c["engine"] for c in cases) == 18,"denial")
+        out["cases"] = [completed[i] for i in range(70)]; out["epochs"] = epochs
         out.update(result="tested", error="none", **{"candidate-executed": True})
     except Reject as exc:
         out.update(result="failed", error=exc.code)

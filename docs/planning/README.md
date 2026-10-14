@@ -1,5 +1,7 @@
 # Product planning
 
+- [2026-10-13 路线重规划（当前调度入口）](route-reset-2026-10-13.md) — 产品交付顺序、G0有限收尾、外部阻塞与成本停止条件
+
 These documents describe proposed evolution, not already implemented features.
 The current implementation remains the Bash deployment tool documented in the
 root README. Technical choices require evidence and an ADR before implementation.

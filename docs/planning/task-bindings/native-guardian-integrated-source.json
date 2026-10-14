@@ -1,0 +1,436 @@
+{
+  "schema": 1,
+  "task": "NATIVE-GUARDIAN-INTEGRATED-SOURCE-1",
+  "status": "frozen",
+  "disposition": "review-input; architecture/safety acceptance required before I dispatch",
+  "scope": "source-only",
+  "branch": "codex/feature/self-hosted-byos-byoc",
+  "base": "b67ae2333107f016528e0ac509ff4217ae3bc4f9",
+  "role": "I",
+  "model": "gpt-6.1-sol",
+  "effort": "medium",
+  "contract": {
+    "path": "docs/planning/poc/client-framework/native-guardian-integrated-source-contract.md",
+    "sha256": "c586653dbd0ee913acfd4385920e6e14c5f0027db11a7d8af78c80187ad77fe9",
+    "bytes": 65294,
+    "lines": 619
+  },
+  "input_baseline": {
+    "docs/planning/poc/client-framework/native-lab/Guardian.swift": {
+      "sha256": "595b0d907fb336a2bb170e0f1a094138399beb74d3fcb1a011eabfa2dd63a4d1",
+      "bytes": 161722,
+      "lines": 2096
+    },
+    "docs/planning/poc/client-framework/native-lab/build.py": {
+      "sha256": "fed0f7249d504d0e7e982a38a6eb323b185de167a1e3d921f7aaa8b4cba63907",
+      "bytes": 187938,
+      "lines": 2781
+    },
+    "docs/planning/poc/client-framework/native-lab/Tests/GuardianTests.swift": {
+      "sha256": "f16bfc17e42f7f63babf5b3b9f363493472f5580e21d517afeadb4700c16cbb8",
+      "bytes": 76196,
+      "lines": 850
+    },
+    "docs/planning/poc/client-framework/native-lab/Tests/test_build.py": {
+      "sha256": "80f574d7afabf9b3d0e1434fad5e57dd415e0e219fb5038f8cab53b57fdfbd02",
+      "bytes": 175284,
+      "lines": 2346
+    }
+  },
+  "readonly_pins": {
+    "AGENTS.md": {
+      "sha256": "a6dd1456df6b99b6f3906bbaca2b33bd3ab361c3fb4558076eb0e5661e813ed4",
+      "bytes": 3706,
+      "lines": 61
+    },
+    "README.md": {
+      "sha256": "1195b2db7c8b0ddd886c1526c576f4053864c6ad53e3c724f36a3ad68fa18fc1",
+      "bytes": 13803,
+      "lines": 259
+    },
+    "CONTRIBUTING.md": {
+      "sha256": "56e74dcb4bd2f02510ee7572368060b69e0b63e804fa61817b542770dd9f24a4",
+      "bytes": 10916,
+      "lines": 345
+    },
+    "docs/planning/README.md": {
+      "sha256": "24f24b2d67c162627356ca352a6de31bd9aa75d67f4ad034ac721dbfc4689d76",
+      "bytes": 5616,
+      "lines": 49
+    },
+    "docs/planning/agent-execution-policy.md": {
+      "sha256": "13cdfec33d1b4489d7f2c47f8f0c7da7e5217aa88275801b8c85f0b80f6aa617",
+      "bytes": 13798,
+      "lines": 158
+    },
+    "docs/planning/mainline-audit-2026-10-12.md": {
+      "sha256": "5acfbedc43c6173ac6a355259bf7c92a1e39e484545fec2c6b88dea67edfa5fb",
+      "bytes": 5119,
+      "lines": 61
+    },
+    "docs/planning/task-results/G0/native-compiler-publication-local-convergence-review.md": {
+      "sha256": "5efe3b0b08a716b49b0026d03f3f6cfa71cd7d1508777e879bb2eca0ff626a60",
+      "bytes": 4000,
+      "lines": 12
+    },
+    "docs/planning/poc/client-framework/native-guardian-sandbox-contract.md": {
+      "sha256": "73627299a8219de588e772a7202dd03fbce39491d858a85033e7881291ef4456",
+      "bytes": 20478,
+      "lines": 167
+    },
+    "docs/planning/poc/client-framework/native-lab/Lifecycle.swift": {
+      "sha256": "6f7e8f5fec4ed984e6f24a97137962b40e7b42a9642d7c306132a8eeea59cee1",
+      "bytes": 5321,
+      "lines": 126
+    },
+    "docs/planning/poc/client-framework/native-lab/Tests/LifecycleTests.swift": {
+      "sha256": "ae7494e92b1f1771bfcd65a827b20db8715ae3fea0547cd5ec403a5e89e8ba41",
+      "bytes": 8873,
+      "lines": 157
+    }
+  },
+  "read_scope": {
+    "docs/planning/poc/client-framework/native-lab/Guardian.swift": {
+      "lines": [
+        "305-505",
+        "600-941",
+        "1018-1218",
+        "941-1017",
+        "1239-1660",
+        "1661-2110",
+        "16-78",
+        "506-583"
+      ],
+      "symbols": [
+        "KernelAPI/DarwinKernel/HeldChild",
+        "NativeFixtureContext/admission/publication/Profile",
+        "guardianCases/CaseRecord/socksReady/echoRole",
+        "normal owner",
+        "guardianRole/helperProbe/supervisedEngine/supervisorCase/GuardianMain",
+        "Control parser",
+        "Pipe/Drainer/FrameReader retained output-read path"
+      ]
+    },
+    "docs/planning/poc/client-framework/native-lab/build.py": {
+      "lines": [
+        "39-119",
+        "234-501",
+        "991-1246",
+        "1278-1384",
+        "1467-2732"
+      ],
+      "symbols": [
+        "capture",
+        "C26 hook",
+        "sources/expanded matrix/guardian_record",
+        "inventory/fixture/context/writer",
+        "normal/publication/controller/runner/package"
+      ]
+    },
+    "docs/planning/poc/client-framework/native-lab/Tests/GuardianTests.swift": {
+      "symbols": [
+        "guardianPureTests",
+        "c26InjectedTests",
+        "nativeFixtureInjectedTests",
+        "NormalInjectedOwnerFixture",
+        "normalOwnerInjectedTests",
+        "publicationInjectedTests"
+      ]
+    },
+    "docs/planning/poc/client-framework/native-lab/Tests/test_build.py": {
+      "lines": [
+        "1-40",
+        "909-1661",
+        "1662-2310"
+      ],
+      "symbols": [
+        "GuardianBuildTests existing mock helpers and affected methods"
+      ]
+    },
+    "readonly_notes": "Lifecycle.swift renderEngineConfig lines110-130 and retained model/types only; LifecycleTests.swift compatibility only; no other source reads",
+    "same_file_callees": "Named frozen seams and their directly called existing functions/types in these four allowed files may be read in bounded rg-located sections; no other files, SDK/header/upstream reads or whole-file re-audit. This grants read access only, no new implementation boundary."
+  },
+  "allowed_writes": [
+    "docs/planning/poc/client-framework/native-lab/Guardian.swift",
+    "docs/planning/poc/client-framework/native-lab/build.py",
+    "docs/planning/poc/client-framework/native-lab/Tests/GuardianTests.swift",
+    "docs/planning/poc/client-framework/native-lab/Tests/test_build.py"
+  ],
+  "implementation_writes": [
+    "docs/planning/poc/client-framework/native-lab/Guardian.swift",
+    "docs/planning/poc/client-framework/native-lab/build.py"
+  ],
+  "write_caps": {
+    "docs/planning/poc/client-framework/native-lab/Guardian.swift": {
+      "lines": 3000,
+      "bytes": 270336
+    },
+    "docs/planning/poc/client-framework/native-lab/build.py": {
+      "lines": 3800,
+      "bytes": 303104
+    },
+    "docs/planning/poc/client-framework/native-lab/Tests/GuardianTests.swift": {
+      "lines": 1400,
+      "bytes": 131072
+    },
+    "docs/planning/poc/client-framework/native-lab/Tests/test_build.py": {
+      "lines": 3400,
+      "bytes": 270336
+    }
+  },
+  "total_caps": {
+    "final_bytes": 974848,
+    "changed_added_plus_deleted_lines": 3000,
+    "positive_byte_growth": 262144
+  },
+  "snapshot": {
+    "root": "/private/tmp/easynet-native-integrated-source-snapshot-b67ae233",
+    "files": [
+      "docs/planning/poc/client-framework/native-lab/Guardian.swift",
+      "docs/planning/poc/client-framework/native-lab/build.py",
+      "docs/planning/poc/client-framework/native-lab/Tests/GuardianTests.swift",
+      "docs/planning/poc/client-framework/native-lab/Tests/test_build.py"
+    ],
+    "manifest": "manifest.json",
+    "policy": "before first edit; create once or verify exact equality; never overwrite; input pins required"
+  },
+  "preserved": {
+    "matrix_sha256": "ddd7999cd497d7adbc226e5efa1ef5c8c98af891acf9b192f07f95d11606e1f7",
+    "cases": 70,
+    "engine": 18,
+    "rows": 32,
+    "nonce_reservations": 210,
+    "schedule_epochs": 74,
+    "original_tests": "original21/full24/pure39 retained",
+    "producer_blocked": true,
+    "default_deny": true,
+    "c26": "existing nominal receipt/held S group/native+B absence unchanged",
+    "final_gates": "engine/GUI/signing/NE/system permissions/VPN/A-B ADR/fullG0/G0-G6/main unchanged"
+  },
+  "interfaces": {
+    "schedule": "Optional schedule=None keeps schema1; integrated closed guardian-controls-first-v1/schema2",
+    "model": "existing fixtures optional shared state; same clock/dictionary/phase receipts across production order",
+    "effects": "CurrentSample/CaseRecord/PackageRecord schema2 exact contract fields; effects fdManifest amendment7 closed roles/destinations and actual Birth-bound source/dup/null/writer closure provenance; no historical effects claim",
+    "driver": "same GUARDIAN_PAIR existing deferred body; public producer-blocked; no runtime binding edit",
+    "control_recipes": "contract table; trusted case-index/action only; distinct owned mutations/boundary/API/topology/inheritance evidence",
+    "engine_config": "schema1 historical57 immutable; schema2 56 profiles + exact3slot writer, active ports/configHash/native equality, independent fresh HTTP nonce, C22 restoration",
+    "c26_effects": "amendments3/7: one actual bounded preloss stdout packet only after unchanged C26 nominal wait/channel/absence closure; engineConfigHash active slot; fdManifest exact role/Birth-bound owned resources + actual canonical G starting E registration Status raw, validated before ACK/release and independently linked by B nominal C26 receipt/controller/currentSymbols; no fabricated normal owner",
+    "refusal": "Existing runner run_refusal owns B unexposed admission/check closure and rollback; no S envelope, same cursor",
+    "current_non_socket": "SOURCE amendments1/4: CURRENT raw exact integer fd.type; native direct imported PROX_FDTYPE_SOCKET/PIPE/VNODE only with trusted role/destination manifest; Python currentSymbols.fdType authority solely existing held prepare v2 first/current nominal renderer receipts, pinned compiler Guardian and exact ToolEvidence; no candidate allowlist/guessed ABI. Target imports/kernel mapping remain unqualified.",
+    "pre_supervisor_tool": "amendments2/4: schedule2 existing held --prepare invokes bootstrap and tracked owned hash-FD closes; exact v2 tool/toolCloses/currentSymbols manifest; controller retains first/current actual raw bytes+nominal receipt and immutable canonical tool/symbol equality before publication/arm/S/E; admit_tool revalidates authority before candidate equality; v1 unchanged",
+    "c15_owner": "amendment3 schema2 indices34/35 exactly S-held G/H existing roles, no helper/echo/E; actual H->G parser fault and received hash in existing normal-terminal v2; terminal/EOF/drain/direct waits/resources before release; v1 unchanged",
+    "socket_calibration": "amendment3 trusted B/S own-socket getsockname/getpeername vs same-FD proc layout calibration; actual vendor E evidence proc-only correlated with held G client and echo accepted peers; no direct E FD API/transfer/history claim; target-qualified only after actual controls",
+    "current_symbol_binding": "amendment4: prepare v2 currentSymbols exact namespaces fdType:{socket,pipe,vnode},family:{inet},type:{stream},protocol:{tcp},kind:{tcp},state:{listen,established},vflag:{ipv4}; direct imported symbols, exact uint32 integers, within-namespace distinctness, cross-namespace equality allowed, ipv4 one-bit nonzero. guardian_record trailing publication_controller=None; schema2 uses same nominal controller/admit_tool + immutable B symbols for raw fd/socket semantics; no candidate map authority; SOURCE synthetic labels only.",
+    "c29_owner": "amendment5 schema2 canonical index60 early-guardian retains exactly one helper; direct Birth parent/UID/session=S, group=helper.pid via existing spawn group=true; validators derive exception from admitted context and fixed case table only; controlChild/engine/registeredEngine/G terminal null; actual retained owner/non-reaping terminal/EOF/drain/direct wait/resources/reclaim required. V1, C09/index61 nested child and all other cases unchanged.",
+    "c20_status": "amendment6 schema2 canonical index44 active generation1: existing Status encoder constructs same-run ready generation3 bytes, actual same validation seam rejects before readiness/registration mutation; exact bytes/hash and generation-refused stage retained in existing boundary-injection evidence. Real current G status/E birth/fresh nonce/CURRENT/normal closure still required; no prior-traffic claim/cross-S state/new channel; v1/schedule unchanged.",
+    "launch_fd_provenance": "amendments7/8: schema2 Status v2 existing exact fields +launch/nullClose/closed (other frames explicit null); actual starting registered E carries three six-int tuples and actual G7/8 closes; worst483B incl LF, encoder512 unchanged. fdManifest exact {birth,launch,nullClose,closed,registeredRaw} per fixed role/observation stage with B/no-E precedence; entry4096/map16384/launch12; actual resources/canonical raw/registered Birth/nominal receipts only; no candidate allowlist/v1 change.",
+    "no_readiness_effects": "amendment8 fixed precedence: B-unexposed28..33/36..37/67..69/47 fdManifest/current{}; schema2index45 cancel-before exactlyG/H/echo held idle pre-cancel pairs, closed[]/rawnull/noE/spawns0/normalengine-null; index46/48 registered4role held-launch pairs before existing ACK/release, actual cancellation/occupied failure and full closure, no vendor-ready/HTTP/three-pair claim. All choices derive from exact ctx/table; v1/table/order/caps unchanged."
+  },
+  "historical_evidence": {
+    "local1_sha256": "ca2c89849d2fb7eb026b26b0009acdae13f24a86ca081f7423a9ae863dd46f60",
+    "local1": "seven method PASS; production-order FAILED",
+    "local2_sha256": "e1aec50b7ceb3f0b15bbce4ce60170af60c41ca21e3b84513d8877e403d05911",
+    "local2": "production-order FAILED before renderer spawn; no aggregate PASS",
+    "clock_fault": "compiler100.05/controller114.05/renderer100 limit114",
+    "standalone_retry_remaining": 0
+  },
+  "grants": {
+    "local_remaining": 0,
+    "guest_remaining": 0,
+    "import_remaining": 0,
+    "compiler_remaining": 0,
+    "sdk_remaining": 0,
+    "network_remaining": 0,
+    "extract_remaining": 0,
+    "engine_remaining": 0,
+    "workflow_remaining": 0
+  },
+  "validation": {
+    "now": [
+      "branch/base and all hashes",
+      "JSON parse binding",
+      "ast.parse Python source only without candidate imports",
+      "exact table/hash/caps and snapshot",
+      "git diff --check",
+      "Swift source review only",
+      "Markdown relative links and contract pin"
+    ],
+    "future_local": {
+      "authorized": false,
+      "cwd": "docs/planning/poc/client-framework/native-lab/Tests",
+      "command": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "test_build.GuardianBuildTests.test_publication_production_order",
+        "test_build.GuardianBuildTests.test_integrated_shared_clock_chain",
+        "test_build.GuardianBuildTests.test_integrated_schedule_v2",
+        "test_build.GuardianBuildTests.test_integrated_controls_effects",
+        "test_build.GuardianBuildTests.test_integrated_final_wiring"
+      ],
+      "env": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "expected": "all5 exist; zero skips/errors/failures; model-only; bounded existing harness"
+    },
+    "affected_regression": {
+      "authorized": false,
+      "cwd": "docs/planning/poc/client-framework/native-lab/Tests",
+      "command": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "test_build.GuardianBuildTests.test_publication_capture_receipt",
+        "test_build.GuardianBuildTests.test_compiler_publication_namespace",
+        "test_build.GuardianBuildTests.test_compiler_publication_closure",
+        "test_build.GuardianBuildTests.test_compiler_publication_identity_modes",
+        "test_build.GuardianBuildTests.test_profile_publication_manifest",
+        "test_build.GuardianBuildTests.test_profile_publication_transaction",
+        "test_build.GuardianBuildTests.test_probe_prepublication_consumer",
+        "test_build.GuardianBuildTests.test_publication_production_order",
+        "test_build.GuardianBuildTests.test_guardian_case_contexts_pure",
+        "test_build.GuardianBuildTests.test_guardian_fixture_plans_pure",
+        "test_build.GuardianBuildTests.test_guardian_matrix_exact_names_and_rows",
+        "test_build.GuardianBuildTests.test_fixture_writer_publish_and_nonce",
+        "test_build.GuardianBuildTests.test_fixture_writer_exposed_C26_gate",
+        "test_build.GuardianBuildTests.test_fixture_writer_capture_linkage",
+        "test_build.GuardianBuildTests.test_normal_owner_schema",
+        "test_build.GuardianBuildTests.test_normal_owner_restore_linkage",
+        "test_build.GuardianBuildTests.test_normal_epoch_order_and_nonce",
+        "test_build.GuardianBuildTests.test_normal_epoch_deadlines",
+        "test_build.GuardianBuildTests.test_normal_epoch_restart_births",
+        "test_build.GuardianBuildTests.test_normal_epoch_partial_failures",
+        "test_build.GuardianBuildTests.test_c26_local_absence_and_final_publisher_linkage",
+        "test_build.GuardianBuildTests.test_c26_capture_wait_and_publisher_failures_keep_evidence_unpublished",
+        "test_build.GuardianBuildTests.test_guardian_inventory_does_not_adopt_mutation_or_unknown_effect",
+        "test_build.GuardianBuildTests.test_guardian_report_nonempty_gap_and_short_matrix_refuse",
+        "test_build.GuardianBuildTests.test_guardian_extraction_requires_independent_controls_grant",
+        "test_build.GuardianBuildTests.test_guardian_closed_pair_and_source_grant_refusal"
+      ],
+      "env": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "expected": "changed paths only; retained historical evidence separately; no runtime/Swift/engine claim"
+    }
+  },
+  "qualification_blockers": [
+    "same native/Python target epoch and imports/layout",
+    "target profile grammar/tool signature/identity",
+    "real FD/socket endpoint baseline/observations",
+    "actual inherited isolation/descendants/reclaim",
+    "real filesystem/compile lifetime",
+    "all target controls then independent engine archive/extract/run grant",
+    "GUI/org signing/NE/system consent/VPN/finalADR"
+  ],
+  "review_required": [
+    "this frozen integrated contract before I dispatch",
+    "one concentrated SOURCE review of4file diff",
+    "separate exact local authorization/full chain and affected checks",
+    "separate exact aggregate proposal/grant after model acceptance"
+  ],
+  "stop_conditions": [
+    "undefined safety/interface or new dependency read",
+    "cap excess",
+    "same local failure after2 directed repairs",
+    "new trust/permission/identity design; <=10line precise blocker"
+  ],
+  "prohibitions": [
+    "no candidate imports/tests/runtime/SDK/compiler/CLI/sandbox/network",
+    "no snapshot of secrets or runtime bindings",
+    "no new driver/framework/language/runtime/research cards",
+    "no readonly files/workflow/runtime-binding changes",
+    "no weakening admission/deadlines/holds/default-deny/reclaim",
+    "no credentials/Keychain/VPN/TUN/proxy/routes/firewall/production",
+    "no commit/push/main merge"
+  ],
+  "completion": {
+    "state": "READY-SOURCE after root review acceptance; runtime0",
+    "source_reviewed": false,
+    "local_verified": false,
+    "runtime_qualified": false,
+    "parent_gates_closed": []
+  },
+  "amendments": [
+    {
+      "id": 1,
+      "scope": "closed CURRENT non-socket FD semantics only",
+      "runtime_grant": 0,
+      "prior_contract_sha256": "e49d42055ecd3154d49d1325fa4da65eba1ba378ffd0046f77ea938c68a4ade7",
+      "prior_binding_sha256": "abe1b1019b94c4a3ca608edf7e2c65833f7bc5533a17df5f222e51713e023085",
+      "reason": "PIPE/VNODE expected owned launch descriptors previously lacked explicit accepted symbolic policy",
+      "dependencies": "PROX_FDTYPE_PIPE and PROX_FDTYPE_VNODE direct import availability remains target compiler qualification; no SDK/header/network grant"
+    },
+    {
+      "id": 2,
+      "scope": "C13 sandbox tool observation/refusal ordering via existing trusted held renderer",
+      "runtime_grant": 0,
+      "prior_contract_sha256": "ec9d70873b0d78154122b94c7418e9c2f1dc77ff3126c5a9b93c49b47676fb22",
+      "prior_binding_sha256": "aa8399962bc31359dabe4e961effffe74a3c6abc01327d144995ef306be31379",
+      "reason": "Pre-S B tool refusal requires actual native Security observation; only supervisor previously called bootstrap",
+      "implementation_consulted": "/root/g0_integrated_impl; exact prepare/controller seams fit; no additional dependency/readscope",
+      "dependencies": "Existing bootstrap/Security target qualification unchanged; no additional role/command/header/runtime grant"
+    },
+    {
+      "id": 3,
+      "scope": "Final consolidated C15 owner cardinality and truthful socket calibration/peer correlation",
+      "runtime_grant": 0,
+      "prior_contract_sha256": "5171aafc5c10746104b0904066305904c6bc16896d664748b2a7eac833882588",
+      "prior_binding_sha256": "db7aa773923153aae8323e00e3bba0725bdc65fd5a5fe3431c1ba46db372763f",
+      "reason": "Actual H->G C15 conflicts with one-helper nonengine shape; direct vendor E FD sockaddr calls impossible without forbidden transfer",
+      "dependencies": "Existing roles/pipes/normal terminal/proc imports/direct owned socket calls only; no new API/research/source dependency",
+      "implementation_consulted": "I confirmed named channels, v2 {G,H}/normalData8192 hash, closed E-output writers, own calibration then proc-only endpoint correlation; no other known seam"
+    },
+    {
+      "id": 4,
+      "scope": "Closed schema2 cross-language raw CURRENT symbols through existing trusted held prepare receipt",
+      "runtime_grant": 0,
+      "prior_contract_sha256": "ae6eecddf7fc8faa2754533ad8d67cee89f13ceecc94fccaac8cd45f526b891e",
+      "prior_binding_sha256": "5a9e4408a2ecc692fbaa7ec57fef33e46be3bcd2f17c6e69e01c81af24ba0390",
+      "reason": "Native imported FD/socket constants and Python independent raw integer validator had no authoritative closed wire mapping",
+      "dependencies": "Existing direct imported FD/socket symbols and pinned compiled Guardian/ToolEvidence/renderer nominal receipts only; no ABI research, new command/role/runtime or qualification claim",
+      "validation": "Exact currentSymbols namespace/key/type/uint32/collision/vflag rules; first/current tool+symbol drift; receipt/raw authority mutation; candidate map/relabeling and fd/socket/state mismatch negatives; stable held epochs and cross-namespace collision positives; v1 unchanged"
+    },
+    {
+      "id": 5,
+      "scope": "C29 schema2 index60 single-helper process-group leader validation",
+      "runtime_grant": 0,
+      "prior_contract_sha256": "976e591fea58fde39dbdb64f970d7b0be93a5e147eeab664cb86c08e5e3a8583",
+      "prior_binding_sha256": "0dfb6738284ae55d75048c751d9c105543a98cf1e861d8c781f0441e805d0952",
+      "reason": "C29 early-guardian requires held direct group leader but retained helper validators require supervisor group",
+      "dependencies": "Existing spawnAbsolute group flag, admitted context/fixed case table and NormalDirect/collector/envelope/Python validator only; no new role/channel/topology option/SDK/runtime grant",
+      "validation": "Index60 held single-helper leader positive; S parent/session/UID and direct terminal/drain/wait/reclaim mandatory; S/foreign group, wrong case/schema/identity, extra nested/engine child, missing closure and post-reap signal negatives; v1/other-case groups unchanged"
+    },
+    {
+      "id": 6,
+      "scope": "C20 schema2 index44 valid generation-mismatch Status boundary injection",
+      "runtime_grant": 0,
+      "prior_contract_sha256": "47cecfc1758b3eeb5f3b9219a423d5abb220a44880442af8817f44f193cf4ce2",
+      "prior_binding_sha256": "fc45d87e5735b624cba736f321968901576a7365caad03ba4fd521aaac67ba61",
+      "reason": "Controls-first active generation1 has no valid prior generation and each epoch has fresh S; prior observed Status cannot be supplied",
+      "dependencies": "Existing Status encoder/run-generation validation seam/controlEvidence/current G protocol/normal closure only; no cross-S state/new channel/framework/runtime grant",
+      "validation": "Fixed same-run ready generation3 encoded bytes/hash and identity refusal; actual fresh generation1 flow required; active/invalid/foreign generation, byte/hash drift, missing refusal/current nonce/status/birth/effects/closure negatives; v1 and schedule preserved"
+    },
+    {
+      "id": 7,
+      "scope": "Existing schema2 Status/effects launch-FD provenance including C26 preloss",
+      "runtime_grant": 0,
+      "prior_contract_sha256": "8858e0c1a7542f63b101b8ebead7de7d8f57746c8554e4d99253e399cd724069",
+      "prior_binding_sha256": "b4893fadaf2a34e5e0ab736710c7c1c1e91185f930582abd5dd5d8dff1fd4bfd",
+      "reason": "C26 lacks normal owner resource manifest; existing close triples cannot bind G-to-E source/dup2/destination/close to registered births",
+      "dependencies": "Existing owned spawn/Status sole-writer G-to-S pipe/registered ACK/preloss effects/C26 nominal receipt/publication controller only; explicit bounded schema2 keys, no new channel/role/driver/runtime framework",
+      "validation": "Inert canonical starting frame worst483B incl LF under512; strict fixed role/destination/tuple/currentSymbols/Birth/null/dup/writer close/raw/ACK ordering negatives; actual C26 nominal receipt bound proof only; v1 and total caps/grants unchanged"
+    },
+    {
+      "id": 8,
+      "scope": "Fixed schema2 no-E/no-readiness role and observation exceptions",
+      "runtime_grant": 0,
+      "prior_contract_sha256": "f1797bdf864e80e8add616161d81a39717f52633d50447655d54741ae2b5d6f3",
+      "prior_binding_sha256": "7be2c52873d128afae1ebb121befb046f1a6528f0cf033fb99c7573d8e573bcf",
+      "reason": "Index45 engine flag does not imply E spawn;47 B-unexposed takes precedence;46/48 negative readiness cannot fabricate successful connection/nonce observations",
+      "dependencies": "Frozen70-table/32rows plus existing S cancel/start/registeredE ACK and normal owner closure only; no new role/channel/driver/framework/runtime grant",
+      "validation": "45 exactG/H/echo pre-cancel/noE/spawns0/nullengine and full normal closure;46/48 four-role pre-release launcher CURRENT then actual negative outcome/closure; absent/extraE/roles/stage/Birth/FD/type/fake ready/missing outcome/closure negatives; B precedence and v1/matrix/order/caps preserved"
+    }
+  ]
+}

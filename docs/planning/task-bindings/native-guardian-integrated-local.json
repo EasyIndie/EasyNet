@@ -1,0 +1,243 @@
+{
+  "schema": 1,
+  "branch": "codex/feature/self-hosted-byos-byoc",
+  "test_module": "docs/planning/poc/client-framework/native-lab/Tests/test_build.py",
+  "class": "GuardianBuildTests",
+  "owned_paths": [
+    "runner.py",
+    "result.json",
+    "tmp"
+  ],
+  "deny_guards": {
+    "subprocess": [
+      "Popen",
+      "run",
+      "call",
+      "check_call",
+      "check_output",
+      "getoutput",
+      "getstatusoutput"
+    ],
+    "os": [
+      "system",
+      "popen",
+      "fork",
+      "forkpty",
+      "posix_spawn",
+      "posix_spawnp",
+      "kill",
+      "killpg",
+      "getpgid",
+      "getsid",
+      "wait",
+      "waitpid",
+      "waitid",
+      "wait3",
+      "wait4",
+      "all callable exec* and spawn* exports",
+      "getuid",
+      "getpid"
+    ],
+    "signal": [
+      "signal",
+      "getsignal",
+      "alarm",
+      "setitimer",
+      "pthread_kill",
+      "raise_signal",
+      "sigwait",
+      "sigwaitinfo",
+      "sigtimedwait",
+      "pthread_sigmask"
+    ],
+    "network": [
+      "socket.socket",
+      "socket.socketpair",
+      "socket.create_connection",
+      "socket.create_server",
+      "socket.getaddrinfo",
+      "socket.gethostbyname",
+      "socket.gethostbyname_ex",
+      "socket.gethostbyaddr"
+    ],
+    "selector": [
+      "selectors.DefaultSelector"
+    ],
+    "fd": [
+      "os.pipe",
+      "os.set_blocking",
+      "os.read",
+      "os.write",
+      "os.close",
+      "os.open",
+      "os.fstat",
+      "os.stat",
+      "os.fchmod",
+      "os.fsync",
+      "os.unlink"
+    ]
+  },
+  "wall_seconds": 60,
+  "output_bytes": 16384,
+  "task": "NATIVE-GUARDIAN-INTEGRATED-LOCAL-1",
+  "status": "frozen-proposal-pending-R-and-root-reservation",
+  "base": "b67ae2333107f016528e0ac509ff4217ae3bc4f9",
+  "local_remaining": 1,
+  "guest_remaining": 0,
+  "extract_remaining": 0,
+  "retrieval_remaining": 0,
+  "methods": [
+    "test_publication_production_order",
+    "test_integrated_shared_clock_chain",
+    "test_integrated_schedule_v2",
+    "test_integrated_controls_effects",
+    "test_integrated_final_wiring"
+  ],
+  "method_count": 5,
+  "helpers": [],
+  "owned_root": "/private/tmp/easynet-integrated-mocks-0328099e-1",
+  "source_gate": "docs/planning/task-results/G0/native-guardian-integrated-source-repair1-review.md",
+  "pass_gate": "Exact5 ordered started/completed/success/tests; errors/failures/skips/unrun0; all available deny guards0; no limit; runner exit0; owned root removed. Model only.",
+  "qualification": "Five frozen injected Python methods only; no Swift/compiler/SDK/network/engine/extraction/workflow/kernel/GUI/signature/NE/VPN qualification.",
+  "invocation": "Root full exact preflight then exclusive reserve1->0 before sole executor. No automatic retry.",
+  "snapshot": {
+    "path": "/private/tmp/easynet-integrated-source-repair1-2026-10-13",
+    "manifest_sha256": "05787b66476790787cf57c3daf367d8d19d74027175e26d2c48f5da1cdf8f725"
+  },
+  "semantic_command": "PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest test_build.GuardianBuildTests.test_publication_production_order test_build.GuardianBuildTests.test_integrated_shared_clock_chain test_build.GuardianBuildTests.test_integrated_schedule_v2 test_build.GuardianBuildTests.test_integrated_controls_effects test_build.GuardianBuildTests.test_integrated_final_wiring",
+  "consumption_path": "docs/planning/task-results/G0/native-guardian-integrated-local-consumption.json",
+  "preimport_pins": {
+    "docs/planning/poc/client-framework/native-lab/Guardian.swift": {
+      "bytes": 219498,
+      "limits": {
+        "bytes": 270336,
+        "lines": 3000
+      },
+      "lines": 2646,
+      "sha256": "7e6f3a060ad93c0c1e8950887f72387e80a9d628748fdf617e58cf4246a9bb94"
+    },
+    "docs/planning/poc/client-framework/native-lab/Tests/GuardianTests.swift": {
+      "bytes": 81591,
+      "limits": {
+        "bytes": 131072,
+        "lines": 1400
+      },
+      "lines": 910,
+      "sha256": "30172706efb136a7c63c8d390b53276387266229cab5fa3a7d445709caf26100"
+    },
+    "docs/planning/poc/client-framework/native-lab/Tests/test_build.py": {
+      "bytes": 211883,
+      "limits": {
+        "bytes": 270336,
+        "lines": 3400
+      },
+      "lines": 2728,
+      "sha256": "19137eb74ec5253a8226e46a51fe929d974d23676666bdefe227e090faa9e0a7"
+    },
+    "docs/planning/poc/client-framework/native-lab/build.py": {
+      "bytes": 258204,
+      "limits": {
+        "bytes": 303104,
+        "lines": 3800
+      },
+      "lines": 3529,
+      "sha256": "0328099ee7f1a39ee66983180f929379aafd727e817dc01c703ff26c48b99005"
+    },
+    "AGENTS.md": {
+      "bytes": 3706,
+      "sha256": "a6dd1456df6b99b6f3906bbaca2b33bd3ab361c3fb4558076eb0e5661e813ed4"
+    },
+    "CONTRIBUTING.md": {
+      "bytes": 10916,
+      "sha256": "56e74dcb4bd2f02510ee7572368060b69e0b63e804fa61817b542770dd9f24a4"
+    },
+    "README.md": {
+      "bytes": 13803,
+      "sha256": "1195b2db7c8b0ddd886c1526c576f4053864c6ad53e3c724f36a3ad68fa18fc1"
+    },
+    "docs/planning/README.md": {
+      "bytes": 5616,
+      "sha256": "24f24b2d67c162627356ca352a6de31bd9aa75d67f4ad034ac721dbfc4689d76"
+    },
+    "docs/planning/agent-execution-policy.md": {
+      "bytes": 13798,
+      "sha256": "13cdfec33d1b4489d7f2c47f8f0c7da7e5217aa88275801b8c85f0b80f6aa617"
+    },
+    "docs/planning/mainline-audit-2026-10-12.md": {
+      "bytes": 5119,
+      "sha256": "5acfbedc43c6173ac6a355259bf7c92a1e39e484545fec2c6b88dea67edfa5fb"
+    },
+    "docs/planning/poc/client-framework/native-guardian-sandbox-contract.md": {
+      "bytes": 20478,
+      "sha256": "73627299a8219de588e772a7202dd03fbce39491d858a85033e7881291ef4456"
+    },
+    "docs/planning/poc/client-framework/native-lab/Lifecycle.swift": {
+      "bytes": 5321,
+      "sha256": "6f7e8f5fec4ed984e6f24a97137962b40e7b42a9642d7c306132a8eeea59cee1"
+    },
+    "docs/planning/poc/client-framework/native-lab/Tests/LifecycleTests.swift": {
+      "bytes": 8873,
+      "sha256": "ae7494e92b1f1771bfcd65a827b20db8715ae3fea0547cd5ec403a5e89e8ba41"
+    },
+    "docs/planning/task-results/G0/native-compiler-publication-local-convergence-review.md": {
+      "bytes": 4000,
+      "sha256": "5efe3b0b08a716b49b0026d03f3f6cfa71cd7d1508777e879bb2eca0ff626a60"
+    },
+    "docs/planning/poc/client-framework/native-guardian-integrated-source-contract.md": {
+      "bytes": 65294,
+      "sha256": "c586653dbd0ee913acfd4385920e6e14c5f0027db11a7d8af78c80187ad77fe9"
+    },
+    "docs/planning/task-bindings/native-guardian-integrated-source.json": {
+      "bytes": 25965,
+      "sha256": "1a4c466ecdf8ed2836c956a8d49a873567653d1cd3e3499cc5430c07133e6555"
+    },
+    "docs/planning/task-results/G0/native-guardian-integrated-source-review.md": {
+      "bytes": 8185,
+      "sha256": "c3d6f9e2f9a726d230f05f272a2cbadda0dab5bb4dacbb531a69adebf60ae847"
+    },
+    "docs/planning/task-results/G0/native-guardian-integrated-source-repair1-review.md": {
+      "bytes": 7471,
+      "sha256": "47e0f9cf549e71bc28149b420c7719accbf05b264ab0ec20b6fd23cd7e8bdd53"
+    },
+    "docs/planning/task-bindings/native-compiler-publication-local-2.json": {
+      "bytes": 8139,
+      "sha256": "c8e74b4b4205b6ae8dacfaf0d927f4294514cbd0edd029200cd5d4ac2ca2c7fe"
+    },
+    "docs/planning/task-results/G0/native-compiler-publication-local-2-harness.py": {
+      "bytes": 8646,
+      "sha256": "98657f99423aef435b49a6192b2dad10709d8a22700898de1258e9bff9249ca3"
+    },
+    "docs/planning/task-results/G0/native-compiler-publication-local-2-executor.py": {
+      "bytes": 14001,
+      "sha256": "897f28483ab7a4ffcdce778db20ad7c0028edc5f69859ed0f1c1674c849c2d74"
+    }
+  },
+  "baseline_preimport_pins": {
+    "/private/tmp/easynet-native-integrated-source-snapshot-b67ae233/docs/planning/poc/client-framework/native-lab/Guardian.swift": {
+      "bytes": 161722,
+      "lines": 2096,
+      "sha256": "595b0d907fb336a2bb170e0f1a094138399beb74d3fcb1a011eabfa2dd63a4d1"
+    },
+    "/private/tmp/easynet-native-integrated-source-snapshot-b67ae233/docs/planning/poc/client-framework/native-lab/Tests/GuardianTests.swift": {
+      "bytes": 76196,
+      "lines": 850,
+      "sha256": "f16bfc17e42f7f63babf5b3b9f363493472f5580e21d517afeadb4700c16cbb8"
+    },
+    "/private/tmp/easynet-native-integrated-source-snapshot-b67ae233/docs/planning/poc/client-framework/native-lab/Tests/test_build.py": {
+      "bytes": 175284,
+      "lines": 2346,
+      "sha256": "80f574d7afabf9b3d0e1434fad5e57dd415e0e219fb5038f8cab53b57fdfbd02"
+    },
+    "/private/tmp/easynet-native-integrated-source-snapshot-b67ae233/docs/planning/poc/client-framework/native-lab/build.py": {
+      "bytes": 187938,
+      "lines": 2781,
+      "sha256": "fed0f7249d504d0e7e982a38a6eb323b185de167a1e3d921f7aaa8b4cba63907"
+    }
+  },
+  "ast_baseline": {
+    "path": "/private/tmp/easynet-native-integrated-source-snapshot-b67ae233/docs/planning/poc/client-framework/native-lab/Tests/test_build.py",
+    "bytes": 175284,
+    "lines": 2346,
+    "sha256": "80f574d7afabf9b3d0e1434fad5e57dd415e0e219fb5038f8cab53b57fdfbd02"
+  }
+}

@@ -1,0 +1,252 @@
+{
+  "schema": 1,
+  "branch": "codex/feature/self-hosted-byos-byoc",
+  "test_module": "docs/planning/poc/client-framework/native-lab/Tests/test_build.py",
+  "class": "GuardianBuildTests",
+  "owned_paths": [
+    "runner.py",
+    "result.json",
+    "tmp"
+  ],
+  "deny_guards": {
+    "subprocess": [
+      "Popen",
+      "run",
+      "call",
+      "check_call",
+      "check_output",
+      "getoutput",
+      "getstatusoutput"
+    ],
+    "os": [
+      "system",
+      "popen",
+      "fork",
+      "forkpty",
+      "posix_spawn",
+      "posix_spawnp",
+      "kill",
+      "killpg",
+      "getpgid",
+      "getsid",
+      "wait",
+      "waitpid",
+      "waitid",
+      "wait3",
+      "wait4",
+      "all callable exec* and spawn* exports",
+      "getuid",
+      "getpid"
+    ],
+    "signal": [
+      "signal",
+      "getsignal",
+      "alarm",
+      "setitimer",
+      "pthread_kill",
+      "raise_signal",
+      "sigwait",
+      "sigwaitinfo",
+      "sigtimedwait",
+      "pthread_sigmask"
+    ],
+    "network": [
+      "socket.socket",
+      "socket.socketpair",
+      "socket.create_connection",
+      "socket.create_server",
+      "socket.getaddrinfo",
+      "socket.gethostbyname",
+      "socket.gethostbyname_ex",
+      "socket.gethostbyaddr"
+    ],
+    "selector": [
+      "selectors.DefaultSelector"
+    ],
+    "fd": [
+      "os.pipe",
+      "os.set_blocking",
+      "os.read",
+      "os.write",
+      "os.close",
+      "os.open",
+      "os.fstat",
+      "os.stat",
+      "os.fchmod",
+      "os.fsync",
+      "os.unlink"
+    ]
+  },
+  "wall_seconds": 60,
+  "output_bytes": 16384,
+  "task": "NATIVE-GUARDIAN-MODEL-ORDER-LOCAL-1",
+  "status": "frozen-proposal",
+  "base": "b67ae2333107f016528e0ac509ff4217ae3bc4f9",
+  "local_remaining": 1,
+  "guest_remaining": 0,
+  "extract_remaining": 0,
+  "retrieval_remaining": 0,
+  "methods": [
+    "test_integrated_shared_clock_chain",
+    "test_integrated_controls_effects"
+  ],
+  "method_count": 2,
+  "helpers": [],
+  "owned_root": "/private/tmp/easynet-model-order-mocks-a97d7f81-1",
+  "source_gate": "docs/planning/task-results/G0/native-guardian-model-order-source-review.md",
+  "pass_gate": "Exact2 affected methods PASS; all68guards0;expected2unavailable;no limit;owned-root-removed. Prior6 PASS reused.",
+  "qualification": "Five frozen injected Python methods only; no Swift/compiler/SDK/network/engine/extraction/workflow/kernel/GUI/signature/NE/VPN qualification.",
+  "invocation": "Root full exact preflight then exclusive reserve1->0 before sole executor. No automatic retry.",
+  "snapshot": {
+    "path": "/private/tmp/easynet-model-order-candidate",
+    "manifest_sha256": "e452e2907dfd0291373404db0abe81daa6c9cff820d3b2427cd8c906386a231a"
+  },
+  "semantic_command": "Exact eight reviewed model methods, guarded; collect all outcomes once.",
+  "consumption_path": "docs/planning/task-results/G0/native-guardian-model-order-local-consumption.json",
+  "preimport_pins": {
+    "docs/planning/poc/client-framework/native-lab/Guardian.swift": {
+      "bytes": 219498,
+      "sha256": "7e6f3a060ad93c0c1e8950887f72387e80a9d628748fdf617e58cf4246a9bb94"
+    },
+    "docs/planning/poc/client-framework/native-lab/Tests/GuardianTests.swift": {
+      "bytes": 81591,
+      "sha256": "30172706efb136a7c63c8d390b53276387266229cab5fa3a7d445709caf26100"
+    },
+    "docs/planning/poc/client-framework/native-lab/Tests/test_build.py": {
+      "bytes": 217833,
+      "sha256": "a97d7f81f1ef76290c03ff1bd11de566209257aa2b20c8246dc978a99f4cfadc"
+    },
+    "docs/planning/poc/client-framework/native-lab/build.py": {
+      "bytes": 262631,
+      "sha256": "32040ed1fb81712b00623be3bc7075b3650f96ae77564a0a1461229b7fb2c2f2"
+    },
+    "AGENTS.md": {
+      "bytes": 3706,
+      "sha256": "a6dd1456df6b99b6f3906bbaca2b33bd3ab361c3fb4558076eb0e5661e813ed4"
+    },
+    "CONTRIBUTING.md": {
+      "bytes": 10916,
+      "sha256": "56e74dcb4bd2f02510ee7572368060b69e0b63e804fa61817b542770dd9f24a4"
+    },
+    "README.md": {
+      "bytes": 13803,
+      "sha256": "1195b2db7c8b0ddd886c1526c576f4053864c6ad53e3c724f36a3ad68fa18fc1"
+    },
+    "docs/planning/README.md": {
+      "bytes": 5775,
+      "sha256": "0710b341c3f24e537909a3f3a57394a94212cf6960d5461f819b39b8524b5e79"
+    },
+    "docs/planning/agent-execution-policy.md": {
+      "bytes": 14176,
+      "sha256": "8574fc68402bbb020324270e90a0aeda7da8ea42f3bd655ef92b9d354daa7484"
+    },
+    "docs/planning/mainline-audit-2026-10-12.md": {
+      "bytes": 5119,
+      "sha256": "5acfbedc43c6173ac6a355259bf7c92a1e39e484545fec2c6b88dea67edfa5fb"
+    },
+    "docs/planning/poc/client-framework/native-guardian-sandbox-contract.md": {
+      "bytes": 20478,
+      "sha256": "73627299a8219de588e772a7202dd03fbce39491d858a85033e7881291ef4456"
+    },
+    "docs/planning/poc/client-framework/native-lab/Lifecycle.swift": {
+      "bytes": 5321,
+      "sha256": "6f7e8f5fec4ed984e6f24a97137962b40e7b42a9642d7c306132a8eeea59cee1"
+    },
+    "docs/planning/poc/client-framework/native-lab/Tests/LifecycleTests.swift": {
+      "bytes": 8873,
+      "sha256": "ae7494e92b1f1771bfcd65a827b20db8715ae3fea0547cd5ec403a5e89e8ba41"
+    },
+    "docs/planning/task-results/G0/native-compiler-publication-local-convergence-review.md": {
+      "bytes": 4000,
+      "sha256": "5efe3b0b08a716b49b0026d03f3f6cfa71cd7d1508777e879bb2eca0ff626a60"
+    },
+    "docs/planning/poc/client-framework/native-guardian-integrated-source-contract.md": {
+      "bytes": 65294,
+      "sha256": "c586653dbd0ee913acfd4385920e6e14c5f0027db11a7d8af78c80187ad77fe9"
+    },
+    "docs/planning/task-bindings/native-guardian-integrated-source.json": {
+      "bytes": 25965,
+      "sha256": "1a4c466ecdf8ed2836c956a8d49a873567653d1cd3e3499cc5430c07133e6555"
+    },
+    "docs/planning/task-results/G0/native-guardian-integrated-source-review.md": {
+      "bytes": 8185,
+      "sha256": "c3d6f9e2f9a726d230f05f272a2cbadda0dab5bb4dacbb531a69adebf60ae847"
+    },
+    "docs/planning/task-results/G0/native-guardian-integrated-source-repair1-review.md": {
+      "bytes": 7471,
+      "sha256": "47e0f9cf549e71bc28149b420c7719accbf05b264ab0ec20b6fd23cd7e8bdd53"
+    },
+    "docs/planning/task-bindings/native-compiler-publication-local-2.json": {
+      "bytes": 8139,
+      "sha256": "c8e74b4b4205b6ae8dacfaf0d927f4294514cbd0edd029200cd5d4ac2ca2c7fe"
+    },
+    "docs/planning/task-results/G0/native-compiler-publication-local-2-harness.py": {
+      "bytes": 8646,
+      "sha256": "98657f99423aef435b49a6192b2dad10709d8a22700898de1258e9bff9249ca3"
+    },
+    "docs/planning/task-results/G0/native-compiler-publication-local-2-executor.py": {
+      "bytes": 14001,
+      "sha256": "897f28483ab7a4ffcdce778db20ad7c0028edc5f69859ed0f1c1674c849c2d74"
+    },
+    "docs/planning/task-results/G0/native-guardian-receipt-repair-source-review.md": {
+      "bytes": 4517,
+      "sha256": "eaf292581275c3bca3e0a19f891289eff723c3d647b316c0139eb64873fa77e4"
+    },
+    "docs/planning/task-results/G0/native-guardian-integrated-local-failure-review.md": {
+      "bytes": 8312,
+      "sha256": "c37bfbfd7b97b5b025748792d3fb560512d97e1306f94c8e1da84e10be345629"
+    },
+    "docs/planning/task-results/G0/native-guardian-model-alignment-source-review.md": {
+      "bytes": 2871,
+      "sha256": "17f110d04e10544a28d9fe2a6998bab1797722f6d98772d2845a63857a760bc7"
+    },
+    "docs/planning/task-results/G0/native-guardian-model-alignment-local-failure-review.md": {
+      "bytes": 5440,
+      "sha256": "fe764b0f88b16305fe448376b5b60fa8e75c51f15e8109dda0573869d563520c"
+    },
+    "docs/planning/task-results/G0/native-guardian-model-deadline-source-review.md": {
+      "bytes": 2394,
+      "sha256": "195b5e9f6447344871424a345fbe01cd59bcff587edef1bd6d74e2ae7c7470e5"
+    },
+    "docs/planning/task-results/G0/native-guardian-model-deadline-local-failure-review.md": {
+      "bytes": 2334,
+      "sha256": "e930d77377abc5d68e5771fd2b3a0c949619701d10e24c84087f7cc5b9ae2fd6"
+    },
+    "docs/planning/task-results/G0/native-guardian-model-path-source-review.md": {
+      "bytes": 1710,
+      "sha256": "1b99c89fc111d8ec92dd14105f6d37e26ad1d54801bf4411f527008c8fec57a3"
+    },
+    "docs/planning/task-results/G0/native-guardian-model-order-source-review.md": {
+      "bytes": 1513,
+      "sha256": "94fed57740a112465e06cd7d781e3be22fa4b5851de087d6ad02598ef1dda878"
+    }
+  },
+  "baseline_preimport_pins": {
+    "/private/tmp/easynet-native-integrated-source-snapshot-b67ae233/docs/planning/poc/client-framework/native-lab/Guardian.swift": {
+      "bytes": 161722,
+      "lines": 2096,
+      "sha256": "595b0d907fb336a2bb170e0f1a094138399beb74d3fcb1a011eabfa2dd63a4d1"
+    },
+    "/private/tmp/easynet-native-integrated-source-snapshot-b67ae233/docs/planning/poc/client-framework/native-lab/Tests/GuardianTests.swift": {
+      "bytes": 76196,
+      "lines": 850,
+      "sha256": "f16bfc17e42f7f63babf5b3b9f363493472f5580e21d517afeadb4700c16cbb8"
+    },
+    "/private/tmp/easynet-native-integrated-source-snapshot-b67ae233/docs/planning/poc/client-framework/native-lab/Tests/test_build.py": {
+      "bytes": 175284,
+      "lines": 2346,
+      "sha256": "80f574d7afabf9b3d0e1434fad5e57dd415e0e219fb5038f8cab53b57fdfbd02"
+    },
+    "/private/tmp/easynet-native-integrated-source-snapshot-b67ae233/docs/planning/poc/client-framework/native-lab/build.py": {
+      "bytes": 187938,
+      "lines": 2781,
+      "sha256": "fed0f7249d504d0e7e982a38a6eb323b185de167a1e3d921f7aaa8b4cba63907"
+    }
+  },
+  "ast_baseline": {
+    "path": "/private/tmp/easynet-native-integrated-source-snapshot-b67ae233/docs/planning/poc/client-framework/native-lab/Tests/test_build.py",
+    "bytes": 175284,
+    "lines": 2346,
+    "sha256": "80f574d7afabf9b3d0e1434fad5e57dd415e0e219fb5038f8cab53b57fdfbd02"
+  }
+}

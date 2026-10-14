@@ -1,0 +1,9 @@
+{
+  "task": "NATIVE-GUARDIAN-MODEL-C26END-LOCAL-1",
+  "attempts_reserved": 1,
+  "remaining": 0,
+  "binding_sha256": "02b07612b5085c9ad71934485e683bbadf34e047698ae9520a65338365784088",
+  "reserved_at": "2026-10-14T00:48:28.658474+00:00",
+  "preflight": "all-pins-branch-base-root-AST-pass",
+  "source_grant_review_sha256": "0c438ad665c124a64beeea44fa33ec5c6d394a16ff0dc9244bccb4246231912f"
+}

@@ -1,0 +1,9 @@
+{
+  "task": "NATIVE-GUARDIAN-MODEL-SOCKETS-LOCAL-1",
+  "attempts_reserved": 1,
+  "remaining": 0,
+  "binding_sha256": "351acb59c662a93d220d47faa0b593f2f280902cf8418d1b4695ff116b7e7d3a",
+  "reserved_at": "2026-10-13T15:26:38.997424+00:00",
+  "preflight": "all-pins-branch-base-root-pass",
+  "source_grant_review_sha256": "75eaf4764391b02152c6d67f487d3378ea15957dd380d3c5fbc223046d73e8ce"
+}

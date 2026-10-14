@@ -156,3 +156,7 @@ fixture、拒绝验证、auth/trust、transport/auth deadline、bounded output�
 ## 2026-10-10 hosted CI 与组织凭据补充
 
 用户确认开发机是个人自用、无可反复重置的全新 VM，提出按 hosted macOS 版本测试并使用组织凭据完成公证/发布。[hosted CI 路线](poc/client-framework/hosted-ci-qualification-route.md)已经独立 R 审查接受，作为环境准备主线；个人实验账户/本机 Xcode 登录不再是无密钥 CI 前置。先限定 macos-15 arm64 基线，再按成功合同扩展 macos-26 arm64、macos-15-intel；每格预算与 tool/source/action 身份单独冻结。标签不是精确镜像 pin，GUI/NE/系统同意与完整 gate 不免除。ar/av 已消耗预算与禁用状态保持，新合同接受前不重跑/新开 guest。组织 secret 的名称、用途、仓库范围需先核对，不读值或触碰个人 Keychain；签名/公证单独可信 SHA job，正式 release/main 仍遵从最终门槛。
+
+## 2026-10-13 路线重规划
+
+当前调度入口为 [路线重规划](route-reset-2026-10-13.md)。它收敛工具包收尾、明确真实产品gate和外部阻塞，停止扩展实验框架；不改变模型映射、G0–G6范围、G1离线例外、必要独立安全审查、合同运行授权与main最终合并约束。既有消费不重置，planned卡不自动解锁。

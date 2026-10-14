@@ -1,0 +1,9 @@
+{
+  "task": "NATIVE-GUARDIAN-MODEL-PIPE-LOCAL-1",
+  "attempts_reserved": 1,
+  "remaining": 0,
+  "binding_sha256": "cf3ddc74f8af3f88e9c1c5dc6fac1ea3608d0c233aa806456e6d8996a095649e",
+  "reserved_at": "2026-10-14T00:40:20.221709+00:00",
+  "preflight": "all-pins-branch-base-root-AST-pass",
+  "source_grant_review_sha256": "93c548c7548562e93a885b8ccd16db5fff8966e025b08bdc8f98cd4e6493ffc7"
+}
