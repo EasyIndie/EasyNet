@@ -5,3 +5,13 @@
 Independent new controls attempt: allocated 1, reserved/consumed 1, remaining 0. Dispatch pending exact configuration commit; no rerun, retry, changed source or pin relaxation authorized. Historical consumed allocations remain unchanged. This reservation cannot be reused after dispatch rejection.
 
 Only controls are permitted; extraction/engine/GUI/NE/signing/release/main remain closed. Forced worker kill cannot prove descendant cleanup and is failure/cleanup unknown; hosted runner disposal remains the containment boundary. Success requires all 52 actual controls and driver cleanup removed. Current G0 has no new verified product gate.
+
+## First dispatch outcome
+
+Configuration `245f66746c49f6afd5c34a4c02e5deb1b6433ff1` pushed and remote SHA verified. `gh workflow run g0-native-controls.yml` returned HTTP404: workflow not found on default branch. No runner was created and no candidate imported/executed. Original attempt remains consumed with remaining0, not recycled. Next proposed correction reuses the already registered native workflow entry on the feature branch, retaining immutable driverABE and its W0 source identity. No default/main edit or merge is needed.
+
+## Registered entry acceptance and separate dispatch allocation
+
+Root independently verified routing-only equivalence to the accepted launcher: self-read path now g0-client-native-build.yml, otherwise only trailing whitespace removed. Registered-entry W1 SHA256 `28d45951109cb2e6e04edb55ea0f423e7fe90e357b2faa28e0e8c4d6e3530b55`; constructed launcher AST and diff checks pass. Driver/source W0 and input hashes unchanged. No main changes.
+
+Separate allocation for registered-entry dispatch: allocated1/reserved-consumed1/remaining0. Prior rejected dispatch remains consumed0. Exactly one request on the next reviewed feature configuration; no rerun or runtime retry. Scope and failure rules above apply unchanged.
