@@ -65,13 +65,13 @@ G1–G6 未因工具包通过而解锁；提前范围仍限既有 G1 本地库�
 | 顺序 | 工作包 / 原门槛 | 输出与退出条件 | 当前状态 / 模型 |
 |---|---|---|---|
 | R1 | 修复现有launcher可测试性与有限归因；支撑G0-06.2d | 修正atime脆弱比较；惰性测试覆盖读取/替换/拒绝/脱敏错误及worker拼接；job仍禁用，候选0执行 | verified，仅本地支撑；9项回归通过，I Sol medium / R Sol high接受 |
-| R2 | 现有入口的route-only验证；不算G0通过 | 在原workflow明确止于校验、绝不导入候选/编译/启动worker的路径；本地正负例、精确SHA与独立限定运行审查；一次真实结果须可归因 | 本地已接受：20项惰性测试通过；待独立限定的真实route-only结果，无guest授权 |
-| R3 | 真实控制资格；G0-06.2d前置 | 保留52控制、实际目标/工具/符号、资源回收与cleanup证据；成功才进入engine。入口成功不能替代此项 | blocked；不得重启已消费运行 |
+| R2 | 现有入口的route-only验证；不算G0通过 | 在原workflow明确止于校验、绝不导入候选/编译/启动worker的路径；本地正负例、精确SHA与独立限定运行审查；一次真实结果须可归因 | verified（远端禁用核对后收尾）；20项惰性测试通过，真实route-only运行38668142051成功且独立审查接受，controls跳过；一次新额度已消费0 |
+| R3 | 真实控制资格；G0-06.2d前置 | 保留52控制、实际目标/工具/符号、资源回收与cleanup证据；成功才进入engine。入口成功不能替代此项 | 可直接准备限定执行范围；R2已提供可归因入口/目标基线，无需新增支撑包；运行仍须新精确SHA独立审查及新授权，不得重启已消费运行 |
 | R4 | 候选真实engine与窗口；G0-06.2a/.2d | 经限定归档/提取授权；实际engine18例及UI→engine、nonce、Connect/Cancel/Stop/Restart/窗口关闭/异常退出；A/B各自产出证据或明确ADR处置 | locked；保护与环境资格先通过 |
 | R5 | 权限和分发；G0-06.2b/.2c/.2e/.2f | 受控签名/公证/安装验证；实际NE entitlement/profile、系统同意、路由/DNS与断连恢复，未知保持未知 | 外部profile缺失；准备不扩大为凭据使用 |
 | R6 | 客户端ADR与完整G0；G0-06.3 | 汇合全部真实证据、失败、候选处置与剩余限制，完整G0审查 | locked；不能以Go工程/route成功代替 |
 
-R2范围与未通过结果见[route-only局部记录](task-results/G0/route-only-scope.md)。本地20项惰性测试及独立审查已通过；R2尚缺真实route结果，当前不进入R3。下一步只冻结同一入口的精确SHA及一次新route-only运行，不追加第三个支撑包。历史失败保留。
+R2范围与未通过结果见[route-only局部记录](task-results/G0/route-only-scope.md)。本地20项惰性测试及独立审查已通过；真实运行38668142051报告route-validated、reached=target-baseline。独立审查接受：R3可直接准备新的限定执行范围，无需第三个支撑包；compiler/SDK/tool/symbols及52控制和cleanup门槛保留。本次无R3执行授权，历史失败保留。
 
 R1结果见[局部回归与审查](task-results/G0/launcher-recovery-local.md)，不增加G0产品通过项。
 R1是本次用户授权纠偏内的可逆本地修复，只允许惰性fixture；不授予任何候选、guest、编译、

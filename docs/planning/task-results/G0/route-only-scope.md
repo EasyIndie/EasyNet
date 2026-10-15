@@ -247,3 +247,66 @@ Activation preparation scope: ACCEPT, r2_scope_review / Sol high. Root changed
 only the route job gate and exact static gate assertion. Runtime revisions include
 remote deactivation push, finite observation caps and separate incidental client CI.
 Runtime approval still pending independent exact-SHA review and fresh human grant.
+
+## Fresh hosted grant and allocation
+
+User explicitly confirmed execution after the exact one-route authorization prompt
+on 2026-10-15. Independent R review ACCEPTED commit
+`1d81fe8e432e6d3ce9a9463d27f28ab100dfa917`, workflow SHA256
+`db6327c82f9663806703d426036b0b24f9e2c91aa1f00dd7fa6f70fc6bb111c9`.
+Activation push completed; remote feature identity verified before dispatch.
+Fresh R2 allocation1, reserved/consumed1, remaining0: exactly one dispatch request
+on this SHA. Rejection consumes the request too; no retry/rerun. Old controls
+allocations remain consumed0. Deactivation commit + remote push are authorized.
+Runtime result pending; no controls/engine/G0 acceptance from this allocation.
+
+
+## Hosted outcome — route validated
+
+[Run38668142051](https://github.com/EasyIndie/EasyNet/actions/runs/38668142051)
+completed successfully on exact approved commit
+`1d81fe8e432e6d3ce9a9463d27f28ab100dfa917`; route-only job success, controls skipped.
+Both checkouts and route validation succeeded. Sole finite terminal route record:
+
+```json
+{"candidateImported":false,"cleanup":"not-created","phase":"route-only","reached":"target-baseline","result":"route-validated","runtimeEligible":false,"schema":1,"workerStarted":false}
+```
+
+This proves the original source/input/contract integrity checks and exact image
+predicates were reached and accepted on the fresh hosted entry. It does not
+qualify compiler/SDK, guardian controls, cleanup of candidate resources, engine,
+GUI, NE, signing or full G0. No native candidate imported, compiled or executed.
+Historical controls allocations and failures remain unchanged.
+
+Execution budget: one fresh request consumed, remaining0; no rerun/retry.
+Observation:2 projected job-metadata requests (64KiB cap each),1 log read
+(1MiB cap); raw log68786bytes at
+`/private/tmp/easynet-r2-route-38668142051.log`, SHA256
+`9f5c4791cc427d4d8a27a85003568568d736d0422525136b383e2f5176e282af`.
+Original log is not added to the repository. Both job gates are literal false in
+this deactivation checkpoint; root verifies the remote ref after its authorized
+push and records that verification in the handoff. No R3 execution authorized.
+
+Independent result review: ACCEPT, r2_scope_review / gpt-6.1-sol high. Reviewer
+independently checked log bytes/hash, actual timestamped terminal JSON, exact
+source/authority checkouts and macos-15-arm64 image20260907.0337.1, OS15.7.9 build24G830.
+R2 closes once remote deactivation is verified. There is no new G0 product pass.
+
+R3 route decision: **directly preparable, execution not authorized**. No third
+support package or additional environment-observation job is needed. Freeze a new
+R3 execution scope/ledger and exact reviewed entry SHA, tied to unchanged sourceABE,
+source manifest, binding/permission identities, ordered52 controls, recipe/matrix,
+180s control limit, worker/report deadlines and output bounds, no-engine/archive
+boundary and a fresh one-dispatch allocation with activation/deactivation pushes.
+Old binding/permission files remain immutable historical integrity projections;
+the independently reviewed launcher and fresh human grant supply new authority.
+Never interpret their old guest_remaining=1 as a restored allocation.
+Compiler/SDK/tool/symbol identity,56 current-root profiles, all52 actual control
+closures and final owned-root removal stay mandatory inside the existing R3 path.
+R2 does not establish those qualifications. R3 activation must preserve the32768B
+workflow self-read cap. No pins, controls or cleanup requirements may be relaxed.
+
+Reasoning recommendation: ordinary mechanical preparation can use I Sol medium;
+finite status/document bookkeeping can use low where the task role permits.
+Keep independent authority/target/cleanup review at R Sol high. Full-session high
+is unnecessary; no client setting or model was silently changed.
