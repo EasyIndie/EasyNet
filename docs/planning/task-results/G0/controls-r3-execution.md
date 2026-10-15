@@ -1,7 +1,8 @@
 # R3 — actual controls qualification
 
-Status: scope ACCEPTED for mechanical preparation; exact-SHA review pending.
-R3 requests issued=0; no R3 runtime allocation granted or consumed.
+Status: actual one-attempt run FAILED; R3 not qualified, R4 locked.
+R3 requests issued=1, fresh grant consumed, remaining=0. Both jobs are disabled
+in the closing checkpoint; remote equality is verified after its authorized push.
 Preparation baseline: `codex/feature/self-hosted-byos-byoc`, clean HEAD
 `f7c05def8cb46eac938731e44ddfe8afe1132661`. R2 run38668142051 proved the source/input
 entry and exact image predicates; it did not qualify controls/compiler/SDK/engine.
@@ -146,3 +147,61 @@ Final workflow32116B, SHA256
 R2 all20 inert passes are reused for unchanged behavior. No guest/push/dispatch or
 candidate/native execution occurred in R3 preparation. Exact-SHA review follows
 this local checkpoint; human one-attempt runtime grant is still absent.
+
+## Fresh human grant and attempt ledger
+
+On 2026-10-15 user explicitly confirmed the exact-SHA one-attempt R3 prompt:
+“确认并继续”. Independent R review r3_review / Sol high ACCEPTED candidate
+`261c8c47ac57036d33b69ab1c57b229c1b15e46c`; workflow SHA256
+`84ebbb6799723a415b89bb746065e2c8efcb32326c8b56170bf6396645966a97`,32116B.
+Activation feature push and exact remote SHA equality verified before dispatch.
+Fresh R3 allocation1, reserved/consumed1 before request, remaining0. Dispatch
+rejection also consumes this request. No retries/reruns or engine work authorized.
+Historical allocations remain consumed with remaining0. Result pending; subsequent
+controls deactivation commit+remote push are part of this fresh authorization.
+
+
+## Actual one-attempt result — failed
+
+[Run38671443940](https://github.com/EasyIndie/EasyNet/actions/runs/38671443940)
+used exact approved SHA261c8c47ac57036d33b69ab1c57b229c1b15e46c. Controls job failed;
+route-only skipped. Both pinned checkouts succeeded. Actual single driver terminal
+record is schema1/guardian-control-suite/failed, error=cleanup,
+primary-error=cleanup, cleanup=retained. Source and driver import were reached;
+expanded names are source parsing, not executed controls.
+
+Record baseline matches arm64/macOS15.7.9/build24G830/image20260907.0337.1,
+Xcode16.4 build16F6 and SDK-version15.5. The record contains null compiler/SDK/SDK metadata and stage=not-run defaults,
+plus no completed cases or pure-test result. Several fields are not updated on this
+controls path, so they are not evidence those operations were never attempted.
+No schema2 controls-tested report exists. Engine/GUI/NE have no execution evidence. This is
+more specific than a parent-only launch failure, but does not establish the actual
+failed cleanup operation, a fully qualified compiler/SDK, or successful resource
+removal. Do not claim the exact root cause or infer a missing permission.
+
+Raw log89501B retained only at `/private/tmp/easynet-r3-controls-38671443940.log`,
+SHA256`3b9b6376b7e08e094690a5d8f4f7aac09f55f0b46e7c3ea0311ad3899796dae5`.
+Actual record retained at `/private/tmp/easynet-r3-controls-38671443940-record.json`;
+no run token, generated root path or full raw record is committed here.
+One projected metadata read (<=64KiB), one log read (<=1MiB); no rerun, retry,
+source patch, pin relaxation or extra guest. Fresh R3 request consumed, remaining0.
+Both job gates are restored literal false locally; this deactivation checkpoint
+must be pushed and its remote ref verified. Ordinary push CI is separate evidence.
+Independent actual-result review: ACCEPT as failed evidence, REJECT qualification,
+r3_review / gpt-6.1-sol high. Reviewer verified log length/hash and the unique2448B
+actual JSON. Source/permission/recipe checks, owned root+decoy creation and matching
+baseline queries completed. Failure lies after baseline publication but before SDK
+metadata qualification completed. Native guardian compilation and52 controls were
+not reached. Compiler discovery/version/help may have run; default null/not-run
+fields cannot identify those substeps. The first failing command/predicate and
+retained tree extent remain unknown. No Xcode/SDK mismatch or sandbox/environment
+root cause is demonstrated. Cleanup is not proven by hosted runner disposal.
+
+R3 failed; R4 stays locked and G0 incomplete. Stop extra support implementation,
+source edits and runs. A next High review must make an explicit target/dependency
+or candidate-coverage decision: keep this native route blocked pending independent
+qualification of a disposable target, or review an ADR candidate disposition.
+Neither authorizes arbitrary OS rotation, relaxed pins, dropping52 controls, or
+starting engine on this evidence. No corrective patch follows from this record.
+Closing gate/worker static tests passed2/2 in0.012s; diff-check passed. Final
+remote deactivation SHA and ordinary CI state are reported in the handoff.
