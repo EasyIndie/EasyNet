@@ -275,3 +275,117 @@ the recommendation for explicit user choice; implementation and runtime stay
 unauthorized. Only this report and current queue changed; git diff --check passed.
 No behavior test was rerun for documentation-only work. The existing disabled
 workflows, source/binding/permission hashes and historical failed budgets are intact.
+
+## Concrete dependency-revision scope — High preparation
+
+User continued in High after quota recovery: option A design only; no source/import/test/native/guest grant.
+Baseline HEAD5a0ac8534706697f00d7f312b43fcfd438cf0107; quota-failed turn changed nothing. R3 failed/consumed; design r3_boundary_design / Sol high.
+Root freezes ZERO bootstrap changes, fixed-trusted-query normal capture, failure-only fields; scope ACCEPT r3_boundary_scope_review / Sol high. Neither path is declared
+the actual cause of run38671443940. No supervisor, status pipe, receipt type,
+second driver, new observer job or guardian capability is introduced.
+
+### Exact production delta for a later implementation task
+
+Only existing native-lab/build.py, Tests/test_build.py and this report/queue. Production net<=160 lines, tests net<=220,
+combined code/test added+deleted<=600; report/queue added+deleted<=120. Preserve
+GUARDIAN_FILES caps303104B/270336B, global180s and existing report/output caps.
+Exceeding a limit or requiring another file stops for review, not budget expansion.
+Add exact ordered nine-tuple constant GUARDIAN_BOOTSTRAP_ARGV:
+`sw_vers -productVersion`, `sw_vers -buildVersion`, `uname -m`,
+`DEV/usr/bin/xcodebuild -version`, `xcrun --sdk macosx --show-sdk-version`,
+`xcrun --toolchain XcodeDefault --find swiftc`,
+`xcrun --sdk macosx --show-sdk-path`, `SWIFT --version`, `SWIFT -help`.
+System sw_vers/uname/xcrun paths are exactly /usr/bin; DEV/SWIFT keep existing pins.
+Add guardian_bootstrap_admit(argv,root,env,budget,guardian_hook,fixture_writer,
+normal_end,publication_end,retained_stdout), and
+ guardian_bootstrap(token,target_predicates,whole,commands,cancel,state).
+Append ONLY keyword-only trusted_bootstrap=False to capture(). Reject non-bools;
+true is internal source-controlled choice, never CLI/environment/binding authority.
+Admission, BEFORE Popen: argv exact membership, budget14, no hook/writer/end
+replacement/retained stdout; canonical owned mode0700 root exactly
+/private/tmp/easynet-qb-bootstrap-<32 lowercase hex token>, no symlink components;
+exact six-key environment HOME=root/work,TMPDIR=root/tmp,PATH=/usr/bin:/bin,
+LC_ALL=C,LANG=C,DEVELOPER_DIR=DEV. Unknown args fail before effects. The bootstrap
+callback additionally enforces positions0..8, no repeats/extra calls, exactly9 on
+success. Preserve Cancellation/default SIGCHLD; cancel=None recursion explicitly
+forwards and revalidates the new keyword. Other capture callers keep default false.
+Bootstrap root is exclusively allocated mode0700 with only work/tmp, also0700.
+Immediately record uid/inode, original cleanup inventory and strict baseline.
+After EVERY capture attempt require reaped/drained/fd_closed; bounded strict
+inventory + guardian_inventory_transition(original,current,()) must pass. Keep
+original expectation immutable. Any addition/cache/replacement/mutation/link/owner
+or mode change rejects; do not adopt changed state, guess publications or refresh
+cleanup expectations. Existing bounded inventory is reused; no recursive-delete
+fallback. On EVERY failure path, invoke cleanup only after original STRICT inventory equality
+and proved process closure. Existing cleanup is non-strict, so this extra gate is
+mandatory: rejected mode/ancestor/content mutation or unavailable strict proof
+means retained, even if non-strict inventory would match. Partial allocation
+without original strict baseline/ownership proof stays retained. Candidate creation
+is blocked and overall cleanup retained on every such rejection.
+Use existing identity() and read_sdk_metadata() UNCHANGED. Bootstrap returns
+(observed,compiler,sdk,sdk_metadata) only after exact target-predicate equality,
+final strict comparison, existing cleanup(original expectation) and proved root
+absence. Target mismatch also triggers exact bootstrap cleanup before failure.
+Preserve current permission/source/recipe and fixture validation before bootstrap
+queries; move existing fixture validation earlier without changing its rules.
+Only after successful bootstrap removal create candidate root/decoy, publish
+sources/fixture and immutable candidate inventory, then existing native compile,
+pure tests and ordered52 controls. Candidate HOME/TMPDIR are newly constructed;
+no bootstrap paths/content/profile hashes carry over. No target or deadline reset.
+Keep external-effects=trusted-vendor-not-denied; no claim of arbitrary vendor
+side-effect denial or descendant proof beyond the existing trusted-bootstrap model.
+Lifecycle change ONLY for admitted trusted_bootstrap=True: require default SIGCHLD,
+Popen(start_new_session=True), omit immediate getpgid on NORMAL success; drain both
+pipes to EOF, bounded direct-child wait, close streams/selector and require all
+closure flags. Never poll/reap before EOF. Any timeout/cancel/error uses existing
+held/unreaped/default-SIGCHLD/fresh-getpgid checks before group signal. ESRCH/EPERM
+is still cleanup failure even if later direct reap succeeds; direct-child cleanup
+continues. In this trusted branch ONLY, preserve the FIRST timeout/cancel/wait/
+drain/close error in existing rec.primary_error across later cleanup failures;
+the helper projects that proven primary code via existing primary-error. Overall
+error remains cleanup when later cleanup fails; do not reset the original cause. Never signal unverified/reaped numeric group or suppress signal errors.
+Default, candidate and hooked paths retain launch-time getpgid and existing behavior.
+For fixed trusted queries, EOF+direct wait replaces launch-time group observation;
+this deliberately retains vendor trust, not proof of arbitrary descendant exit.
+Failure-only bootstrap_stage enum=allocation|baseline|compiler|sdk-metadata|target|
+cleanup; bootstrap_command is index0..8 or literal none; bootstrap_cleanup is
+not-created|removed|retained. Preserve first failing stage/error through cleanup
+using existing primary-error. No argv/path/env/raw output/exception messages.
+Retained bootstrap sets overall cleanup retained even without candidate creation.
+Candidate and decoy exact cleanup attempts must be independent when each has owned
+identity/expectation; one failure cannot skip the other's attempt. All roots must
+be proven removed for success. Schema2 success keys, all52 controls/56 profiles,
+nonce/ownership/wait/drain/resource proofs and engine/archive block stay unchanged.
+
+### Frozen validation surface; still NOT executed
+
+Future authored methods (parameterized matrices, filesystem fixtures and mocked
+Popen/selectors/clock/signals only): test_guardian_bootstrap_admission,
+ test_guardian_bootstrap_cancel_none_forwarding,
+ test_guardian_bootstrap_capture_early_exit,
+ test_guardian_bootstrap_capture_failure_ownership,
+ test_guardian_bootstrap_order_and_zero_effects,
+ test_guardian_bootstrap_cleanup_before_candidate,
+ test_guardian_bootstrap_failure_projection,
+ test_guardian_bootstrap_candidate_paths_unchanged.
+Cover wrong argv/args before spawn; nine-call ordering; immediate exit without
+getpgid/signal on normal EOF/wait; wait/drain/close errors; timeout/cancel/ESRCH/EPERM
+without unsafe group signal; added/changed/replaced inventory, partial allocation,
+strict mode/ancestor mutation followed by cleanup refusal; timeout/cancel then
+ESRCH/EPERM preserving first error and direct reap; cleanup failure blocking
+candidate, independent root/decoy cleanup, unchanged success schema and engine stop. Native/system/network effects must be mocked.
+
+Exact source-phase static command (no project imports):
+`/opt/homebrew/bin/python3.13 -I -B -c 'import ast; from pathlib import Path; files=(("docs/planning/poc/client-framework/native-lab/build.py",303104),("docs/planning/poc/client-framework/native-lab/Tests/test_build.py",270336)); blobs=[(p,cap,Path(p).read_bytes()) for p,cap in files]; assert all(len(raw)<=cap for p,cap,raw in blobs); [ast.parse(raw,filename=p) for p,cap,raw in blobs]'`.
+Also git diff --check and git diff --numstat. Unchanged identity/
+read_sdk_metadata ASTs, exact whitelisted argv and exclusive new capture branch are
+reviewed in the diff before any test import. Existing test_build.py imports driver
+at module load: standard unittest is prohibited until explicit inert-import review.
+After that separate review, at most1 run<=60s, retained output<=16KiB:
+`python3 -I -B -m unittest discover -s docs/planning/poc/client-framework/native-lab/Tests -p test_build.py -k guardian_bootstrap -k guardian_inventory_does_not_adopt_mutation_or_unknown_effect -k guardian_hook_exception_keeps_direct_cleanup -k integrated_final_wiring -q`.
+Only these11 methods; no full model/native/vendor/guest/compiler. Failure stops, no automatic retry.
+
+Implementation/import execution and successor lineage/binding/permission updates
+remain separate from this preparation; no old launcher may execute changed source.
+Any hosted attempt later needs a new independently reviewed exact SHA and fresh
+human grant. Both current workflow jobs remain literal false.
