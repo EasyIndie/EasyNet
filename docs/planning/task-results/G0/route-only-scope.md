@@ -189,3 +189,61 @@ This closes local route preparation, not all R2 or any G0 product gate. Root wil
 save an explicit feature-branch checkpoint, then prepare the exact route activation
 diff and independently reviewed SHA for a fresh user runtime decision. No push,
 dispatch or historical controls reuse follows from local acceptance.
+
+
+## Proposed exact hosted route activation — no runtime authority yet
+
+Registered workflow read-only check: id380204144 at
+`.github/workflows/g0-client-native-build.yml`; remote feature HEAD still
+8c262d68529fee97fb5001aeeb05640f155ae78e. Local accepted preparation checkpoint
+2f6a6fc7b3d9dce122a4730be7034c5d30a62a3f, no push yet.
+
+Prepare only route job's literal-false gate -> exact workflow_dispatch/repository/
+feature-ref/run_attempt=1/approved_sha==github.sha condition. Controls stays literal
+false; sourceABE, full route script, input pins, action SHA, permission and all
+candidate code stay unchanged. Update only the existing static gate assertion to
+recognize precisely the disabled/accepted active route guard. Run that static test
+and diff check, then independent R review before saving an exact local commit.
+No guest, push or dispatch is included in this preparation.
+
+Runtime proposal for fresh user authorization after exact SHA review:
+- Public repository EasyIndie/EasyNet; existing workflow id380204144; feature ref
+  codex/feature/self-hosted-byos-byoc. Verify remote exact approved commit before
+  dispatch. No main/default branch change, tag, release or signing material.
+- Push the reviewed feature checkpoint (ordinary Tests CI is expected, including
+  its pinned real-client config validation; this is separate from the route-only
+  job and never qualifies the native client candidate);
+  exactly one new `gh workflow run g0-client-native-build.yml --ref
+  codex/feature/self-hosted-byos-byoc -f approved_sha=<reviewed full commit SHA>`.
+  One request allocated/consumed at dispatch; rejection also consumes it. No retry,
+  rerun, alternate OS, pin relaxation or follow-up guest is included.
+- Only route-only job may run, macos-15, 2min job timeout. Pinned checkout action
+  may fetch the public reviewed authority and historical ABE source; Python stdlib
+  checks only. Exact expected image_os=macos15/image_version=20260907.0337.1;
+  mismatch is a finite target-baseline failure, never an automatic rebind.
+- No candidate import, native compile, worker/engine/GUI/NE/signing/secret access.
+  At most the two fixed git rev-parse children; no artifacts uploaded by this job.
+- At most 8 read-only run-metadata requests, each capped at 64KiB and projected to
+  finite IDs/SHA/status/conclusion/step fields; wait up to30s between unchanged
+  snapshots, total observation window at most4min. One log read capped at1MiB;
+  cap exceedance stops reading and marks evidence incomplete, no automatic retry.
+  Retain the bounded raw log under /private/tmp, record
+  run/head SHA and finite route result in this report. Failure stage/reached/category
+  and cleanup=not-created are required; no route success inferred from job status.
+  Checkout/action failure remains distinctly unqualified. Runner disposal is not
+  controls/runtime cleanup proof. Restore route gate to literal false after the
+  attempt and save a deactivation feature checkpoint, then push that checkpoint
+  to restore the remote workflow too. This second ordinary push is part of the
+  requested grant and triggers normal Tests CI only; it is not a second dispatch.
+  Never enable controls. If deactivation push fails report remote state explicitly.
+
+At result, decide R3 immediately: only attributable route success plus usable exact
+target permits freezing the unchanged52 controls with separate fresh authority.
+Otherwise stop support code and present concrete target/dependency choices.
+R2 route success alone never closes controls/engine/UI/fullG0.
+
+
+Activation preparation scope: ACCEPT, r2_scope_review / Sol high. Root changed
+only the route job gate and exact static gate assertion. Runtime revisions include
+remote deactivation push, finite observation caps and separate incidental client CI.
+Runtime approval still pending independent exact-SHA review and fresh human grant.

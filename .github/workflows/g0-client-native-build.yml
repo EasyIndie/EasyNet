@@ -278,8 +278,8 @@ jobs:
               sys.exit(1)
           PY
   route-only:
-    # Local preparation only: a fresh independent hosted execution grant is required.
-    if: ${{ false }}
+    # Exact reviewed route only; controls and historical grants remain closed.
+    if: ${{ github.event_name == 'workflow_dispatch' && github.repository == 'EasyIndie/EasyNet' && github.ref == 'refs/heads/codex/feature/self-hosted-byos-byoc' && github.run_attempt == 1 && inputs.approved_sha == github.sha }}
     runs-on: macos-15
     timeout-minutes: 2
     steps:

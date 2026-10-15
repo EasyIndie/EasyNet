@@ -434,8 +434,10 @@ class RouteOnly(unittest.TestCase):
         self.fail_at('run-context', mutation=lambda script: script.replace('result = route()', probe + '\n    result = route()'))
 
     def test_static_gates_and_frozen_surface(self):
-        self.assertEqual(TEXT.count('    if: ${{ false }}\n'), 2)
-        controls = TEXT.split('  route-only:\n', 1)[0]
+        controls, route_job = TEXT.split('  route-only:\n', 1)
+        self.assertIn('    if: ${{ false }}\n', controls)
+        route_gate = next(line for line in route_job.splitlines() if line.startswith('    if:'))
+        self.assertIn(route_gate, ('    if: ${{ false }}', "    if: ${{ github.event_name == 'workflow_dispatch' && github.repository == 'EasyIndie/EasyNet' && github.ref == 'refs/heads/codex/feature/self-hosted-byos-byoc' && github.run_attempt == 1 && inputs.approved_sha == github.sha }}"))
         self.assertTrue(controls.endswith('          PY\n'))
         tree = ast.parse(ROUTE)
         frozen = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and n.targets[0].id == 'FROZEN')
