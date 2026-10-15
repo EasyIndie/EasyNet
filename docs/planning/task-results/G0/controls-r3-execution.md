@@ -205,3 +205,73 @@ Neither authorizes arbitrary OS rotation, relaxed pins, dropping52 controls, or
 starting engine on this evidence. No corrective patch follows from this record.
 Closing gate/worker static tests passed2/2 in0.012s; diff-check passed. Final
 remote deactivation SHA and ordinary CI state are reported in the handoff.
+
+## Post-failure dependency decision review — 2026-10-15
+
+User asked to continue the announced High target/candidate review. Scope was
+read-only inspection of this result/log and the already reached driver path, with
+writes limited to this report/current queue. No candidate code, tests, compile,
+network/guest, credential use, source patch or rerun was authorized or performed.
+Reviewer: r3_disposition_review / gpt-6.1-sol high, independent bounded review.
+
+Decision accepted by root: preserve the matching hosted target and retain the
+SwiftUI/native candidate as unqualified, not rejected. There is no evidence of
+runner incapacity, an incompatible SDK or failure of a compiled candidate. No new
+VM, OS rotation or negative candidate ADR is justified by this record alone.
+
+Static facts: identity() makes4 trusted queries (xcrun compiler lookup, SDK path,
+swiftc version and help) through guardian_package.run(). That wrapper requires an
+unchanged owned inventory with zero admitted publications. If a query adds an
+owned-root file, the strict transition deterministically rejects it; a stale final
+cleanup inventory can then refuse removal. The record does NOT prove such an
+addition happened. Separately, capture() checks getpgid immediately after Popen;
+a post-spawn failure can become cleanup. Neither compatible path is established
+as the actual cause. Moving qualification earlier alone fixes neither proven
+runtime causation nor the separate process lifecycle concern.
+
+### One concrete proposed decision — not yet accepted for implementation
+
+Authorize a bounded revision of the EXISTING driver's trusted-bootstrap versus
+candidate-inventory dependency; otherwise retain the block. Proposed sequence:
+
+1. Pin and qualify trusted vendor version/compiler/SDK inputs with bounded argv,
+   environment, output/deadlines and direct child/session ownership.
+2. Prove and close bootstrap effects/resources under an exact owned inventory;
+   reject unexpected effects and prove cleanup, never adopt an arbitrary changed
+   tree as an accepted baseline. The process-lifecycle concern needs an independent
+   safe disposition; no blanket ESRCH/EPERM suppression or weakened wait/drain proof.
+3. Only then establish the immutable candidate root/inventory and run native
+   compilation plus the unchanged ordered52 controls. Preserve exact source/tool/
+   symbols/current-root56 profiles and both root/decoy removal proofs.
+
+This changes an accepted dependency/cleanup boundary. It exceeds the frozen R3
+source scope and requires explicit user choice under route-reset execution rule6
+and its final R3 stop rule; calling it preflight or renaming a support card does not
+evade that requirement. This review does not accept code, a guessed causal fix,
+new runtime allowance or removal of a control/property.
+
+If user accepts this decision, the next task is ONE bounded design+source revision
+within existing native-lab/build.py and Tests/test_build.py, with precise delta and
+inert behavior cases frozen/reviewed BEFORE edits; no new guardian capabilities,
+second driver, reporting platform, observer job, language/framework or target.
+Only this result/current queue are additional documentation writes. Source size/
+diff limits and exact inert test surface must be set in that concrete scope before
+it becomes ready. Old hashes/permissions/results remain historical; any successor
+source requires independently updated lineage and a new exact-SHA runtime decision.
+No local candidate import/compile or hosted attempt follows from accepting the
+architecture choice. All52 controls, cleanup, engine/GUI/NE and final G0 gates stay.
+
+Current choice pending: (A) permit that narrow dependency revision for subsequent
+bounded preparation/review, or (B) retain R3 blocked under its current contract.
+A replacement-target route needs actual independent target qualification; a future
+candidate ADR needs technical/delivery tradeoff evidence beyond this failed bootstrap.
+Recommended intensity: High for this decision/security contract; Medium for a later
+frozen implementation, High for independent review. No automatic model change or
+claim of token/cost savings. No additional support implementation was started.
+
+
+Documentation review: ACCEPT, r3_disposition_review / gpt-6.1-sol high. Root accepts
+the recommendation for explicit user choice; implementation and runtime stay
+unauthorized. Only this report and current queue changed; git diff --check passed.
+No behavior test was rerun for documentation-only work. The existing disabled
+workflows, source/binding/permission hashes and historical failed budgets are intact.
