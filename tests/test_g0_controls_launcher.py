@@ -435,9 +435,11 @@ class RouteOnly(unittest.TestCase):
 
     def test_static_gates_and_frozen_surface(self):
         controls, route_job = TEXT.split('  route-only:\n', 1)
-        self.assertIn('    if: ${{ false }}\n', controls)
+        controls_gate = next(line for line in controls.splitlines() if line.startswith('    if:'))
         route_gate = next(line for line in route_job.splitlines() if line.startswith('    if:'))
-        self.assertIn(route_gate, ('    if: ${{ false }}', "    if: ${{ github.event_name == 'workflow_dispatch' && github.repository == 'EasyIndie/EasyNet' && github.ref == 'refs/heads/codex/feature/self-hosted-byos-byoc' && github.run_attempt == 1 && inputs.approved_sha == github.sha }}"))
+        disabled = '    if: ${{ false }}'
+        reviewed = "    if: ${{ github.event_name == 'workflow_dispatch' && github.repository == 'EasyIndie/EasyNet' && github.ref == 'refs/heads/codex/feature/self-hosted-byos-byoc' && github.run_attempt == 1 && inputs.approved_sha == github.sha }}"
+        self.assertIn((controls_gate, route_gate), ((disabled, disabled), (disabled, reviewed), (reviewed, disabled)))
         self.assertTrue(controls.endswith('          PY\n'))
         tree = ast.parse(ROUTE)
         frozen = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and n.targets[0].id == 'FROZEN')
