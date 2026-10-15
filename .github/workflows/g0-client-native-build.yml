@@ -277,3 +277,147 @@ jobs:
               print(json.dumps(failure_record(STAGE,error)),flush=True)
               sys.exit(1)
           PY
+  route-only:
+    # Local preparation only: a fresh independent hosted execution grant is required.
+    if: ${{ false }}
+    runs-on: macos-15
+    timeout-minutes: 2
+    steps:
+      - name: Checkout fixed historical source for integrity checks only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 'abe299ed67cb84855f9478c577511888d589924e'
+          path: source
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Checkout independently reviewed route authority
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: authority
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Validate route and target image without candidate execution
+        env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          WORKFLOW_SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          ATTEMPT: ${{ github.run_attempt }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          /usr/bin/python3 -I -B - <<'ROUTE'
+          import ast, hashlib, json, os, pathlib, re, selectors, stat, subprocess, sys, time
+          STAGE = 'run-context'
+          REACHED = 'none'
+          FROZEN = {'SOURCE_SHA': '140e65b3bcfc06a710bcbaff1ae99d5cec982fdde7deb884939b5471d508ef48', 'BINDING_SHA': '7bf220c962b13173c4c12f55fa81b4759d16774961d164ea5636cfb5180a9610', 'PERMISSION_SHA': 'c320ec7df348cf2967b0b27b5ab5aded395b1a8133550eb6a3428a90d6673563', 'BASE': '20b96b8af47290c9c29df1c69f67260e0578aa76974b7a514617ef70741044c8', 'FILES': '57b56fbab4f2421ab9b0bd5237c06ccc0d807b99123fed54be7eb53b78f7469a', 'CONTRACTS': '856c3a6afa461a7e80e3ed36258457ba92db3dfd4ae3260812d37f33a6dd5701', 'canonical': '882a0840a0e4bea366c7d1e76dcb533c9a552e63cdc8ce4fde52ba22ec325158', 'digest': '2cbf6f7054531051d0ae91a3ed69fd02734e795a306823e5e7e47c0def03bdf9', 'pairs': '40f9ef996a9a8c3f6e914ec450371b818ed775f6638181603f68b21988ee2125', 'decode': 'c9c8b45a3b1165eb204dc7b9a9ab6b8713d81e6ee1c05fb3510b012e7f98bb1d', 'stable_stat': 'c8ac9a12c7ef89f4155cad5429802ef9f450226400dd1604942554f7f4296847', 'regular': 'a45e5ab095f75578306450e057c31a68f5c6c61f7bbf2a20fd6d91e0f54eb1ce', 'verify': '8c9c2d679ab9414ad9fab1ad40ee3d2887ab227dd8778dba3c00bfe6b58358da'}
+
+          def stable_stat(value):
+              # Exclude access time only: reading unchanged bytes may update atime.
+              return (value.st_dev,value.st_ino,value.st_mode,value.st_nlink,value.st_uid,value.st_gid,value.st_size,value.st_mtime_ns,value.st_ctime_ns)
+
+          def regular(path,cap=303104):
+              assert all(not p.is_symlink() for p in (path,*path.parents))
+              before = path.lstat()
+              assert stat.S_ISREG(before.st_mode) and stat.S_IMODE(before.st_mode)==0o644 and before.st_size<=cap
+              fd = os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
+              try:
+                  assert stable_stat(os.fstat(fd))==stable_stat(before)
+                  raw = os.read(fd,cap+1)
+                  assert len(raw)==before.st_size and stable_stat(os.fstat(fd))==stable_stat(before) and stable_stat(path.lstat())==stable_stat(before)
+                  return raw
+              finally:
+                  os.close(fd)
+
+          def git_identity(argv, timeout):
+              allowed = (['/usr/bin/git','-C','authority','rev-parse','HEAD'], ['/usr/bin/git','-C',str(pathlib.Path.cwd()/'source'),'rev-parse','HEAD'])
+              assert argv in allowed and timeout == 5
+              env = dict(PATH='/usr/bin:/bin',LANG='C',LC_ALL='C',HOME='/nonexistent',GIT_CONFIG_NOSYSTEM='1',GIT_CONFIG_GLOBAL='/dev/null')
+              proc = subprocess.Popen(argv,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env,close_fds=True)
+              sel = selectors.DefaultSelector(); buffers = [bytearray(),bytearray()]
+              end = time.monotonic()+5
+              try:
+                  for i,stream in enumerate((proc.stdout,proc.stderr)):
+                      os.set_blocking(stream.fileno(),False); sel.register(stream,selectors.EVENT_READ,i)
+                  while sel.get_map():
+                      remaining = end-time.monotonic()
+                      if remaining <= 0: raise subprocess.TimeoutExpired('git-identity',5)
+                      for key,_ in sel.select(min(0.1,remaining)):
+                          chunk = os.read(key.fileobj.fileno(),256)
+                          if not chunk: sel.unregister(key.fileobj); continue
+                          assert len(buffers[key.data])+len(chunk)<=256
+                          buffers[key.data].extend(chunk)
+                  assert proc.wait(timeout=max(0.001,end-time.monotonic()))==0 and not buffers[1]
+                  assert re.fullmatch(b'[0-9a-f]{40}\n',buffers[0])
+                  return bytes(buffers[0])
+              finally:
+                  if proc.poll() is None: proc.kill()
+                  proc.wait(timeout=1)
+                  sel.close(); proc.stdout.close(); proc.stderr.close()
+
+          def fingerprint(node):
+              def structure(value):
+                  if isinstance(value,ast.AST):
+                      return [type(value).__name__,{k:structure(v) for k,v in ast.iter_fields(value) if k!='type_params' or v}]
+                  if isinstance(value,list): return [structure(v) for v in value]
+                  return value
+              return hashlib.sha256(json.dumps(structure(node),sort_keys=True,separators=(',', ':')).encode()).hexdigest()
+
+          def extract(raw):
+              # Freeze complete selected ASTs, including defaults and expressions, before exec.
+              text = raw.decode('utf-8')
+              start = text.index('          import hashlib, importlib.util')
+              stop = text.index('\n          try:\n',start)+1
+              tree = ast.parse('\n'.join(line[10:] for line in text[start:stop].splitlines()))
+              selected = {}; nodes = []
+              for node in tree.body:
+                  name = node.name if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef)) else node.targets[0].id if isinstance(node,ast.Assign) and len(node.targets)==1 and isinstance(node.targets[0],ast.Name) else None
+                  if name in FROZEN:
+                      assert name not in selected
+                      assert fingerprint(node)==FROZEN[name]
+                      selected[name] = node; nodes.append(node)
+                  else:
+                      for child in ast.walk(node):
+                          assert not (isinstance(child,ast.Name) and isinstance(child.ctx,(ast.Store,ast.Del)) and child.id in FROZEN)
+                          assert not (isinstance(child,(ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef)) and child.name in FROZEN)
+                          if isinstance(child,(ast.Import,ast.ImportFrom)):
+                              assert all((alias.asname or alias.name.split('.')[0]) not in FROZEN for alias in child.names)
+              assert set(selected)==set(FROZEN)
+              namespace = dict(hashlib=hashlib,json=json,os=os,pathlib=pathlib,re=re,stat=stat,sys=sys,subprocess=type('GitOnly',(),{'check_output':staticmethod(git_identity)}))
+              exec(compile(ast.Module(body=nodes,type_ignores=[]),'<route-integrity>','exec'),namespace)
+              return namespace
+
+          def route():
+              global STAGE, REACHED
+              assert os.environ['EVENT']=='workflow_dispatch' and os.environ['REPOSITORY']=='EasyIndie/EasyNet'
+              assert os.environ['REF']=='refs/heads/codex/feature/self-hosted-byos-byoc' and os.environ['ATTEMPT']=='1'
+              assert re.fullmatch('[0-9a-f]{40}',os.environ['APPROVED_SHA']) and os.environ['APPROVED_SHA']==os.environ['WORKFLOW_SHA']
+              REACHED = STAGE; STAGE = 'authority-checkout'
+              assert git_identity(['/usr/bin/git','-C','authority','rev-parse','HEAD'],5).decode().strip()==os.environ['APPROVED_SHA']
+              REACHED = STAGE; STAGE = 'extraction'
+              path = pathlib.Path.cwd()/'authority/.github/workflows/g0-client-native-build.yml'
+              raw = regular(path,65536)
+              namespace = extract(raw)
+              REACHED = STAGE
+              try:
+                  _,_,_,permit = namespace['verify']()
+              finally:
+                  STAGE = namespace.get('STAGE','python-entry')
+              REACHED = 'contracts'; STAGE = 'target-baseline'
+              assert os.environ.get('ImageOS')==permit['targetPredicates']['baseline']['image_os'] and os.environ.get('ImageVersion')==permit['targetPredicates']['baseline']['image_version']
+              REACHED = STAGE
+              return dict(schema=1,phase='route-only',result='route-validated',reached=REACHED,cleanup='not-created',candidateImported=False,workerStarted=False,runtimeEligible=False)
+
+          try:
+              result = route()
+          except BaseException as error:
+              stages = ('run-context','authority-checkout','extraction','python-entry','source-checkout','input-bytes','input-schema','source-manifest','source-files','contracts','target-baseline')
+              if STAGE in stages[3:10]: REACHED = stages[stages.index(STAGE)-1]
+              category = 'assertion' if isinstance(error,AssertionError) else 'os-error' if isinstance(error,OSError) else 'value-error' if isinstance(error,(ValueError,SyntaxError,UnicodeError,KeyError,TypeError)) else 'timeout' if isinstance(error,subprocess.TimeoutExpired) else 'other'
+              result = dict(schema=1,phase='route-only',result='failed',stage=STAGE if STAGE in stages else 'unknown',reached=REACHED if REACHED in ('none',*stages) else 'unknown',category=category,cleanup='not-created',candidateImported=False,workerStarted=False,runtimeEligible=False)
+              print(json.dumps(result,sort_keys=True,separators=(',', ':')),flush=True)
+              sys.exit(1)
+          print(json.dumps(result,sort_keys=True,separators=(',', ':')),flush=True)
+          ROUTE
