@@ -389,3 +389,75 @@ Implementation/import execution and successor lineage/binding/permission updates
 remain separate from this preparation; no old launcher may execute changed source.
 Any hosted attempt later needs a new independently reviewed exact SHA and fresh
 human grant. Both current workflow jobs remain literal false.
+
+## Frozen implementation phase — Medium
+
+User selected Medium after the announced next implementation step. Root proceeds
+within the exact High-accepted scope at checkpoint2a6ba9889e91e482faa659b18ad83557c4d31645.
+I r3_boundary_impl / gpt-6.1-sol medium owns the existing2 source/test files; root
+owns this report/queue. R r3_boundary_scope_review / gpt-6.1-sol high retains the
+same scope context for source and inert-import review. Implementation is not a
+claim that either hypothesized path caused the historical R3 failure.
+
+No driver/test import is allowed before exact-diff review. If accepted, root may
+run the frozen11-method mock-only surface once with existing Python3.13, <=60s,
+retained output<=16KiB, then stop on failure. No native/vendor query, network,
+compiler, guest, pin/permission/binding update or workflow activation is included.
+Historical grants remain consumed; both hosted job gates remain disabled. Source,
+validation results and exact lineage needs are recorded below after review.
+
+### Implementation result and consumed local test allowance
+
+Implemented the frozen bootstrap/candidate separation in the existing driver;
+zero bootstrap inventory changes are admitted, exact cleanup gates candidate
+creation, and only trusted metadata capture omits launch-time getpgid on success.
+Candidate/decoy cleanup is independent. identity/read_sdk_metadata ASTs, all52
+controls/56 profiles,180s deadline and pre-engine return remain unchanged.
+Source net+101 lines; tests net+200; combined361 changed lines, within frozen caps.
+No workflow/binding/permission/Swift changes or push. Both job gates remain false.
+
+High exact-diff/inert-import ACCEPT preceded the single Python3.13 run. Static
+review corrected missing local target construction, default recursion parameter
+drift and a partial-allocation test expectation before execution. Reviewed source
+SHA256 ddbff4e8432384f1ef47c52cf3b29fce65dada4e28be78790aa95709c9d4a87e;
+executed test SHA256 064dc769874f4b9b3910770718cc19160b634799f968c167d82e9fbbdf2c641a.
+
+Actual local result:12 executed,11 passed,1 failed; child0.089s, bounded parent
+0.320s,exit1,833 output bytes. The broad -k guardian_bootstrap also matched existing
+test_guardian_bootstrap_metadata_refuses_forgery; its extra execution was pure
+dictionary validation, no system tool. Root and reviewer missed the12th match;
+the intended11-method count was inaccurate. No native/vendor/compiler/network/
+guest execution occurred. No automatic retry was performed; remaining=0.
+Log: /private/tmp/easynet-r3-bootstrap-local-tests.log, SHA256
+9a660f3f0c26fe5693bd75069c59620cdfcee352d98dde5bad8f5c3845671fb4.
+
+Failure: candidate_paths_unchanged used text.index('return out'), matching the
+deliberate pre-engine return rather than the final return after finally. High
+accepted a test-only change to rindex; production is unchanged. Its later
+independent-cleanup fixture was NOT reached in this run. Corrected tests have
+received static AST/bytecap/diff checks only, no import or rerun. This is a local
+implementation checkpoint, not R3 qualification or proof of historical root cause.
+Corrected test SHA256:
+2cf95c7a0afca98ff54b2a0e1678fb561d32b3bc1f59f64d9fab0d2cb61183db.
+
+The intended11 exact unittest IDs share prefix test_build.GuardianBuildTests.:
+test_guardian_bootstrap_admission; test_guardian_bootstrap_cancel_none_forwarding;
+test_guardian_bootstrap_capture_early_exit; test_guardian_bootstrap_capture_failure_ownership;
+test_guardian_bootstrap_order_and_zero_effects; test_guardian_bootstrap_cleanup_before_candidate;
+test_guardian_bootstrap_failure_projection; test_guardian_bootstrap_candidate_paths_unchanged;
+test_guardian_inventory_does_not_adopt_mutation_or_unknown_effect;
+test_guardian_hook_exception_keeps_direct_cleanup; test_integrated_final_wiring.
+Future selection must anchor each full ID with glob *test_build.GuardianBuildTests.<exact-name>
+and verify count; do not reuse broad -k guardian_bootstrap.
+
+Proposed next allowance, NOT granted: only the corrected failed method once,
+<=60s, combined retained output<=16KiB, stop on failure; same inert mocks, no
+production change or hosted activation. Exact child command:
+`/opt/homebrew/bin/python3.13 -I -B -m unittest discover -s docs/planning/poc/client-framework/native-lab/Tests -p test_build.py -k '*test_build.GuardianBuildTests.test_guardian_bootstrap_candidate_paths_unchanged' -q`.
+Unchanged passing cases retain their result; another full suite is unnecessary.
+Implementation I Sol medium and boundary R Sol high; token totals unavailable,
+no cost-saving claim. Next bounded mock execution suits Medium; successor source
+lineage/permission/runtime scope requires High review and fresh exact-SHA grant.
+Original R3 remains failed/unqualified, R4 locked, G0 incomplete.
+Final same-context High review ACCEPTS the corrected test, records and proposed
+single-method command; it grants no execution/retry. No source changed afterward.

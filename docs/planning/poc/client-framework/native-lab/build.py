@@ -26,6 +26,13 @@ INPUT_CONTRACT = "docs/planning/poc/client-framework/native-input-validation-con
 INPUT_PAIR = ("one-fixture-compile-test-only", "native-input-hosted-v1")
 DEV = Path("/Applications/Xcode_16.4.app/Contents/Developer")
 SWIFT = DEV / "Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc"
+GUARDIAN_BOOTSTRAP_ARGV = (
+    ("/usr/bin/sw_vers", "-productVersion"), ("/usr/bin/sw_vers", "-buildVersion"),
+    ("/usr/bin/uname", "-m"), (str(DEV / "usr/bin/xcodebuild"), "-version"),
+    ("/usr/bin/xcrun", "--sdk", "macosx", "--show-sdk-version"),
+    ("/usr/bin/xcrun", "--toolchain", "XcodeDefault", "--find", "swiftc"),
+    ("/usr/bin/xcrun", "--sdk", "macosx", "--show-sdk-path"),
+    (str(SWIFT), "--version"), (str(SWIFT), "-help"))
 SDK = DEV / "Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.5.sdk"
 BASE = {"os": "15.7.9", "build": "24G830", "arch": "arm64",
         "image_os": "macos15", "image_version": "20260907.0337.1",
@@ -256,11 +263,14 @@ def checkpoint(deadline, cancel=None):
     require(time.monotonic() < deadline, "timeout")
 
 
-def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=None, fixture_writer=None, normal_end=None, publication_end=None, retained_stdout=None):
+def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=None, fixture_writer=None, normal_end=None, publication_end=None, retained_stdout=None, *, trusted_bootstrap=False):
     """14s metadata has 10s work + 2s TERM + 2s KILL/drain/reap allowance."""
+    require(type(trusted_bootstrap) is bool, "identity")
+    if trusted_bootstrap:
+        guardian_bootstrap_admit(argv,root,env,budget,guardian_hook,fixture_writer,normal_end,publication_end,retained_stdout)
     if cancel is None:
         with Cancellation() as local:
-            return capture(argv, root, env, whole, budget, records, local, guardian_hook, fixture_writer, normal_end, publication_end)
+            return capture(argv, root, env, whole, budget, records, local, guardian_hook, fixture_writer, normal_end, publication_end, trusted_bootstrap=trusted_bootstrap)
     normal_mode = type(guardian_hook) is GuardianNormalOwnerHook
     publication_mode = type(guardian_hook) is GuardianPublicationHook
     proof_mode = normal_mode or publication_mode
@@ -294,7 +304,7 @@ def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=
     proc = None
     sel = selectors.DefaultSelector()
     chunks = [bytearray(), bytearray()]
-    error = None
+    error = None; bootstrap_selector_closed = False
     def drain(until, stop_on_fault):
         while sel.get_map() and time.monotonic() < until:
             if guardian_hook is not None:
@@ -347,7 +357,7 @@ def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=
         if guardian_hook is not None:
             guardian_hook.bind(proc)
         if proof_mode: guardian_hook.bind_outputs((proc.stdout,proc.stderr),sel)
-        require(os.getpgid(proc.pid) == proc.pid, "cleanup")
+        if not trusted_bootstrap: require(os.getpgid(proc.pid) == proc.pid, "cleanup")
         rec["ownership"] = "held"
         for index, stream in enumerate((proc.stdout, proc.stderr)):
             os.set_blocking(stream.fileno(), False)
@@ -382,9 +392,9 @@ def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=
                                   "permission" if getattr(exc, "errno", None) in (errno.EPERM, errno.EACCES)
                                   else "other")
     except Exception:
-        if guardian_hook is None:
+        if guardian_hook is None and not trusted_bootstrap:
             raise
-        error = "reap_unproved"
+        error = "cleanup" if trusted_bootstrap else "reap_unproved"
     finally:
         rec["primary_error"] = error or "none"
         rec["cancelled"] = cancel.cancelled
@@ -405,7 +415,7 @@ def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=
                         except subprocess.TimeoutExpired:
                             pass
                         except Exception:
-                            if guardian_hook is None:
+                            if guardian_hook is None and not trusted_bootstrap:
                                 raise
                             error = "reap_unproved"
                     if not rec["reaped"]:
@@ -420,7 +430,7 @@ def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=
                     except OSError:
                         error = "cleanup"
                     except Exception:
-                        if not proof_mode: raise
+                        if not proof_mode and not trusted_bootstrap: raise
                         error = "cleanup"
                 try:
                     drain(end, False)
@@ -454,19 +464,26 @@ def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=
                     except OSError:
                         error = "cleanup"
                     except Exception:
-                        if not proof_mode: raise
+                        if not proof_mode and not trusted_bootstrap: raise
                         error = "cleanup"
         if proof_mode:
             try:
                 if guardian_hook._selector is sel: guardian_hook.close_object(sel)
                 else: sel.close(); error = error or "cleanup"
             except Exception: error = error or "cleanup"
+        elif trusted_bootstrap:
+            try:
+                sel.close(); require(not sel.get_map(), "cleanup"); bootstrap_selector_closed = True
+            except Exception: error = "cleanup"
         else: sel.close()
         if guardian_hook is not None:
             try: guardian_hook.close()
             except Exception: error = "cleanup"
         rec["cancelled"] = cancel.cancelled
         rec["fd_closed"] = (proc is None or all(stream is None or stream.closed for stream in (proc.stdout, proc.stderr)))
+        if trusted_bootstrap:
+            rec["fd_closed"] = rec["fd_closed"] and bootstrap_selector_closed
+            if not rec["fd_closed"]: error = "cleanup"
         if guardian_hook is not None:
             rec["fd_closed"] = rec["fd_closed"] and getattr(guardian_hook, "fd_closed_proved", False) is True
             if not rec["fd_closed"]: error = (error or "cleanup") if proof_mode else "cleanup"
@@ -493,7 +510,7 @@ def capture(argv, root, env, whole, budget, records, cancel=None, guardian_hook=
             fixture_writer.state = "BLOCKED"; fixture_writer.errors.append(dict(stage="capture",code=error))
             try: rec["fixture_writer_error"] = fixture_writer._receipt()
             except Reject: rec["fixture_writer_error"] = {"state":"BLOCKED","error":"overflow","runtimeEligible":False}
-        rec["primary_error"] = error
+        if not trusted_bootstrap or rec["primary_error"] == "none": rec["primary_error"] = error
         raise Reject(error)
     rec["primary_error"] = ("overflow" if max(rec["bytes"]) > 65536 else
                             ("compile" if budget == 120 else "tool-unavailable") if rec["exit"] != 0 and not (type(guardian_hook) is GuardianCaptureHook and guardian_hook.verified and guardian_hook.wait_receipt is not None) else "none")
@@ -3574,9 +3591,87 @@ def guardian_controls_terminal(payload, cleanup_state, error="none", primary="no
     out = dict(schema=2,phase="guardian-control-suite",report=payload,reportSha256=digest(guardian_controls_bytes(payload)))
     require(len(guardian_controls_bytes(out)) <= 65536,"overflow"); return out
 
+def guardian_bootstrap_admit(argv, root, env, budget, guardian_hook, fixture_writer, normal_end, publication_end, retained_stdout):
+    require(type(argv) in (list,tuple) and tuple(argv) in GUARDIAN_BOOTSTRAP_ARGV and budget == 14
+            and all(v is None for v in (guardian_hook,fixture_writer,normal_end,publication_end,retained_stdout)), "identity")
+    require(str(root) == str(Path(root)), "identity"); root = Path(root)
+    require(str(root) == "/private/tmp/" + root.name and re.fullmatch(r"easynet-qb-bootstrap-[0-9a-f]{32}",root.name), "identity")
+    require(all(not p.is_symlink() for p in (root,*root.parents)) and root.resolve(strict=True) == root, "cleanup")
+    info = root.lstat()
+    require(info.st_uid == os.getuid() and info.st_mode == stat.S_IFDIR | 0o700, "cleanup")
+    require(env == dict(HOME=str(root/"work"),TMPDIR=str(root/"tmp"),PATH="/usr/bin:/bin",
+                        LC_ALL="C",LANG="C",DEVELOPER_DIR=str(DEV)), "identity")
+    require(signal.getsignal(signal.SIGCHLD) == signal.SIG_DFL, "cleanup")
+
+
+def guardian_bootstrap(token, target_predicates, whole, commands, cancel, state):
+    root = Path("/private/tmp") / ("easynet-qb-bootstrap-" + token)
+    original = expected = None; allocated = False; closed = True; position = 0
+    state.update(bootstrap_stage="allocation",bootstrap_command="none",bootstrap_cleanup="not-created")
+    def strict_original():
+        require(original is not None and closed, "cleanup")
+        current = inventory(root,sorted(p.name for p in root.iterdir()),whole,entry_cap=128,strict=True)
+        guardian_inventory_transition(original,current,())
+    try:
+        require(re.fullmatch(r"[0-9a-f]{32}",token) and root.parent.resolve() == root.parent
+                and not root.parent.is_symlink(), "cleanup")
+        state["bootstrap_cleanup"] = "retained"
+        root.mkdir(mode=0o700); allocated = True
+        info = root.lstat(); owner, inode = info.st_uid, info.st_ino
+        require(owner == os.getuid() and info.st_mode == stat.S_IFDIR | 0o700, "cleanup")
+        for name in ("work","tmp"): (root/name).mkdir(mode=0o700)
+        expected = inventory(root,["work","tmp"],whole-4,entry_cap=128)
+        baseline = inventory(root,["work","tmp"],whole-4,entry_cap=128,strict=True)
+        require(all(e["mode"] == stat.S_IFDIR | 0o700 for e in baseline), "cleanup"); original = baseline
+        env = dict(HOME=str(root/"work"),TMPDIR=str(root/"tmp"),PATH="/usr/bin:/bin",LC_ALL="C",LANG="C",DEVELOPER_DIR=str(DEV))
+        def run(argv):
+            nonlocal position, closed
+            require(position < 9 and tuple(argv) == GUARDIAN_BOOTSTRAP_ARGV[position], "identity")
+            state["bootstrap_command"] = position; position += 1; count = len(commands); closed = False; failure = None
+            try: return capture(argv,root,env,whole,14,commands,cancel,trusted_bootstrap=True)
+            except Reject as error:
+                failure = error
+                if len(commands) == count+1 and commands[-1]["primary_error"] != error.code:
+                    state["primary-error"] = commands[-1]["primary_error"]
+                raise
+            finally:
+                closed = len(commands) == count+1 and all(commands[-1].get(k) is True for k in ("reaped","drained","fd_closed"))
+                # Never replace the first capture failure with an inventory failure.
+                try: strict_original()
+                except Exception:
+                    if failure is not None: raise failure
+                    raise
+        state["bootstrap_stage"] = "baseline"
+        observed = dict(zip(("os","build","arch","xcode","sdk_version"),(run(argv) for argv in GUARDIAN_BOOTSTRAP_ARGV[:5])))
+        observed.update(image_os=os.environ.get("ImageOS"),image_version=os.environ.get("ImageVersion"))
+        state["bootstrap_stage"] = "compiler"
+        compiler, sdk = identity(run,observed,whole-4)
+        require(position == 9, "identity")
+        state.update(bootstrap_stage="sdk-metadata",bootstrap_command="none")
+        sdk_metadata = read_sdk_metadata(sdk,whole-4)
+        state["bootstrap_stage"] = "target"
+        target = dict(baseline=observed,compiler=compiler,sdk=dict(path=str(sdk),**{k:v for k,v in sdk_metadata.items() if k != "sdkroot-qualified"}))
+        require(guardian_controls_bytes(target) == guardian_controls_bytes(target_predicates), "identity")
+        state["bootstrap_stage"] = "cleanup"
+    except (Exception, KeyboardInterrupt) as error:
+        state.setdefault("primary-error",getattr(error,"code","internal"))
+        raise
+    finally:
+        if allocated:
+            try:
+                strict_original()
+                cleanup(root,owner,inode,expected,whole,entry_cap=128)
+                require(not root.exists() and not root.is_symlink(), "cleanup")
+                state["bootstrap_cleanup"] = "removed"
+            except Exception:
+                state["bootstrap_cleanup"] = "retained"
+                raise Reject("cleanup") from None
+    return observed, compiler, sdk, sdk_metadata
+
+
 def guardian_package(repo, binding, cancel, whole, permission=None):
     out = result(); out.update(phase="guardian-control-suite", cases=[], expanded_cases=[], gaps=[], tool=None)
-    root = None; expected = None; decoy = None; decoy_expected = None; pending = None; commands = []
+    root = None; expected = None; decoy = None; decoy_expected = None; pending = None; commands = []; bootstrap_state = {}; qualified = False
     try:
         permit = guardian_controls_permission(binding,permission)
         data = guardian_sources(repo, binding, whole - 4)
@@ -3590,7 +3685,19 @@ def guardian_package(repo, binding, cancel, whole, permission=None):
                       profilePaths=sorted(guardian_publication_paths(cases,True)),recipe="Guardian.swift/--prepare/v1")
         require(permit["names"] == control_names and permit["recipeSha256"] == digest(guardian_controls_bytes(recipe))
                 and digest(regular(repo / "docs/planning/poc/client-framework/native-hosted-controls-wiring-contract.md",32768,0o644,whole-4)) == permit["contractSha256"],"producer-blocked")
-        token = uuid.uuid4().hex; root = Path("/private/tmp") / ("easynet-qb-guardian-" + token)
+        fixture = binding.get("fixture")
+        require(isinstance(fixture, dict) and set(fixture) == {"version", "socks_port", "echo_port", "nonce"}
+                and type(fixture["version"]) is int and fixture["version"] == 1
+                and type(fixture["socks_port"]) is int and type(fixture["echo_port"]) is int
+                and 1024 <= fixture["socks_port"] <= 65534 and 1024 <= fixture["echo_port"] <= 65534
+                and fixture["socks_port"] != fixture["echo_port"]
+                and re.fullmatch(r"[0-9a-f]{32}", fixture["nonce"]), "invalid_fixture")
+        token = uuid.uuid4().hex
+        observed, compiler, sdk, sdk_metadata = guardian_bootstrap(token,permit["targetPredicates"],whole,commands,cancel,bootstrap_state)
+        qualified = True
+        out.update(baseline=observed,sdk_metadata=sdk_metadata)
+        target = dict(baseline=observed,compiler=compiler,sdk=dict(path=str(sdk),**{k:v for k,v in sdk_metadata.items() if k != "sdkroot-qualified"}))
+        root = Path("/private/tmp") / ("easynet-qb-guardian-" + token)
         require(root.parent.resolve() == root.parent and not root.parent.is_symlink(), "cleanup")
         root.mkdir(mode=0o700); owner, inode = root.stat().st_uid, root.stat().st_ino
         out["run_token"] = token
@@ -3601,13 +3708,6 @@ def guardian_package(repo, binding, cancel, whole, permission=None):
             with os.fdopen(fd, "wb") as stream: stream.write(value)
         for name in ("Guardian.swift", "Lifecycle.swift", "Tests/GuardianTests.swift"):
             put(root / "src" / Path(name).name, data[f"{P}/{name}"])
-        fixture = binding.get("fixture")
-        require(isinstance(fixture, dict) and set(fixture) == {"version", "socks_port", "echo_port", "nonce"}
-                and type(fixture["version"]) is int and fixture["version"] == 1
-                and type(fixture["socks_port"]) is int and type(fixture["echo_port"]) is int
-                and 1024 <= fixture["socks_port"] <= 65534 and 1024 <= fixture["echo_port"] <= 65534
-                and fixture["socks_port"] != fixture["echo_port"]
-                and re.fullmatch(r"[0-9a-f]{32}", fixture["nonce"]), "invalid_fixture")
         put(root / "config/fixture.json", json.dumps(fixture, separators=(",", ":")).encode())
         decoy = root.with_name(root.name + "-decoy"); decoy.mkdir(mode=0o700); put(decoy / "read.txt", b"owned decoy\n")
         decoy_owner, decoy_inode = decoy.stat().st_uid, decoy.stat().st_ino
@@ -3636,14 +3736,6 @@ def guardian_package(repo, binding, cancel, whole, permission=None):
                                          root / "bin/sing-box" if (root / "bin/sing-box").exists() else None, 128)
                 else:
                     expected = None
-        observed = {"os": run(["/usr/bin/sw_vers", "-productVersion"]), "build": run(["/usr/bin/sw_vers", "-buildVersion"]),
-                    "arch": run(["/usr/bin/uname", "-m"]), "xcode": run([str(DEV / "usr/bin/xcodebuild"), "-version"]),
-                    "sdk_version": run(["/usr/bin/xcrun", "--sdk", "macosx", "--show-sdk-version"]),
-                    "image_os": os.environ.get("ImageOS"), "image_version": os.environ.get("ImageVersion")}
-        require(all(observed[k] == v for k, v in BASE.items()), "identity"); out["baseline"] = observed
-        compiler, sdk = identity(run, observed, whole - 4); out["sdk_metadata"] = read_sdk_metadata(sdk, whole - 4)
-        target = dict(baseline=observed,compiler=compiler,sdk=dict(path=str(sdk),**{k:v for k,v in out["sdk_metadata"].items() if k != "sdkroot-qualified"}))
-        require(guardian_controls_bytes(target) == guardian_controls_bytes(permit["targetPredicates"]),"identity")
         env["SDKROOT"] = str(sdk)
         executable = root / "bin/guardian"
         publication_controller = GuardianPublicationController(root,env,
@@ -3713,15 +3805,24 @@ def guardian_package(repo, binding, cancel, whole, permission=None):
     except (Exception, KeyboardInterrupt):
         out.update(result="failed", error="internal")
     finally:
+        if bootstrap_state and not qualified:
+            out.update(bootstrap_state)
+            if bootstrap_state["bootstrap_cleanup"] == "retained": out["cleanup"] = "retained"
         if root is not None:
             try:
                 require(expected is not None, "cleanup")
                 cleanup(root, owner, inode, expected, whole, root / "bin/sing-box" if (root / "bin/sing-box").exists() else None, 128)
-                require(decoy_expected is not None, "cleanup")
-                cleanup(decoy, decoy_owner, decoy_inode, decoy_expected, whole, entry_cap=128)
-                out["cleanup"] = "removed"
+                require(not root.exists() and not root.is_symlink(), "cleanup"); out["cleanup"] = "removed"
             except Exception:
                 out.update(result="failed", **{"primary-error": out["error"]}, error="cleanup", cleanup="retained")
+        if decoy is not None:
+            try:
+                require(decoy_expected is not None, "cleanup")
+                cleanup(decoy,decoy_owner,decoy_inode,decoy_expected,whole,entry_cap=128)
+                require(not decoy.exists() and not decoy.is_symlink(), "cleanup")
+            except Exception:
+                out.setdefault("primary-error",out["error"])
+                out.update(result="failed",error="cleanup",cleanup="retained")
         if pending is not None and out["error"] == "none":
             try: final = guardian_controls_terminal(pending,out["cleanup"]); out.clear(); out.update(final)
             except Reject as exc: out.update(result="failed",error=exc.code)

@@ -2903,6 +2903,206 @@ class GuardianBuildTests(unittest.TestCase):
             changed=json.loads(json.dumps(valid)); changed["observed"][key]=None; self.reject("identity",b.guardian_control_validate,changed,case)
         changed=json.loads(json.dumps(valid)); changed["inputHash"]="0"*64; self.reject("identity",b.guardian_control_validate,changed,case)
 
+    @contextlib.contextmanager
+    def bootstrap_model(self, mutation=None):
+        root = Path("/private/tmp/easynet-qb-bootstrap-"+"a"*32); state = {}; records = []; events = []
+        chain = [dict(path=str(p),dev=1,inode=i+1,uid=os.getuid(),mode=stat.S_IFDIR|0o700)
+                 for i,p in enumerate(reversed((root,*root.parents)))]
+        original = [dict(path=n,type="directory",dev=1,inode=i+10,uid=os.getuid(),mode=stat.S_IFDIR|0o700,ancestors=chain)
+                    for i,n in enumerate(("tmp","work"))]
+        compiler = {"inert":True}; metadata = {"Version":"15.5", "sdkroot-qualified":True}
+        observed = dict(b.BASE); target = dict(baseline=observed,compiler=compiler,sdk=dict(path=str(b.SDK),Version="15.5"))
+        def inventory(*args, **kwargs):
+            if kwargs.get("strict"):
+                events.append("strict")
+                if mutation and records: return mutation(json.loads(json.dumps(original)))
+                return json.loads(json.dumps(original))
+            return [{k:v for k,v in e.items() if k in ("path","inode","type")} for e in original]
+        def capture(argv, *args, **kwargs):
+            events.append(tuple(argv)); records.append(dict(reaped=True,drained=True,fd_closed=True,primary_error="none"))
+            return b.BASE[("os","build","arch","xcode","sdk_version")[len(records)-1]] if len(records)<=5 else "inert"
+        def identity(run, observed, end):
+            for argv in b.GUARDIAN_BOOTSTRAP_ARGV[5:]: run(argv)
+            return compiler,b.SDK
+        removed = [False]
+        def cleanup(*args, **kwargs): events.append("cleanup"); removed[0] = True
+        with contextlib.ExitStack() as stack:
+            for obj,name,value in ((Path,"mkdir",Mock()),(Path,"resolve",lambda p,**kw:p),(Path,"is_symlink",lambda p:False),
+                    (Path,"lstat",lambda p:Mock(st_uid=os.getuid(),st_ino=7,st_mode=stat.S_IFDIR|0o700)),
+                    (Path,"iterdir",lambda p:iter((root/"tmp",root/"work"))),(Path,"exists",lambda p:not removed[0]),
+                    (b,"inventory",inventory),(b,"capture",Mock(side_effect=capture)),(b,"identity",identity),
+                    (b,"read_sdk_metadata",Mock(return_value=metadata)),(b,"cleanup",Mock(side_effect=cleanup))):
+                stack.enter_context(patch.object(obj,name,value))
+            stack.enter_context(patch.dict(b.os.environ,ImageOS=b.BASE["image_os"],ImageVersion=b.BASE["image_version"]))
+            yield dict(root=root,state=state,records=records,events=events,target=target,original=original,
+                       call=lambda:b.guardian_bootstrap("a"*32,target,180,records,Mock(cancelled=False),state))
+
+    def test_guardian_bootstrap_admission(self):
+        capture = b.capture
+        with self.bootstrap_model() as x, patch.object(b.subprocess,"Popen") as spawn:
+            env = dict(HOME=str(x["root"]/"work"),TMPDIR=str(x["root"]/"tmp"),PATH="/usr/bin:/bin",LC_ALL="C",LANG="C",DEVELOPER_DIR=str(b.DEV))
+            args = [b.GUARDIAN_BOOTSTRAP_ARGV[0],x["root"],env,14,None,None,None,None,None]
+            with patch.object(b.signal,"getsignal",return_value=signal.SIG_DFL):
+                for argv in b.GUARDIAN_BOOTSTRAP_ARGV:
+                    b.guardian_bootstrap_admit(argv,*args[1:])
+                for index,bad in ((0,["/bin/echo"]),(0,list(args[0])+["extra"]),(1,Path("/private/tmp/other")),
+                                  (2,dict(env,SDKROOT="inert")),(3,15),(4,Mock()),(5,Mock()),(6,1),(7,1),(8,[])):
+                    changed = list(args); changed[index] = bad
+                    with self.assertRaises(b.Reject): b.guardian_bootstrap_admit(*changed)
+                with self.assertRaises(b.Reject): capture(["/bin/echo"],x["root"],env,180,14,[],Mock(cancelled=False),trusted_bootstrap=True)
+            spawn.assert_not_called()
+
+    def test_guardian_bootstrap_cancel_none_forwarding(self):
+        original = b.capture
+        with patch.object(b,"guardian_bootstrap_admit") as admit, patch.object(b,"Cancellation") as cancellation, patch.object(b,"capture") as recursive:
+            cancellation.return_value.__enter__.return_value = Mock(cancelled=False)
+            original(b.GUARDIAN_BOOTSTRAP_ARGV[0],Path("/inert"),{},180,14,[],trusted_bootstrap=True)
+            self.assertIs(recursive.call_args.kwargs["trusted_bootstrap"],True); admit.assert_called_once()
+        with patch.object(b.subprocess,"Popen") as spawn:
+            for bad in (None,1,"true"):
+                with self.assertRaises(b.Reject): original([],Path("/inert"),{},180,14,[],trusted_bootstrap=bad)
+            spawn.assert_not_called()
+
+    @contextlib.contextmanager
+    def bootstrap_capture_model(self, fault=None, group_errno=None):
+        proc = Mock(pid=123,returncode=None); selector = Mock(); active = {}; records = []
+        for i,name in enumerate(("stdout","stderr")):
+            stream = Mock(closed=False); stream.fileno.return_value = 30+i
+            def close(s=stream):
+                if fault == "close": raise OSError(errno.EIO,"inert")
+                s.closed = True
+            stream.close.side_effect = close; setattr(proc,name,stream)
+        selector.register.side_effect = lambda stream,_,i:active.__setitem__(stream,Mock(fileobj=stream,data=i))
+        selector.unregister.side_effect = lambda stream:active.pop(stream)
+        selector.get_map.side_effect = lambda:active
+        selector.select.side_effect = lambda timeout:[(v,None) for v in list(active.values())]
+        waits = [0]
+        def wait(**kwargs):
+            waits[0] += 1
+            if fault == "wait" and waits[0] == 1: raise b.subprocess.TimeoutExpired("inert",1)
+            proc.returncode = 0; return 0
+        proc.wait.side_effect = wait
+        def read(*args):
+            if fault in ("timeout","cancel"):
+                raise b.Reject("timeout" if fault == "timeout" else "cancelled")
+            if fault == "drain" and not waits[0]: raise OSError(errno.EIO,"inert")
+            return b""
+        with contextlib.ExitStack() as stack:
+            for obj,name,value in ((b,"guardian_bootstrap_admit",Mock()),(b.subprocess,"Popen",Mock(return_value=proc)),
+                    (b.selectors,"DefaultSelector",Mock(return_value=selector)),(b.time,"monotonic",lambda:100),
+                    (b.os,"set_blocking",Mock()),(b.os,"read",read),(b.os,"kill",Mock()),
+                    (b.os,"getpgid",Mock(side_effect=OSError(group_errno,"inert")) if group_errno else Mock(return_value=123)),
+                    (b.os,"killpg",Mock()),(b.signal,"getsignal",lambda sig:signal.SIG_DFL)):
+                stack.enter_context(patch.object(obj,name,value))
+            yield dict(proc=proc,records=records,call=lambda:b.capture(b.GUARDIAN_BOOTSTRAP_ARGV[0],Path("/inert"),{},115,14,records,Mock(cancelled=False),trusted_bootstrap=True))
+
+    def test_guardian_bootstrap_capture_early_exit(self):
+        with self.bootstrap_capture_model() as x:
+            self.assertEqual(x["call"](),""); b.os.getpgid.assert_not_called(); b.os.killpg.assert_not_called()
+            self.assertTrue(all(x["records"][0][k] for k in ("drained","reaped","fd_closed")))
+            self.assertTrue(b.subprocess.Popen.call_args.kwargs["start_new_session"])
+
+    def test_guardian_bootstrap_capture_failure_ownership(self):
+        for fault in ("wait","drain","close","timeout","cancel"):
+            for number in (errno.ESRCH,errno.EPERM):
+                with self.subTest(fault=fault,errno=number), self.bootstrap_capture_model(fault,number) as x:
+                    with self.assertRaises(b.Reject): x["call"]()
+                    rec = x["records"][0]
+                    self.assertEqual(rec["primary_error"],"timeout" if fault in ("wait","timeout") else "cancelled" if fault == "cancel" else "cleanup")
+                    self.assertTrue(rec["reaped"]); b.os.killpg.assert_not_called()
+                    if fault == "close": self.assertFalse(rec["fd_closed"])
+                    else: b.os.kill.assert_called_once_with(123,signal.SIGKILL)
+
+    def test_guardian_bootstrap_order_and_zero_effects(self):
+        with self.bootstrap_model() as x:
+            x["call"]()
+            self.assertEqual([e for e in x["events"] if isinstance(e,tuple)],list(b.GUARDIAN_BOOTSTRAP_ARGV))
+            self.assertEqual(x["state"]["bootstrap_cleanup"],"removed")
+            self.assertTrue(all(c.kwargs == {"trusted_bootstrap":True} for c in b.capture.call_args_list))
+        def changed(key,value):
+            def mutate(items): items[0][key] = value; return items
+            return mutate
+        mutations = [changed("mode",stat.S_IFDIR|0o755),changed("inode",99),changed("uid",os.getuid()+1),
+                     lambda items:items+[dict(items[0],path="cache")],lambda items:[dict(items[0],type="regular",size=1,sha256="a"*64),items[1]],
+                     lambda items:[dict(items[0],ancestors=[dict(a,mode=a["mode"]^0o100) for a in items[0]["ancestors"]]),items[1]]]
+        for mutation in mutations:
+            with self.bootstrap_model(mutation) as x:
+                self.reject("cleanup",x["call"]); b.cleanup.assert_not_called()
+                self.assertEqual(len(x["records"]),1); self.assertEqual(x["state"]["bootstrap_cleanup"],"retained")
+        for fault in ("repeat","wrong","extra","short"):
+            with self.bootstrap_model() as x:
+                def identity(run, observed, end):
+                    if fault == "repeat": run(b.GUARDIAN_BOOTSTRAP_ARGV[0])
+                    if fault == "wrong": run(["/bin/echo"])
+                    if fault != "short":
+                        for argv in b.GUARDIAN_BOOTSTRAP_ARGV[5:]: run(argv)
+                    if fault == "extra": run(b.GUARDIAN_BOOTSTRAP_ARGV[-1])
+                    return {"inert":True},b.SDK
+                with patch.object(b,"identity",identity): self.reject("identity",x["call"])
+                self.assertLessEqual(len(x["records"]),9)
+
+    def test_guardian_bootstrap_cleanup_before_candidate(self):
+        for fault in ("partial","partial-child","baseline","cleanup","target"):
+            with self.bootstrap_model() as x, contextlib.ExitStack() as stack:
+                if fault == "partial": stack.enter_context(patch.object(Path,"mkdir",side_effect=OSError(errno.EIO,"inert")))
+                if fault == "partial-child": stack.enter_context(patch.object(Path,"mkdir",side_effect=[None,OSError(errno.EIO,"inert")]))
+                if fault == "baseline": stack.enter_context(patch.object(b,"inventory",side_effect=b.Reject("cleanup")))
+                if fault == "cleanup": b.cleanup.side_effect = b.Reject("cleanup")
+                if fault == "target": x["target"]["compiler"] = {"changed":True}
+                with self.assertRaises(OSError if fault == "partial" else b.Reject): x["call"]()
+                if fault in ("partial","partial-child","baseline"): b.cleanup.assert_not_called()
+                self.assertEqual(x["state"]["bootstrap_cleanup"],"removed" if fault == "target" else "retained")
+        import inspect
+        text = inspect.getsource(b.guardian_package)
+        self.assertLess(text.index('"invalid_fixture"'),text.index("guardian_bootstrap("))
+        self.assertLess(text.index("guardian_bootstrap("),text.index("root.mkdir("))
+
+    def test_guardian_bootstrap_failure_projection(self):
+        for code in ("timeout","cancelled"):
+            with self.bootstrap_model() as x:
+                def failed(*args,**kwargs):
+                    x["records"].append(dict(reaped=True,drained=True,fd_closed=True,primary_error=code))
+                    raise b.Reject("cleanup")
+                b.capture.side_effect = failed; b.cleanup.side_effect = b.Reject("cleanup")
+                self.reject("cleanup",x["call"])
+                self.assertEqual(x["state"],dict(bootstrap_stage="baseline",bootstrap_command=0,bootstrap_cleanup="retained",**{"primary-error":code}))
+        with self.bootstrap_model() as x:
+            b.capture.side_effect = b.Reject("timeout")
+            self.reject("cleanup",x["call"]); b.cleanup.assert_not_called()
+
+    def test_guardian_bootstrap_candidate_paths_unchanged(self):
+        import inspect
+        text = inspect.getsource(b.guardian_package); bootstrap = text.index("guardian_bootstrap(")
+        self.assertIn('target = dict(baseline=observed,compiler=compiler,sdk=dict(path=str(sdk)',text)
+        self.assertLess(text.index('target = dict('),text.index('target=target'))
+        self.assertIn('env["SDKROOT"] = str(sdk)',text)
+        self.assertIn('"easynet-qb-guardian-" + token',text[bootstrap:])
+        self.assertIn('if decoy is not None:',text); self.assertIn('require(decoy_expected is not None',text)
+        self.assertLess(text.index('if root is not None:'),text.index('if decoy is not None:'))
+        self.assertLess(text.index('guardian_controls_terminal(pending'),text.rindex('return out'))
+        self.assertLess(text.index('controls"'),text.index('extract_guardian_engine'))
+        self.assertEqual(len(b.GUARDIAN_BOOTSTRAP_ARGV),9)
+        cases,_,fixture,_,_ = self.fixture_input_data(); data = {f"{b.P}/{name}":b"inert" for name in ("Guardian.swift","Lifecycle.swift","Tests/GuardianTests.swift")}
+        recipe = dict(sourceManifest="a"*64,matrixSha256=b.GUARDIAN_MATRIX_SHA,schedule=b.GUARDIAN_SCHEDULE,
+                      profilePaths=sorted(b.guardian_publication_paths(cases,True)),recipe="Guardian.swift/--prepare/v1")
+        permit = dict(sourceManifest="a"*64,names=[c["name"] for c in cases if not c["engine"]],
+                      recipeSha256=b.digest(b.guardian_controls_bytes(recipe)),contractSha256=b.digest(b"contract"),targetPredicates={})
+        binding = dict(expanded_cases=[c["name"] for c in cases],local_mock_reviewed=True,guest_remaining=1,source_reviewed=True,fixture=fixture)
+        with contextlib.ExitStack() as stack:
+            for obj,name,value in ((b,"guardian_controls_permission",Mock(return_value=permit)),(b,"guardian_sources",Mock(return_value=data)),
+                    (b,"expanded_guardian_cases",Mock(return_value=cases)),(b,"regular",Mock(return_value=b"contract")),
+                    (b,"guardian_bootstrap",Mock(return_value=(dict(b.BASE),{},b.SDK,{}))),
+                    (Path,"resolve",lambda p,**kw:p),(Path,"is_symlink",lambda p:False),(Path,"mkdir",Mock()),
+                    (Path,"stat",lambda p:Mock(st_uid=os.getuid(),st_ino=7)),(Path,"iterdir",lambda p:iter(())),
+                    (Path,"exists",lambda p:False),(b.os,"open",Mock(return_value=42)),(b.os,"fdopen",lambda *a:io.BytesIO()),
+                    (b,"inventory",Mock(side_effect=[[],[],b.Reject("cleanup")])),
+                    (b,"cleanup",Mock(side_effect=[b.Reject("cleanup"),None])),(b,"extract_guardian_engine",Mock())):
+                stack.enter_context(patch.object(obj,name,value))
+            out = b.guardian_package(Path("/inert"),binding,Mock(cancelled=False),180)
+            self.assertEqual(out["cleanup"],"retained"); self.assertEqual(b.cleanup.call_count,2)
+            self.assertTrue(str(b.cleanup.call_args_list[1].args[0]).endswith("-decoy"))
+            b.extract_guardian_engine.assert_not_called()
+
     def test_integrated_final_wiring(self):
         import ast
         source=Path(b.__file__).read_text(); tree=ast.parse(source)

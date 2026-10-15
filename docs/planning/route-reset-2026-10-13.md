@@ -66,7 +66,7 @@ G1–G6 未因工具包通过而解锁；提前范围仍限既有 G1 本地库�
 |---|---|---|---|
 | R1 | 修复现有launcher可测试性与有限归因；支撑G0-06.2d | 修正atime脆弱比较；惰性测试覆盖读取/替换/拒绝/脱敏错误及worker拼接；job仍禁用，候选0执行 | verified，仅本地支撑；9项回归通过，I Sol medium / R Sol high接受 |
 | R2 | 现有入口的route-only验证；不算G0通过 | 在原workflow明确止于校验、绝不导入候选/编译/启动worker的路径；本地正负例、精确SHA与独立限定运行审查；一次真实结果须可归因 | verified；20项惰性测试通过，真实route-only运行38668142051成功且独立审查接受，controls跳过；远端禁用已在f7c05de核对，一次新额度已消费、remaining=0 |
-| R3 | 真实控制资格；G0-06.2d前置 | 保留52控制、实际目标/工具/符号、资源回收与cleanup证据；成功才进入engine。入口成功不能替代此项 | blocked：新授权运行38671443940失败，driver已达基线后报cleanup/primary-error=cleanup、cleanup=retained；无52控制完成证明；新额度已消费、remaining=0；High审查不支持换平台或否定候选；用户已允许限定范围准备，bootstrap/库存依赖修订的具体High范围已冻结并独立审查接受，尚未改源码或新运行 |
+| R3 | 真实控制资格；G0-06.2d前置 | 保留52控制、实际目标/工具/符号、资源回收与cleanup证据；成功才进入engine。入口成功不能替代此项 | blocked：新授权运行38671443940失败，driver已达基线后报cleanup/primary-error=cleanup、cleanup=retained；无52控制完成证明；新额度已消费、remaining=0；High审查不支持换平台或否定候选；bootstrap/库存分离实现已在Medium完成并经High静态/导入审查；唯一局部运行实际12项、11通过1断言失败，测试已最小修正但未重跑，额度0；真实控制未新运行 |
 | R4 | 候选真实engine与窗口；G0-06.2a/.2d | 经限定归档/提取授权；实际engine18例及UI→engine、nonce、Connect/Cancel/Stop/Restart/窗口关闭/异常退出；A/B各自产出证据或明确ADR处置 | locked；保护与环境资格先通过 |
 | R5 | 权限和分发；G0-06.2b/.2c/.2e/.2f | 受控签名/公证/安装验证；实际NE entitlement/profile、系统同意、路由/DNS与断连恢复，未知保持未知 | 外部profile缺失；准备不扩大为凭据使用 |
 | R6 | 客户端ADR与完整G0；G0-06.3 | 汇合全部真实证据、失败、候选处置与剩余限制，完整G0审查 | locked；不能以Go工程/route成功代替 |
@@ -81,7 +81,10 @@ R1是本次用户授权纠偏内的可逆本地修复，只允许惰性fixture�
 有独立进程身份风险；两者仅是兼容失败路径，不能当作实际根因。具体取舍与边界见
 [限定依赖修订提案](task-results/G0/controls-r3-execution.md#post-failure-dependency-decision-review--2026-10-15)：
 用户已允许准备具体范围，现有driver的bootstrap→精确副作用/清理→不可变候选库存范围已冻结并独立审查接受；
-当前仅为设计准备，源码修改、惰性导入测试及新运行仍有各自审查门槛。不增加guardian能力，不新建支撑运行，不删除52控制，不复用额度。
+实现与八项新测试已完成；唯一局部运行的断言失败已作静态修正，后半段独立清理夹具尚未验证，详见同一结果记录。
+局部筛选误选一项既有纯字典测试，实际12项而非冻结11项；已改为冻结精确ID。若用户确认，下一步只补测修正项一次。
+未更新source/binding/permission lineage或激活workflow；真实R3不合格，R4 locked。建议局部补测Medium，后续真实范围/权限审查High。
+不增加guardian能力，不删除52控制，不复用已消费额度。
 
 R3若继续无法形成可行动结果，必须评估原路线和可用环境；需要替换安全覆盖或改变已接受
 依赖时，拿出具体替代方案独立审查并请用户决定，不能默默删除52控制或最终产品范围。
