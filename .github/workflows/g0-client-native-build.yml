@@ -60,37 +60,53 @@ jobs:
               return obj
           def decode(raw):
               return json.loads(raw.decode('ascii'),object_pairs_hook=pairs,parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
+          STAGE = 'run-context'
+          def failure_record(stage,error):
+              stages = ('run-context','authority-checkout','python-entry','source-checkout','input-bytes','input-schema','source-manifest','source-files','contracts','target-baseline','worker-start','worker-exit','report-validation')
+              category = 'assertion' if isinstance(error,AssertionError) else 'os-error' if isinstance(error,OSError) else 'value-error' if isinstance(error,ValueError) else 'timeout' if isinstance(error,subprocess.TimeoutExpired) else 'other'
+              return dict(schema=1,phase='guardian-control-suite',result='failed',error='launch-or-report',cleanup='unknown',stage=stage if stage in stages else 'unknown',exception=category)
+          def stable_stat(value):
+              # Exclude access time only: reading unchanged bytes may update atime.
+              return (value.st_dev,value.st_ino,value.st_mode,value.st_nlink,value.st_uid,value.st_gid,value.st_size,value.st_mtime_ns,value.st_ctime_ns)
           def regular(path,cap=303104):
               assert all(not p.is_symlink() for p in (path,*path.parents))
               before = path.lstat()
               assert stat.S_ISREG(before.st_mode) and stat.S_IMODE(before.st_mode)==0o644 and before.st_size<=cap
               fd = os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
               try:
-                  assert os.fstat(fd)==before
+                  assert stable_stat(os.fstat(fd))==stable_stat(before)
                   raw = os.read(fd,cap+1)
-                  assert len(raw)==before.st_size and os.fstat(fd)==before and path.lstat()==before
+                  assert len(raw)==before.st_size and stable_stat(os.fstat(fd))==stable_stat(before) and stable_stat(path.lstat())==stable_stat(before)
                   return raw
               finally:
                   os.close(fd)
           def verify():
+              global STAGE
+              STAGE = 'python-entry'
               assert sys.flags.isolated and sys.flags.dont_write_bytecode and (3,9)<=sys.version_info[:2]<(3,14)
               root = pathlib.Path.cwd()
               source = root/'source'
+              STAGE = 'source-checkout'
               assert subprocess.check_output(['/usr/bin/git','-C',str(source),'rev-parse','HEAD'],timeout=5).decode().strip()==SOURCE_SHA
+              STAGE = 'input-bytes'
               binding_raw = regular(root/'authority/docs/planning/task-bindings/native-hosted-controls-runtime.json',32768)
               permission = regular(root/'authority/docs/planning/task-bindings/native-hosted-controls-permission.json',8192)
               assert digest(binding_raw)==BINDING_SHA and digest(permission)==PERMISSION_SHA
+              STAGE = 'input-schema'
               binding = decode(binding_raw); permit = decode(permission)
               assert canonical(binding)==binding_raw and canonical(permit)==permission
               assert binding['feature']==binding['checkout']==SOURCE_SHA and binding['status']=='frozen'
               assert (binding['grant'],binding['qualification'])==('one-guardian-control-suite','native-guardian-hosted-v1')
               assert binding['guest_remaining']==1 and binding['python_verified'] is False and binding['preimport_verified'] is False
+              STAGE = 'source-manifest'
               assert set(binding['sources'])==FILES and digest(canonical(binding['sources']))==binding['manifest']==permit['sourceManifest']
+              STAGE = 'source-files'
               for name,item in binding['sources'].items():
                   assert set(item)=={'sha256','size','mode','type'} and item['mode']==420 and item['type']=='regular'
                   raw = regular(source/name)
                   assert len(raw)==item['size'] and digest(raw)==item['sha256']
               assert binding['workflow']==binding['sources']['.github/workflows/g0-client-native-build.yml']['sha256']
+              STAGE = 'contracts'
               for name,key in CONTRACTS.items():
                   assert digest(regular(source/name,32768))==binding[key]
               assert binding['controls_permission_sha256']==PERMISSION_SHA
@@ -171,19 +187,24 @@ jobs:
               assert len(canonical({k:v for k,v in report.items() if k!='epochs'}))<=12288
 
           def main():
+              global STAGE
+              STAGE = 'run-context'
               cancelled = [False]
               def mark_cancel(*_): cancelled[0] = True
               for sig in (signal.SIGTERM,signal.SIGINT): signal.signal(sig,mark_cancel)
               assert os.environ['EVENT']=='workflow_dispatch' and os.environ['REPOSITORY']=='EasyIndie/EasyNet'
               assert os.environ['REF']=='refs/heads/codex/feature/self-hosted-byos-byoc' and os.environ['ATTEMPT']=='1'
               assert re.fullmatch('[0-9a-f]{40}',os.environ['APPROVED_SHA']) and os.environ['APPROVED_SHA']==os.environ['WORKFLOW_SHA']
+              STAGE = 'authority-checkout'
               assert subprocess.check_output(['/usr/bin/git','-C','authority','rev-parse','HEAD'],timeout=5).decode().strip()==os.environ['APPROVED_SHA']
               source,binding,permission,permit = verify()
+              STAGE = 'target-baseline'
               if os.environ.get('ImageOS')!=permit['targetPredicates']['baseline']['image_os'] or os.environ.get('ImageVersion')!=permit['targetPredicates']['baseline']['image_version']:
                   print('{"schema":1,"phase":"guardian-control-suite","result":"failed","error":"target-baseline","cleanup":"not-created"}',flush=True)
                   return 1
               assert not cancelled[0]
               # Independent authority is consumed once by this sole direct worker; run_attempt=1 prohibits reruns.
+              STAGE = 'worker-start'
               prefix = pathlib.Path.cwd()/'authority/.github/workflows/g0-client-native-build.yml'
               text = regular(prefix,32768).decode()
               start = text.index('          import hashlib, importlib.util')
@@ -195,6 +216,7 @@ jobs:
                   (owned/'home').mkdir(mode=0o700); (owned/'tmp').mkdir(mode=0o700)
                   env = dict(PATH='/usr/bin:/bin',LANG='C',LC_ALL='C',HOME=str(owned/'home'),TMPDIR=str(owned/'tmp'),ImageOS=os.environ['ImageOS'],ImageVersion=os.environ['ImageVersion'])
                   proc = subprocess.Popen(['/usr/bin/python3','-I','-B','-c',worker_prefix+WORKER],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env,close_fds=True,start_new_session=True)
+                  STAGE = 'worker-exit'
                   sel = selectors.DefaultSelector(); buffers = [bytearray(),bytearray()]; ended = time.monotonic()+185; failure=None; term_sent=False
                   def signal_worker(sig):
                       assert proc.returncode is None and signal.getsignal(signal.SIGCHLD)==signal.SIG_DFL
@@ -239,6 +261,7 @@ jobs:
                   if failure or proc.returncode!=0 or buffers[1]:
                       print(json.dumps(dict(schema=1,phase='guardian-control-suite',result='failed',error=failure or 'worker',cleanup='unknown',stdoutBytes=len(buffers[0]),stderrBytes=len(buffers[1]))),flush=True)
                       return 1
+                  STAGE = 'report-validation'
                   out=decode(bytes(buffers[0]))
                   # Finite driver failure stays available as a bounded redacted record.
                   if out.get('schema')!=2:
@@ -251,6 +274,6 @@ jobs:
               sys.exit(main())
           except BaseException as error:
               if isinstance(error,SystemExit): raise
-              print('{"schema":1,"phase":"guardian-control-suite","result":"failed","error":"launch-or-report","cleanup":"unknown"}',flush=True)
+              print(json.dumps(failure_record(STAGE,error)),flush=True)
               sys.exit(1)
           PY

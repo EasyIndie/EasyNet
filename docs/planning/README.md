@@ -1,10 +1,10 @@
 # Product planning
 
-- [2026-10-13 路线重规划（当前调度入口）](route-reset-2026-10-13.md) — 产品交付顺序、G0有限收尾、外部阻塞与成本停止条件
+- [当前推进路线与工作队列（2026-10-15纠偏）](route-reset-2026-10-13.md) — 困境原因、入口/候选/产品分层验收、有序任务与停止条件
 
-- [Native hosted successor package](poc/client-framework/native-hosted-package-proposal-2026-10-14.md) — current controls/engine/GUI preparation; only bounded source card accepted, runtime0
+- [Native hosted successor package](poc/client-framework/native-hosted-package-proposal-2026-10-14.md) — historical controls/engine/GUI proposal; current execution follows the recovery queue
 
-- [Native controls execution wiring](poc/client-framework/native-hosted-controls-wiring-contract.md) — independent launch permission and cleanup-bound reports; source/model accepted, real guest pending
+- [Native controls execution wiring](poc/client-framework/native-hosted-controls-wiring-contract.md) — independent launch permission and cleanup-bound reports; source/model accepted; real guest failed, entry disabled; see current queue
 
 These documents describe proposed evolution, not already implemented features.
 The current implementation remains the Bash deployment tool documented in the
