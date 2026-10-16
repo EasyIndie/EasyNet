@@ -590,3 +590,39 @@ ba65e40dc26d08e32304b9da018ae7badf2aab0d9e4f9747d25ae2666b54d870.
 Local static allowance consumed,remaining0. No source/candidate/native/guest
 execution or external write. Exact AUTHORITY commit review follows; fresh hosted
 allocation remains0 and the old historical attempts remain consumed.
+
+## Fresh successor grant and actual attempt — 2026-10-16
+
+User explicitly authorized “授权并继续” after the exact-SHA request for
+4e19f502302eb78f362b19cf06dccf93b2707681: one feature push, one dispatch,
+then mandatory deactivation push. Independent R Sol high exact-commit ACCEPT
+verified the SOURCE/authority relation and static evidence. Root rechecked clean
+feature HEAD and all three pinned hashes before any external action. Root is
+currently High; fixed execution suits Medium, actual-result review R Sol high.
+Activation push succeeded; remote exact SHA equality verified. Fresh allocation1,
+reserved/consumed1 BEFORE issuing the request, remaining0; a rejected request also
+consumes. Historical grants remain0. No retry/rerun/engine authorization.
+This working-tree ledger does not alter the approved authority commit SHA.
+
+### Successor actual result and log-evidence gap
+
+[Run38855207805](https://github.com/EasyIndie/EasyNet/actions/runs/38855207805)
+matches approved authority4e19f502302eb78f362b19cf06dccf93b2707681,
+workflow_dispatch,run_attempt1. Created2026-10-16T05:19:52Z; controls job116825020147
+ran05:20:02Z–05:20:23Z and FAILED. Both exact checkouts succeeded; the verify/
+controls step failed; route-only skipped. Two bounded metadata reads so far.
+This step-level status proves no internal driver stage, baseline/compiler/SDK,
+native compilation,52 controls or cleanup. Those remain unknown without a record.
+
+The sole final-log request used gh api actions/jobs/116825020147/logs with60s,
+stdout1MiB/stderr16KiB bounds. It exited1,stdout0B,stderr99B; no body or terminal
+record was obtained. Root did not retain stderr contents, so HTTP category/cause
+cannot be established; do not guess an endpoint, permission or timing cause.
+/private/tmp/easynet-r3-successor-38855207805.log is empty, SHA256
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855;
+it is evidence of an empty retrieval, not a runner log. log_reads1,remaining0.
+No automatic alternative log request, rerun, repair, new source or relaxed pin.
+The attempt failed/unqualified; R4 locked and G0 incomplete. Controls is restored
+literal false locally; deactivation push/ref equality and independent review follow.
+Any extra read-only log retrieval must have its own concrete bounded approval;
+it would inspect this SAME historical run, never dispatch another guest.
