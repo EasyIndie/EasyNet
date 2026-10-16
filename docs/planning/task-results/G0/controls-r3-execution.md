@@ -652,3 +652,44 @@ Independent High ACCEPTS this exact evidence-only scope, but it remains pending
 fresh user confirmation. This approval would grant one read, not another runtime.
 Suggested execution Medium; actual evidence/eligibility review High. No token or
 cost-saving claim; actual token totals unavailable.
+
+### Delegated extra evidence read — 2026-10-16
+
+After the concrete one-read request, user directed “派对应的子代理执行”. This grants
+the reviewed same-run evidence read and delegation only, not a new runtime. New
+read allocation1,reserved1,remaining0 before dispatching I Sol medium; R Sol high
+retains the same evidence/scope context. No old budget is reset. Root owns records;
+the executor may write only the fixed /private/tmp artifacts and must stop after
+the single request or any cap/rejection. Runtime allocation remains0.
+
+I r3_extra_evidence_read / Sol medium completed exactly1 archive request,exit0;
+read ledger requests_issued1,remaining0. Archive30667B, SHA256
+219c6ce7c5d697dedc61e4ab4b2f535e393c18ca45c0c566d1256cd3e27edb68;
+stderr0B/SHA256e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.
+ZIP9 entries,actual expanded120275B; all name/encryption/declared/actual caps and
+CRCs independently verified by R r3_successor_scope_review / Sol high. One unique
+canonical2338B record appeared twice (not two runs), SHA256
+1f706fcacb00231846ff681685bf3ac08ee1c68e9c6bec51ad1ae01182e510db.
+Fixed artifacts /private/tmp/easynet-r3-extra-38855207805.{zip,stderr,summary.json,record.json};
+saved record includes newline:2339B/SHA25627b1e661e36c67f8dabb80a8969c8ce4a25b88f660a33fd6d82523124a6c16f9.
+
+Observed schema1 failure: error=primary-error=cleanup,cleanup=retained;
+bootstrap_stage=compiler,bootstrap_command=7,bootstrap_cleanup=retained. Index7
+is fixed SWIFT --version, registered BEFORE capture: spawn/exit/cache effects
+are unknown. SOURCE control flow proves queries0–6 returned with each capture
+closed and strict-original inventory accepted, BASE matched, compiler/SDK path
+constraints passed and actual compiler hash read completed. Compiler digest has
+not yet been compared with target predicates. Command8/SDK metadata/final target
+equality were not reached. Bootstrap did not return: candidate root creation,
+native compilation,52 controls and engine were not reached by control flow;
+default empty/null/not-run fields alone are not the basis for those conclusions.
+
+High ACCEPTS this as failed evidence, REJECTS R3 qualification. Specific failure
+operation remains unknown: no proof choosing capture closure, inventory mutation
+or cleanup, and no basis to claim cache, process race or platform failure. Stop
+implementation/reruns. Next explicit dependency choice is retain current trusted
+query/closure/zero-change contract and stay blocked, or authorize reassessment
+of that bootstrap boundary before freezing alternative evidence/cleanup rules.
+No permission to relax inventory, remove queries, change platform or expand guardian.
+R4 locked,G0 incomplete. No additional network/metadata/test/import/source/push
+or runtime operation; root records only. Next boundary decision recommends High.
