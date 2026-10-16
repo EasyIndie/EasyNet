@@ -693,3 +693,84 @@ of that bootstrap boundary before freezing alternative evidence/cleanup rules.
 No permission to relax inventory, remove queries, change platform or expand guardian.
 R4 locked,G0 incomplete. No additional network/metadata/test/import/source/push
 or runtime operation; root records only. Next boundary decision recommends High.
+
+## Bootstrap dependency reassessment — 2026-10-16
+
+User explicitly requested reassessment. Baseline222bcc7321f0f1865e1e27dd8c5984554f53327e,
+clean feature; root High plus independent r3_bootstrap_reassessment / Sol high.
+This is a two-document decision preparation only: no source edit/import/test,
+network/read allowance, push, guest, compiler or new runtime. Historical0 remains0.
+
+### Decision and alternatives
+
+Current separation remains sound as a conditional contract: fixed vendor queries
+retain trusted-vendor-not-denied external effects; independent bootstrap root must
+prove child closure, strict original inventory and exact removal before any
+candidate exists. Zero owned-root changes do not prove zero external effects.
+Candidate immutable inventory,52 controls/56 profiles and engine gate stay fixed.
+
+A: retain that contract and R3 blocked. This is the currently accepted/default
+disposition. The actual failure does not justify any static behavior correction.
+B: permit one explicit FAILURE-PROJECTION support exception, specified below,
+to expose existing proof obligations in a future result. This is additional
+support implementation, NOT already authorized by this reassessment or a rename
+that avoids the stop rule. It can improve attribution, not promise a repair.
+C: admit bounded vendor-created work/tmp contents and clean them using a revised
+trust policy. This would replace strict original equality with accepting trusted
+outputs. No such output is observed, no cleanup obligations are established and
+the change might not address command7 at all. Do not approve C now. Cache
+whitelists, adopting expected, unclosed capture acceptance, runner disposal,
+query deletion, platform changes or guardian expansion are unsupported.
+
+### Concrete optional B — pending explicit support exception
+
+Only existing build.py and Tests/test_build.py under native-lab; source net<=60,
+tests net<=120,combined added/deleted<=260 lines; report/queue<=120 lines. Keep
+303104/270336B source caps. No workflow/binding/permission/Swift/contract changes.
+Modify only failure projection in guardian_bootstrap and its local strict checker;
+capture/identity/read_sdk_metadata/inventory/cleanup/transition and package outcome
+logic remain unchanged. No added filesystem/process/clock/query/observer operation.
+No change to current guards, cleanup expectations/order, deadlines, signal/wait/
+drain/close behavior, exception priority, first error codes or candidate boundary.
+
+Failure-only bootstrapCapture exact keys: record,exit,reaped,drained,fdClosed,primary.
+record=absent|present|invalid; exit=unobserved|zero|nonzero; closure flags bool|null;
+primary=none|identity|spawn|cleanup|timeout|cancelled|overflow|tool-unavailable|
+reap_unproved|unknown. Save count BEFORE the attempted
+capture; present only for exactly one appended dict whose integer command==count.
+No append means absent; wrong count/type/index means invalid, never use the prior
+0–6 record. Missing/invalid observations stay null/unobserved/unknown. No numeric
+status/PID/bytes/path/argv/env/raw output. Fixed projected keys+enums keep all new
+failure detail<=512 canonical bytes; no diagnostic text or success schema change.
+
+bootstrapFirstFailure is write-once, set on the first observed failing existing
+operation: capture|post-capture-guard|post-capture-inventory|post-capture-compare|
+final-guard|final-inventory|final-compare|cleanup-remove|cleanup-absence|other.
+bootstrapCleanupStop records the last entered existing cleanup operation:
+not-entered|guard|inventory|compare|remove|absence|removed. These are locations,
+not syscall/cause claims; removed is recorded only after existing absence proof.
+Markers cannot authorize cleanup or candidate creation. Final cleanup must not
+overwrite first location. A non-Reject exception may be recorded then bare-raised;
+do NOT set the existing failure variable or change its current finally masking.
+
+Extend only the existing failure_projection, order_and_zero_effects and
+cleanup_before_candidate test methods: current/missing/misaligned capture records,
+finite fields, first location surviving cleanup, non-Reject finally behavior,
+unchanged operation counts, strict mutation refusal and candidate blocking.
+Future implementation role I Sol medium; source/inert-import review R Sol high.
+Only after explicit B approval AND exact-diff/inert-import ACCEPT, allow one
+<=30s/16KiB mock-only run of the three exact suffix IDs under
+test_build.GuardianBuildTests: test_guardian_bootstrap_failure_projection,
+test_guardian_bootstrap_order_and_zero_effects,
+test_guardian_bootstrap_cleanup_before_candidate. AST/fnmatch must select exactly3;
+failure stops/no automatic retry. Existing safe fixtures only, no actual process.
+This approval would cover bounded local implementation/validation, not hosted.
+
+Any future exact-SHA lineage/hosted proposal remains separate: same nine queries,
+same52 controls and cleanup, not a command7-only probe or diagnostic job. No fresh
+runtime/read budget here. B implementation is conditional on explicit exception;
+another failed actual R3 stops again without more support packages or retries.
+R3 remains unqualified,R4 locked,G0 incomplete. No token-saving claim; usage unavailable.
+Independent High ACCEPTS this reassessment and conditional B scope, not execution
+of B. Strict integer checks exclude bool; absent/invalid records never use prior
+query data. This turn changed only report/queue and passed git diff --check.
