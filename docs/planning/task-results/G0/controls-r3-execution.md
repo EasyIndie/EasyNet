@@ -486,3 +486,107 @@ R4 locked and G0 incomplete. Next work is successor source/binding/permission
 lineage and exact hosted execution-scope preparation, with High boundary review;
 any real hosted attempt needs a new exact-SHA human grant. Mechanical local
 records/execution fit Medium; no token/cost-saving claim.
+
+## Successor lineage and hosted scope preparation — 2026-10-16
+
+Preparation baseline2aec09c81e26fc05c485f24f1a4df1c3bf88f185, clean feature branch.
+User selected High for the announced successor preparation. This card prepares
+reviewable inputs only; new hosted allocations/dispatches remain0. No old grant
+or runtime permission is revived by changing source hashes. Root High performs
+mechanical preparation; one fresh R Sol high independently reviews this card.
+
+### Frozen local delta
+
+The current31901B authority workflow exceeds GUARDIAN_FILES' inherited8192B source
+workflow cap. Merely pinning current HEAD would fail source validation. Preserve
+that cap and all driver bytes. Use two local checkpoints on the same feature:
+1. SOURCE snapshot: replace only the source workflow with its EXACT historical
+ABE blob5778B/SHA25667cfac4c570be73209e9cb7d535d25b5219d6b9225f94d1e25b0198d59c80276,
+whose sole compile job is literal false. All eight native-lab files and both
+contracts stay byte-identical to2aec09c. Snapshot workflow is integrity input,
+never an execution entry; do not run snapshot's launcher tests or push it alone.
+2. AUTHORITY: restore the baseline31901B two-job launcher, update only controls
+checkout ref and SOURCE_SHA/BINDING_SHA/PERMISSION_SHA plus its scope comment;
+controls receives only the existing exact dispatch guard above, locally; no push.
+Route-only stays literal false and byte-identical. Update
+the two existing native-hosted-controls runtime/permission JSONs canonically and
+the three expected pins in test_static_worker_and_pins. Do not add a new launcher,
+driver, schema, observer, guardian capability or workflow job.
+
+Allowed files: existing workflow, existing runtime/permission JSONs,
+tests/test_g0_controls_launcher.py (one expected-pin assignment only), this report
+and current queue. No native-lab/contract/source code changes. Final workflow
+<=32768B; source manifest nine files stay within existing per-file caps; runtime
+JSON<=32768B, permission<=8192B, report/queue delta<=120 lines. Intermediate
+workflow replacement must be exact old bytes; final launcher diff is pins/comment/exact controls guard
+only, no lifecycle/report acceptance edits. Exceeding scope stops review.
+
+Derive all9 source entries/modes/sizes/hashes from immutable SOURCE git blobs.
+sourceManifest=SHA256(C(sources)); workflow is SOURCE workflow digest, not the
+independent AUTHORITY launcher digest, avoiding recursion. Recompute recipe from
+that sourceManifest and unchanged source-derived52 names/56 profile paths,
+matrix/schedule and literal Guardian.swift/--prepare/v1. Permission is prepared by
+trusted root independently and pinned as raw bytes by AUTHORITY; never synthesized
+by candidate or copied from a report. Rebind feature/checkout/workflow/sourceManifest/
+recipe/permission hash only. Target/compiler/SDK/contract/matrix/schedule/names,
+fixture, tool policy, seconds180, no-extract flags and schema remain unchanged.
+guestRemaining/guest_remaining=1 remain compatibility projections, not allocations;
+the independent exact-SHA review and fresh human grant remain mandatory.
+
+### Static acceptance and later execution proposal
+
+No driver/native-lab test import, native/vendor query, compiler, engine, guest,
+network, push or dispatch during preparation. Local exact-guard preparation is
+accepted by independent High review; it grants no runtime allocation. Validate JSON
+canonical bytes/strict keys and exact permitted field deltas, SOURCE git modes/
+caps/hashes, source-derived names/profile recipe, both contract digests, launcher
+and assembled-worker AST, unchanged route-only/launcher functions, and unchanged
+driver AST/engine return guard without importing candidate code. After review,
+root may run only the two existing static launcher methods once (<=30s, retained
+output<=16KiB), exact -k suffixes test_static_worker_and_pins and
+test_static_gates_and_frozen_surface; AST selection must prove exactly2. Their
+module extracts only regular/stable_stat/failure_record helpers, never driver.
+RouteOnly.setUp also executes unchanged BASE/FILES/CONTRACTS constant assignments
+and writes owned temporary fixtures; these two methods call no route/worker/process.
+Reuse unchanged prior route/helper results and the11 native-lab mock results.
+
+If preparation is accepted, propose one separately granted hosted attempt on
+macos-15 with unchanged image/OS/compiler/SDK target predicates. Prepare ONLY the
+local controls gate with the existing reviewed workflow_dispatch/exact-SHA/
+run_attempt==1 guard; route-only remains false. The final local candidate exact40hex
+SHA receives independent review and human confirmation before push/dispatch; no
+separate permission is needed for this reversible local guard. One dispatch request
+is consumed BEFORE issuing, rejected request also consumes, no retry/rerun.
+Existing job8min/driver180s/worker185s/output65536B/report12288B/epoch1536B caps,
+at most16 bounded metadata reads, one final log<=1MiB and mandatory remote
+deactivation remain as in the historical R3 scope above; do not reallocate old
+budgets. Baseline/compiler/SDK, strict zero bootstrap effects/removal, actual tool/
+symbols,52 controls,56 profiles, resource closure and exact cleanup must pass.
+Bootstrap failure-only fields supply finite stage/index/cleanup without raw paths;
+unknown effects/retained state still fails. A successful job alone is insufficient.
+No engine archive/extraction/run, GUI/NE/signing/system network changes, personal
+data, production/main/release or alternate platform. Failure stops for concrete
+dependency/coverage decision; no additional support implementation or relaxed pins.
+
+Prepared SOURCE2fd187bbab7c6bba6e00b365ff405f130786df27 changes only the exact
+historical workflow blob; all other Git blobs equal2aec09c. Independent High
+accepts this relation and the local exact guard; no hosted grant is allocated.
+Binding SHA256774dc3a900ecdd40f16d314ac78cbfbc68091ecd65c9a7d4a7304b2311fbb9cb;
+permission SHA256932578d4fb76b0e8dcf1e853012abacf8b147e7a1dd026c57b527371601ed60e;
+manifest f9c15c07fa6e2856dcbf981e47d3345d68b0c0a72ede35b898740259782889b9;
+recipe5de4ee5548d67eecc2ece43039b17cd295336661f332f6760490db7c7435cb0f.
+Binding5192B,permission2694B; final local workflow32121B, SHA256
+dd3fb677605f16d7cd3f55021cee47a4c41581d4bdedbf82a770ec5f3276ce5b.
+Root static proof verifies all9 modes/caps/blobs, two contracts, strict canonical
+JSON/allowed deltas,52 names/56 paths/recipe, unchanged driver/target/route, inverse
+launcher normalization and launcher/assembled-worker AST, no candidate import.
+Proofs: /private/tmp/easynet-r3-successor-static-proof.json and
+/private/tmp/easynet-r3-successor-candidate-static-proof.json. No remote reads or
+remote equality claim. The two exact static-method IDs above select exactly2 by AST.
+Independent High final-diff/inert-import ACCEPT preceded the single local run:
+2 tests passed in0.010s,parent0.135s,exit0,97B. Log
+/private/tmp/easynet-r3-successor-static-tests-20261016.log, SHA256
+ba65e40dc26d08e32304b9da018ae7badf2aab0d9e4f9747d25ae2666b54d870.
+Local static allowance consumed,remaining0. No source/candidate/native/guest
+execution or external write. Exact AUTHORITY commit review follows; fresh hosted
+allocation remains0 and the old historical attempts remain consumed.

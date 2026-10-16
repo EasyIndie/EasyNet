@@ -143,7 +143,7 @@ class LauncherHelpers(unittest.TestCase):
         names = {node.name for node in assembled.body if isinstance(node, ast.FunctionDef)}
         self.assertTrue({'verify', 'regular', 'stable_stat', 'failure_record', 'main', 'report_ok'} <= names)
         self.assertIn('    if: ${{ false }}\n', TEXT)
-        pins = dict(SOURCE_SHA='abe299ed67cb84855f9478c577511888d589924e', BINDING_SHA='a60036b90c1f34cb703c5d9a24d5f510a2ed81e5ad092cb69ad269b22c259be5', PERMISSION_SHA='88b6cf273c4fdaaf46f24aaca9fc716307eba95e93c2e83151cf3f3fa3cbc1fd')
+        pins = dict(SOURCE_SHA='2fd187bbab7c6bba6e00b365ff405f130786df27', BINDING_SHA='774dc3a900ecdd40f16d314ac78cbfbc68091ecd65c9a7d4a7304b2311fbb9cb', PERMISSION_SHA='932578d4fb76b0e8dcf1e853012abacf8b147e7a1dd026c57b527371601ed60e')
         actual = {node.targets[0].id: ast.literal_eval(node.value) for node in TREE.body if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and node.targets[0].id in pins}
         self.assertEqual(actual, pins)
         self.assertIn("ref: '" + pins['SOURCE_SHA'] + "'", TEXT)
