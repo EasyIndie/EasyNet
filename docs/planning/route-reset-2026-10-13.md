@@ -66,7 +66,7 @@ G1–G6 未因工具包通过而解锁；提前范围仍限既有 G1 本地库�
 |---|---|---|---|
 | R1 | 修复现有launcher可测试性与有限归因；支撑G0-06.2d | 修正atime脆弱比较；惰性测试覆盖读取/替换/拒绝/脱敏错误及worker拼接；job仍禁用，候选0执行 | verified，仅本地支撑；9项回归通过，I Sol medium / R Sol high接受 |
 | R2 | 现有入口的route-only验证；不算G0通过 | 在原workflow明确止于校验、绝不导入候选/编译/启动worker的路径；本地正负例、精确SHA与独立限定运行审查；一次真实结果须可归因 | verified；20项惰性测试通过，真实route-only运行38668142051成功且独立审查接受，controls跳过；远端禁用已在f7c05de核对，一次新额度已消费、remaining=0 |
-| R3 | 真实控制资格；G0-06.2d前置 | 保留52控制、实际目标/工具/符号、资源回收与cleanup证据；成功才进入engine。入口成功不能替代此项 | blocked：历史38671443940报cleanup retained；新授权successor38855207805在4e19f50的controls job失败，两个checkout成功、route跳过；唯一日志请求失败，内部driver阶段/cleanup未知，无52控制证明；新额度已消费、remaining0，本地已恢复双job禁用、远端核对待完成 |
+| R3 | 真实控制资格；G0-06.2d前置 | 保留52控制、实际目标/工具/符号、资源回收与cleanup证据；成功才进入engine。入口成功不能替代此项 | blocked：历史38671443940报cleanup retained；新授权successor38855207805在4e19f50的controls job失败，两个checkout成功、route跳过；唯一日志请求失败，内部driver阶段/cleanup未知，无52控制证明；新额度已消费、remaining0，双job禁用已在远端5ef662f核对 |
 | R4 | 候选真实engine与窗口；G0-06.2a/.2d | 经限定归档/提取授权；实际engine18例及UI→engine、nonce、Connect/Cancel/Stop/Restart/窗口关闭/异常退出；A/B各自产出证据或明确ADR处置 | locked；保护与环境资格先通过 |
 | R5 | 权限和分发；G0-06.2b/.2c/.2e/.2f | 受控签名/公证/安装验证；实际NE entitlement/profile、系统同意、路由/DNS与断连恢复，未知保持未知 | 外部profile缺失；准备不扩大为凭据使用 |
 | R6 | 客户端ADR与完整G0；G0-06.3 | 汇合全部真实证据、失败、候选处置与剩余限制，完整G0审查 | locked；不能以Go工程/route成功代替 |
@@ -85,7 +85,7 @@ R1是本次用户授权纠偏内的可逆本地修复，只允许惰性fixture�
 原局部筛选误选一项既有纯字典测试，实际12项而非冻结11项；补测使用精确ID且仅选中1项。两次局部额度均已消费，不重跑。
 SOURCE快照2fd187b保持候选源码不变，仅复用5778B历史禁用workflow以满足既有8KiB上限；独立入口的新binding/permission/recipe已准备。
 High审查接受精确authority4e19f50；用户新授权后已推送、核对远端SHA并dispatch一次，运行38855207805的controls job失败、route-only跳过。
-唯一日志请求未取得内容；driver内部到达点及cleanup未知，不能归因。当前停用并做High失败证据审查；追加同run的只读日志取证也须单独限定授权，不重跑。
+唯一日志请求未取得内容；driver内部到达点及cleanup未知，不能归因。High失败证据审查接受，远端5ef662f已核对双job禁用；追加同run的一次≤1MiB只读日志归档范围已审查，待新读取确认，不重跑。
 真实R3不合格，R4 locked；历史及本次额度均已消费。固定执行建议Medium，证据/边界审查High。
 不增加guardian能力，不删除52控制，不复用已消费额度。
 

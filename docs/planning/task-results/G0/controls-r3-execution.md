@@ -626,3 +626,29 @@ The attempt failed/unqualified; R4 locked and G0 incomplete. Controls is restore
 literal false locally; deactivation push/ref equality and independent review follow.
 Any extra read-only log retrieval must have its own concrete bounded approval;
 it would inspect this SAME historical run, never dispatch another guest.
+
+Deactivation5ef662f717911527694c8121be7cbb9be25c3f50 was pushed; remote ref equality
+verified, both job guards literal false, no native rerun. Third metadata projection
+(3046B,within64KiB),updated_at05:20:24Z,shows native completed/failure. Activation
+ordinary Tests run38855170132 passed; deactivation Tests run38855537688 was in
+progress at the third read. Fourth metadata read(235B),updated_at05:24:35Z,shows
+deactivation Tests passed. Four metadata reads total within the8min window; no new log
+request. These ordinary CI checks do not establish native eligibility.
+Same-context High ACCEPTS failed evidence and refuses any internal attribution.
+
+### Extra read-only evidence proposal — NOT authorized
+
+Because the sole final-log request failed, propose one additional request only:
+`gh api repos/EasyIndie/EasyNet/actions/runs/38855207805/logs`.
+Single request<=60s,archive<=1MiB,stderr<=16KiB; preserve both length/SHA and bytes
+at fixed /private/tmp paths even on failure. No metadata read, retry or new run.
+ZIP<=64 entries,each name<=256B; reject encryption, malformed/oversized declared
+lengths; stream-decompress with actual aggregate output<=1MiB, not merely ZIP
+header limits. No extraction or execution. Parse only a unique canonical-deduped
+guardian-control-suite JSON record; missing/multiple distinct/corrupt/overflow
+stops. Keep missing fields unknown; no raw paths/environment/errors in repository.
+No source/guardian/diagnostic job edits, compiler, engine, guest or grant reset.
+Independent High ACCEPTS this exact evidence-only scope, but it remains pending
+fresh user confirmation. This approval would grant one read, not another runtime.
+Suggested execution Medium; actual evidence/eligibility review High. No token or
+cost-saving claim; actual token totals unavailable.
