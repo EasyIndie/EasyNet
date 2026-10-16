@@ -461,3 +461,28 @@ lineage/permission/runtime scope requires High review and fresh exact-SHA grant.
 Original R3 remains failed/unqualified, R4 locked, G0 incomplete.
 Final same-context High review ACCEPTS the corrected test, records and proposed
 single-method command; it grants no execution/retry. No source changed afterward.
+
+### Authorized single-method retest — 2026-10-16
+
+User explicitly confirmed this retest after the separate request. Before execution,
+root verified clean feature branch HEAD0ecd8acc4009a608f17973612476f0db0dea2b3b,
+the unchanged reviewed source/test SHA256 values above, and AST/fnmatch selection
+of exactly one full test ID. Executed only the proposed exact Python3.13 command,
+once, with parent timeout60s and combined retained-output cap16KiB.
+
+Result:1 test passed in0.004s; bounded parent0.234s,exit0,96 output bytes. The
+corrected method completed, including its previously unreached independent
+candidate/decoy cleanup fixture and engine-extraction refusal assertion. Log:
+/private/tmp/easynet-r3-bootstrap-single-retest-20261016.log, SHA256
+9d90f78102df533913a53da4d5b61485561b7980010eb5ef9d3a975ff0283742.
+Allowance consumed,remaining=0. No source edits, additional tests, native/vendor
+queries, compiler, engine, guest, network, push or workflow activation occurred.
+
+The intended11-method local surface now has passing evidence across the original
+run and this corrected-method retest; this was not a fresh full-suite run. The
+extra original pure-dictionary test and historical failure remain recorded.
+Local implementation validation is complete. Actual R3 remains unqualified,
+R4 locked and G0 incomplete. Next work is successor source/binding/permission
+lineage and exact hosted execution-scope preparation, with High boundary review;
+any real hosted attempt needs a new exact-SHA human grant. Mechanical local
+records/execution fit Medium; no token/cost-saving claim.
