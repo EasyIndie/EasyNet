@@ -1,423 +1,88 @@
-name: G0 native controls (single reviewed guest)
+name: G0 native input validation (disabled)
 on:
   workflow_dispatch:
-    inputs:
-      approved_sha:
-        description: Exact independently reviewed entry commit (40 lowercase hex)
-        required: true
-        type: string
+  push:
+    branches: [codex/feature/self-hosted-byos-byoc]
 permissions:
   contents: read
 jobs:
-  controls:
-    # R3 run 38671443940 consumed; cleanup failed, no retry or engine grant.
+  compile:
     if: ${{ false }}
     runs-on: macos-15
-    timeout-minutes: 8
+    timeout-minutes: 5
     steps:
-      - name: Checkout fixed reviewed driver
+      - name: Checkout immutable reviewed native input
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 'abe299ed67cb84855f9478c577511888d589924e'
-          path: source
+          ref: 'bd8aaf9341f5ed85d03d30a701980b87ead06957'
           persist-credentials: false
           submodules: false
           lfs: false
-      - name: Checkout independently reviewed launch authority
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ github.sha }}
-          path: authority
-          persist-credentials: false
-          submodules: false
-          lfs: false
-      - name: Verify before import and consume sole controls attempt
+      - name: Verify immutable sources, synthetic gate, then one fixture compile and test
         env:
-          APPROVED_SHA: ${{ inputs.approved_sha }}
-          WORKFLOW_SHA: ${{ github.sha }}
-          REPOSITORY: ${{ github.repository }}
-          REF: ${{ github.ref }}
-          ATTEMPT: ${{ github.run_attempt }}
-          EVENT: ${{ github.event_name }}
+          FROZEN_BINDING: ''
         run: |
           /usr/bin/python3 -I -B - <<'PY'
-          import hashlib, importlib.util, json, os, pathlib, re, selectors, signal, stat, subprocess, sys, tempfile, time
-          SOURCE_SHA = 'abe299ed67cb84855f9478c577511888d589924e'
-          BINDING_SHA = 'a60036b90c1f34cb703c5d9a24d5f510a2ed81e5ad092cb69ad269b22c259be5'
-          PERMISSION_SHA = '88b6cf273c4fdaaf46f24aaca9fc716307eba95e93c2e83151cf3f3fa3cbc1fd'
-          BASE = 'docs/planning/poc/client-framework/native-lab/'
-          FILES = {BASE+n for n in ('Host.swift','Info.plist','build.py','Tests/test_build.py','Lifecycle.swift','Tests/LifecycleTests.swift','Guardian.swift','Tests/GuardianTests.swift')} | {'.github/workflows/g0-client-native-build.yml'}
-          CONTRACTS = {'docs/planning/poc/client-framework/native-guardian-sandbox-contract.md': 'guardian_contract', 'docs/planning/poc/client-framework/native-hosted-controls-wiring-contract.md': 'controls_contract'}
-          def canonical(value):
-              return json.dumps(value,sort_keys=True,separators=(',', ':'),ensure_ascii=True).encode('ascii')
-          def digest(raw):
-              return hashlib.sha256(raw).hexdigest()
-          def pairs(items):
-              obj = {}
-              for key,value in items:
-                  assert key not in obj
-                  obj[key] = value
-              return obj
-          def decode(raw):
-              return json.loads(raw.decode('ascii'),object_pairs_hook=pairs,parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
-          STAGE = 'run-context'
-          def failure_record(stage,error):
-              stages = ('run-context','authority-checkout','python-entry','source-checkout','input-bytes','input-schema','source-manifest','source-files','contracts','target-baseline','worker-start','worker-exit','report-validation')
-              category = 'assertion' if isinstance(error,AssertionError) else 'os-error' if isinstance(error,OSError) else 'value-error' if isinstance(error,ValueError) else 'timeout' if isinstance(error,subprocess.TimeoutExpired) else 'other'
-              return dict(schema=1,phase='guardian-control-suite',result='failed',error='launch-or-report',cleanup='unknown',stage=stage if stage in stages else 'unknown',exception=category)
-          def stable_stat(value):
-              # Exclude access time only: reading unchanged bytes may update atime.
-              return (value.st_dev,value.st_ino,value.st_mode,value.st_nlink,value.st_uid,value.st_gid,value.st_size,value.st_mtime_ns,value.st_ctime_ns)
-          def regular(path,cap=303104):
-              assert all(not p.is_symlink() for p in (path,*path.parents))
-              before = path.lstat()
-              assert stat.S_ISREG(before.st_mode) and stat.S_IMODE(before.st_mode)==0o644 and before.st_size<=cap
-              fd = os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
-              try:
-                  assert stable_stat(os.fstat(fd))==stable_stat(before)
-                  raw = os.read(fd,cap+1)
-                  assert len(raw)==before.st_size and stable_stat(os.fstat(fd))==stable_stat(before) and stable_stat(path.lstat())==stable_stat(before)
-                  return raw
-              finally:
-                  os.close(fd)
-          def verify():
-              global STAGE
-              STAGE = 'python-entry'
-              assert sys.flags.isolated and sys.flags.dont_write_bytecode and (3,9)<=sys.version_info[:2]<(3,14)
-              root = pathlib.Path.cwd()
-              source = root/'source'
-              STAGE = 'source-checkout'
-              assert subprocess.check_output(['/usr/bin/git','-C',str(source),'rev-parse','HEAD'],timeout=5).decode().strip()==SOURCE_SHA
-              STAGE = 'input-bytes'
-              binding_raw = regular(root/'authority/docs/planning/task-bindings/native-hosted-controls-runtime.json',32768)
-              permission = regular(root/'authority/docs/planning/task-bindings/native-hosted-controls-permission.json',8192)
-              assert digest(binding_raw)==BINDING_SHA and digest(permission)==PERMISSION_SHA
-              STAGE = 'input-schema'
-              binding = decode(binding_raw); permit = decode(permission)
-              assert canonical(binding)==binding_raw and canonical(permit)==permission
-              assert binding['feature']==binding['checkout']==SOURCE_SHA and binding['status']=='frozen'
-              assert (binding['grant'],binding['qualification'])==('one-guardian-control-suite','native-guardian-hosted-v1')
-              assert binding['guest_remaining']==1 and binding['python_verified'] is False and binding['preimport_verified'] is False
-              STAGE = 'source-manifest'
-              assert set(binding['sources'])==FILES and digest(canonical(binding['sources']))==binding['manifest']==permit['sourceManifest']
-              STAGE = 'source-files'
-              for name,item in binding['sources'].items():
-                  assert set(item)=={'sha256','size','mode','type'} and item['mode']==420 and item['type']=='regular'
-                  raw = regular(source/name)
-                  assert len(raw)==item['size'] and digest(raw)==item['sha256']
-              assert binding['workflow']==binding['sources']['.github/workflows/g0-client-native-build.yml']['sha256']
-              STAGE = 'contracts'
-              for name,key in CONTRACTS.items():
-                  assert digest(regular(source/name,32768))==binding[key]
-              assert binding['controls_permission_sha256']==PERMISSION_SHA
-              return source,binding,permission,permit
-          WORKER = r'''
-          source,binding,permission,permit = verify()
-          binding['python_verified'] = True
-          binding['preimport_verified'] = True
-          spec = importlib.util.spec_from_file_location('reviewed_native_driver',source/BASE/'build.py')
-          driver = importlib.util.module_from_spec(spec)
-          spec.loader.exec_module(driver)
-          driver.emit(driver.build(source,binding,permission))
-          '''
-          def report_ok(out,permit):
-              assert set(out)=={'schema','phase','report','reportSha256'} and type(out['schema']) is int and out['schema']==2 and out['phase']=='guardian-control-suite'
-              report = out['report']
-              assert set(report)==set('schema stage result error primaryError sourceManifest recipeSha256 matrixSha256 schedule target tool symbols profiles names epochCount epochs cleanup runtimeEligible'.split())
-              assert digest(canonical(report))==out['reportSha256'] and report['schema']==2 and report['stage']=='controls'
-              assert report['result']=='controls-tested' and report['error']==report['primaryError']=='none' and report['cleanup']=='removed' and report['runtimeEligible'] is False
-              for key in ('sourceManifest','recipeSha256','matrixSha256','schedule'):
-                  assert report[key]==permit[key]
-              assert report['target']==permit['targetPredicates'] and report['names']==permit['names'] and type(report['epochCount']) is int and report['epochCount']==52
-              assert len(report['epochs'])==52 and len(report['profiles'])==56 and all(re.fullmatch('[0-9a-f]{64}',v) for v in report['profiles'].values())
-              tool=report['tool']; symbols=report['symbols']
-              assert type(tool) is dict and set(tool)==set('identityMode path identity sha256 requirement identifier cdhash flags platformIdentifier'.split())
-              assert tool['identityMode']=='trusted-vendor-bootstrap' and tool['path']=='/usr/bin/sandbox-exec' and tool['requirement']=='anchor apple'
-              assert re.fullmatch('[0-9a-f]{64}',tool['sha256']) and re.fullmatch('[ -~]{1,128}',tool['identifier']) and re.fullmatch('(?:[0-9a-f]{2}){1,64}',tool['cdhash'])
-              assert type(tool['flags']) is int and 0<=tool['flags']<=0xffffffff
-              assert tool['platformIdentifier'] is None or type(tool['platformIdentifier']) is int and 0<=tool['platformIdentifier']<=0xffffffff
-              identity=tool['identity']
-              assert type(identity) is dict and set(identity)==set('dev ino uid mode size mtime nanos ctime cnanos'.split()) and all(type(n) is int for n in identity.values())
-              assert identity['uid']==0 and identity['mode']&0o022==0 and stat.S_ISREG(identity['mode']) and 0<identity['size']<=8*1024*1024
-              namespaces=dict(fdType={'socket','pipe','vnode'},family={'inet'},type={'stream'},protocol={'tcp'},kind={'tcp'},state={'listen','established'},vflag={'ipv4'})
-              assert type(symbols) is dict and set(symbols)==set(namespaces)
-              for namespace,keys in namespaces.items():
-                  fields=symbols[namespace]
-                  assert type(fields) is dict and set(fields)==keys and all(type(n) is int and 0<=n<1<<32 for n in fields.values()) and len(set(fields.values()))==len(fields)
-              flag=symbols['vflag']['ipv4']; assert flag>0 and flag&(flag-1)==0
-              source_text = regular(pathlib.Path.cwd()/'source'/BASE/'Guardian.swift').decode()
-              cases = re.findall(r'\.init\(row:"(C[0-9]{2})",name:"([a-z0-9-]+)",action:"([a-z0-9-]+)",engine:(true|false)\)',source_text)
-              controls = [(i,c) for i,c in enumerate(cases) if c[3]=='false']
-              assert [c[1] for i,c in controls]==permit['names']
-              assert set(report['profiles'])=={'profiles/'+n+'.sb' for n in ('guardian','host','echo','engine')} | {'profiles/probe-'+n+'.sb' for n in permit['names']}
-              nonces=set(); pids=set()
-              for epoch,(index,case) in zip(report['epochs'],controls):
-                  assert set(epoch)==set('index generation name nonce closure proofSha256 effectsSha256 inventories wait drain closes resources control engineSpawns'.split()) and len(canonical(epoch))<=1536
-                  assert type(epoch['index']) is type(epoch['generation']) is int and epoch['index']==index and epoch['generation']==1 and epoch['name']==case[1]
-                  assert re.fullmatch('[0-9a-f]{32}',epoch['nonce']) and epoch['nonce'] not in nonces
-                  nonces.add(epoch['nonce'])
-                  assert epoch['closure']==('b-unexposed' if case[2] in {'wrong-tool','wrong-platform','wrong-profile','wrong-engine','symlink','root-replacement','environment','argv','source-limit','report-limit','manifest-limit','bad-config'} else 'normal') and type(epoch['engineSpawns']) is int and epoch['engineSpawns']==0
-                  assert re.fullmatch('[0-9a-f]{64}',epoch['proofSha256'])
-                  assert len(epoch['inventories'])==2 and epoch['inventories'][0]==epoch['inventories'][1] and re.fullmatch('[0-9a-f]{64}',epoch['inventories'][0])
-                  for key,size in (('drain',4),('closes',3),('resources',2)):
-                      assert len(epoch[key])==size and all(type(n) is int and n>=0 for n in epoch[key])
-                  assert epoch['drain'][0]==epoch['drain'][1] and epoch['closes'][1:]==[0,0] and epoch['resources'][1]==0
-                  assert type(epoch['wait']) is list
-                  for wait in epoch['wait']:
-                      assert len(wait)==3 and type(wait[0]) is int and wait[0]>0 and re.fullmatch('[0-9a-f]{64}',wait[1]) and type(wait[2]) is int and -255<=wait[2]<=65535
-                  if epoch['closure']=='normal':
-                      assert len(epoch['wait'])==(3 if index in (18,19,20,34,35,61) else 2) and epoch['wait'][0][2]==0 and len({w[0] for w in epoch['wait']})==len(epoch['wait'])
-                      assert epoch['drain'][0]==2*len(epoch['wait']) and epoch['resources'][0]>=len(epoch['wait'])-1 and epoch['closes'][0]>0
-                      assert re.fullmatch('[0-9a-f]{64}',epoch['effectsSha256'])
-                  else:
-                      assert epoch['wait']==[] and epoch['effectsSha256'] is None and epoch['drain']==[0,0,0,0] and epoch['resources']==[0,0]
-                  assert epoch['control'] is not None or case[0] not in ('C09','C13','C14','C15','C16','C20','C22','C29','C30','C31','C32')
-                  if epoch['control'] is not None:
-                      assert set(epoch['control'])=={'kind','stage','inputHash','expected','observed'} and re.fullmatch('[0-9a-f]{64}',epoch['control']['inputHash'])
-                      control=epoch['control']; assert control['kind'] in ('owned-mutation','boundary-injection','injected-api','held-topology','inherited-child') and re.fullmatch('[!-~]{1,64}',control['stage'])
-                      assert 'stage' in control['observed']
-                      for measured in (control['expected'],control['observed']):
-                          assert type(measured) is dict and set(measured)<=set('rc errno count sha256 birth identity argvHash envHash stage bytes at_ms'.split())
-                          for key,value in measured.items():
-                              if key in ('rc','errno','count','at_ms'): assert type(value) is int
-                              elif key in ('sha256','argvHash','envHash'): assert re.fullmatch('[0-9a-f]{64}',value)
-                              elif key=='stage': assert re.fullmatch('[!-~]{1,64}',value)
-                              elif key in ('birth','identity'): assert type(value) is list and len(value)==(8 if key=='birth' else 9) and all(type(n) is int for n in value)
-                              elif key=='bytes': assert type(value) is list and len(value)==2 and type(value[0]) is int and 0<=value[0]<=512 and re.fullmatch('[0-9a-f]{64}',value[1])
-              assert len(canonical({k:v for k,v in report.items() if k!='epochs'}))<=12288
-
+          import hashlib, json, os, pathlib, stat, subprocess, sys
           def main():
-              global STAGE
-              STAGE = 'run-context'
-              cancelled = [False]
-              def mark_cancel(*_): cancelled[0] = True
-              for sig in (signal.SIGTERM,signal.SIGINT): signal.signal(sig,mark_cancel)
-              assert os.environ['EVENT']=='workflow_dispatch' and os.environ['REPOSITORY']=='EasyIndie/EasyNet'
-              assert os.environ['REF']=='refs/heads/codex/feature/self-hosted-byos-byoc' and os.environ['ATTEMPT']=='1'
-              assert re.fullmatch('[0-9a-f]{40}',os.environ['APPROVED_SHA']) and os.environ['APPROVED_SHA']==os.environ['WORKFLOW_SHA']
-              STAGE = 'authority-checkout'
-              assert subprocess.check_output(['/usr/bin/git','-C','authority','rev-parse','HEAD'],timeout=5).decode().strip()==os.environ['APPROVED_SHA']
-              source,binding,permission,permit = verify()
-              STAGE = 'target-baseline'
-              if os.environ.get('ImageOS')!=permit['targetPredicates']['baseline']['image_os'] or os.environ.get('ImageVersion')!=permit['targetPredicates']['baseline']['image_version']:
-                  print('{"schema":1,"phase":"guardian-control-suite","result":"failed","error":"target-baseline","cleanup":"not-created"}',flush=True)
-                  return 1
-              assert not cancelled[0]
-              # Independent authority is consumed once by this sole direct worker; run_attempt=1 prohibits reruns.
-              STAGE = 'worker-start'
-              prefix = pathlib.Path.cwd()/'authority/.github/workflows/g0-client-native-build.yml'
-              text = regular(prefix,32768).decode()
-              start = text.index('          import hashlib, importlib.util')
-              stop = text.index('\n          try:\n',start)+1
-              worker_prefix = '\n'.join(line[10:] for line in text[start:stop].splitlines())+'\n'
-              # Fixed trusted launcher definitions only; worker mode never invokes main or reads candidate argv.
-              with tempfile.TemporaryDirectory(prefix='easynet-controls-launch-') as temp:
-                  owned = pathlib.Path(temp); os.chmod(owned,0o700)
-                  (owned/'home').mkdir(mode=0o700); (owned/'tmp').mkdir(mode=0o700)
-                  env = dict(PATH='/usr/bin:/bin',LANG='C',LC_ALL='C',HOME=str(owned/'home'),TMPDIR=str(owned/'tmp'),ImageOS=os.environ['ImageOS'],ImageVersion=os.environ['ImageVersion'])
-                  proc = subprocess.Popen(['/usr/bin/python3','-I','-B','-c',worker_prefix+WORKER],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env,close_fds=True,start_new_session=True)
-                  STAGE = 'worker-exit'
-                  sel = selectors.DefaultSelector(); buffers = [bytearray(),bytearray()]; ended = time.monotonic()+185; failure=None; term_sent=False
-                  def signal_worker(sig):
-                      assert proc.returncode is None and signal.getsignal(signal.SIGCHLD)==signal.SIG_DFL
-                      assert os.getpgid(proc.pid)==os.getsid(proc.pid)==proc.pid
-                      os.killpg(proc.pid,sig)
-                  for i,stream in enumerate((proc.stdout,proc.stderr)):
-                      os.set_blocking(stream.fileno(),False); sel.register(stream,selectors.EVENT_READ,i)
-                  try:
-                      while sel.get_map() and time.monotonic()<ended:
-                          if cancelled[0]: failure=failure or 'cancelled'
-                          if failure and not term_sent:
-                              signal_worker(signal.SIGTERM); term_sent=True
-                          for key,_ in sel.select(min(0.2,max(0,ended-time.monotonic()))):
-                              chunk = os.read(key.fileobj.fileno(),4096)
-                              if not chunk: sel.unregister(key.fileobj); key.fileobj.close(); continue
-                              if len(buffers[key.data])+len(chunk)>65536: failure=failure or 'overflow'
-                              else: buffers[key.data].extend(chunk)
-                      if not sel.get_map() and proc.returncode is None:
-                          try: proc.wait(timeout=0.2)
-                          except subprocess.TimeoutExpired: pass
-                      if sel.get_map() or proc.returncode is None: failure=failure or 'timeout'
-                      if cancelled[0]: failure=failure or 'cancelled'
-                  finally:
-                      if proc.returncode is None:
-                          if not term_sent: signal_worker(signal.SIGTERM); term_sent=True
-                          # Retain the leader unreaped while signaling its verified session/group.
-                          # The reviewed driver cooperatively closes its separately owned sessions.
-                          try: proc.wait(timeout=max(0.001,ended-time.monotonic()))
-                          except subprocess.TimeoutExpired:
-                              signal_worker(signal.SIGKILL); proc.wait(timeout=1.5)
-                      else: proc.wait(timeout=1)
-                      drain_end=time.monotonic()+1
-                      while sel.get_map() and time.monotonic()<drain_end:
-                          for key,_ in sel.select(0.05):
-                              chunk=os.read(key.fileobj.fileno(),4096)
-                              if not chunk: sel.unregister(key.fileobj); key.fileobj.close()
-                              elif len(buffers[key.data])+len(chunk)<=65536: buffers[key.data].extend(chunk)
-                              else: failure='overflow'
-                      if sel.get_map(): failure=failure or 'drain'
-                      for stream in (proc.stdout,proc.stderr): stream.close()
-                      sel.close()
-                  if failure or proc.returncode!=0 or buffers[1]:
-                      print(json.dumps(dict(schema=1,phase='guardian-control-suite',result='failed',error=failure or 'worker',cleanup='unknown',stdoutBytes=len(buffers[0]),stderrBytes=len(buffers[1]))),flush=True)
-                      return 1
-                  STAGE = 'report-validation'
-                  out=decode(bytes(buffers[0]))
-                  # Finite driver failure stays available as a bounded redacted record.
-                  if out.get('schema')!=2:
-                      assert out.get('phase')=='guardian-control-suite' and out.get('result')=='failed' and len(canonical(out))<=65536
-                      print(canonical(out).decode(),flush=True); return 1
-                  report_ok(out,permit)
-                  print(canonical(out).decode(),flush=True)
-                  return 0
+            assert sys.flags.isolated and sys.flags.dont_write_bytecode
+            assert (3, 9) <= sys.version_info[:2] < (3, 14)
+            root = pathlib.Path.cwd().resolve()
+            binding = json.loads(os.environ['FROZEN_BINDING'])
+            assert binding['status'] == 'frozen' and binding['grant'] == 'one-fixture-compile-test-only' and binding['qualification'] == 'native-input-hosted-v1'
+            actual = subprocess.check_output(['/usr/bin/git', 'rev-parse', 'HEAD'], timeout=5).decode().strip()
+            assert actual == binding['feature'] == binding['checkout']
+            base = 'docs/planning/poc/client-framework/native-lab/'
+            names = {base + p for p in ('Host.swift', 'Info.plist', 'build.py', 'Tests/test_build.py', 'Lifecycle.swift', 'Tests/LifecycleTests.swift')}
+            names.add('.github/workflows/g0-client-native-build.yml')
+            assert set(binding['sources']) == names
+            def verified(name, expected):
+              path = root / name
+              assert all(not p.is_symlink() for p in (path, *path.parents))
+              info = path.lstat()
+              assert stat.S_ISREG(info.st_mode) and info.st_size <= (65536 if name in (base + 'build.py', base + 'Tests/test_build.py') else (40960 if name == 'docs/planning/poc/client-framework/native-build-contract.md' else 32768))
+              assert hashlib.sha256(path.read_bytes()).hexdigest() == expected
+            for name, item in binding['sources'].items():
+              verified(name, item['sha256'])
+            verified('docs/planning/poc/client-framework/native-build-contract.md', binding['contract'])
+            verified('docs/planning/poc/client-framework/native-input-validation-contract.md', binding['input_contract'])
+            manifest = json.dumps(binding['sources'], sort_keys=True, separators=(',', ':')).encode()
+            assert hashlib.sha256(manifest).hexdigest() == binding['manifest']
+            suite = subprocess.run(['/usr/bin/python3', '-I', '-B', str(root / base / 'Tests/test_build.py')],
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+            assert len(suite.stdout) <= 16384 and not suite.stderr
+            record = json.loads(suite.stdout)
+            print(json.dumps({'phase': 'synthetic', 'record': record}), flush=True)
+            assert suite.returncode == 0 and record == {'schema': 1, 'tests': 24, 'failures': 0,
+              'errors': 0, 'skipped': 0, 'result': 'passed', 'fixture_cleanup': 'passed',
+              'failed_cases': [], 'captures': {}}
+            path = root / 'docs/planning/task-bindings/native-build-runtime.json'
+            verified(str(path.relative_to(root)), binding['consumed_binding_sha256'])
+            previous = json.loads(path.read_bytes())
+            assert previous['status'] == 'consumed' and previous['guest_remaining'] == 0
+            path.unlink()  # Ephemeral checkout copy only; archived grant remains consumed.
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+            with os.fdopen(fd, 'w') as stream:
+              json.dump(binding, stream)
+            os.chmod(path, 0o644)
+            done = subprocess.run(['/usr/bin/python3', '-I', '-B', str(root / base / 'build.py')],
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=185)
+            assert len(done.stdout) <= 16384 and not done.stderr
+            result = json.loads(done.stdout)
+            print(json.dumps({'phase': 'fixture-compile-test', 'record': result}), flush=True)
+            assert done.returncode == 0 and result['result'] == 'tested' and result['phase'] == 'fixture-compile-test'
+            assert result['cleanup'] == 'removed' and isinstance(result['artifact'], dict) and result['artifact_predicate'] == 'passed'
+            assert result['candidate-executed'] is False and all(result[k] == 'not-run' for k in ('gui', 'engine', 'ne'))
+            assert result['pure-test-executed'] is True and result['pure_test'] == {'schema': 1, 'result': 'passed', 'tests': 39, 'failed_case': None}
+            assert result['driver_jobs'] is None and result['sdk_metadata_stage'] == 'qualified'
+            metadata = result['sdk_metadata']
+            assert set(metadata) == {'sha256', 'size', 'Version', 'MaximumDeploymentTarget', 'CanonicalName', 'sdkroot-qualified'}
+            assert metadata['Version'] == '15.5.0' and metadata['CanonicalName'] == 'macosx15.5' and metadata['sdkroot-qualified'] is True
+            assert type(metadata['size']) is int and 0 < metadata['size'] <= 262144
+            assert isinstance(metadata['sha256'], str) and len(metadata['sha256']) == 64 and all(c in '0123456789abcdef' for c in metadata['sha256'])
           try:
-              sys.exit(main())
-          except BaseException as error:
-              if isinstance(error,SystemExit): raise
-              print(json.dumps(failure_record(STAGE,error)),flush=True)
-              sys.exit(1)
+            main()
+          except BaseException:
+            print('{"schema":1,"result":"refused","error":"qualification"}', flush=True)
+            sys.exit(1)
           PY
-  route-only:
-    # R2 run 38668142051 consumed; no rerun or candidate execution grant.
-    if: ${{ false }}
-    runs-on: macos-15
-    timeout-minutes: 2
-    steps:
-      - name: Checkout fixed historical source for integrity checks only
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: 'abe299ed67cb84855f9478c577511888d589924e'
-          path: source
-          persist-credentials: false
-          submodules: false
-          lfs: false
-      - name: Checkout independently reviewed route authority
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ github.sha }}
-          path: authority
-          persist-credentials: false
-          submodules: false
-          lfs: false
-      - name: Validate route and target image without candidate execution
-        env:
-          APPROVED_SHA: ${{ inputs.approved_sha }}
-          WORKFLOW_SHA: ${{ github.sha }}
-          REPOSITORY: ${{ github.repository }}
-          REF: ${{ github.ref }}
-          ATTEMPT: ${{ github.run_attempt }}
-          EVENT: ${{ github.event_name }}
-        run: |
-          /usr/bin/python3 -I -B - <<'ROUTE'
-          import ast, hashlib, json, os, pathlib, re, selectors, stat, subprocess, sys, time
-          STAGE = 'run-context'
-          REACHED = 'none'
-          FROZEN = {'SOURCE_SHA': '140e65b3bcfc06a710bcbaff1ae99d5cec982fdde7deb884939b5471d508ef48', 'BINDING_SHA': '7bf220c962b13173c4c12f55fa81b4759d16774961d164ea5636cfb5180a9610', 'PERMISSION_SHA': 'c320ec7df348cf2967b0b27b5ab5aded395b1a8133550eb6a3428a90d6673563', 'BASE': '20b96b8af47290c9c29df1c69f67260e0578aa76974b7a514617ef70741044c8', 'FILES': '57b56fbab4f2421ab9b0bd5237c06ccc0d807b99123fed54be7eb53b78f7469a', 'CONTRACTS': '856c3a6afa461a7e80e3ed36258457ba92db3dfd4ae3260812d37f33a6dd5701', 'canonical': '882a0840a0e4bea366c7d1e76dcb533c9a552e63cdc8ce4fde52ba22ec325158', 'digest': '2cbf6f7054531051d0ae91a3ed69fd02734e795a306823e5e7e47c0def03bdf9', 'pairs': '40f9ef996a9a8c3f6e914ec450371b818ed775f6638181603f68b21988ee2125', 'decode': 'c9c8b45a3b1165eb204dc7b9a9ab6b8713d81e6ee1c05fb3510b012e7f98bb1d', 'stable_stat': 'c8ac9a12c7ef89f4155cad5429802ef9f450226400dd1604942554f7f4296847', 'regular': 'a45e5ab095f75578306450e057c31a68f5c6c61f7bbf2a20fd6d91e0f54eb1ce', 'verify': '8c9c2d679ab9414ad9fab1ad40ee3d2887ab227dd8778dba3c00bfe6b58358da'}
-
-          def stable_stat(value):
-              # Exclude access time only: reading unchanged bytes may update atime.
-              return (value.st_dev,value.st_ino,value.st_mode,value.st_nlink,value.st_uid,value.st_gid,value.st_size,value.st_mtime_ns,value.st_ctime_ns)
-
-          def regular(path,cap=303104):
-              assert all(not p.is_symlink() for p in (path,*path.parents))
-              before = path.lstat()
-              assert stat.S_ISREG(before.st_mode) and stat.S_IMODE(before.st_mode)==0o644 and before.st_size<=cap
-              fd = os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
-              try:
-                  assert stable_stat(os.fstat(fd))==stable_stat(before)
-                  raw = os.read(fd,cap+1)
-                  assert len(raw)==before.st_size and stable_stat(os.fstat(fd))==stable_stat(before) and stable_stat(path.lstat())==stable_stat(before)
-                  return raw
-              finally:
-                  os.close(fd)
-
-          def git_identity(argv, timeout):
-              allowed = (['/usr/bin/git','-C','authority','rev-parse','HEAD'], ['/usr/bin/git','-C',str(pathlib.Path.cwd()/'source'),'rev-parse','HEAD'])
-              assert argv in allowed and timeout == 5
-              env = dict(PATH='/usr/bin:/bin',LANG='C',LC_ALL='C',HOME='/nonexistent',GIT_CONFIG_NOSYSTEM='1',GIT_CONFIG_GLOBAL='/dev/null')
-              proc = subprocess.Popen(argv,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env,close_fds=True)
-              sel = selectors.DefaultSelector(); buffers = [bytearray(),bytearray()]
-              end = time.monotonic()+5
-              try:
-                  for i,stream in enumerate((proc.stdout,proc.stderr)):
-                      os.set_blocking(stream.fileno(),False); sel.register(stream,selectors.EVENT_READ,i)
-                  while sel.get_map():
-                      remaining = end-time.monotonic()
-                      if remaining <= 0: raise subprocess.TimeoutExpired('git-identity',5)
-                      for key,_ in sel.select(min(0.1,remaining)):
-                          chunk = os.read(key.fileobj.fileno(),256)
-                          if not chunk: sel.unregister(key.fileobj); continue
-                          assert len(buffers[key.data])+len(chunk)<=256
-                          buffers[key.data].extend(chunk)
-                  assert proc.wait(timeout=max(0.001,end-time.monotonic()))==0 and not buffers[1]
-                  assert re.fullmatch(b'[0-9a-f]{40}\n',buffers[0])
-                  return bytes(buffers[0])
-              finally:
-                  if proc.poll() is None: proc.kill()
-                  proc.wait(timeout=1)
-                  sel.close(); proc.stdout.close(); proc.stderr.close()
-
-          def fingerprint(node):
-              def structure(value):
-                  if isinstance(value,ast.AST):
-                      return [type(value).__name__,{k:structure(v) for k,v in ast.iter_fields(value) if k!='type_params' or v}]
-                  if isinstance(value,list): return [structure(v) for v in value]
-                  return value
-              return hashlib.sha256(json.dumps(structure(node),sort_keys=True,separators=(',', ':')).encode()).hexdigest()
-
-          def extract(raw):
-              # Freeze complete selected ASTs, including defaults and expressions, before exec.
-              text = raw.decode('utf-8')
-              start = text.index('          import hashlib, importlib.util')
-              stop = text.index('\n          try:\n',start)+1
-              tree = ast.parse('\n'.join(line[10:] for line in text[start:stop].splitlines()))
-              selected = {}; nodes = []
-              for node in tree.body:
-                  name = node.name if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef)) else node.targets[0].id if isinstance(node,ast.Assign) and len(node.targets)==1 and isinstance(node.targets[0],ast.Name) else None
-                  if name in FROZEN:
-                      assert name not in selected
-                      assert fingerprint(node)==FROZEN[name]
-                      selected[name] = node; nodes.append(node)
-                  else:
-                      for child in ast.walk(node):
-                          assert not (isinstance(child,ast.Name) and isinstance(child.ctx,(ast.Store,ast.Del)) and child.id in FROZEN)
-                          assert not (isinstance(child,(ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef)) and child.name in FROZEN)
-                          if isinstance(child,(ast.Import,ast.ImportFrom)):
-                              assert all((alias.asname or alias.name.split('.')[0]) not in FROZEN for alias in child.names)
-              assert set(selected)==set(FROZEN)
-              namespace = dict(hashlib=hashlib,json=json,os=os,pathlib=pathlib,re=re,stat=stat,sys=sys,subprocess=type('GitOnly',(),{'check_output':staticmethod(git_identity)}))
-              exec(compile(ast.Module(body=nodes,type_ignores=[]),'<route-integrity>','exec'),namespace)
-              return namespace
-
-          def route():
-              global STAGE, REACHED
-              assert os.environ['EVENT']=='workflow_dispatch' and os.environ['REPOSITORY']=='EasyIndie/EasyNet'
-              assert os.environ['REF']=='refs/heads/codex/feature/self-hosted-byos-byoc' and os.environ['ATTEMPT']=='1'
-              assert re.fullmatch('[0-9a-f]{40}',os.environ['APPROVED_SHA']) and os.environ['APPROVED_SHA']==os.environ['WORKFLOW_SHA']
-              REACHED = STAGE; STAGE = 'authority-checkout'
-              assert git_identity(['/usr/bin/git','-C','authority','rev-parse','HEAD'],5).decode().strip()==os.environ['APPROVED_SHA']
-              REACHED = STAGE; STAGE = 'extraction'
-              path = pathlib.Path.cwd()/'authority/.github/workflows/g0-client-native-build.yml'
-              raw = regular(path,65536)
-              namespace = extract(raw)
-              REACHED = STAGE
-              try:
-                  _,_,_,permit = namespace['verify']()
-              finally:
-                  STAGE = namespace.get('STAGE','python-entry')
-              REACHED = 'contracts'; STAGE = 'target-baseline'
-              assert os.environ.get('ImageOS')==permit['targetPredicates']['baseline']['image_os'] and os.environ.get('ImageVersion')==permit['targetPredicates']['baseline']['image_version']
-              REACHED = STAGE
-              return dict(schema=1,phase='route-only',result='route-validated',reached=REACHED,cleanup='not-created',candidateImported=False,workerStarted=False,runtimeEligible=False)
-
-          try:
-              result = route()
-          except BaseException as error:
-              stages = ('run-context','authority-checkout','extraction','python-entry','source-checkout','input-bytes','input-schema','source-manifest','source-files','contracts','target-baseline')
-              if STAGE in stages[3:10]: REACHED = stages[stages.index(STAGE)-1]
-              category = 'assertion' if isinstance(error,AssertionError) else 'os-error' if isinstance(error,OSError) else 'value-error' if isinstance(error,(ValueError,SyntaxError,UnicodeError,KeyError,TypeError)) else 'timeout' if isinstance(error,subprocess.TimeoutExpired) else 'other'
-              result = dict(schema=1,phase='route-only',result='failed',stage=STAGE if STAGE in stages else 'unknown',reached=REACHED if REACHED in ('none',*stages) else 'unknown',category=category,cleanup='not-created',candidateImported=False,workerStarted=False,runtimeEligible=False)
-              print(json.dumps(result,sort_keys=True,separators=(',', ':')),flush=True)
-              sys.exit(1)
-          print(json.dumps(result,sort_keys=True,separators=(',', ':')),flush=True)
-          ROUTE
