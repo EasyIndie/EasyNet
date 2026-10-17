@@ -25,7 +25,24 @@
   实客户端/实机验收、secret 扫描、最终 main 差异评审。获得最终合并授权后再合并。
   本规范不是提前授权 merge/deploy/云资源销毁。
 
-## 2026-10-09 用户确认的 core/client 调度修订
+## 2026-10-18 已接受的管理内测MVP与首发汇合
+
+用户接受[管理内测MVP范围](mvp-delivery-review-2026-10-18.md)，并明确首发必须含GUI、应用内VPN；
+R Sol high独立架构评审接受本次依赖修订。以下条款替代10月9日对首批管理组件的完整客户端G0串行前置：
+
+- Go/SQLite方向沿用；target/库存、凭据来源/trust、SSH、只读预检、plan/操作所有权与Bash部署
+  可在各自生产合同、依赖/平台、权限和故障门槛通过后推进，不等待完整G0-06.3。
+- successor production contract、生产SQLite/vault/SSH选择、durable操作记录/远端owner及unknown不重放
+  等原安全要求保留；每次先冻结精确范围并审查，不能直接复制PoC或凭范围批准自动解锁卡片。
+- 首发必须汇合真实GUI管理链与应用内系统VPN链；实际UI→engine、所选权限/系统同意、路由/DNS恢复、
+  所选内测渠道必需的签名/安装资格仍是首发阻断项，CLI/独立客户端/mock不能替代。
+- 完整G0、候选ADR处置、G1-13及完整G1/G2和G0–G6/final门槛保留；内测slice不是父gate完成。
+  成本/备份等未纳入首发的任务不因本次修订自动解锁。历史blocked/locked不改verified。
+- 一次一个ready实现包。真实凭据/SSH/部署、候选/GUI/系统VPN/签名操作仍需具体范围授权；
+  已消费R3运行/取证额度仍0，不因本次产品范围确认恢复。不新增guardian/诊断平台。
+- 仍只交付feature内测候选，不提前正式release或合main。旧薄CLI6–8周预算不作为新首发日期。
+
+## 2026-10-09 用户确认的 core/client 调度修订（历史，以上述10月18日例外为准）
 
 Go/SQLite 已接受后可先完成 GUI-independent G0-07 skeleton/fixtures/非发布 CI。
 整体 G0 尚未验收时，提前范围只限 G1-01.* 的本地模型/owned inventory/离线测试与 G1-02.1 fake adapter；

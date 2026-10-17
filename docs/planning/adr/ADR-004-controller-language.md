@@ -80,15 +80,16 @@ OS vault adapter 或其他 native 集成不可行；它们保持独立、未选�
 
 ## 进入生产前的 gates 与下一步
 
-1. 2026-10-09 用户确认、独立架构复核接受 core/client 调度解耦：Go/SQLite 决策已接受后，
-   G0-07 可先建立 GUI/engine-independent service skeleton、合同 fixture 与非发布 CI。
-   完整 G0 仍要求客户端可行路线与工程验收；未通过完整 G0 时，提前范围只限
-   G1-01.* 的 ServerTarget 纯模型/owned inventory/离线故障测试，以及 G1-02.1 的
-   CredentialStore 合同/fake adapter，必须先冻结 successor production contract。
-   G1-02.2 真实 vault 与 G2-07.1 成本入口增加 G0-06.3 gate，真实 SSH/部署/VPN/签名
-   及 G1-13/最终 G1、G2 平台验收保持；离线成功不授予其资格。
-   后续 Bash adapter 继续复用 Bash；本修订不选 GUI/engine、vault 或生产 SQLite driver，
-   不删除 G0–G6 范围或提前合并 main。
+1. 2026-10-18 用户接受管理内测MVP，并补充首发必须含GUI和应用内VPN；独立R Sol high评审接受
+   按组件安全资格推进管理能力，替代10月9日仅限离线模型/fake的提前范围。
+   G0-07沿用已验收骨架；target/库存、凭据来源/trust、SSH、只读预检、plan/操作所有权与Bash适配
+   可在各自successor production contract、依赖/平台、权限和故障资格通过后先行，不串等完整G0-06.3。
+   这不自动批准生产SQLite driver/vault、解锁卡片或授权真实操作；本ADR第2–5项要求全部保留。
+   首发必须另有真实GUI→engine→系统VPN、系统同意/路由/DNS恢复及内测渠道所需签名/安装证据，
+   CLI、独立客户端或mock不能替代。完整G0仍要求客户端可行路线和候选ADR处置，
+   G1-13/完整G1、G2及最终门槛保留；G2成本等未纳入首发的任务不因本次修订自动解锁。
+   后续Bash adapter继续复用Bash；本修订不选GUI/engine、vault或生产SQLite driver，
+   不删除G0–G6范围或提前合并main；精确首发合同见[10月18日路线](../mvp-delivery-review-2026-10-18.md)。
 2. 先审查 successor production contracts：trust enrollment/rotation、credential lifecycle、
    权限与输入约束；完整落实 ADR-003 的授权、回执、锁、durable ownership/reconciliation
    与重启恢复 gates。fixture unknown/no-replay 不得替代这些实现和验收。
