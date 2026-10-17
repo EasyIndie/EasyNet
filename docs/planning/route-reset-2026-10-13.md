@@ -75,7 +75,8 @@ G1–G6未因工具包通过而整体解锁；10月18日允许管理组件按自
 | 当前包 | 状态与退出条件 | 建议强度 |
 |---|---|---|
 | 首发范围及依赖同步 | 本轮文档接受；GUI/系统VPN为首发必需，完整阶段不冒充通过 | High |
-| target/生产SQLite库存/opaque credential ref | 下一包candidate；同包冻结生产合同、driver/依赖及精确路径，审查后实现两目标持久化与拒绝路径，无网络/真实凭据 | 实现Medium，架构/安全High |
+| [M1 target/生产SQLite库存](task-cards/M1-inventory.md) | verified within Inventory-v1；实际CLI CRUD/重启读取/两目标隔离/版本CAS/三次纯读及拒绝路径通过，High接受；[结果](task-results/G1/M1-inventory.md)，不是完整ADR-005或MVP | 实现Medium，架构/安全High |
+| 下一管理组件 | 正在评估显式agent凭据来源/独立trust/有界SSH只读包的生产前置；未冻结前不ready，不碰个人凭据或真实VPS | High准备，冻结实现Medium |
 | GUI/VPN条件 | 按最近记录目标/权限未齐，blocked；有界核对可恢复GUI目标和所选路线材料，齐备后尽早验真 | High |
 
 ### 原生恢复历史队列（结果保留，不自动续跑）

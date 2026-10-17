@@ -47,8 +47,8 @@
 | 领域 | 可核验实物 | 能复用什么 | 尚未交付什么 |
 |---|---|---|---|
 | Bash 服务端 | `scripts/deploy.sh`、协议插件、`scripts/easynet`、导出和检查脚本 | 固定下载/校验、现有四协议、metadata v1、systemd/TLS/订阅能力 | 新 controller 的远程计划、操作所有权、断线重查；本次未新做目标机验收 |
-| 语言与存储 | Go/SQLite 的 accepted ADR 与限定 PoC | 取舍、故障案例和边界经验 | 生产 SQLite adapter、业务 schema、完整 trust/credential 生命周期 |
-| Go 产品入口 | [main.go](../../controller/cmd/easynet-controller/main.go) 只支持 `--version` | 工程骨架、基础离线 CI | add/list target、SSH、预检、部署、状态、导出等业务入口 |
+| 语言与存储 | Go/SQLite ADR；M1已落地固定bundled driver和严格库存schema | macOS27.0.1 arm64的本地CRUD/CAS/拒绝证据 | 完整恢复/迁移/平台资格和trust/credential生命周期 |
+| Go 产品入口 | [main.go](../../controller/cmd/easynet-controller/main.go) 已支持显式init及target CRUD/list；[M1实证](task-results/G1/M1-inventory.md) | 用户可运行的本地目标库存、持久化与版本冲突处理 | SSH、预检、部署、状态、导出、GUI/VPN；M1不等于首发 |
 | 原生实验 | build.py 3920 行、Guardian.swift 2646 行、Python 测试3236行；Host.swift26行 | 已审隔离、闭合、失败语义和 mock 证据 | 实际52控制、engine18例、真实 GUI→engine、权限和分发资格 |
 | 最近 R3 | 实际失败到 bootstrap command7 的登记点；cleanup retained | 查询0–6/BASE/路径检查等有限证据；B补充报告已本地通过3项mock | command7 的实际失败操作、实际控制资格；B不是修复或真实重验 |
 | 运维与恢复 | Bash 有服务状态、日志、重启、state目录 tar | 现有运维入口与部分恢复素材 | durable operation journal、完整加密备份/第二VPS恢复、费用产品、GUI |
@@ -56,7 +56,8 @@
 证据： [controller说明](../../controller/README.md)、[原能力基线](capability-matrix.md)、
 [ADR-004](adr/ADR-004-controller-language.md)、[ADR-005](adr/ADR-005-local-state-storage.md)、
 [R3最新记录](task-results/G0/controls-r3-execution.md#b-local-result)。
-代码存在、fixture通过、真实目标通过必须分别报告。现有 Bash 不是没有价值；新的管理应用仍在起点。
+代码存在、fixture通过、真实目标通过必须分别报告。复盘初始基线controller仅有版本命令；
+随后M1完成了首个本地业务增量，新的管理应用仍未形成远程/GUI/VPN闭环。
 
 ## 3. 为什么反复推进，却没有接近可用产品
 
@@ -83,7 +84,8 @@
 
 限定一个管理端平台（优先现有 macOS arm64）、一个经过验收的 Ubuntu/amd64 目标组合、
 Existing VPS、Hysteria2 第一条闭环。复用 Go、SQLite 和 Bash，不重新选语言或重写协议。
-GUI框架、VPNEngine和生产vault/SQLite adapter仍按各自评审选择，不因本次范围确认隐式选定。
+GUI框架、VPNEngine和生产vault仍按各自评审选择；M1已独立审查选择固定SQLite driver并完成限定本地资格，
+不因范围确认或M1通过而宣告完整生产/平台/恢复资格。
 
 用户应能在GUI内完成以下主链；CLI使用同一应用服务作为内部验证入口：
 1. 添加/列出/修改/移除目标，重启管理器后仍能读取；普通库存只存凭据引用。
@@ -244,11 +246,11 @@ unknown缺少可执行重查/人工处置路径，或被错误重放、当作成
 
 范围及组件调度解耦已确认，GUI/应用内系统VPN为首发必需；不再次请求相同范围批准。
 本轮同步policy/ADR-004/完整G0汇合/roadmap/当前队列，保留历史gate状态。
-随后唯一的下一包候选是：controller增加target的创建/列表/重启读取，生产SQLite adapter与opaque
-credential ref，不含网络/真实凭据/部署。同包先冻结successor production contract、
-SQLite driver/依赖与精确允许路径，按ADR-004/005完成必要架构审查后才ready，
-再连同实现、受影响测试和一个可演示CLI结果整包交付，不另拆一串准备卡。
-在这一个生产增量完成后校准SSH/预检包；GUI/VPN外部条件只作有界状态核对，
-不再先追加原生实验支撑卡。若条件齐备，尽早冻结并执行M2贯通；实际操作仍需具体范围。
+首包[M1-inventory](task-results/G1/M1-inventory.md)已完成：生产合同/固定driver经High审查，
+Medium实现后真实SQLite与独立CLI验证通过。范围仅本地库存，不含网络/真实凭据/部署。
+下一管理组件正在High评估显式agent凭据来源、独立trust和有界SSH只读增量的生产合同；
+先解决no-UI/身份/凭据生命周期与授权边界，未冻结前不ready，不用新fakeadapter冒充生产资格。
+GUI/VPN外部条件只作有界状态核对，不追加原生实验支撑卡。
+条件齐备后尽早冻结并执行M2贯通；实际操作仍需具体范围。
 
 本次是已接受的首发范围及调度修订，不是实际验收通过、真实资源/凭据/候选运行授权或交付日期保证。

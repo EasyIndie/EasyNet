@@ -21,7 +21,17 @@ permissions:
 jobs:
   controller:
     name: Controller check and development build
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux-amd64
+            sha256: ecbadb99091a3f46e31f5f934b068b1864eafa7995211b39eaddf76996045fe5
+          - runner: macos-15
+            platform: darwin-arm64
+            sha256: 76812b213b1b2302c978d28fa52fa92d541704b9e7d9d5db8002c50e4018c4c5
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -37,25 +47,36 @@ jobs:
           GOWORK: 'off'
           GOPROXY: 'off'
           GOSUMDB: 'off'
-          CGO_ENABLED: '0'
+          CGO_ENABLED: '1'
+          GO_PLATFORM: ${{ matrix.platform }}
+          GO_SHA256: ${{ matrix.sha256 }}
         run: |
           set -euo pipefail
           runner_temp="${RUNNER_TEMP:-}"
           [[ -n "$runner_temp" ]] || { echo 'RUNNER_TEMP is required' >&2; exit 1; }
           controller_ci_dir=$(mktemp -d "${runner_temp}/easynet-G0-07.3.XXXXXX")
-          archive="${controller_ci_dir}/go1.27.2.linux-amd64.tar.gz"
+          archive="${controller_ci_dir}/go1.27.2.${GO_PLATFORM}.tar.gz"
           curl --fail --show-error --location \
-            https://go.dev/dl/go1.27.2.linux-amd64.tar.gz --output "$archive"
+            "https://go.dev/dl/go1.27.2.${GO_PLATFORM}.tar.gz" --output "$archive"
           printf '%s  %s\n' \
-            ecbadb99091a3f46e31f5f934b068b1864eafa7995211b39eaddf76996045fe5 \
-            "$archive" | sha256sum --check --strict
+            "$GO_SHA256" "$archive" | shasum -a 256 --check --strict
           tar -xzf "$archive" -C "$controller_ci_dir"
           export GOCACHE="${controller_ci_dir}/cache"
           export GOPATH="${controller_ci_dir}/gopath"
+          export GOMODCACHE="${controller_ci_dir}/modules"
+          export TMPDIR="${controller_ci_dir}/tmp"
+          mkdir -m 700 "$TMPDIR"
+          (
+            cd controller
+            GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org \
+              "${controller_ci_dir}/go/bin/go" mod download
+            "${controller_ci_dir}/go/bin/go" mod verify
+          )
           make -C controller check \
             GO="${controller_ci_dir}/go/bin/go" \
             GOFMT="${controller_ci_dir}/go/bin/gofmt" \
             GOCACHE="$GOCACHE" GOPATH="$GOPATH"
           cd controller
           "${controller_ci_dir}/go/bin/go" build \
+            -mod=readonly -tags sqlite_omit_load_extension \
             -o "${controller_ci_dir}/easynet-controller-development" ./cmd/easynet-controller
