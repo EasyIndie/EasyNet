@@ -5,6 +5,10 @@
 初始交接资料已完成吸收并清理，后续以本目录、ADR 和关联 Issue 维护计划。
 具体工程推进以 [分阶段可执行清单](execution-backlog.md) 的任务与验收 gate 为准。
 
+2026-10-18：用户要求重审目标及MVP交付，新增
+[交付复盘与重排提案](mvp-delivery-review-2026-10-18.md)。管理MVP子集、依赖调整及排期尚待确认，
+本页原完整范围和已接受gate仍有效；唯一当前调度入口为[当前队列](route-reset-2026-10-13.md)。
+
 ## 产品定位与原则
 
 EasyNet 向 Local-first、Self-hosted、BYOS/BYOC 的个人网络基础设施管理平台演进。

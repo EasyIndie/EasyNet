@@ -1,6 +1,8 @@
 # Product planning
 
-- [当前推进路线与工作队列（2026-10-15纠偏）](route-reset-2026-10-13.md) — 困境原因、入口/候选/产品分层验收、有序任务与停止条件
+- [MVP目标、交付复盘与重排提案（2026-10-18）](mvp-delivery-review-2026-10-18.md) — 真实产品差距、关键依赖重排、待校准排期及验收；范围和门槛变更待用户确认
+
+- [当前推进路线与工作队列（2026-10-18复盘）](route-reset-2026-10-13.md) — 唯一调度入口；当前先决定MVP范围及依赖，不自动续跑R3
 
 - [Native hosted successor package](poc/client-framework/native-hosted-package-proposal-2026-10-14.md) — historical controls/engine/GUI proposal; current execution follows the recovery queue
 
