@@ -3608,10 +3608,41 @@ def guardian_bootstrap(token, target_predicates, whole, commands, cancel, state)
     root = Path("/private/tmp") / ("easynet-qb-bootstrap-" + token)
     original = expected = None; allocated = False; closed = True; position = 0
     state.update(bootstrap_stage="allocation",bootstrap_command="none",bootstrap_cleanup="not-created")
-    def strict_original():
-        require(original is not None and closed, "cleanup")
-        current = inventory(root,sorted(p.name for p in root.iterdir()),whole,entry_cap=128,strict=True)
-        guardian_inventory_transition(original,current,())
+    detail = dict(bootstrapCapture=dict(record="absent",exit="unobserved",reaped=None,drained=None,fdClosed=None,primary="unknown"),
+                  bootstrapCleanupStop="not-entered")
+    def note(site=None):
+        try:
+            if site is not None: detail.setdefault("bootstrapFirstFailure",site)
+            if "bootstrapFirstFailure" in detail: state.update(detail)
+        except Exception: pass
+    def project(count):
+        try:
+            rec = commands[-1] if len(commands) == count+1 else None
+            valid = type(rec) is dict and type(rec.get("command")) is int and rec["command"] == count
+            value = dict(record="present" if valid else "absent" if len(commands) == count else "invalid",
+                         exit="unobserved",reaped=None,drained=None,fdClosed=None,primary="unknown")
+            if valid:
+                code = rec.get("exit"); primary = rec.get("primary_error")
+                if type(code) is int: value["exit"] = "zero" if code == 0 else "nonzero"
+                for key,source in (("reaped","reaped"),("drained","drained"),("fdClosed","fd_closed")):
+                    if type(rec.get(source)) is bool: value[key] = rec[source]
+                if type(primary) is str and primary in ("none","identity","spawn","cleanup","timeout","cancelled","overflow","tool-unavailable","reap_unproved"):
+                    value["primary"] = primary
+            detail["bootstrapCapture"] = value
+        except Exception: pass
+    def strict_original(phase):
+        step = "guard"
+        try:
+            if phase == "final": detail["bootstrapCleanupStop"] = step
+            require(original is not None and closed, "cleanup")
+            step = "inventory"
+            if phase == "final": detail["bootstrapCleanupStop"] = step
+            current = inventory(root,sorted(p.name for p in root.iterdir()),whole,entry_cap=128,strict=True)
+            step = "compare"
+            if phase == "final": detail["bootstrapCleanupStop"] = step
+            guardian_inventory_transition(original,current,())
+        except (Exception, KeyboardInterrupt):
+            note(phase+"-"+step); raise
     try:
         require(re.fullmatch(r"[0-9a-f]{32}",token) and root.parent.resolve() == root.parent
                 and not root.parent.is_symlink(), "cleanup")
@@ -3630,14 +3661,17 @@ def guardian_bootstrap(token, target_predicates, whole, commands, cancel, state)
             state["bootstrap_command"] = position; position += 1; count = len(commands); closed = False; failure = None
             try: return capture(argv,root,env,whole,14,commands,cancel,trusted_bootstrap=True)
             except Reject as error:
-                failure = error
+                failure = error; note("capture")
                 if len(commands) == count+1 and commands[-1]["primary_error"] != error.code:
                     state["primary-error"] = commands[-1]["primary_error"]
                 raise
+            except (Exception, KeyboardInterrupt):
+                note("capture"); raise
             finally:
+                project(count)
                 closed = len(commands) == count+1 and all(commands[-1].get(k) is True for k in ("reaped","drained","fd_closed"))
                 # Never replace the first capture failure with an inventory failure.
-                try: strict_original()
+                try: strict_original("post-capture")
                 except Exception:
                     if failure is not None: raise failure
                     raise
@@ -3654,16 +3688,21 @@ def guardian_bootstrap(token, target_predicates, whole, commands, cancel, state)
         require(guardian_controls_bytes(target) == guardian_controls_bytes(target_predicates), "identity")
         state["bootstrap_stage"] = "cleanup"
     except (Exception, KeyboardInterrupt) as error:
+        note("other")
         state.setdefault("primary-error",getattr(error,"code","internal"))
         raise
     finally:
         if allocated:
             try:
-                strict_original()
+                strict_original("final")
+                detail["bootstrapCleanupStop"] = "remove"
                 cleanup(root,owner,inode,expected,whole,entry_cap=128)
+                detail["bootstrapCleanupStop"] = "absence"
                 require(not root.exists() and not root.is_symlink(), "cleanup")
                 state["bootstrap_cleanup"] = "removed"
+                detail["bootstrapCleanupStop"] = "removed"; note()
             except Exception:
+                note("cleanup-absence" if detail["bootstrapCleanupStop"] == "absence" else "cleanup-remove")
                 state["bootstrap_cleanup"] = "retained"
                 raise Reject("cleanup") from None
     return observed, compiler, sdk, sdk_metadata

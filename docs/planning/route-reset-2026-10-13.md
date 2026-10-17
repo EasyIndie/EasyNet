@@ -89,7 +89,8 @@ High审查接受精确authority4e19f50；用户新授权后已推送、核对远
 最后登记到零基command7（固定swiftc --version调用前）；0–6闭合/严格库存及BASE匹配已通过，command7是否spawn/exit及具体失败操作未知。bootstrap未返回，候选目录、native编译和52控制均未到达。
 归档30667B/9项/实际展开120275B，记录重复两次但canonical唯一；不是再次运行。所有读取/运行额度已消费，远端停用核对仍为5ef662f，无新远端操作。
 用户已授权High重评bootstrap边界：独立审查认为当前合同应保留，现有证据不支持行为修复、放宽库存、删查询或换平台。
-具体选择A维持blocked；或B显式批准一次失败投影支撑例外，只投影已有capture记录和检查点（无新I/O），限source净60/test净120/合计260行及既有3项mock验证。B只改善归因，不预先承诺修复；待用户例外决定，源码/运行未授权。
+用户“继续”已批准B支撑例外：只投影已有capture记录和检查点，无新I/O/准入/清理变化。Medium实现、High exact-diff/惰性导入审查接受；source净39/test净82/合计143行，限定3项mock全部通过。
+B只改善归因；未修复或实际重验R3，原SOURCE/binding/permission仍是历史pins，不能运行新字节。下一步建议High准备新的来源关系与精确R3范围；真实运行仍需新精确SHA授权，禁止单命令probe或重置额度。
 真实R3不合格，R4 locked；历史及本次额度均已消费。固定执行建议Medium，证据/边界审查High。
 不增加guardian能力，不删除52控制，不复用已消费额度。
 

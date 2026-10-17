@@ -2919,7 +2919,7 @@ class GuardianBuildTests(unittest.TestCase):
                 return json.loads(json.dumps(original))
             return [{k:v for k,v in e.items() if k in ("path","inode","type")} for e in original]
         def capture(argv, *args, **kwargs):
-            events.append(tuple(argv)); records.append(dict(reaped=True,drained=True,fd_closed=True,primary_error="none"))
+            events.append(tuple(argv)); records.append(dict(command=len(records),exit=0,reaped=True,drained=True,fd_closed=True,primary_error="none"))
             return b.BASE[("os","build","arch","xcode","sdk_version")[len(records)-1]] if len(records)<=5 else "inert"
         def identity(run, observed, end):
             for argv in b.GUARDIAN_BOOTSTRAP_ARGV[5:]: run(argv)
@@ -3017,7 +3017,9 @@ class GuardianBuildTests(unittest.TestCase):
         with self.bootstrap_model() as x:
             x["call"]()
             self.assertEqual([e for e in x["events"] if isinstance(e,tuple)],list(b.GUARDIAN_BOOTSTRAP_ARGV))
-            self.assertEqual(x["state"]["bootstrap_cleanup"],"removed")
+            self.assertEqual(x["state"],dict(bootstrap_stage="cleanup",bootstrap_command="none",bootstrap_cleanup="removed"))
+            self.assertEqual(x["events"].count("strict"),11); self.assertEqual(x["events"].count("cleanup"),1)
+            self.assertEqual(b.capture.call_count,9); b.cleanup.assert_called_once()
             self.assertTrue(all(c.kwargs == {"trusted_bootstrap":True} for c in b.capture.call_args_list))
         def changed(key,value):
             def mutate(items): items[0][key] = value; return items
@@ -3029,6 +3031,9 @@ class GuardianBuildTests(unittest.TestCase):
             with self.bootstrap_model(mutation) as x:
                 self.reject("cleanup",x["call"]); b.cleanup.assert_not_called()
                 self.assertEqual(len(x["records"]),1); self.assertEqual(x["state"]["bootstrap_cleanup"],"retained")
+                self.assertEqual(x["state"]["bootstrapFirstFailure"],"post-capture-compare")
+                self.assertEqual(x["state"]["bootstrapCleanupStop"],"compare")
+                self.assertEqual(x["events"].count("strict"),3); self.assertEqual(b.capture.call_count,1)
         for fault in ("repeat","wrong","extra","short"):
             with self.bootstrap_model() as x:
                 def identity(run, observed, end):
@@ -3052,23 +3057,100 @@ class GuardianBuildTests(unittest.TestCase):
                 with self.assertRaises(OSError if fault == "partial" else b.Reject): x["call"]()
                 if fault in ("partial","partial-child","baseline"): b.cleanup.assert_not_called()
                 self.assertEqual(x["state"]["bootstrap_cleanup"],"removed" if fault == "target" else "retained")
+                self.assertEqual(x["state"]["bootstrapFirstFailure"],"cleanup-remove" if fault == "cleanup" else "other")
+                self.assertEqual(x["state"]["bootstrapCleanupStop"],{"partial":"not-entered","partial-child":"guard",
+                    "baseline":"guard","cleanup":"remove","target":"removed"}[fault])
+        for site in ("guard","inventory","compare","absence"):
+            with self.bootstrap_model() as x:
+                original_inventory = b.inventory; strict_calls = [0]
+                def final_inventory(*args,**kwargs):
+                    if kwargs.get("strict"): strict_calls[0] += 1
+                    if strict_calls[0] == 11:
+                        if site == "inventory": raise b.Reject("cleanup")
+                        if site == "compare": return []
+                    return original_inventory(*args,**kwargs)
+                if site == "guard":
+                    b.capture.side_effect = b.Reject("timeout")
+                else: b.inventory = Mock(side_effect=final_inventory)
+                try:
+                    if site == "absence":
+                        with patch.object(Path,"exists",return_value=True): self.reject("cleanup",x["call"])
+                    else: self.reject("cleanup",x["call"])
+                    self.assertEqual(x["state"]["bootstrapCleanupStop"],site)
+                    self.assertEqual(x["state"]["bootstrapFirstFailure"],"capture" if site == "guard" else
+                                     "cleanup-absence" if site == "absence" else "final-"+site)
+                finally: b.inventory = original_inventory
         import inspect
         text = inspect.getsource(b.guardian_package)
         self.assertLess(text.index('"invalid_fixture"'),text.index("guardian_bootstrap("))
         self.assertLess(text.index("guardian_bootstrap("),text.index("root.mkdir("))
 
     def test_guardian_bootstrap_failure_projection(self):
+        def detail(state):
+            value = {k:state[k] for k in ("bootstrapCapture","bootstrapFirstFailure","bootstrapCleanupStop")}
+            self.assertLessEqual(len(b.guardian_controls_bytes(value)),512)
+            rec = value["bootstrapCapture"]
+            self.assertEqual(set(rec),set("record exit reaped drained fdClosed primary".split()))
+            self.assertIn(rec["record"],("absent","present","invalid")); self.assertIn(rec["exit"],("unobserved","zero","nonzero"))
+            for key in ("reaped","drained","fdClosed"): self.assertTrue(rec[key] is None or type(rec[key]) is bool)
+            self.assertIn(rec["primary"],("none","identity","spawn","cleanup","timeout","cancelled","overflow","tool-unavailable","reap_unproved","unknown"))
+            self.assertIn(value["bootstrapFirstFailure"],("capture","post-capture-guard","post-capture-inventory","post-capture-compare",
+                "final-guard","final-inventory","final-compare","cleanup-remove","cleanup-absence","other"))
+            self.assertIn(value["bootstrapCleanupStop"],("not-entered","guard","inventory","compare","remove","absence","removed"))
+            return rec
         for code in ("timeout","cancelled"):
             with self.bootstrap_model() as x:
                 def failed(*args,**kwargs):
-                    x["records"].append(dict(reaped=True,drained=True,fd_closed=True,primary_error=code))
+                    x["records"].append(dict(command=len(x["records"]),exit=-9,reaped=True,drained=True,fd_closed=True,primary_error=code))
                     raise b.Reject("cleanup")
                 b.capture.side_effect = failed; b.cleanup.side_effect = b.Reject("cleanup")
                 self.reject("cleanup",x["call"])
-                self.assertEqual(x["state"],dict(bootstrap_stage="baseline",bootstrap_command=0,bootstrap_cleanup="retained",**{"primary-error":code}))
+                self.assertEqual(x["state"]["primary-error"],code)
+                self.assertEqual(detail(x["state"]),dict(record="present",exit="nonzero",reaped=True,drained=True,fdClosed=True,primary=code))
+                self.assertEqual(x["state"]["bootstrapFirstFailure"],"capture"); self.assertEqual(x["state"]["bootstrapCleanupStop"],"remove")
+        for kind in ("absent","stale","missing-index","misaligned","bool-index","non-dict","extra-record","missing-values","invalid-values","zero"):
+            with self.bootstrap_model() as x:
+                capture = b.capture.side_effect
+                def failed(argv,*args,**kwargs):
+                    if kind == "stale" and not x["records"]: return capture(argv,*args,**kwargs)
+                    if kind not in ("absent","stale"):
+                        rec = dict(command=len(x["records"]),exit=0,reaped=True,drained=True,fd_closed=True,primary_error="none")
+                        if kind == "missing-index": del rec["command"]
+                        if kind == "misaligned": rec["command"] += 1
+                        if kind == "bool-index": rec["command"] = False
+                        if kind == "missing-values": rec = dict(command=len(x["records"]))
+                        if kind == "invalid-values": rec.update(exit=True,reaped=1,drained="true",fd_closed=[],primary_error=["timeout"])
+                        x["records"].append([] if kind == "non-dict" else rec)
+                        if kind == "extra-record": x["records"].append(dict(rec))
+                    raise RuntimeError("inert")
+                b.capture.side_effect = failed
+                released = kind in ("zero","missing-index","misaligned","bool-index")
+                if released:
+                    with self.assertRaisesRegex(RuntimeError,"inert"): x["call"]()
+                else: self.reject("cleanup",x["call"])
+                rec = detail(x["state"])
+                self.assertEqual(rec["record"],"absent" if kind in ("absent","stale") else
+                                 "present" if kind in ("missing-values","invalid-values","zero") else "invalid")
+                self.assertEqual(rec["exit"],"zero" if kind == "zero" else "unobserved")
+                self.assertEqual(rec["primary"],"none" if kind == "zero" else "unknown")
+                if kind != "zero": self.assertTrue(all(rec[k] is None for k in ("reaped","drained","fdClosed")))
+                self.assertEqual(x["state"]["bootstrapFirstFailure"],"capture")
+                self.assertEqual(x["state"]["bootstrapCleanupStop"],"removed" if released else "guard")
+                self.assertEqual(b.capture.call_count,2 if kind == "stale" else 1)
         with self.bootstrap_model() as x:
             b.capture.side_effect = b.Reject("timeout")
             self.reject("cleanup",x["call"]); b.cleanup.assert_not_called()
+            self.assertEqual(detail(x["state"])["record"],"absent")
+        with self.bootstrap_model() as x:
+            original_inventory = b.inventory; strict_calls = [0]
+            def inventory(*args,**kwargs):
+                if kwargs.get("strict"): strict_calls[0] += 1
+                if strict_calls[0] == 2: raise b.Reject("cleanup")
+                return original_inventory(*args,**kwargs)
+            with patch.object(b,"inventory",side_effect=inventory): self.reject("cleanup",x["call"])
+            self.assertEqual(x["state"]["bootstrapFirstFailure"],"post-capture-inventory")
+            self.assertEqual(x["state"]["bootstrapCleanupStop"],"removed")
+            self.assertEqual(detail(x["state"])["record"],"present"); self.assertEqual(b.capture.call_count,1)
 
     def test_guardian_bootstrap_candidate_paths_unchanged(self):
         import inspect

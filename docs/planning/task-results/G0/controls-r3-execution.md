@@ -774,3 +774,55 @@ R3 remains unqualified,R4 locked,G0 incomplete. No token-saving claim; usage una
 Independent High ACCEPTS this reassessment and conditional B scope, not execution
 of B. Strict integer checks exclude bool; absent/invalid records never use prior
 query data. This turn changed only report/queue and passed git diff --check.
+
+## B exception implementation — 2026-10-18
+
+User answered “继续” to the concrete B exception request. This authorizes the
+bounded local implementation plus the single reviewed3-method mock validation,
+not a new hosted/read budget. Baseline5d65b30d5bfba434d474de0d5ad1b9b488356832,
+clean required feature branch. I Sol medium implements only the existing driver/
+test files; same-context R Sol high reviews exact diff and inert-import safety
+before root executes any project import/test. Root owns report/queue and commit.
+The frozen60/120/260-line, byte-size and behavior limits above remain binding.
+No source import/test during authoring; static AST/bytecap/diff checks only. A
+fixture-only command/exit field synchronization is permitted in bootstrap_model
+to represent the existing capture record; no other test method/helper behavior
+or new operation is introduced. Once accepted, root selects exactly the three
+frozen full suffix IDs, one run<=30s/16KiB; failure stops, no automatic retry.
+Historical runtime/metadata/log allowances remain0; no workflow/binding/permission
+or guardian change, new query, native/vendor execution, compiler, guest, network or push.
+
+Frozen validation child command (executed once below):
+`/opt/homebrew/bin/python3.13 -I -B -m unittest discover -s docs/planning/poc/client-framework/native-lab/Tests -p test_build.py -k '*test_build.GuardianBuildTests.test_guardian_bootstrap_failure_projection' -k '*test_build.GuardianBuildTests.test_guardian_bootstrap_order_and_zero_effects' -k '*test_build.GuardianBuildTests.test_guardian_bootstrap_cleanup_before_candidate' -q`.
+Root enforces the30s/16KiB bound and reserves the new local mock allowance before
+this one command, after exact reviewed hashes and AST selection count3 agree.
+
+### B local result
+
+I r3_projection_impl / Sol medium authored and froze only guardian_bootstrap,
+the three selected test methods and the permitted fixture fields. Source+46/-7
+(net39),tests+86/-4(net82),combined143 lines; bytes286508/254514,within all caps.
+Source SHA256af8aeb4108cc258bd770d1dcfd32f46ed3076dbc5933b683962a6e27bfb2c6fd;
+test SHA256b5d4d6fb6476930d226cd0dea33aaab4ca1ac47c197a0b138998f740e53afdd5.
+Root independently parsed AST/caps and exact3-method selection; every other driver
+module node is AST-identical to5d65b30. Same-context R Sol high ACCEPTED exact
+diff/inert-import: decisions, exception priority, original strict/cleanup order
+and candidate boundary unchanged; finite projection maximum shape224B<512B.
+
+Root then consumed the single local mock allowance before the frozen command.
+Actual3 tests passed in0.046s,parent0.299s,exit0,97 output bytes. Log:
+/private/tmp/easynet-r3-b-mock-20261018.log, SHA256
+a8ae4135ba6bf51f59ecd269e4863618ef00d3e2dcae4cbeb0e01b7946173951;
+ledger /private/tmp/easynet-r3-b-mock-20261018-ledger.json,remaining0. Covers finite
+fields, current/missing/invalid/misaligned/bool-index/stale records, first location
+through cleanup, unchanged non-Reject masking and operation counts, strict
+mutation refusal, candidate blocking and success state unchanged. No native/vendor
+query, actual process, compiler, network, guest, workflow activation or push.
+
+The report-only exception is locally validated; it is not a root-cause repair or
+actual R3 qualification. SOURCE/binding/permission pins remain historical and do
+not authorize execution of these changed bytes. A future source-lineage/exact-SHA
+scope and new human hosted grant are still required; no single-command probe.
+R3 remains unqualified,R4 locked,G0 incomplete. Tokens/cost unavailable, no savings claim.
+Final same-context High ACCEPTS the local result, log/hash/ledger and report;
+no additional test, source change or runtime follows from this acceptance.
