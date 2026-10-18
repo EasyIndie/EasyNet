@@ -78,8 +78,8 @@ G1–G6未因工具包通过而整体解锁；10月18日允许管理组件按自
 | 首发范围及依赖同步 | 本轮文档接受；GUI/系统VPN为首发必需，完整阶段不冒充通过 | High |
 | [M1 target/生产SQLite库存](task-cards/M1-inventory.md) | verified within Inventory-v1；实际CLI CRUD/重启读取/两目标隔离/版本CAS/三次纯读及拒绝路径通过，High接受；[结果](task-results/G1/M1-inventory.md)，不是完整ADR-005或MVP | 实现Medium，架构/安全High |
 | [M3 SSH只读组件](task-cards/M3-ssh-transport.md) | verified限定本地矩阵；真实CLI→库存→Unix agent/loopback SSH、普通及race测试、构建和19文件hash通过；[结果及库回收限制](task-results/G1/M3-ssh-transport.md)，不是M3管理闭环或完整生产认证 | 实现Medium，安全High |
-| 下一管理包资格 | planned；先明确固定SSH库失败回收/恶意认证洪泛边界与真实VPS只读条件；专用可重建VPS已确认，尚无具体目标/指纹/agent绑定或连接授权。不新增通用监管平台 | High；冻结实现后Medium |
-| GUI/VPN条件 | 按最近记录目标/权限未齐，blocked；有界核对可恢复GUI目标和所选路线材料，齐备后尽早验真 | High |
+| [下一单次VPS只读准备](task-results/G1/M3-live-probe-scope.md) | 范围已High审查，等待私有清单和最终连接授权；用户确认VPS/独立测试agent/key/独立hostpin准备好，实际尚未读取绑定。仅新CLI一次固定UID probe，不消除库长期驻留回收gate、不新增监管平台 | High；冻结实现后Medium |
+| GUI/VPN条件 | blocked；用户本轮确认只有个人机/runner，NE profile未就绪，无合格可恢复图形验收目标。齐备后限定验真，不自动操作个人GUI/VPN | High |
 
 ### 原生恢复历史队列（结果保留，不自动续跑）
 
