@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "task_id": "M3-ssh-transport",
+  "status": "frozen",
+  "contract_versions": [
+    "SSH-transport-v1 2026-10-18; root accepted after ssh_component_design R Sol high",
+    "Inventory-v1 @875ac34 unchanged behavior"
+  ],
+  "implementation_files": [
+    "controller/internal/sshtransport/model.go",
+    "controller/internal/sshtransport/transport.go",
+    "controller/internal/sshtransport/agent.go",
+    "controller/internal/privatepath/guard.go",
+    "controller/internal/inventory/store.go",
+    "controller/cmd/easynet-controller/main.go"
+  ],
+  "test_files": [
+    "controller/internal/sshtransport/model_test.go",
+    "controller/internal/sshtransport/transport_test.go",
+    "controller/internal/sshtransport/agent_test.go",
+    "controller/internal/privatepath/guard_test.go",
+    "controller/internal/inventory/store_test.go",
+    "controller/cmd/easynet-controller/main_test.go"
+  ],
+  "support_files": [
+    "controller/go.mod",
+    "controller/go.sum",
+    "controller/Makefile",
+    "controller/README.md",
+    "controller/THIRD_PARTY_NOTICES",
+    ".github/workflows/controller.yml"
+  ],
+  "commands": [
+    {
+      "command": "GOMAXPROCS=2 GOFLAGS=-p=2 make -C controller check GO=/private/tmp/easynet-inventory.iCT6Tq/go/bin/go GOFMT=/private/tmp/easynet-inventory.iCT6Tq/go/bin/gofmt GOCACHE=/private/tmp/easynet-inventory.iCT6Tq/cache GOMODCACHE=/private/tmp/easynet-inventory.iCT6Tq/modules GOPATH=/private/tmp/easynet-inventory.iCT6Tq/gopath TMPDIR=/private/tmp/easynet-inventory.iCT6Tq/tmp",
+      "expected": "exit0; offline source, owned Unix agent and loopback SSH protocols only; includes unchanged M1 regression"
+    },
+    {
+      "command": "cd controller && GOENV=off GOTOOLCHAIN=local GOWORK=off GOPROXY=off GOSUMDB=off CGO_ENABLED=1 GOMAXPROCS=2 GOFLAGS=-p=2 GOCACHE=/private/tmp/easynet-inventory.iCT6Tq/cache GOMODCACHE=/private/tmp/easynet-inventory.iCT6Tq/modules GOPATH=/private/tmp/easynet-inventory.iCT6Tq/gopath TMPDIR=/private/tmp/easynet-inventory.iCT6Tq/tmp /private/tmp/easynet-inventory.iCT6Tq/go/bin/go test -race -mod=readonly -tags sqlite_omit_load_extension -timeout 90s ./...",
+      "expected": "exit0; actual protocol concurrency and unchanged M1 regression, same owned resources and offline sources"
+    },
+    {
+      "command": "cd controller && GOENV=off GOTOOLCHAIN=local GOWORK=off GOPROXY=off GOSUMDB=off CGO_ENABLED=1 GOMAXPROCS=2 GOFLAGS=-p=2 TMPDIR=/private/tmp/easynet-inventory.iCT6Tq/tmp GOCACHE=/private/tmp/easynet-inventory.iCT6Tq/cache GOMODCACHE=/private/tmp/easynet-inventory.iCT6Tq/modules GOPATH=/private/tmp/easynet-inventory.iCT6Tq/gopath /private/tmp/easynet-inventory.iCT6Tq/go/bin/go build -mod=readonly -tags sqlite_omit_load_extension -o /private/tmp/easynet-inventory.iCT6Tq/easynet-controller ./cmd/easynet-controller",
+      "expected": "exit0 development artifact; no real target execution"
+    },
+    {
+      "command": "git diff --check",
+      "expected": "exit0"
+    }
+  ],
+  "environment": "ordinary-user macOS27.0.1 arm64; SHA-verified Go1.27.2; frozen dependencies in owned offline cache",
+  "side_effect_authorization": "User advance-to-completion authorization covers bounded controller source/tests. Root may execute reviewed tests creating only task-owned Unix sockets and 127.0.0.1 port0 synthetic SSH servers with memory-generated keys. No personal socket/keys/Keychain, external SSH/VPS, deployment, GUI/engine, system changes or R3 authorization.",
+  "prepared_by": "root",
+  "reviewed_by": "ssh_component_design (gpt-6.1-sol high), root",
+  "note": "Single-request transport component only. Full credential/trust lifecycle, production authentication and real target acceptance are not bypassed. Worker source+gofmt only; root freezes hashes and reviews before tests. Runtime compiler/package concurrency is bounded to 2 after host process creation temporarily failed with os error35; this is not an account quota or protocol test failure.",
+  "source_sha256": {
+    "controller/internal/sshtransport/model.go": "6c6a1d20a7d2427fea793619a719cc21f9c0f74377e6f81492087f69770732c0",
+    "controller/internal/sshtransport/transport.go": "0a972219c548038f0389b3277b99bc9696d8a3ff30a2130c0d017037df7fee30",
+    "controller/internal/sshtransport/agent.go": "b4fba2ca3b6b3b955c2e6cd65f9242dce57b2684fefd89d6804a898beb475c8e",
+    "controller/internal/privatepath/guard.go": "bfe4a7761d4f01b56c53e6595f66707c5ab47c3b48a65a6e0305992d43fec372",
+    "controller/internal/inventory/store.go": "f69a3847bd4b1337012818165aa4878be0dba22d4eac5f1216f20271a035fd98",
+    "controller/cmd/easynet-controller/main.go": "93398eac925dbcb68ccdac8f7bf9a1d6adae86edba101ac202147b9e2441601a",
+    "controller/internal/sshtransport/model_test.go": "39ad18721452644b818a6cb73ad9e4aa78824d4453ae9dbc772a87c0066df925",
+    "controller/internal/sshtransport/transport_test.go": "7d3124a4d3ef6554bda2699f7e908e6fe4b2f66d707074258523296112a6f638",
+    "controller/internal/sshtransport/agent_test.go": "37a0c597d26451a3e2876b9ac23d29575494810ec82782640093383cd442384a",
+    "controller/internal/privatepath/guard_test.go": "fd4a5b836d349c7643cc8dcb982651d55a6790e52f9e4682c408d4f2d664bdf9",
+    "controller/internal/inventory/store_test.go": "58059cf6bc3d912447a0b622a407cddd24e572ad6745a8bcdbe9d488ca644d41",
+    "controller/cmd/easynet-controller/main_test.go": "9f44ce8ed7b6b546c879e930e01d0b996a1d8d9c0c1c350d8754a33b7d1b44d2",
+    "controller/go.mod": "0ad77c79433e86723ed930e411d15d1b7e67eede34cccb549066186e21fca57f",
+    "controller/go.sum": "7302dd8ac937ba23274b0f6eee90a76831e6a06a6be1379c4c0f03c842994a6d",
+    "controller/Makefile": "941ee4f03a2f054d94bd0c365c38ae6463677f0d0278e24afd06830e0c2ffc5d",
+    "controller/README.md": "5f0096ca50bb8a881aa5a8db85c907e8206f421ed8d4b417f74674606f6b4c79",
+    "controller/THIRD_PARTY_NOTICES": "d66c16c22bbe97c830592d9abc679fa2c90847c640a0b32fd2b81e20ff985d0a",
+    ".github/workflows/controller.yml": "2ef25969aafb827db520e1ce92c8879c031ddcec653c4450f021a5bf6380d5dc",
+    "docs/planning/contracts/ssh-transport-v1.md": "951bcc9d7dd4d3020502cff8c0c93a836fd926dfaada24f032b6f4c3896e450d"
+  },
+  "qualification_limit": "Local synthetic protocol matrix only. All application-created workers are explicitly joined; fixed x/crypto internal handshake failure synchronization and source-inferred malicious authentication-flood reclamation remain unqualified for long-lived/background production use.",
+  "execution_result": "docs/planning/task-results/G1/M3-ssh-transport.md",
+  "execution_boundary": "Initial sandbox attempt refused owned Unix/TCP binds; the unchanged frozen ordinary and race commands then passed as ordinary UID501 outside that sandbox via approved require_escalated execution. No external network/credentials/VPS were used.",
+  "completed_checks": [
+    "make check (four packages)",
+    "go test -race (four packages)",
+    "development build and --version",
+    "offline go mod verify",
+    "19 frozen hashes unchanged",
+    "owned socket fixture directories removed",
+    "git diff --check"
+  ]
+}

@@ -3,7 +3,8 @@
 2026-10-18 更新；这是唯一的当前调度入口，历史过程以 Git 和 task-results 保留。
 用户已接受[管理内测MVP](mvp-delivery-review-2026-10-18.md)，并明确**首发必须含GUI、应用内系统VPN**。
 独立High评审接受管理组件按自身生产安全资格推进，不再串等完整客户端G0；首发仍须GUI/VPN实际资格。
-下一包候选为target/生产库存纵向增量，同包冻结合同/依赖、审查后才ready；CLI演示不是首发完成。
+M1目标库存已真实通过并提交875ac34；下一包M3-ssh-transport已冻结为单次显式授权的SSH只读组件，
+不替代持久trust/凭据生命周期或首发GUI/VPN；不触碰个人凭据或真实VPS。
 GUI/VPN合格目标与权限材料进入关键路径；不自动准备或重跑R3，不产生真实凭据/SSH/部署/候选运行授权。
 用户原要求下周二2026-10-20（Asia/Shanghai）首发；当前No-Go，用户已明确选择保留完整范围并重排日期。
 10月20日改作阶段检查点；新日期待生产增量和实际GUI/VPN贯通后校准。
@@ -76,7 +77,8 @@ G1–G6未因工具包通过而整体解锁；10月18日允许管理组件按自
 |---|---|---|
 | 首发范围及依赖同步 | 本轮文档接受；GUI/系统VPN为首发必需，完整阶段不冒充通过 | High |
 | [M1 target/生产SQLite库存](task-cards/M1-inventory.md) | verified within Inventory-v1；实际CLI CRUD/重启读取/两目标隔离/版本CAS/三次纯读及拒绝路径通过，High接受；[结果](task-results/G1/M1-inventory.md)，不是完整ADR-005或MVP | 实现Medium，架构/安全High |
-| 下一管理组件 | 正在评估显式agent凭据来源/独立trust/有界SSH只读包的生产前置；未冻结前不ready，不碰个人凭据或真实VPS | High准备，冻结实现Medium |
+| [M3 SSH只读组件](task-cards/M3-ssh-transport.md) | verified限定本地矩阵；真实CLI→库存→Unix agent/loopback SSH、普通及race测试、构建和19文件hash通过；[结果及库回收限制](task-results/G1/M3-ssh-transport.md)，不是M3管理闭环或完整生产认证 | 实现Medium，安全High |
+| 下一管理包资格 | planned；先明确固定SSH库失败回收/恶意认证洪泛边界与真实VPS只读条件；专用可重建VPS已确认，尚无具体目标/指纹/agent绑定或连接授权。不新增通用监管平台 | High；冻结实现后Medium |
 | GUI/VPN条件 | 按最近记录目标/权限未齐，blocked；有界核对可恢复GUI目标和所选路线材料，齐备后尽早验真 | High |
 
 ### 原生恢复历史队列（结果保留，不自动续跑）

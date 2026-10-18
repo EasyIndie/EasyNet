@@ -2,15 +2,17 @@
 
 - [已确认MVP范围与交付复盘（2026-10-18）](mvp-delivery-review-2026-10-18.md) — 保留GUI/应用内系统VPN和管理闭环；用户接受重排首发日期，10月20日作阶段检查
 
-- [当前推进路线与工作队列（2026-10-18复盘）](route-reset-2026-10-13.md) — 唯一调度入口；下一包为生产库存候选，GUI/VPN条件需满足，不自动续跑R3
+- [当前推进路线与工作队列（2026-10-18复盘）](route-reset-2026-10-13.md) — 唯一调度入口；M1本地库存已完成，当前为有界SSH组件，GUI/VPN条件仍待满足，不自动续跑R3
 
 - [Native hosted successor package](poc/client-framework/native-hosted-package-proposal-2026-10-14.md) — historical controls/engine/GUI proposal; current execution follows the recovery queue
 
 - [Native controls execution wiring](poc/client-framework/native-hosted-controls-wiring-contract.md) — independent launch permission and cleanup-bound reports; source/model accepted; real guest failed, entry disabled; see current queue
 
-These documents describe proposed evolution, not already implemented features.
-The current implementation remains the Bash deployment tool documented in the
-root README. Technical choices require evidence and an ADR before implementation.
+Proposals are not evidence of implementation; accepted increments are identified
+by their task results. The existing deployment implementation remains the Bash
+tool documented in the root README. The feature controller's completed local
+inventory is an internal increment, not the GUI/VPN MVP. Technical choices require
+evidence and an ADR before implementation.
 
 - [2026-10-09 progress review and proposed sequencing](progress-review-2026-10-09.md) — review baseline and subsequent accepted execution updates
 - [2026-10-11 G0 next execution checklist](g0-next-execution-plan-2026-10-11.md) — current evidence, unresolved source boundaries and ordered implementation/acceptance steps
