@@ -193,7 +193,7 @@ EASYNET_MODULE=xray-reality ./scripts/deploy.sh
 # 按编号部署（0 = 全部）
 EASYNET_SERVICE_CHOICE=0 EASYNET_DOMAIN=world.example.com ./scripts/deploy.sh
 
-# 最强抗 DPI 配置示例（Reality 自偷 + 端口跳变）
+# 最强抗 DPI 配置示例（Reality 自偷 + 端口跳变；XHTTP 节点不进 sing-box 订阅）
 EASYNET_PROFILE=balanced \
   EASYNET_DOMAIN=world.example.com \
   EASYNET_REALITY_MODE=self \

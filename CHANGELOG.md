@@ -21,6 +21,12 @@
   **防刷屏**：CVE 只报有 `fixed` 版本（可修复）的；上游发现去重，只在首次出现时推送。
 
 ### 修复
+- **XHTTP 模式的 Reality 节点不再以「降级 TCP」形式进入 sing-box 订阅**：Xray 入站只监听
+  一种传输（`xhttp` 或 `tcp`），而 sing-box 不支持 XHTTP；此前渲染器把 XHTTP 节点改写成
+  `network: "tcp"`（连不上 xhttp 服务端），开启 XMUX 时还会写出 sing-box 不认识的 `xmux` 字段。
+  现在 `EASYNET_REALITY_TRANSPORT=xhttp` 的节点会从 `/singbox`（含 `Proxy`/`Auto` 组）中省略，
+  生成订阅时打 WARN；URI 与 Clash/Mihomo 订阅不受影响，TCP 节点输出不变。
+  需要在 sing-box 客户端使用 Reality 时请用默认的 `tcp` 传输。
 - **测试不再依赖网络**：`generate_subscription.sh` 会发布客户端二进制镜像（从 GitHub 下载
   pinned sing-box），测试 setup 触发后会在离线/受限环境挂满 `--max-time 300`。现在
   `tests/test_helper.bash` 默认 `EASYNET_PUBLISH_CLIENT_BINARIES=false`，显式测试发布的

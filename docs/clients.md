@@ -92,7 +92,7 @@ sudo bash easynet-singbox-client.sh doctor
 | 协议特性 | 最低客户端要求 |
 |----------|--------------|
 | Shadowsocks 2022 (BLAKE3) | Clash Verge Rev ≥1.6, Shadowrocket ≥2.2.38, sing-box ≥1.8 |
-| Xray XHTTP 传输 | Clash Verge Rev ≥1.7, sing-box ≥1.11 |
+| Xray XHTTP 传输 | Clash Verge Rev ≥1.7（Xray 系客户端）；**sing-box 不支持 XHTTP，故 XHTTP 模式的 Reality 节点不会出现在 sing-box 订阅中**（需要 sing-box 时请用默认的 `EASYNET_REALITY_TRANSPORT=tcp`） |
 | Hysteria2 Port Hopping | 需客户端支持 `port_hopping` 参数 |
 | AmneziaWG | Clash Verge Rev (mihomo ≥1.19，支持 jc/jmin/jmax/s1/s2/h1-h4)、Shadowrocket；**sing-box 未支持 AmneziaWG，故不会出现在 sing-box 订阅中** |
 
