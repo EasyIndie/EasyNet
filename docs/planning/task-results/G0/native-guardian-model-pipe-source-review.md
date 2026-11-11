@@ -1,9 +1,0 @@
-# Guardian model pipe focused SOURCE review
-
-SOURCE ACCEPTED. Tests218426B SHA `305478701fdda716aae89727d05d8343823162af2beb8b436eb146c069ac4463`; build unchanged `32040ed1fb81712b00623be3bc7075b3650f96ae77564a0a1461229b7fb2c2f2`. Diff against `/private/tmp/easynet-model-pipe-before.py` only adds the two scoped model adapters and their patch wiring.
-
-set_blocking accepts only synthetic pipe20..25 with blocking exactly False. os_write preserves the existing ACK25 behavior, performs a full-buffer write only for a present owned model handle whose exact path is work/source-limit.swift, retaining event/count/data, and delegates all other writes to existing api.write. Fixed-slot and ordinary publisher/profile/tool behavior is unchanged. The full model buffer is retained and checked; no source-limit bytes, identity, hash or refusal predicate is bypassed. This removes repeated three-byte immutable-buffer copying without changing production bounds or weakening real API guards.
-
-Scoped C26 constructor/tick/close paths were checked: outer pipe/close/set_blocking handles the six synthetic descriptors; route packets handle reads and ACK25 writes; outer model patches cover getpid/getuid/time/sleep; publication fixture patches cover Popen/selector/getpgid/getsid/getsignal/kill/killpg and stream nonblocking. Existing absence callbacks return ESRCH for owned non-S roles. No further unmocked API seam was found in that bounded path; data/behavior success remains unclaimed until execution.
-
-Order result20399B SHA `d30058cce8f0724119941357a4e944b170d1c7d139623328cf2c2db2bb8cf772` stays FAILED, os.set_blocking deny calls2,owned root removed,elapsed54.866972333s,no external limit. Guards prevented real calls. R reviewed only diff/relevant C26/model callees and inert hashes/results; no candidate import/test/reservation/execution or framework/production/interface/guard change occurred. Preserve all old failures and six PASS evidences.

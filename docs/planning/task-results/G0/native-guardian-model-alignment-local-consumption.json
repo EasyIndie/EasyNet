@@ -1,9 +1,0 @@
-{
-  "task": "NATIVE-GUARDIAN-MODEL-ALIGNMENT-LOCAL-1",
-  "attempts_reserved": 1,
-  "remaining": 0,
-  "binding_sha256": "2e72124aba38c8bd1b64e5e828420c87beb4b8820bcb255b30476d878be51640",
-  "reserved_at": "2026-10-13T14:54:35.534865+00:00",
-  "preflight": "all-pins-branch-base-root-pass",
-  "grant_review": "native-guardian-model-alignment-local-review.md"
-}

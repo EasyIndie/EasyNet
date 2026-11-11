@@ -1,9 +1,0 @@
-{
-  "task": "NATIVE-GUARDIAN-MODEL-STDIN-LOCAL-1",
-  "attempts_reserved": 1,
-  "remaining": 0,
-  "binding_sha256": "6fa1b55515b49b375254c8dd59b426581f8669727aaaca0273e57e7d84adef8b",
-  "reserved_at": "2026-10-13T15:06:54.002944+00:00",
-  "preflight": "all-pins-branch-base-root-pass",
-  "grant_review": "native-guardian-model-stdin-local-review.md"
-}

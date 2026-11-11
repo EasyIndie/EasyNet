@@ -1,9 +1,0 @@
-{
-  "task": "NATIVE-GUARDIAN-RECEIPT-REPAIR-LOCAL-1",
-  "attempts_reserved": 1,
-  "remaining": 0,
-  "binding_sha256": "4fd0a14cbab335ae4bd496c5ea82187c4e750dc997aa149409c6c30e9fbe9df0",
-  "reserved_at": "2026-10-13T14:43:35.553942+00:00",
-  "preflight": "all-pins-branch-base-AST-root-pass",
-  "grant_review": "native-guardian-receipt-repair-local-review.md"
-}

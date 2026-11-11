@@ -1,5 +1,0 @@
-# C26 LOCAL2 one-method proposal
-
-Exact18B repair SOURCE accepted; proposal card 12dfda60ee11d4dd2c73c2cfa6b2ba21e61a34a3ecff9a0c5b0c098240ece1cf (8116B), harness 2b7019fc70f2c991e6577257bc5f28ba64cede9c1d6b2d766c46b2843e2b1889, executor e8c16d3349544af6af491d198cf923476751a6b0edb41e3b715122b6adcbcb91. Static all16 preimport pins/all4 committed baseline copies/old32methods24tests AST/exact1 method/helper names/embedded harness cardinality1 checked. No candidate import or execution.
-Stable LOCAL1 guard/held-runner/60s16KiB/owned cleanup template, only binding/hash/stem/count delta. Existing fifth-method actual injected APIs unchanged; kill_at state complete. First four passes reused, LOCAL1 failed result/consumption immutable; no blind five-method rerun.
-Root fixed command after fresh local1 reservation: python3 -B docs/planning/task-results/G0/native-c26-channels-local-2-executor.py. One held runner; all requested1/no errors/failures/skips/unrun, guards0, original pins/root removal required. No retry. All target/Swift/kernel/whole G0 gates remain.

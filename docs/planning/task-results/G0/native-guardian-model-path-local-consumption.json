@@ -1,9 +1,0 @@
-{
-  "task": "NATIVE-GUARDIAN-MODEL-PATH-LOCAL-1",
-  "attempts_reserved": 1,
-  "remaining": 0,
-  "binding_sha256": "463e25cae97479cc59762e89674d4bcb8849438cdc657ed3471a94f9d29b258f",
-  "reserved_at": "2026-10-13T15:34:51.311970+00:00",
-  "preflight": "all-pins-branch-base-root-AST-pass",
-  "source_grant_review_sha256": "f211ba3ebc827953e59449cf3cab4c5eb325963fecabdce9f4e7a252ecac6395"
-}

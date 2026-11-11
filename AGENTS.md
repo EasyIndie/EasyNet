@@ -1,61 +1,70 @@
 # AGENTS.md
 
-Shared repository guidance for any AI coding agent. This file is the canonical
-source for repository instructions; tool-specific files should reference it
-instead of maintaining separate copies. It applies to the entire repository.
+Shared repository guidance for any AI coding agent. Tool-specific files (for
+example `CLAUDE.md`) reference this file instead of keeping their own copy.
 
 ## Start here
 
-1. Read this file, `README.md`, and `CONTRIBUTING.md` before changing the project.
-2. Check `git status --short` and inspect the relevant implementation and tests.
-   Preserve unrelated user changes and untracked files.
-3. Treat handoff documents, issue bodies, and architecture proposals as context.
-   Distinguish existing behavior, accepted decisions, and proposed future work.
-   The user's current request determines the authorized scope.
-4. For product evolution, read `docs/planning/README.md`. Do not introduce a new
-   core language, GUI framework, protocol runtime, or management agent merely
-   because a proposal recommends it; document the tradeoff first.
-5. Run checks appropriate to the change and report what ran, what failed, and
-   what remains unverified. Do not run root deployment, uninstall, firewall,
-   SSH hardening, or VPS acceptance scripts on the development machine.
+1. Read this file, `README.md`, `CONTRIBUTING.md` and [docs/roadmap.md](docs/roadmap.md).
+2. Check `git status --short`. Preserve unrelated user changes and untracked files.
+3. The user's current request sets the scope. The roadmap says what comes next;
+   it is not permission to start later milestones on your own.
+4. Run the checks that fit the change and report what ran, what failed and what
+   was not verified.
 
-## Repository navigation
+## Repository map
 
-- `scripts/`: current Bash implementation; `core/`, `protocols/`, `exposure/`,
-  and `clients/` contain infrastructure, protocol plugins, Edge, and Linux client.
-- `tests/`: Bats regression tests and isolated fixtures.
-- `.github/workflows/`: tests, client validation, release, and upstream pin checks.
-- `docs/`: operational documentation and earlier architecture analyses.
-- `docs/planning/`: repository audit, gap analysis, and staged product proposals.
-- `CONTRIBUTING.md`: contribution and release workflow.
-- `SECURITY.md`: vulnerability reporting.
+- `scripts/`: the server-side Bash tool (deploy, protocol plugins, Edge,
+  subscriptions, `easynet` ops CLI). It runs **on the VPS as root**.
+- `controller/`: the Go core of the local management app (inventory, SSH,
+  remote deploy, profile fetch, client engine). The future GUI is a thin layer
+  over this core.
+- `tests/`: Bats tests for `scripts/`; Go tests live next to the Go code.
+- `docs/`: operational docs, [roadmap](docs/roadmap.md) and [ADRs](docs/adr/).
+- The directory `scripts/protocols/wireguard/` deploys **AmneziaWG**, not native
+  WireGuard. `easynet ssh` reports local SSH hardening state on the server.
 
-The directory named `scripts/protocols/wireguard/` currently deploys AmneziaWG;
-its name does not establish native WireGuard support. `easynet ssh` reports local
-SSH hardening state, not remote SSH transport.
+## How we work
 
-## Evolution work (current user constraint)
+- Deliver user-runnable behaviour in small increments. A change is done when it
+  has tests that fit its risk and a short note in `CHANGELOG.md` when user-visible.
+- No task-card, model-routing, usage-audit or "qualification" scaffolding. Write
+  an ADR only for a real, hard-to-reverse choice (language, framework, engine,
+  storage format), and keep it short.
+- Work on the current feature branch; merge to `main` at each roadmap milestone
+  after its acceptance checklist passes. Bug fixes to the shipped Bash tool go on
+  their own branch from `main`.
+- Timebox investigations (about one day). If something does not converge after
+  two attempts, stop and bring the options to the user instead of adding tooling.
 
-- All evolution work stays on `codex/feature/self-hosted-byos-byoc`.
-  Verify the branch before editing; do not commit evolution to `main`.
-- Do not merge phases into main. Complete the full agreed G0–G6 scope and final
-  acceptance before proposing the single final merge. Candidate features need an
-  explicit ADR disposition; unfinished scope cannot silently be dropped.
-- Read [execution policy](docs/planning/agent-execution-policy.md) before scheduling
-  evolution work. Execute one ready task card at a time; architecture/security
-  decisions require review. User authorized sub-agents following task-card model
-  assignments; dispatch only ready cards with bounded context.
-- Read only the relevant sections of
-  [development reference](docs/agent-development-reference.md) for implementation.
-  It retains the operational constraints migrated from the former long guide.
-- Mandatory invariants: no real deployment domains/IPs/subscription paths in the
-  repository; use `example.com` examples. Test VPS uses `compat`; production uses
-  `balanced`. No production changes before test acceptance. Keep `.env` 600.
-- Preserve metadata v1 and existing CLI/protocol consumers. `metadata_write()`
-  does not validate; validation is separate. The wireguard directory is AWG.
-- Changed client rendering requires pinned real-client validation. Fast Bats
-  excludes network/client tags and is not full acceptance. ShellCheck style,
-  `set -u` safe environment expansion and safe downloaded-script execution apply.
-- Keep routing rule builds manual, native runtimes independent of a management
-  agent, and the static Edge site self-consistent. Do not reintroduce default
-  third-party website reverse proxying.
+## Invariants (do not break)
+
+- No real deployment domains, IPs, subscription paths or secrets in the repo;
+  use `example.com`. Keep `.env` mode 600 locally and on servers.
+- Test VPS uses profile `compat`; production uses `balanced`. No production
+  change before the test VPS accepts it.
+- Never run deploy, uninstall, firewall, SSH-hardening or VPS acceptance scripts
+  on the development machine. The Go core may run them **remotely** over SSH only
+  against a server the user explicitly named and confirmed.
+- Preserve metadata v1, the existing CLI and subscription formats.
+  `metadata_write()` does not validate; validation is separate.
+- Changed client rendering needs validation with a pinned real client
+  (`sing-box check` etc.). Fast Bats excludes network/client tags and is not
+  full acceptance.
+- Bash: ShellCheck clean (style level), `set -u` safe expansions, downloads are
+  pinned and checksum-verified.
+- Routing rule builds stay manual. Server data plane must keep working without
+  the management app. Do not reintroduce default third-party website reverse
+  proxying in Edge.
+- The Go core keeps client engines behind the `engine` interface; UI code never
+  builds engine-specific config (see ADR-006).
+
+## Commands
+
+```sh
+bash tests/run_all_tests.bash                 # fast Bats (no network/client tags)
+shellcheck --rcfile=.shellcheckrc --shell=bash --severity=style scripts/
+cd controller && make check                   # gofmt + go test (Go 1.27+, CGO on)
+```
+
+More detail on the Bash side: [docs/agent-development-reference.md](docs/agent-development-reference.md).

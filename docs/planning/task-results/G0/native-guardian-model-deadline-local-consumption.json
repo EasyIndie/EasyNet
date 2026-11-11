@@ -1,9 +1,0 @@
-{
-  "task": "NATIVE-GUARDIAN-MODEL-DEADLINE-LOCAL-1",
-  "attempts_reserved": 1,
-  "remaining": 0,
-  "binding_sha256": "962f79dab297bdc06462de91323f0a2831772797686490eddd0f4d82cf65a7fd",
-  "reserved_at": "2026-10-13T15:19:22.666718+00:00",
-  "preflight": "all-pins-branch-base-root-pass",
-  "grant_review": "native-guardian-model-deadline-local-review.md"
-}

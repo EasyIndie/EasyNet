@@ -1,7 +1,0 @@
-# Guardian model inventory order SOURCE review
-
-SOURCE ACCEPTED for only the six scoped model lines. Tests217833B SHA `a97d7f81f1ef76290c03ff1bd11de566209257aa2b20c8246dc978a99f4cfadc`; build remains `32040ed1fb81712b00623be3bc7075b3650f96ae77564a0a1461229b7fb2c2f2`.
-
-The added local api.snapshot wrapper sorts the freshly returned entry list by path before initial controller.compile and all later snapshots for this integrated model. It preserves every entry/identity/hash/ancestor and the links mapping. Rename/pop/reinsert of a restored file can no longer create an artificial order-only difference from dict insertion order; the native inventory already traverses sorted paths. This wrapper is attached only to the existing fixture api; shared fixture implementation, production writer.current==before predicate, filesystem API guards, JSON/authority, scopes and bounds are unchanged.
-
-Previous Path result15530B SHA `1394001f9536558fc8beac47da611716f23187f486264cd5b48d406038dcc7e0` remains FAILED at guardian_b_refusal's final inventory equality (build.py:3380),68guards0,owned root removed,elapsed21.336716625s. The model ordering mismatch is source-confirmed; this repair does not claim subsequent model success or target qualification. R performed only tiny diff/callee/hash/result inspection, no candidate import/test or consumption. A separate successor may select only the same two affected methods with all guards/limits and a new independent absent root/reservation; old results remain unchanged.
