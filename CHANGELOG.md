@@ -8,6 +8,11 @@
 ## [未发布]
 
 ### 新增
+- **本地管理核心 `easynet-controller` v0.1（开发预览，macOS arm64）**：在自己电脑上管理已有 VPS——
+  `server add/list/remove/trust/check`（显式确认主机指纹、只读预检）、`deploy`（展示计划并确认后，
+  经 SSH 上传 `scripts/` 与 `.env`、以 root 运行 `deploy.sh`、拉回 sing-box/Clash/URI 配置）、
+  `status/logs/restart`（调用服务端 `easynet`），以及 `connect`（本机 sing-box，代理仅监听 127.0.0.1）。
+  客户端内核位于可替换的引擎接口之后（ADR-006）。见 `controller/README.md`。
 - **Hysteria2 端口跳跃间隔随机化（sing-box）**：订阅生成器现在为 sing-box 客户端输出
   `hop_interval_max`（v1.14+ 的随机跳跃区间），客户端在 `[hop_interval, hop_interval_max]`
   间随机取跳变间隔，跳跃节奏不再固定。由 `EASYNET_HYSTERIA2_PORT_HOP_INTERVAL_MAX` 控制

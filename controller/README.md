@@ -1,95 +1,68 @@
-# EasyNet Controller — inventory and read-only SSH increment
+# EasyNet Controller
 
-The controller is an internal development increment of the management GUI/VPN
-MVP. It is not the complete MVP. Ordinary inventory is initially limited to
-**macOS arm64**; other targets refuse state operations before filesystem changes.
-An explicit, one-operation SSH observe/probe is also available on that platform.
-There is no deployment, GUI, VPN, persistent trust or credential store in this
-increment. Existing `--version` is retained.
+The Go core of the EasyNet management app (v0.1, CLI). It manages your own VPS
+from your computer: inventory, SSH trust, read-only preflight, remote deployment
+of the existing Bash tool (`scripts/`), client config fetch and a local client
+engine. A GUI will be a thin layer over the same core ([ADR-006](../docs/adr/ADR-006-client-stack.md)).
 
-Use the pinned Go **1.27.2** toolchain and a native C compiler/SDK. The reviewed
-driver is `github.com/mattn/go-sqlite3 v1.14.52`, with bundled SQLite **3.53.4**.
-Build with `CGO_ENABLED=1` and `-tags sqlite_omit_load_extension`; the application
-refuses an unqualified SQLite version/options. Do not use `libsqlite3`. Required
-third-party notices are in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
+Status: development preview. The local inventory runs on **macOS arm64** only.
 
-Download the exact go.mod/go.sum dependency once using Go's proxy and checksum
-database, then checks run offline:
+## Build
+
+Requires Go 1.27.2+ with cgo (bundled SQLite via `github.com/mattn/go-sqlite3`).
 
 ```sh
-GOTOOLCHAIN=local GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org \
-  go mod download github.com/mattn/go-sqlite3@v1.14.52 golang.org/x/crypto@v0.58.0 golang.org/x/sys@v0.49.0
-make check
+cd controller
+go build -tags sqlite_omit_load_extension -o ~/bin/easynet-controller ./cmd/easynet-controller
+make check   # gofmt + tests
 ```
 
-Make supports `GO`, `GOFMT`, `GOCACHE`, `GOMODCACHE`, `GOPATH`, `TMPDIR` overrides.
-It exports `GOENV=off`, `GOTOOLCHAIN=local`, `GOWORK=off`, `GOPROXY=off`,
-`GOSUMDB=off`, `CGO_ENABLED=1`. SSH tests use owned temporary Unix sockets,
-in-memory keys and synthetic SSH servers on loopback port 0; they never execute
-the command through a system shell or contact a real VPS or personal agent.
-Controller CI is configured to check Linux builds and macOS arm64 inventory/SSH;
-Linux build success does not grant Linux runtime qualification. Remote CI results
-must be reported separately.
+`connect` needs the `sing-box` binary on PATH (`brew install sing-box`) or
+`EASYNET_SINGBOX=/path/to/sing-box`.
 
-Build an internal artifact outside the repository and use an explicit new state
-directory. The selected directory is dedicated to the two inventory files:
+## Walkthrough (test VPS)
+
+Run from the repository checkout, so `deploy` can find `scripts/`.
 
 ```sh
-demo_root=$(mktemp -d /private/tmp/easynet-inventory-demo.XXXXXX)
-CGO_ENABLED=1 GOTOOLCHAIN=local go build -mod=readonly -tags sqlite_omit_load_extension \
-  -o "$demo_root/controller" ./cmd/easynet-controller
-"$demo_root/controller" --state-dir "$demo_root/state" init
-"$demo_root/controller" --state-dir "$demo_root/state" target add --expected-generation 0 <<'JSON'
-{"id":"example","kind":"ExistingServer","ssh":{"host":"existing.example.com","port":22,"user":"root"},"credentialRef":"cred_example","privilege":{"mode":"effective-root"}}
-JSON
-"$demo_root/controller" --state-dir "$demo_root/state" target list
-"$demo_root/controller" --state-dir "$demo_root/state" target remove example --expected-generation 1
+easynet-controller server add test --host vps.example.com          # root login
+easynet-controller server add test2 --host vps2.example.com --user ubuntu   # passwordless sudo
+easynet-controller server trust test      # shows the host key fingerprint; confirm it
+easynet-controller server check test      # read-only preflight, changes nothing
+easynet-controller deploy test --env ./test.env --profile compat   # shows a plan, asks to confirm
+easynet-controller connect test           # local HTTP/SOCKS5 proxy on 127.0.0.1:7890
+easynet-controller status test
+easynet-controller logs test hysteria2
+easynet-controller restart test all
 ```
 
-`target update ID --expected-generation N` also reads one complete target JSON.
-Only a matching generation changes state; a stale generation refuses. References
-are syntactic identifiers, not proof that a credential exists. Inventory grants
-no host trust, remote ownership, approval or permission to execute.
+- SSH uses your agent (`SSH_AUTH_SOCK`) or unencrypted `~/.ssh/id_*` keys.
+  Host keys are trusted only through `server trust`, stored in the app's own
+  `known_hosts`. A changed key is refused.
+- `deploy` uploads `scripts/` to `/opt/easynet/scripts`, writes your env file to
+  `/opt/easynet/.env` (mode 600, previous kept as `.env.prev`) with
+  `EASYNET_PROFILE` forced to `--profile`, runs `scripts/deploy.sh` as root and
+  fetches `singbox`, `clash` and `sub` from the web root. The env file must be
+  mode 600 locally.
+- If the connection drops during `deploy`, `deploy.sh` may still be running on
+  the server; check with `status` / `logs NAME deploy`. Re-running `deploy` is
+  the supported way to converge.
+- `connect` rebinds the proxy inbound to `127.0.0.1` (the server-generated
+  config listens on `0.0.0.0` for headless gateways). System-wide VPN (TUN) is
+  planned for the macOS app (v0.2).
 
-Init refuses existing directories. Normal opens never initialize, migrate,
-repair permissions or recover journals. Preserve corrupt/unknown-version state
-or any journal/WAL/SHM file and stop; this increment has no authorized recovery
-mechanism. On `commit-unknown`, explicitly list/reconcile before another intent;
-never retry automatically. Keep state private (0700 directory, 0600 files).
+State lives in `~/Library/Application Support/EasyNet` (override `--state-dir`
+or `$EASYNET_HOME`): `inventory/` (SQLite), `known_hosts`, `profiles/<name>/`.
 
-[Inventory-v1](../docs/planning/contracts/inventory-v1.md) records schema, input
-bounds, platform/location/ACL checks, error/commit semantics, read-purity evidence
-requirements and remaining crash/recovery/backup/distribution qualification.
+## Layout
 
-## One-operation SSH
+| Package | Role |
+|---|---|
+| `internal/inventory` | server inventory (SQLite, compare-and-swap generations) |
+| `internal/remote` | SSH dial, host-key trust, command execution |
+| `internal/deploy` | preflight, bundle/env upload, remote command snippets |
+| `internal/engine` | client engine interface; `sing-box` implementation |
+| `internal/state` | local state layout |
+| `cmd/easynet-controller` | CLI |
 
-`ssh observe ID --expected-generation N` performs key exchange and returns an
-**untrusted observation**, stopping before authentication. It does not enroll a
-host. `ssh probe` requires all bindings and confirmations explicitly:
-
-```text
-easynet-controller --state-dir /absolute/private/inventory ssh observe example --expected-generation 1
-easynet-controller --state-dir /absolute/private/inventory ssh probe example --expected-generation 1 --credential-ref cred_example --expected-host-key-sha256 SHA256:<independently-checked-host-fingerprint> --confirm-host-key --agent-socket /absolute/private/agent/socket --agent-key-sha256 SHA256:<selected-key-fingerprint> --allow-agent-confirmation
-```
-
-Replace placeholders with canonical fingerprints from the intended test setup.
-The socket must belong to the current user under a private 0700 directory.
-There is no ambient `SSH_AUTH_SOCK`, key-file, SSH config, Keychain or known-hosts
-lookup. The supplied host pin is checked before the socket is contacted; only the
-selected Ed25519 key can sign. A generic agent may show its own confirmation UI;
-the required flag allows that possibility for this request only.
-
-Probe sends only `LC_ALL=C /usr/bin/id -u`, accepts one canonical UID line and
-returns bounded JSON without remote output. Both commands default to five seconds
-and accept `--timeout D` up to 15 seconds. They capture the requested inventory
-generation without modifying it. Any possible exec followed by lost confirmation,
-timeout or output failure returns `probe-outcome-unknown`; never automatically
-retry. This is not a deployment approval or durable trust/credential lifecycle.
-
-The pinned SSH dependencies are `golang.org/x/crypto v0.58.0` and
-`golang.org/x/sys v0.49.0`. [SSH-transport-v1](../docs/planning/contracts/ssh-transport-v1.md)
-records bounds and remaining qualification, including real Ubuntu/VPS behavior,
-personal agent qualification, production credential/trust lifecycle and GUI/VPN.
-Long-lived/background SSH use also remains gated on the fixed library's internal
-failure-path resource reclamation; synthetic protocol tests cannot establish
-leak-free behavior against every malicious authentication peer.
+Third-party notices: [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
