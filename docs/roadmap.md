@@ -15,7 +15,7 @@
 
 ```
 NSH UI（TSX）        ── macOS: Rust 宿主 / iOS: Swift NshAppView / Android: Kotlin NshView
-CLI（过渡期 Go CLI）  ──> Rust 核心 controller/（迁移中，现有 Go v0.1 保留作行为参考）
+CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（迁移中；完成后替换 controller/，现有 Go v0.1 保留作行为参考）
                               ├─ inventory   服务器清单（SQLite）
                               ├─ remote      SSH（agent / known_hosts 信任）
                               ├─ deploy      上传 scripts/ + .env，远程执行 deploy.sh
@@ -55,6 +55,14 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller/（迁移中，现有 
   HTTP 200 通过；已安装 root launchd helper，并在断开本机 VPN 后完成完整 TUN 流量验收：
   `tun-e2e.py` 经 root helper 建立 utun + auto_route，`https://api.ipify.org` 返回测试服出口
   `45.76.146.94`，断开后 utun/路由清理干净。
+
+## Rust 核心迁移（v0.2 进行中）
+
+- `controller-rs/` 为 Rust 核心工作区（包名 `easynet-core`）。
+- `inventory` 已从 Go 移植：严格 target JSON 解码、canonical snapshot、
+  compare-and-swap generation、SQLite 存储与 macOS 私有路径/ACL 校验保持一致；
+  本地 Rust 测试与 Go 对等测试均通过，且已验证 Go/Rust 双向读取对方创建的 inventory。
+- 下一步：`state` 目录布局、`remote`（SSH 信任/认证/执行）、`deploy`、`profile`、`engine`。
 
 ## 已知限制
 

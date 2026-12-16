@@ -16,9 +16,12 @@ example `CLAUDE.md`) reference this file instead of keeping their own copy.
 
 - `scripts/`: the server-side Bash tool (deploy, protocol plugins, Edge,
   subscriptions, `easynet` ops CLI). It runs **on the VPS as root**.
-- `controller/`: the Go core of the local management app (inventory, SSH,
-  remote deploy, profile fetch, client engine). The future GUI is a thin layer
-  over this core.
+- `controller/`: the Go v0.1 core of the local management app (inventory, SSH,
+  remote deploy, profile fetch, client engine), kept as the behavior reference
+  until the Rust migration completes.
+- `controller-rs/`: the migrating Rust core (`inventory` first; next `state`,
+  `remote`, `deploy`, `profile`, `engine`). The future GUI is a thin layer over
+  this core.
 - `tests/`: Bats tests for `scripts/`; Go tests live next to the Go code.
 - `docs/`: operational docs, [roadmap](docs/roadmap.md) and [ADRs](docs/adr/).
 - The directory `scripts/protocols/wireguard/` deploys **AmneziaWG**, not native

@@ -16,6 +16,10 @@
   现有 Go `controller/` v0.1 CLI 保留至 Rust 核心迁移完成。
 
 ### 新增
+- **Rust 核心迁移起步（`controller-rs/`，包 `easynet-core`）**：首个模块 `inventory`
+  已从 Go 移植，保持严格 target JSON、canonical snapshot、generation CAS、SQLite
+  存储格式及 macOS 私有路径/ACL 检查一致；已验证 Go/Rust 双向读取对方创建的 inventory。
+  现有 Go `controller/` v0.1 继续保留。
 - **本地管理核心 `easynet-controller` v0.1（开发预览，macOS arm64）**：在自己电脑上管理已有 VPS——
   `server add/list/remove/trust/check`（显式确认主机指纹、只读预检）、`deploy`（展示计划并确认后，
   经 SSH 上传 `scripts/` 与 `.env`、以 root 运行 `deploy.sh`、拉回 sing-box/Clash/URI 配置）、
