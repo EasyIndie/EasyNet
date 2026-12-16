@@ -10,7 +10,7 @@
 ### 变更
 - **客户端技术栈方向调整为 NSH + Rust 核心（开发中）**：Flutter + Go 方向由 NSH（TSX UI）+
   Rust 管理核心取代（ADR-006 修订、ADR-004 修订）；已完成 NSH 三端、Swift/Kotlin 宿主嵌入与
-  macOS Rust 宿主 + sing-box helper（Unix socket IPC + root launchd 安装脚本，root TUN 创建/清理已验证）的 spike；Android（模拟器 + Pico A8110 真机）已通过
+  macOS Rust 宿主 + sing-box helper（Unix socket IPC + root launchd helper，真实 TUN 出口流量已验证为测试 VPS）的 spike；Android（模拟器 + Pico A8110 真机）已通过
   `VpnService` + sing-box libbox 真实翻墙流量验证，iOS 已在 iPhone SE3 真机通过
   Network Extension + libbox 连接/断开验证。
   现有 Go `controller/` v0.1 CLI 保留至 Rust 核心迁移完成。

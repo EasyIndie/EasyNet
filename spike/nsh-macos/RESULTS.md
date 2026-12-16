@@ -161,3 +161,16 @@ sudo ./install-helper.sh
       或在干净 Mac 上执行（可配合 `--http-check`/`curl --resolve`）。
 - 结论：特权 helper 安装、Unix socket IPC、root TUN 创建与清理已验证；完整 TUN 出口 IP 验证
   需在无现有 VPN 冲突的环境完成。
+
+### 完整 TUN 流量验收（断开本机 VPN 后，2026-12-17）
+
+本机原 VPN 断开后（默认路由回到 `en0`），用 `tun-e2e.py`（读取本地测试 profile，转换为
+`tun` inbound + `auto_route=true` + 测试服 outbounds）通过已安装的 root helper 验证真实 TUN 流量：
+
+- `helper start: {"detail":"pid=62277 mode=tun root=true","status":"connected"}`
+- `curl https://api.ipify.org` → `45.76.146.94`（测试 VPS 出口 IP）
+- `helper stop` → `status=disconnected`；停止后无残留 sing-box 进程、`utun7` 消失、默认路由恢复 `en0`
+- 日志：`artifacts/tun-e2e-root.txt`
+
+注：在当前网络下断开本机 VPN 后直连 `api.ipify.org` 本身会超时（基线）；走 TUN + 测试服可以正常访问，
+停止后恢复基线状态（默认路由 `en0`、无 utun7），说明系统网络未被残留路由劫持。
