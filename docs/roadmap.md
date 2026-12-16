@@ -1,6 +1,6 @@
 # EasyNet 路线图
 
-更新：2026-11-11。取代 `docs/planning/` 下的 G0–G6 计划与任务卡（保存在标签
+更新：2026-12-17。取代 `docs/planning/` 下的 G0–G6 计划与任务卡（保存在标签
 `archive/chatgpt-g0-2026-10-18`）。
 
 ## 目标
@@ -14,8 +14,8 @@
 ## 架构
 
 ```
-UI（Flutter，后续）  ──┐
-CLI（easynet-controller）┴─> Go 核心 controller/
+NSH UI（TSX）        ── macOS: Rust 宿主 / iOS: Swift NshAppView / Android: Kotlin NshView
+CLI（过渡期 Go CLI）  ──> Rust 核心 controller/（迁移中，现有 Go v0.1 保留作行为参考）
                               ├─ inventory   服务器清单（SQLite）
                               ├─ remote      SSH（agent / known_hosts 信任）
                               ├─ deploy      上传 scripts/ + .env，远程执行 deploy.sh
@@ -25,24 +25,36 @@ CLI（easynet-controller）┴─> Go 核心 controller/
                             VPS 上现有 Bash 工具（scripts/）
 ```
 
-技术栈见 [ADR-004](adr/ADR-004-controller-language.md)（Go）、
+技术栈见 [ADR-004](adr/ADR-004-controller-language.md)（历史 Go 选择；2026-12-17 修订为新核心用 Rust）、
 [ADR-005](adr/ADR-005-local-state-storage.md)（SQLite）、
-[ADR-006](adr/ADR-006-client-stack.md)（Flutter UI + Go 核心 + 可替换引擎）。
+[ADR-006](adr/ADR-006-client-stack.md)（NSH UI + Rust 核心 + 可替换引擎）。
 
 ## 里程碑
 
 | 版本 | 内容 | 验收 |
 |---|---|---|
 | **v0.1 CLI 闭环** | 添加服务器、确认主机指纹、只读检查、远程部署（`compat`/`balanced`）、拉取 sing-box 配置、本机 `connect`、远程 status/logs/restart | 测试 VPS 上：首次部署、重复部署不轮换密钥、拉取的配置 `sing-box check` 通过并能真实连接；管理器退出后数据面继续工作 |
-| v0.2 macOS 应用 | Flutter 界面：服务器列表、部署与日志、一键连接/断开；VPN 走 sing-box TUN + 特权辅助程序 | 干净 Mac 上安装、部署、连接、断开、恢复网络 |
-| v0.3 Android | 同一 UI + `VpnService` + libbox | 真机连接与断开 |
+| v0.2 macOS 应用 | NSH UI（TSX）+ Rust macOS 宿主；服务器列表、部署与日志、一键连接/断开；VPN 走 sing-box TUN + 特权辅助程序 | 干净 Mac 上安装、部署、连接、断开、恢复网络 |
+| v0.3 Android | 同一 NSH UI + Kotlin 宿主（`NshView`）+ `VpnService` + libbox | 真机连接与断开 |
 | v0.4 运维 | 配置备份/恢复到另一台 VPS、手工成本记录 | 第二台 VPS 恢复演练 |
-| 之后 | iOS / macOS Network Extension（需 Apple 开发者账号）、BYOC、Windows/Linux | 按平台单独验收 |
+| 之后 | iOS（Swift 宿主 + `NshAppView` + Network Extension，需 Apple 开发者账号）、BYOC、Windows/Linux | 按平台单独验收 |
 
 每个里程碑验收通过后合并到 `main`。
+
+## 已完成的客户端栈 spike（2026-12）
+
+- `spike/nsh-minimal`：NSH `0.10.0` 的 TSX + Rust `nshm` app 在 macOS、iOS 模拟器、Android 模拟器上验证。
+- `spike/nsh-embed`：NSH 嵌入 Swift/Kotlin 宿主与 VPN 扩展验证（`host.call`/`host.post` 桥接、
+  Packet Tunnel 扩展编译嵌入；Android 已跑通 `VpnService.prepare` 系统授权 + 真实 TUN，
+  并接入 sing-box v1.14.2 libbox：模拟器内流量经测试服出口 `45.76.146.94`，断开后恢复直连；
+  真机验收仍待做）。
+- `spike/nsh-macos`：Rust 宿主（`nsh-platform-macos` `AppView`）加载 TSX + 真实 `sing-box` helper
+  启动/停止验证（proxy 模式代理 HTTP 200；TUN 配置通过 `sing-box check`，无特权时按预期报
+  `operation not permitted`，待接特权 helper）。
 
 ## 已知限制
 
 - sing-box 不支持 AmneziaWG 和 XHTTP；这类节点只能导出给对应官方客户端
   （XHTTP 导出问题在 `main` 上单独修复）。
 - v0.1 仅支持 Ubuntu/Debian + systemd 的已有 VPS，管理端为 macOS。
+- NSH 仍在 v0.x；Swift/Kotlin 宿主只加载 TSX bundle，macOS/桌面宿主必须是 Rust。

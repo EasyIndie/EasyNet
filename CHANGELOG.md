@@ -7,6 +7,12 @@
 
 ## [未发布]
 
+### 变更
+- **客户端技术栈方向调整为 NSH + Rust 核心（开发中）**：Flutter + Go 方向由 NSH（TSX UI）+
+  Rust 管理核心取代（ADR-006 修订、ADR-004 修订）；已完成 NSH 三端、Swift/Kotlin 宿主嵌入与
+  macOS Rust 宿主 + sing-box helper 的 spike；Android 模拟器已通过 `VpnService` + sing-box libbox
+  真实翻墙流量验证。现有 Go `controller/` v0.1 CLI 保留至 Rust 核心迁移完成。
+
 ### 新增
 - **本地管理核心 `easynet-controller` v0.1（开发预览，macOS arm64）**：在自己电脑上管理已有 VPS——
   `server add/list/remove/trust/check`（显式确认主机指纹、只读预检）、`deploy`（展示计划并确认后，
@@ -26,6 +32,11 @@
   **防刷屏**：CVE 只报有 `fixed` 版本（可修复）的；上游发现去重，只在首次出现时推送。
 
 ### 修复
+- **新系统部署兼容性（Ubuntu 26.04 / acme.sh v3.1.6）**：Edge 证书申请改用 `-k ec-384`
+  （新版 acme.sh 拒绝 `ec-256`，需 `--force` 才允许）；`scripts/core/pins.sh` 单独被 source 时
+  自动加载 `detect_arch`，修复 Edge 部署日志中的 `detect_arch: command not found`。
+- **控制器 SSH 认证兼容空 ssh-agent**：`SSH_AUTH_SOCK` 指向无身份的空 agent 时不再注册空
+  publickey 回调，避免回退到 `~/.ssh/id_*` 的认证被跳过。
 - **测试不再依赖网络**：`generate_subscription.sh` 会发布客户端二进制镜像（从 GitHub 下载
   pinned sing-box），测试 setup 触发后会在离线/受限环境挂满 `--max-time 300`。现在
   `tests/test_helper.bash` 默认 `EASYNET_PUBLISH_CLIENT_BINARIES=false`，显式测试发布的
