@@ -1,0 +1,10 @@
+[package]
+name = "easynet-macos-host"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+nsh-base = { version = "0.10.0", default-features = false }
+nsh-platform-macos = { version = "0.10.0", default-features = false, features = ["js"] }
+serde_json = "1"

@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "nsh-spike-native",
+      "version": "0.1.0",
+      "path": "ext/nsh-spike-native",
+      "module": "nsh-spike-native"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+[host] starting: mode=tun config=/Users/joker/Documents/EasyNet/spike/nsh-macos/host/../config/tun.json helper=/Users/joker/Documents/EasyNet/spike/nsh-macos/target/debug/easynet-tunnel-helper selftest=true
+[host] bridge.ready: {"host":"macos-rust"}
+[host] vpn.status
+[selftest] starting VPN
+[selftest] start result: {"detail":"sing-box exited (exit status: 1): helper: starting sing-box (/opt/homebrew/bin/sing-box) with /Users/joker/Documents/EasyNet/spike/nsh-macos/host/../config/tun.json | \u001b[31mFATAL\u001b[0m[0000] start service: start inbound: start inbound/tun[tun-in]: configure tun interface: Connect: operation not permitted","host":"macos-rust","mode":"tun","status":"error"}
+[host] bridge.event: {"detail":"sing-box exited (exit status: 1): helper: starting sing-box (/opt/homebrew/bin/sing-box) with /Users/joker/Documents/EasyNet/spike/nsh-macos/host/../config/tun.json | \u001b[31mFATAL\u001b[0m[0000] start service: start inbound: start inbound/tun[tun-in]: configure tun interface: Connect: operation not permitted","event":"vpn.status","status":"error"}
+[selftest] stop result: {"detail":"","host":"macos-rust","mode":"tun","status":"disconnected"}
+[host] bridge.event: {"detail":"","event":"vpn.status","status":"disconnected"}
+[selftest] done

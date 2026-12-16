@@ -1,0 +1,9 @@
+# Android emulator, libbox VPN active (tun0 172.19.0.1/30, DNS 172.19.0.2)
+$ adb shell "(printf 'GET / HTTP/1.0\r\nHost: api.ipify.org\r\nConnection: close\r\n\r\n'; sleep 3) | nc -w 4 api.ipify.org 80"
+HTTP/1.1 200 OK
+...
+45.76.146.94
+
+# After Disconnect (direct emulator internet)
+$ adb shell "(printf 'GET / HTTP/1.0\r\nHost: api.ipify.org\r\nConnection: close\r\n\r\n'; sleep 2) | nc -w 3 api.ipify.org 80"
+203.0.113.10

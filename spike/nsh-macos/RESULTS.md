@@ -1,0 +1,98 @@
+# NSH macOS Rust host + sing-box helper spike — 验证结果
+
+日期：2026-12-17。NSH `0.10.0`、Rust `1.98.1`、`sing-box 1.14.4`（Homebrew，darwin/arm64）。
+
+## 目标
+
+按 ADR-006 修订，在 macOS 上验证：
+
+1. Rust 宿主用 `nsh-platform-macos` 的 `AppView` 加载共享 TSX bundle；
+2. TSX 与 Rust 宿主通过 `host.call` / `host.post` / `host.on` 双向通信；
+3. 宿主通过独立 helper 进程启动/停止**真实 sing-box**，并验证数据面与退出清理；
+4. TUN 配置可被 `sing-box check` 接受；无特权时明确失败，留给后续特权 helper。
+
+## 组成
+
+- `app/`：TSX UI（Native host / Mode / VPN status / detail + Connect/Disconnect），
+  `nsh.json` 声明 `capabilities.host`；`nsh build` 输出到 `bundle/`。
+- `host/`：Rust crate `easynet-macos-host`
+  - 用 `set_ui_sets(vec![nsh_base::registry()])` 和 `run_app(AppSource::Bundle(...))` 启动 AppKit 窗口；
+  - 在 `AppOptions.host`（`HostChannel`）上注册 `vpn.status` / `vpn.start` / `vpn.stop` /
+    `bridge.ready` / `bridge.event`；
+  - `Tunnel` 状态机：先 `helper --check` 校验配置，再 spawn helper；等待后 `try_wait()` 判断存活；
+    `stop` 时 kill + wait；`Drop` 兜底清理；
+  - 测试用 `--selftest`：收到 `bridge.ready` 后自动 start → 通过本地 HTTP 代理探测目标 URL →
+    `host.send("vpn.status")` 推送状态 → stop → `quit_app()`；后台运行时不需要用户点击。
+- `helper/`：Rust crate `easynet-tunnel-helper`（最小特权 helper 空壳）
+  - `--check` 调用 `sing-box check`；
+  - 正常启动时校验参数后 `exec("sing-box run -c ...")`，宿主只需管理一个 PID；
+  - 预期正式版以 root/launchd 运行以创建 TUN；spike 中 proxy 模式以当前用户运行。
+- `config/proxy.json`：本地 HTTP(127.0.0.1:17890) + SOCKS5(127.0.0.1:17891) inbound，direct outbound；
+- `config/tun.json`：TUN inbound（`auto_route: false`），direct outbound，供 TUN/特权验证。
+
+## 验证结果
+
+### 1. 配置校验
+
+```text
+$ ./target/debug/easynet-tunnel-helper --config config/proxy.json --check
+helper: sing-box check OK (config/proxy.json)
+$ ./target/debug/easynet-tunnel-helper --config config/tun.json --check
+helper: sing-box check OK (config/tun.json)
+```
+
+### 2. proxy 模式端到端（真实 sing-box 数据面）
+
+命令（本地 `python3 -m http.server 18081` 提供目标页）：
+
+```sh
+./target/debug/easynet-macos-host --mode proxy --selftest \
+  --http-check 127.0.0.1:18081 --background
+```
+
+日志见 `artifacts/proxy-selftest.txt`，关键行：
+
+- `[host] bridge.ready: {"host":"macos-rust"}` — TSX 已加载并 post 到宿主；
+- `[host] vpn.status` — TSX 启动时调用宿主接口；
+- `[selftest] start result: {"status":"connected","detail":"pid=8090 mode=proxy ..."}` — 真实 sing-box 进程启动；
+- `[host] bridge.event: {"event":"vpn.status","status":"connected"}` — 宿主 `send` 事件到达 TSX，TSX 再 post 回来；
+- `[selftest] proxy HTTP check OK: HTTP/1.0 200 OK` — 通过 `127.0.0.1:17890` HTTP 代理实际取到目标页面；
+- `[selftest] stop result: {"status":"disconnected"}`，随后无残留 `sing-box` 进程、17890 端口关闭。
+
+### 3. TUN 模式（无特权预期失败）
+
+命令：`./target/debug/easynet-macos-host --mode tun --selftest --background`
+
+日志见 `artifacts/tun-nonroot.txt`：`sing-box check` 通过，但启动时报：
+
+```text
+configure tun interface: Connect: operation not permitted
+```
+
+宿主将其报告为 `status: error` 并给出 detail，再执行 stop 回到 `disconnected`。这证明：
+
+- TUN 配置格式有效；
+- 创建 TUN 需要 root/特权 helper（当前 shell 无免密 sudo，未在真实 root 下运行 TUN）；
+- 后续只需把 helper 接入特权安装方式（launchd + 授权/审计），宿主侧接口不变。
+
+## 复现
+
+```sh
+cd spike/nsh-macos
+export PATH="/opt/homebrew/bin:$HOME/.cargo/bin:$PATH"
+(cd app && nsh build App.tsx --release --out ../bundle)
+cargo build
+mkdir -p /tmp/proxy-target && echo ok > /tmp/proxy-target/index.html
+(cd /tmp/proxy-target && python3 -m http.server 18081 --bind 127.0.0.1 &)
+./target/debug/easynet-macos-host --mode proxy --selftest --http-check 127.0.0.1:18081 --background
+# TUN（无 root 应得到 operation not permitted）
+./target/debug/easynet-macos-host --mode tun --selftest --background
+```
+
+## 限制
+
+- 验证环境 macOS 会话锁屏，无法截取 AppKit 窗口画面；但 `bridge.ready` / `vpn.status` /
+  `bridge.event` 与真实进程/代理流量证明 `AppView`、TSX 与宿主桥接已运行。
+- 尚未实现正式的特权 helper 安装/授权（launchd、SMAppService、Authorization Services 或
+  root helper 安装器）；当前 helper 只是独立可执行文件，TUN 模式需要手工以 root 运行。
+- 未接入真实 EasyNet 服务端 profile；配置使用本地最小 sing-box 配置验证生命周期和代理数据面。

@@ -1,0 +1,10 @@
+{
+  "log": { "level": "warn" },
+  "inbounds": [
+    { "type": "http", "tag": "http-in", "listen": "127.0.0.1", "listen_port": 17890 },
+    { "type": "socks", "tag": "socks-in", "listen": "127.0.0.1", "listen_port": 17891 }
+  ],
+  "outbounds": [
+    { "type": "direct", "tag": "direct" }
+  ]
+}

@@ -1,0 +1,10 @@
+.vendor/
+app/.nsh/
+app/target/
+ios/EasyNetHost.xcodeproj/
+ios/nsh/
+ios/build/
+android/build/
+android/EasyNetHost.apk
+.DS_Store
+android/*.idsig
