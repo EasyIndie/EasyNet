@@ -27,6 +27,14 @@
 #   3. commit with the upstream release notes linked
 
 # shellcheck disable=SC2034  # constants are read by accessors below / sourced by callers
+
+# `easynet_pin_sha256` / `easynet_pin_asset` call detect_arch (core/crypto.sh).
+# pins.sh is also sourced on its own (edge deploy, client checks), so load it
+# when the caller did not.
+if ! declare -F detect_arch >/dev/null 2>&1; then
+    # shellcheck source=core/crypto.sh
+    . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/crypto.sh"
+fi
 EASYNET_PIN_XRAY_VERSION="26.3.27"
 EASYNET_PIN_XRAY_SHA256_X86_64="23cd9af937744d97776ee35ecad4972cf4b2109d1e0fe6be9930467608f7c8ae"
 EASYNET_PIN_XRAY_SHA256_AARCH64="4d30283ae614e3057f730f67cd088a42be6fdf91f8639d82cb69e48cde80413c"

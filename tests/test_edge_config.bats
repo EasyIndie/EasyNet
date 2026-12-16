@@ -234,3 +234,17 @@ teardown() {
     grep -q "location = /sub {" "$conf"
     grep -q "alias ${EASYNET_WEB_ROOT}/sub;" "$conf"
 }
+
+@test "pins.sh 单独 source 时也会加载 detect_arch" {
+    run bash -c "source '$PROJECT_ROOT/scripts/core/pins.sh'; easynet_pin_sha256 xray"
+    [ "$status" -eq 0 ]
+    [[ "$output" != *"command not found"* ]]
+    if [ -n "$output" ]; then
+        [ "${#output}" -eq 64 ]
+    fi
+}
+
+@test "Edge 证书申请使用 ec-384（acme.sh v3.1.6 拒绝 ec-256）" {
+    grep -q -- '-k ec-384' "$PROJECT_ROOT/scripts/exposure/edge/deploy.sh"
+    ! grep -q -- '-k ec-256' "$PROJECT_ROOT/scripts/exposure/edge/deploy.sh"
+}

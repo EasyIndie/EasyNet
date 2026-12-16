@@ -149,8 +149,12 @@ func Auth() (methods []ssh.AuthMethod, hint string, closeFn func()) {
 	if sock := os.Getenv("SSH_AUTH_SOCK"); sock != "" {
 		if conn, err := net.Dial("unix", sock); err == nil {
 			ag := agent.NewClient(conn)
-			methods = append(methods, ssh.PublicKeysCallback(ag.Signers))
-			closeFn = func() { conn.Close() }
+			if signers, err := ag.Signers(); err == nil && len(signers) > 0 {
+				methods = append(methods, ssh.PublicKeysCallback(ag.Signers))
+				closeFn = func() { conn.Close() }
+			} else {
+				conn.Close()
+			}
 		}
 	}
 	home, _ := os.UserHomeDir()

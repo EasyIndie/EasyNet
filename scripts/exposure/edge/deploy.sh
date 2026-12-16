@@ -264,7 +264,7 @@ issue_edge_certificate() {
     mapfile -t edge_domain_args < <(edge_acme_domain_args)
 
     set +e
-    ~/.acme.sh/acme.sh --issue "${edge_domain_args[@]}" --webroot "$WEB_ROOT" -k ec-256
+    ~/.acme.sh/acme.sh --issue "${edge_domain_args[@]}" --webroot "$WEB_ROOT" -k ec-384
     local acme_status=$?
     set -e
 
