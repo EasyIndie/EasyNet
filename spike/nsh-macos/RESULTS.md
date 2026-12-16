@@ -142,3 +142,22 @@ sudo ./install-helper.sh
 
 预期：helper socket 出现且 `root=true`，`openTun`/sing-box 成功创建 utun，`--selftest` 应返回
 `status=connected`（可进一步加 `--http-check` 通过 TUN 验证出口为测试 VPS）。
+
+### 管理员安装后的 root TUN 验证（2026-12-17）
+
+执行 `sudo ./install-helper.sh` 后：
+
+- launchd：`system/com.easynet.tunnelhelper` `state = running`，helper 日志显示
+  `listening on /var/run/easynet-helper.sock (root=true, ...)`，socket 权限 `srw------- joker`。
+- host selftest（`--mode tun --selftest --background`，配置 `config/tun.json`，日志
+  `artifacts/root-helper-tun.txt`）：
+  - `start result: {"detail":"pid=61945 mode=tun root=true","status":"connected"}`
+  - 通过 `ifconfig -l` 轮询捕获到新增 `utun7`（连接期间存在，停止后消失）；
+  - `stop result: {"status":"disconnected"}`，无残留 sing-box 进程；
+  - 随后用测试 profile 生成的 TUN 配置（`route_address: 104.26.12.205/32`，auto_route=false）测试：
+    - 路由表连接期间出现 `104.26.12.205/32 -> 172.19.0.1 utun7`，停止后自动移除；
+    - 但在本机已有用户 VPN（`utun4` 默认路由）的情况下，该定向 curl 连接超时（未改动默认路由），
+      说明本机路由/VPN 干扰了该次 TUN 定向流量测试；真实 TUN 流量端到端验证建议在断开现有 VPN
+      或在干净 Mac 上执行（可配合 `--http-check`/`curl --resolve`）。
+- 结论：特权 helper 安装、Unix socket IPC、root TUN 创建与清理已验证；完整 TUN 出口 IP 验证
+  需在无现有 VPN 冲突的环境完成。

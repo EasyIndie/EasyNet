@@ -52,7 +52,8 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller/（迁移中，现有 
   测试服出口 `45.76.146.94`，断开后状态恢复 disconnected）。
 - `spike/nsh-macos`：Rust 宿主（`nsh-platform-macos` `AppView`）加载 TSX + 真实 `sing-box` helper；
   helper 已改为 Unix socket daemon（JSON 协议、配置校验、root/TUN 守卫），proxy 模式 IPC 端到端
-  HTTP 200 通过；root launchd 安装脚本就绪，待管理员权限执行 `sudo ./install-helper.sh` 后做真实 TUN 验收。
+  HTTP 200 通过；已通过 `sudo ./install-helper.sh` 安装 root launchd helper 并验证 root TUN（utun7）
+  创建/路由添加与清理；完整 TUN 出口流量验证待无现有本机 VPN 冲突时完成。
 
 ## 已知限制
 
