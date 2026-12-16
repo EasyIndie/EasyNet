@@ -26,6 +26,7 @@ android/
   src/.../EasyNetVpnService.kt     VpnService + libbox PlatformInterface
   build-android.sh                 不依赖 Gradle 的最小 APK 构建脚本
   build-libbox.sh                  从 sing-box v1.14.2 构建 libbox.aar 的脚本
+                                   启动参数 --ez easynet_autotest true 可自动连接/请求/断开
 scripts: ios/build-ios.sh
 .vendor/                下载的 embed SDK / Kotlin 编译器（git 忽略）
 ```

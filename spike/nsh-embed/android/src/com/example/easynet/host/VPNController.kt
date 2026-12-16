@@ -53,7 +53,11 @@ class AndroidVPNController(private val activity: Activity) : VPNControlling {
     private fun startService() {
         val intent = Intent(activity, EasyNetVpnService::class.java)
             .setAction(EasyNetVpnService.ACTION_START)
-        activity.startService(intent)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            activity.startForegroundService(intent)
+        } else {
+            activity.startService(intent)
+        }
     }
 
     override fun onConsentResult(granted: Boolean) {
@@ -70,7 +74,11 @@ class AndroidVPNController(private val activity: Activity) : VPNControlling {
     override fun stop() {
         val intent = Intent(activity, EasyNetVpnService::class.java)
             .setAction(EasyNetVpnService.ACTION_STOP)
-        activity.startService(intent)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            activity.startForegroundService(intent)
+        } else {
+            activity.startService(intent)
+        }
         status = VPNTunnelContract.disconnected
         detail = "VpnService stopping"
     }

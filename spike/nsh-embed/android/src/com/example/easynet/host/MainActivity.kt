@@ -11,6 +11,8 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.longbridge.nsh.NshView
+import java.net.HttpURLConnection
+import java.net.URL
 
 class MainActivity : Activity() {
     private lateinit var nsh: NshView
@@ -49,6 +51,57 @@ class MainActivity : Activity() {
         if (!nsh.loadAssetBundle("nsh")) {
             Log.e(TAG, "failed to load assets/nsh/bundle.nshc")
         }
+        if (intent?.getBooleanExtra("easynet_autotest", false) == true) {
+            mainHandler.postDelayed({ runAutotest() }, 800)
+        }
+    }
+
+    private fun runAutotest() {
+        Log.i(TAG, "EASYNET_AUTOTEST start")
+        controller.start()
+        updateHeader()
+        mainHandler.postDelayed({ pollAutotest(0) }, 800)
+    }
+
+    private fun pollAutotest(attempt: Int) {
+        controller.refreshFromService()
+        updateHeader()
+        Log.i(TAG, "EASYNET_AUTOTEST status=${controller.status} detail=${controller.detail}")
+        if (EasyNetVpnService.active) {
+            Thread({ httpCheck() }, "EasyNetAutotest").start()
+            return
+        }
+        if (attempt >= 20) {
+            Log.e(TAG, "EASYNET_AUTOTEST failed to connect")
+            return
+        }
+        mainHandler.postDelayed({ pollAutotest(attempt + 1) }, 500)
+    }
+
+    private fun httpCheck() {
+        try {
+            val url = URL("https://api.ipify.org")
+            val conn = url.openConnection() as HttpURLConnection
+            conn.connectTimeout = 10000
+            conn.readTimeout = 10000
+            val ip = conn.inputStream.bufferedReader().use { it.readText() }
+            Log.i(TAG, "EASYNET_AUTOTEST ip=$ip")
+        } catch (e: Exception) {
+            Log.e(TAG, "EASYNET_AUTOTEST http_error=$e")
+        }
+        mainHandler.post { stopAutotest() }
+    }
+
+    private fun stopAutotest() {
+        controller.stop()
+        updateHeader()
+        Log.i(TAG, "EASYNET_AUTOTEST stopping")
+        mainHandler.postDelayed({
+            controller.refreshFromService()
+            updateHeader()
+            Log.i(TAG, "EASYNET_AUTOTEST status=${controller.status} detail=${controller.detail}")
+            Log.i(TAG, "EASYNET_AUTOTEST done")
+        }, 1500)
     }
 
     private fun headerText(): String =

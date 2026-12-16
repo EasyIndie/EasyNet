@@ -1,5 +1,8 @@
 package com.example.easynet.host
 
+import android.app.Notification as AndroidNotification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
@@ -52,9 +55,11 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
     private var defaultListener: InterfaceUpdateListener? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startAsForeground()
         when (intent?.action) {
             ACTION_STOP -> {
                 stopBox()
+                stopForeground(true)
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -62,6 +67,34 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
                 Thread({ startBox() }, "EasyNetVpnStart").start()
                 return START_STICKY
             }
+        }
+    }
+
+    private fun startAsForeground() {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "EasyNet VPN",
+                NotificationManager.IMPORTANCE_LOW,
+            )
+            manager.createNotificationChannel(channel)
+            val notification = AndroidNotification.Builder(this, CHANNEL_ID)
+                .setContentTitle("EasyNet VPN")
+                .setContentText("Packet tunnel active")
+                .setSmallIcon(android.R.drawable.ic_lock_lock)
+                .setOngoing(true)
+                .build()
+            startForeground(NOTIFICATION_ID, notification)
+        } else {
+            @Suppress("DEPRECATION")
+            val notification = AndroidNotification.Builder(this)
+                .setContentTitle("EasyNet VPN")
+                .setContentText("Packet tunnel active")
+                .setSmallIcon(android.R.drawable.ic_lock_lock)
+                .setOngoing(true)
+                .build()
+            startForeground(NOTIFICATION_ID, notification)
         }
     }
 
@@ -136,6 +169,7 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
 
     override fun onDestroy() {
         stopBox()
+        stopForeground(true)
         super.onDestroy()
     }
 
@@ -415,6 +449,8 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
     companion object {
         private const val TAG = "EasyNetVpnService"
         private const val CONFIG_ASSET = "easynet-config.json"
+        private const val CHANNEL_ID = "easynet_vpn"
+        private const val NOTIFICATION_ID = 4201
         const val ACTION_START = "com.example.easynet.host.action.START"
         const val ACTION_STOP = "com.example.easynet.host.action.STOP"
 

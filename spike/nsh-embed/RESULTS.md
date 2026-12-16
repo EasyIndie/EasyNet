@@ -189,3 +189,22 @@ adb shell am start -n com.example.easynet.host/.MainActivity
 - 扩展日志（`artifacts/ios-device-tunnel.txt`）：`libbox started`、`TUN fd=6 (libbox)`、
   `outbound/vless[EasyNet-Reality]: outbound connection ...`。
 - 测试结束后 VPN 已断开；App 仍安装在 iPhone SE3 上，可在设置中看到 VPN 配置（如需卸载可手动删除）。
+
+## Android 真机（PICO 一体机）验证（2026-12-17 追加）
+
+- 设备：Pico `A8110`（PICO VR 一体机），Android 10（API 29），`arm64-v8a`，USB adb 连接。
+- 首次在真机上启动 App 时发现：App 的 2D 窗口位于 PICO 虚拟显示 `NS_APP[com.easynet.host]`，当
+  头显未佩戴/虚拟屏 OFF 时 App 处于后台，Android 10 禁止后台 `startService()`；
+- 修复：`EasyNetVpnService` 改为标准前台服务（`FOREGROUND_SERVICE` /
+  `FOREGROUND_SERVICE_SPECIAL_USE` 权限，通知渠道 + `startForeground`，`startForegroundService` 启动，
+  `ACTION_STOP` 停止并 `stopForeground/stopSelf`）；`MainActivity` 支持
+  `--ez easynet_autotest true` 启动参数自动执行连接/请求/断开。
+- 自动化验证（头显未佩戴时用 adb 预授权 `cmd appops set com.example.easynet.host ACTIVATE_VPN allow`
+  跳过系统 VPN 弹窗）：
+  - `EASYNET_AUTOTEST status=connected detail=TUN active`
+  - `EASYNET_AUTOTEST ip=45.76.146.94`（通过 PICO 的 `tun0 → libbox → 测试服` 访问外网）
+  - `EASYNET_AUTOTEST stopping` → `libbox stopped` → `status=disconnected detail=VpnService idle`
+  - 停止后 `dumpsys connectivity` 无 VPN/tun0，服务已退出。
+- 日志：`artifacts/pico-autotest.txt`。普通用户流程仍会通过 `VpnService.prepare()` 弹出系统授权
+  （Android 模拟器已单独验证）；PICO 头显未佩戴时虚拟显示 OFF，未截取到应用画面，但 NSH `bridge.ready`
+  与真实 VPN 收发均有日志证明。

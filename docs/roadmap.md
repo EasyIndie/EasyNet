@@ -47,8 +47,9 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller/（迁移中，现有 
 - `spike/nsh-embed`：NSH 嵌入 Swift/Kotlin 宿主与 VPN 扩展验证（`host.call`/`host.post` 桥接、
   Packet Tunnel 扩展编译嵌入；Android 已跑通 `VpnService.prepare` 系统授权 + 真实 TUN，
   并接入 sing-box v1.14.2 libbox：Android 模拟器内流量经测试服出口 `45.76.146.94`，断开后恢复直连；
-  iOS 已在 iPhone SE3 真机完成 Packet Tunnel + libbox：真实连接经测试服出口 `45.76.146.94`，
-  断开后状态恢复 disconnected。Android 真机仍待设备接入验收）。
+  Android 已在 Pico A8110（Android 10）真机验证：`VpnService` 前台服务 + libbox 连接经测试服出口
+  `45.76.146.94`，断开后恢复直连；iOS 已在 iPhone SE3 真机完成 Packet Tunnel + libbox：真实连接经
+  测试服出口 `45.76.146.94`，断开后状态恢复 disconnected）。
 - `spike/nsh-macos`：Rust 宿主（`nsh-platform-macos` `AppView`）加载 TSX + 真实 `sing-box` helper
   启动/停止验证（proxy 模式代理 HTTP 200；TUN 配置通过 `sing-box check`，无特权时按预期报
   `operation not permitted`，待接特权 helper）。
