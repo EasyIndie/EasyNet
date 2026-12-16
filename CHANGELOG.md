@@ -11,7 +11,8 @@
 - **客户端技术栈方向调整为 NSH + Rust 核心（开发中）**：Flutter + Go 方向由 NSH（TSX UI）+
   Rust 管理核心取代（ADR-006 修订、ADR-004 修订）；已完成 NSH 三端、Swift/Kotlin 宿主嵌入与
   macOS Rust 宿主 + sing-box helper 的 spike；Android 模拟器已通过 `VpnService` + sing-box libbox
-  真实翻墙流量验证。现有 Go `controller/` v0.1 CLI 保留至 Rust 核心迁移完成。
+  真实翻墙流量验证，iOS 已在 iPhone 真机通过 Network Extension + libbox 连接/断开验证。
+  现有 Go `controller/` v0.1 CLI 保留至 Rust 核心迁移完成。
 
 ### 新增
 - **本地管理核心 `easynet-controller` v0.1（开发预览，macOS arm64）**：在自己电脑上管理已有 VPS——

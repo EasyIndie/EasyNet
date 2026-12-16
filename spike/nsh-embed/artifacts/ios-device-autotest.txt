@@ -1,0 +1,16 @@
+EASYNET_AUTOTEST starting
+EASYNET_VPN status=disconnected detail=VPN manager not loaded
+EASYNET_VPN status=disconnected detail=Packet Tunnel disconnected
+EASYNET_VPN status=disconnected detail=Packet Tunnel disconnected
+EASYNET_AUTOTEST start=["detail": "Packet Tunnel disconnected", "status": "disconnected", "host": "ios-swift"]
+EASYNET_VPN status=connecting detail=Packet Tunnel connecting
+EASYNET_AUTOTEST status=connecting detail=Packet Tunnel connecting
+EASYNET_AUTOTEST status=connecting detail=Packet Tunnel connecting
+EASYNET_VPN status=connected detail=Packet Tunnel connected
+EASYNET_AUTOTEST status=connected detail=Packet Tunnel connected
+EASYNET_AUTOTEST ip=45.76.146.94
+EASYNET_VPN status=connected detail=Packet Tunnel connected
+EASYNET_AUTOTEST stop=["status": "connected", "detail": "Packet Tunnel connected", "host": "ios-swift"]
+EASYNET_AUTOTEST done
+EASYNET_VPN status=disconnecting detail=Packet Tunnel disconnecting
+EASYNET_VPN status=disconnected detail=Packet Tunnel disconnected

@@ -91,11 +91,8 @@ adb shell am start -n com.example.easynet.host/.MainActivity
   Android 的 `VpnService` 能编译、打包进 APK 并在 PackageManager 中注册。真实业务只需在空壳内
   接入 sing-box / libbox，把 UI 通过 host bridge 接到控制器。
 - **本次未验证 / 有意留空**：
-  - iOS 宿主仍使用 `MockVPNController`，没有真正创建 `NETunnelProviderManager`（需要 VPN
-    entitlement/描述文件和 Apple 开发者账号）；
-  - Android 已跑通 `VpnService.prepare` 系统授权 + 真实 `VpnService`/TUN 建立与关闭，但
-    `EasyNetVpnService` 尚未接入 sing-box libbox 与真实服务端 profile，所以还不能转发流量；
-    `onActivityResult` 使用已废弃但无需 AndroidX 的平台 API；
+  - iOS 真机 Network Extension + libbox 验证结果见下方追加章节（已完成）；
+  - Android 的 `onActivityResult` 使用已废弃但无需 AndroidX 的平台 API；
   - iOS 模拟器 ad-hoc 签名下没有写入 Network Extension entitlement，扩展进程未被系统加载，
     只验证了编译、嵌入和 NSH ↔ 宿主桥接；
   - Android 的 `EasyNetVpnService` 只建立无路由 TUN，未接入 libbox/真实远程节点。
@@ -145,3 +142,50 @@ adb shell am start -n com.example.easynet.host/.MainActivity
 - 点击 `Disconnect`：UI 恢复 `disconnected`，`tun0` 与 VPN 网络移除；随后直连外网返回 `203.0.113.10`
   （非测试服 IP），证明 VPN 已干净关闭。
 - 仅验证 Android 模拟器（arm64-v8a）；真机验收仍待做。
+
+## iOS 真机 Network Extension + libbox（2026-12-17 追加）
+
+### 构建与配置
+
+- `ios/build-libbox.sh`：从 sing-box `v1.14.2` 构建 `Libbox.xcframework`（`go run ./cmd/internal/build_libbox
+  -target apple -platform ios,iossimulator`，Go 1.26.10，gomobile v0.1.12）；产物放
+  `.vendor/ios/Libbox.xcframework`（gitignored）。
+- `ios/project.yml`：使用团队 `2N62934Y28`，Bundle ID 改为 `com.joker.easynet.host` /
+  `com.joker.easynet.host.tunnel`，主 App 与扩展都声明 `com.apple.developer.networking.networkextension`
+  (`packet-tunnel-provider`)；Xcode Automatic Signing + `-allowProvisioningUpdates` 自动创建了带
+  Network Extension 权限的 App ID 与开发描述文件。
+- 主机 `EasyNetHost`：`SystemVPNController` 用 `NETunnelProviderManager` 保存/启动 Packet Tunnel，
+  从 `nsh/easynet-config.json`（`build-ios.sh` 由本地测试 profile 生成，含测试凭据，gitignored）
+  读取配置并写入 `providerConfiguration`；NSH 通过 `host.call("vpn.start|stop|status")` 驱动真实 VPN，
+  状态变化通过 `vpn.status` 事件回传 UI。模拟器目标保留 `MockVPNController`。
+- 扩展 `VPNExtension/PacketTunnelProvider.swift`：实现 `LibboxPlatformInterfaceProtocol` 与
+  `LibboxCommandServerHandlerProtocol`；`startTunnel` 在后台队列启动 libbox，`openTun` 构造
+  `NEPacketTunnelNetworkSettings`（IPv4/IPv6 地址、DNS、路由、MTU），调用
+  `setTunnelNetworkSettings` 后从 `packetFlow` KVC 或 `LibboxGetTunnelFileDescriptor()` 取得 TUN fd；
+  实现 `NWPathMonitor` 默认接口监听、`getInterfaces` 等最小方法。
+- `ios/build-device.sh`：自动签名构建并安装到 `EASYNET_DEVICE_ID`（默认 iPhone SE3），支持
+  `--easynet-autotest` 启动参数做自动连接/请求/断开验证。
+
+### 调试中修复
+
+1. libbox `CommandServer.Start` 创建 `command.sock` 时，扩展容器内完整路径超过 macOS/BSD
+   `sun_path` 104 字节限制导致 `bind: invalid argument`；改用容器 tmp 并用 `/var/...`（去掉
+   `/private` 前缀）缩短路径后成功（正式项目建议使用 App Group 短路径）。
+2. `startTunnel` 在后台队列运行 libbox，`setTunnelNetworkSettings` 回到主队列，避免
+   `openTun` 等待时与主线程互相阻塞（`open interface take too much time to finish!`）。
+3. 旧版 gomobile 生成的 Swift 协议名带 `Protocol` 后缀（`LibboxPlatformInterfaceProtocol` 等）且有
+   Swift 重命名（`autoDetectControl`、`usePlatformAutoDetectControl`、`send(_:)`）；扩展按实际接口实现。
+4. 静态 Libbox 需要扩展链接 `UIKit.framework` 和 `-lresolv`（`UIApplication` / `res_9_*` 符号）。
+
+### 验证结果（iPhone SE3 真机）
+
+- Xcode 自动签名、安装到 `iPhoneSE3`（`00008110-0001712226A0401E`）成功，设备上显示 NSH 宿主界面
+  （`artifacts/ios-device-ui.png`）。
+- `xcrun devicectl device process launch ... -- --easynet-autotest` 日志
+  （`artifacts/ios-device-autotest.txt`）：
+  - `status=connecting` → `status=connected`；
+  - 通过真机 URLSession 访问 `https://api.ipify.org` 返回 **`45.76.146.94`**（测试 VPS 出口 IP）；
+  - `vpn.stop` 后状态依次 `disconnecting` → `disconnected`。
+- 扩展日志（`artifacts/ios-device-tunnel.txt`）：`libbox started`、`TUN fd=6 (libbox)`、
+  `outbound/vless[EasyNet-Reality]: outbound connection ...`。
+- 测试结束后 VPN 已断开；App 仍安装在 iPhone SE3 上，可在设置中看到 VPN 配置（如需卸载可手动删除）。

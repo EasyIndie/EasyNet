@@ -1,0 +1,19 @@
+1797460893.510849 startTunnel
+1797460893.531166 libbox setup ok base=/var/mobile/Containers/Data/PluginKitPlugin/105D4638-5DB8-4462-962B-ECF955535CBC/Library/Application Support/EasyNetLibbox
+1797460893.534964 start failed: Error Domain=go Code=1 "listen command server: listen unix /var/mobile/Containers/Data/PluginKitPlugin/105D4638-5DB8-4462-962B-ECF955535CBC/Library/Application Support/EasyNetLibbox/command.sock: bind: invalid argument" UserInfo={NSLocalizedDescription=listen command server: listen unix /var/mobile/Containers/Data/PluginKitPlugin/105D4638-5DB8-4462-962B-ECF955535CBC/Library/Application Support/EasyNetLibbox/command.sock: bind: invalid argument}
+1797460936.8026881 startTunnel
+1797460936.826432 libbox setup ok base=/private/var/mobile/Containers/Data/PluginKitPlugin/6C069886-7E2E-475B-921E-DDF53E8A251D/tmp/
+1797460936.8293362 start failed: Error Domain=go Code=1 "listen command server: listen unix /private/var/mobile/Containers/Data/PluginKitPlugin/6C069886-7E2E-475B-921E-DDF53E8A251D/tmp/command.sock: bind: invalid argument" UserInfo={NSLocalizedDescription=listen command server: listen unix /private/var/mobile/Containers/Data/PluginKitPlugin/6C069886-7E2E-475B-921E-DDF53E8A251D/tmp/command.sock: bind: invalid argument}
+1797460998.795779 startTunnel
+1797460998.814961 libbox setup ok base=/var/mobile/Containers/Data/PluginKitPlugin/7B3CA00B-B7D2-455F-BDB8-DA94048798D2/tmp/
+1797460998.81845 command server started
+1797460998.85918 openTun called
+1797461057.2771502 startTunnel
+1797461057.281882 libbox setup ok base=/var/mobile/Containers/Data/PluginKitPlugin/DF263445-015D-4AC6-A4DA-8F47D9158593/tmp/
+1797461057.2855592 command server started
+1797461057.32298 openTun called
+1797461057.67619 TUN fd=6 (libbox)
+1797461057.6975899 libbox started
+1797461057.692758 libbox: [36mINFO[0m[0000] outbound/vless[EasyNet-Reality]: outbound connection to www.gstatic.com:443
+1797461057.697459 libbox: [36mINFO[0m[0000] [[38;5;46m933249310[0m 8ms] outbound/vless[EasyNet-Reality]: outbound connection to 1.1.1.1:443
+1797461058.078078 libbox: [36mINFO[0m[0000] outbound/vless[EasyNet-Reality]: outbound connection to www.gstatic.com:443

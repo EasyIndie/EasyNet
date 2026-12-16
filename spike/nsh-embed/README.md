@@ -16,7 +16,9 @@ ios/
   project.yml           xcodegen 工程定义（宿主 + VPNExtension 两个 target）
   Shared/               宿主与扩展共享的 VPN 接口契约
   EasyNetHost/          Swift 宿主（NshAppView + host bridge）
-  VPNExtension/         NEPacketTunnelProvider 空壳 + entitlements
+  VPNExtension/         NEPacketTunnelProvider + libbox PlatformInterface
+  build-libbox.sh       构建 Libbox.xcframework（sing-box v1.14.2）
+  build-device.sh       自动签名构建并安装到 iPhone 真机
 android/
   AndroidManifest.xml
   src/.../MainActivity.kt          Kotlin 宿主（NshView + host bridge）
@@ -36,6 +38,7 @@ scripts: ios/build-ios.sh
   NDK 28.1 + Go 1.26.10 + gomobile（构建 libbox.aar；或直接提供编译好的 `.vendor/android/libbox.aar`）
 - `nsh-embed-ios.zip`、`nsh-embed-android.zip`（来自 NSH v0.10.0 GitHub Release，校验 SHA-256 后解压到 `.vendor/`）
 - `libbox.aar`（由 `android/build-libbox.sh` 从 sing-box v1.14.2 构建，放到 `.vendor/android/libbox.aar`）
+- `Libbox.xcframework`（由 `ios/build-libbox.sh` 从 sing-box v1.14.2 构建，放到 `.vendor/ios/`）
 - Kotlin 编译器（用来手工构建 Kotlin 宿主，避免引入 Gradle/AGP）
 
 重新下载 embed SDK 的命令见 `RESULTS.md`。
