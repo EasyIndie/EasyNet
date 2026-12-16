@@ -96,3 +96,49 @@ mkdir -p /tmp/proxy-target && echo ok > /tmp/proxy-target/index.html
 - 尚未实现正式的特权 helper 安装/授权（launchd、SMAppService、Authorization Services 或
   root helper 安装器）；当前 helper 只是独立可执行文件，TUN 模式需要手工以 root 运行。
 - 未接入真实 EasyNet 服务端 profile；配置使用本地最小 sing-box 配置验证生命周期和代理数据面。
+
+## 特权 helper IPC + TUN 路径（2026-12-17 追加）
+
+### 实现
+
+- `helper/` 新增 `serve --socket <path> [--socket-uid N] [--sing-box <path>] [--log <path>]`：
+  - Unix socket 上收发逐行 JSON：`status` / `start {config, mode}` / `stop` / `shutdown`；
+  - `start` 先把配置写入 root-only 临时文件（600），执行 `sing-box check`，再启动真实
+    `sing-box run -c`；`stop`/`shutdown` kill 并清理临时配置；
+  - `mode=tun` 要求 helper 以 root 运行，否则返回明确错误；`proxy` 模式允许当前用户运行用于开发；
+  - 退出时删除 socket；`--socket-uid` 支持把 root 创建的 socket chown 给桌面用户（mode 600）。
+- `host/` 通过 Unix socket 与 helper 通信，不再直接持有 sing-box 子进程：
+  - 默认 socket：`/var/run/easynet-helper.sock`（存在时）否则 `spike/nsh-macos/dev-helper.sock`；
+    支持 `--socket` / `EASYNET_HELPER_SOCKET`；
+  - `.sock` 不存在且非系统路径时自动启动开发 helper（当前用户），退出时发送 `shutdown` 并清理进程/socket。
+- `install-helper.sh`：`sudo` 安装 root launchd daemon（`/Library/PrivilegedHelperTools/com.easynet.tunnelhelper`、
+  `/Library/LaunchDaemons/com.easynet.tunnelhelper.plist`、socket `/var/run/easynet-helper.sock`，
+  socket owner 设为调用用户 UID）；`--print-plist` 可生成 plist 供 `plutil -lint` 校验（已通过）。
+- `helper --config ... --check` 一次性校验模式保留。
+
+### 本机验证结果
+
+- **proxy 模式 full selftest**（`--socket /tmp/easynet-helper-test.sock`，记录于 `artifacts/helper-proxy-ipc.txt`）：
+  - host → helper socket → `sing-box check` → 启动 `sing-box run`（pid 61327，root=false）
+  - 通过 `127.0.0.1:17890` 代理请求 HTTP 目标返回 `HTTP/1.0 200 OK`
+  - stop 后 helper 返回 `disconnected`，host 退出时发送 shutdown，socket 与 helper/sing-box 进程均清理干净。
+- **TUN 模式（非 root dev helper）**（`artifacts/helper-tun-nonroot.txt`）：
+  - helper 拒绝启动并返回 `privileged helper is not running as root; install/launch the helper with sudo`，
+    host 正确展示 `status:error` → stop 恢复 `disconnected`，无残留进程/socket。
+- **TUN 模式（未安装系统 helper）**（`artifacts/helper-tun-missing.txt`）：
+  - 返回 `privileged helper socket /var/run/easynet-helper.sock is not available; install/launch the helper with sudo`。
+
+### 尚需管理员权限的一步
+
+当前 shell 无免密 sudo（`sudo -n true` 需要密码），因此**尚未在本机以 root 真正运行 launchd helper 并建立 TUN**。
+在有管理员权限时执行：
+
+```sh
+cd spike/nsh-macos
+sudo ./install-helper.sh
+# 然后在另一个终端验证真实 TUN：
+./target/debug/easynet-macos-host --mode tun --selftest --background
+```
+
+预期：helper socket 出现且 `root=true`，`openTun`/sing-box 成功创建 utun，`--selftest` 应返回
+`status=connected`（可进一步加 `--http-check` 通过 TUN 验证出口为测试 VPS）。

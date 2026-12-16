@@ -2,3 +2,4 @@ target/
 bundle/
 vpn-helper.log
 app/.nsh/
+*.sock

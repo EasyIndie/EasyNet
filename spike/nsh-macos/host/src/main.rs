@@ -1,17 +1,16 @@
 //! Minimal EasyNet macOS host spike:
-//! - Rust host using `nsh-platform-macos::AppView` via `run_app` to load a TSX bundle
+//! - Rust host using `nsh-platform-macos` `AppView` to load a TSX bundle
 //! - Host <-> TSX bridge (`vpn.status` / `vpn.start` / `vpn.stop` + events)
-//! - Starts/stops a real `sing-box` child through `easynet-tunnel-helper`
-//!
-//! `--mode proxy` (default) uses a local HTTP/SOCKS inbound (no root needed);
-//! `--mode tun` uses a TUN config and expects the helper/sing-box to run with
-//! the privileges TUN requires (root / a future launchd privileged helper).
+//! - Host <-> privileged tunnel helper over a Unix socket; the helper validates
+//!   the config and runs real `sing-box`. `--mode proxy` works unprivileged;
+//!   `--mode tun` requires the helper daemon to run as root (launchd install).
 
 use std::{
     env,
-    fs::{self, OpenOptions},
-    io::{Read, Write},
+    fs,
+    io::{BufRead, BufReader, Read, Write},
     net::TcpStream,
+    os::unix::net::UnixStream,
     path::PathBuf,
     process::{Child, Command, ExitCode, Stdio},
     sync::{
@@ -26,12 +25,14 @@ use nsh_platform_macos::{AppOptions, AppSource, AssetBase, Bundle, run_app, set_
 use serde_json::{json, Map, Value};
 
 const PROXY_ADDR: &str = "127.0.0.1:17890";
+const SYSTEM_SOCKET: &str = "/var/run/easynet-helper.sock";
 
 struct Args {
     mode: String,
     config: PathBuf,
     helper: PathBuf,
     sing_box: PathBuf,
+    socket: PathBuf,
     selftest: bool,
     http_check: Option<String>,
     background: bool,
@@ -52,6 +53,14 @@ impl Args {
         let mut sing_box = env::var_os("EASYNET_SINGBOX")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/opt/homebrew/bin/sing-box"));
+        let default_socket = if PathBuf::from(SYSTEM_SOCKET).exists() {
+            PathBuf::from(SYSTEM_SOCKET)
+        } else {
+            manifest_dir.join("../dev-helper.sock")
+        };
+        let mut socket = env::var_os("EASYNET_HELPER_SOCKET")
+            .map(PathBuf::from)
+            .unwrap_or(default_socket);
         let mut selftest = false;
         let mut http_check = None;
         let mut background = false;
@@ -63,6 +72,7 @@ impl Args {
                 "--config" => config = it.next().map(PathBuf::from),
                 "--helper" => helper = it.next().map(PathBuf::from).unwrap_or(helper),
                 "--sing-box" => sing_box = it.next().map(PathBuf::from).unwrap_or(sing_box),
+                "--socket" => socket = it.next().map(PathBuf::from).unwrap_or(socket),
                 "--selftest" => selftest = true,
                 "--http-check" => http_check = it.next(),
                 "--background" => background = true,
@@ -81,6 +91,7 @@ impl Args {
             config,
             helper,
             sing_box,
+            socket,
             selftest,
             http_check,
             background,
@@ -93,24 +104,26 @@ struct Tunnel {
     config: PathBuf,
     helper: PathBuf,
     sing_box: PathBuf,
-    log_path: PathBuf,
+    socket: PathBuf,
+    helper_log: PathBuf,
     status: String,
     detail: String,
-    child: Option<Child>,
+    helper_child: Option<Child>,
 }
 
 impl Tunnel {
     fn new(args: &Args) -> Self {
-        let log_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../vpn-helper.log");
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         Self {
             mode: args.mode.clone(),
             config: args.config.clone(),
             helper: args.helper.clone(),
             sing_box: args.sing_box.clone(),
-            log_path,
+            socket: args.socket.clone(),
+            helper_log: manifest_dir.join("../vpn-helper.log"),
             status: "disconnected".into(),
             detail: String::new(),
-            child: None,
+            helper_child: None,
         }
     }
 
@@ -123,138 +136,137 @@ impl Tunnel {
         })
     }
 
-    fn log_tail(&self) -> String {
-        let text = fs::read_to_string(&self.log_path).unwrap_or_default();
-        let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
-        lines[lines.len().saturating_sub(3)..].join(" | ")
+    fn request(&self, request: &Value) -> Result<Value, String> {
+        let mut stream = UnixStream::connect(&self.socket)
+            .map_err(|e| format!("connect helper socket {}: {e}", self.socket.display()))?;
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .ok();
+        stream
+            .set_write_timeout(Some(Duration::from_secs(5)))
+            .ok();
+        let mut bytes = serde_json::to_vec(request).map_err(|e| e.to_string())?;
+        bytes.push(b'\n');
+        stream
+            .write_all(&bytes)
+            .map_err(|e| format!("write helper request: {e}"))?;
+        let mut reader = BufReader::new(stream);
+        let mut line = String::new();
+        reader
+            .read_line(&mut line)
+            .map_err(|e| format!("read helper response: {e}"))?;
+        if line.trim().is_empty() {
+            return Err("helper closed the connection without a response".into());
+        }
+        serde_json::from_str(line.trim()).map_err(|e| format!("invalid helper response: {e}"))
     }
 
-    fn check_config(&self) -> Result<(), String> {
-        let out = Command::new(&self.helper)
+    fn ensure_helper(&mut self) -> Result<(), String> {
+        if self.request(&json!({"action": "status"})).is_ok() {
+            return Ok(());
+        }
+        if self.socket == PathBuf::from(SYSTEM_SOCKET) {
+            return Err(format!(
+                "privileged helper socket {} is not available; install/launch the helper with sudo",
+                self.socket.display()
+            ));
+        }
+        let _ = fs::write(&self.helper_log, b"");
+        let log = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.helper_log)
+            .map_err(|e| format!("open helper log: {e}"))?;
+        let log_err = log.try_clone().map_err(|e| e.to_string())?;
+        let child = Command::new(&self.helper)
+            .arg("serve")
+            .arg("--socket")
+            .arg(&self.socket)
             .arg("--sing-box")
             .arg(&self.sing_box)
-            .arg("--config")
-            .arg(&self.config)
-            .arg("--check")
-            .output()
-            .map_err(|e| format!("spawn helper --check failed: {e}"))?;
-        if out.status.success() {
-            Ok(())
-        } else {
-            let stderr = String::from_utf8_lossy(&out.stderr);
-            let stdout = String::from_utf8_lossy(&out.stdout);
-            Err(format!(
-                "sing-box check failed ({}): {} {}",
-                out.status,
-                stderr.trim(),
-                stdout.trim()
-            ))
+            .arg("--log")
+            .arg(&self.helper_log)
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(log))
+            .stderr(Stdio::from(log_err))
+            .spawn()
+            .map_err(|e| format!("spawn helper daemon failed: {e}"))?;
+        self.helper_child = Some(child);
+        for _ in 0..40 {
+            thread::sleep(Duration::from_millis(50));
+            if self.request(&json!({"action": "status"})).is_ok() {
+                return Ok(());
+            }
+        }
+        Err("helper daemon did not start listening".into())
+    }
+
+    fn apply_response(&mut self, response: Value) {
+        if let Some(status) = response.get("status").and_then(Value::as_str) {
+            self.status = status.to_string();
+        }
+        if let Some(detail) = response.get("detail").and_then(Value::as_str) {
+            self.detail = detail.to_string();
         }
     }
 
     fn refresh(&mut self) {
-        let Some(child) = self.child.as_mut() else {
-            return;
-        };
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                self.child = None;
-                self.status = "error".into();
-                self.detail = format!("sing-box exited ({status}): {}", self.log_tail());
-            }
-            Ok(None) => {}
-            Err(e) => {
-                self.status = "error".into();
-                self.detail = format!("wait failed: {e}");
-            }
+        match self.request(&json!({"action": "status"})) {
+            Ok(response) => self.apply_response(response),
+            Err(_) => {}
         }
     }
 
     fn start(&mut self) -> Value {
-        self.refresh();
-        if self.status == "connected" && self.child.is_some() {
-            return self.payload();
-        }
-        if self.child.is_some() {
-            self.stop_inner();
-        }
-        if let Err(err) = self.check_config() {
+        if let Err(err) = self.ensure_helper() {
             self.status = "error".into();
             self.detail = err;
             return self.payload();
         }
-        let _ = fs::write(&self.log_path, b"");
-        let log = match OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.log_path)
-        {
-            Ok(file) => file,
+        let config = match fs::read_to_string(&self.config) {
+            Ok(config) => config,
             Err(e) => {
                 self.status = "error".into();
-                self.detail = format!("cannot open helper log: {e}");
+                self.detail = format!("read config {}: {e}", self.config.display());
                 return self.payload();
             }
         };
-        let log_err = match log.try_clone() {
-            Ok(file) => file,
-            Err(e) => {
+        match self.request(&json!({
+            "action": "start",
+            "config": config,
+            "mode": self.mode,
+        })) {
+            Ok(response) => self.apply_response(response),
+            Err(err) => {
                 self.status = "error".into();
-                self.detail = format!("cannot clone helper log: {e}");
-                return self.payload();
-            }
-        };
-        let spawn = Command::new(&self.helper)
-            .arg("--sing-box")
-            .arg(&self.sing_box)
-            .arg("--config")
-            .arg(&self.config)
-            .stdin(Stdio::null())
-            .stdout(Stdio::from(log))
-            .stderr(Stdio::from(log_err))
-            .spawn();
-        match spawn {
-            Ok(child) => {
-                self.child = Some(child);
-                self.status = "connected".into();
-                self.detail = format!("mode={} config={}", self.mode, self.config.display());
-                thread::sleep(Duration::from_millis(500));
-                self.refresh();
-                if self.status == "connected" {
-                    let pid = self.child.as_ref().map(Child::id).unwrap_or(0);
-                    self.detail = format!(
-                        "pid={pid} mode={} config={}",
-                        self.mode,
-                        self.config.display()
-                    );
-                }
-            }
-            Err(e) => {
-                self.status = "error".into();
-                self.detail = format!("spawn helper failed: {e}");
+                self.detail = err;
             }
         }
         self.payload()
-    }
-
-    fn stop_inner(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        self.status = "disconnected".into();
-        self.detail.clear();
     }
 
     fn stop(&mut self) -> Value {
-        self.stop_inner();
+        if let Ok(response) = self.request(&json!({"action": "stop"})) {
+            self.apply_response(response);
+        } else {
+            self.status = "disconnected".into();
+            self.detail.clear();
+        }
         self.payload()
+    }
+
+    fn shutdown_helper(&mut self) {
+        let _ = self.request(&json!({"action": "shutdown"}));
+        if let Some(mut child) = self.helper_child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 }
 
 impl Drop for Tunnel {
     fn drop(&mut self) {
-        self.stop_inner();
+        self.shutdown_helper();
     }
 }
 
@@ -353,10 +365,8 @@ fn main() -> ExitCode {
         });
     }
     {
-        let events = host.clone();
         host.handle("bridge.event", move |call| {
             eprintln!("[host] bridge.event: {}", call.data());
-            let _ = &events;
             call.resolve(Value::Null);
         });
     }
@@ -424,11 +434,17 @@ fn main() -> ExitCode {
 
     options.host = host;
     eprintln!(
-        "[host] starting: mode={} config={} helper={} selftest={}",
+        "[host] starting: mode={} config={} helper={} socket={} selftest={}",
         args.mode,
         args.config.display(),
         args.helper.display(),
+        args.socket.display(),
         args.selftest
     );
-    run_app(AppSource::Bundle(bundle), options)
+    let code = run_app(AppSource::Bundle(bundle), options);
+    {
+        let mut guard = tunnel.lock().unwrap_or_else(|e| e.into_inner());
+        guard.shutdown_helper();
+    }
+    code
 }
