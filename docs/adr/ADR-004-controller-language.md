@@ -7,7 +7,9 @@
 > 因此**新的管理核心迁移到 Rust**（原 Go 选择作为历史证据保留，现有 `controller/` Go v0.1 CLI
 > 在 Rust 核心完成前继续保留）。`engine` 接口后的 sing-box 仍是 Go 组件（helper 进程或 libbox），
 > ADR-002/003/005 的边界和既有 Bash/metadata 兼容约束不变。迁移按小步进行，不改变服务端
-> `scripts/` 数据面独立运行的约束。
+> `scripts/` 数据面独立运行的约束。2026-12-17：Rust 核心（`controller-rs/`）已完成全部
+> v0.1 模块与 CLI 迁移，并在测试 VPS 通过 trust/deploy/profile/connect/status/restart 验收；
+> Go `controller/` 仅保留作行为参考。
 
 状态：**accepted，root 审查接受，限演进分支共同服务层**；日期：2026-10-08；任务：G0-04.3。
 

@@ -1,34 +1,58 @@
 # EasyNet Rust core
 
-Rust management core migrating module by module from the Go v0.1 controller
-(ADR-006 / ADR-004 revision). The Go `controller/` CLI remains the shipped
-behavior reference until the migration is complete.
+Rust management core migrated from the Go v0.1 controller (ADR-006 / ADR-004
+revision). It owns the local management logic for the upcoming NSH macOS app
+(v0.2). The Go `controller/` CLI and tests remain in the tree as the v0.1
+behavior reference and are still kept in sync with the shared state format.
 
-## Status
+## Modules
 
-- `inventory` — migrated. Strict target decoding, canonical snapshot format,
-  compare-and-swap generation checks and the protected SQLite store match the
-  Go implementation (same table/schema string, same `inventory.db` and
-  `inventory.lock` files, macOS arm64 private-path/ACL checks). Existing Go
-  state is readable by Rust and Rust-created state is readable by the Go CLI;
-  verified in both directions.
-- `privatepath` — migrated local path/object guard used by `inventory`.
-- Next modules: `state` layout, `remote` (SSH trust/auth/exec), `deploy`,
-  `profile`, `engine`.
+| Module | Status | Notes |
+|---|---|---|
+| `inventory` | migrated | strict target JSON, canonical snapshot, generation CAS, protected SQLite store (same schema/files as Go) |
+| `privatepath` | migrated | owner/mode/nlink/symlink checks and macOS ACL checks |
+| `state` | migrated | state root resolution, `0700` root check, atomic `0600` private writes |
+| `remote` | migrated | app-owned `known_hosts` trust, host-key fingerprint fetch, SSH agent/default-key auth, command exec/output, shell quoting |
+| `deploy` | migrated | read-only preflight, gzipped tar bundle, `.env` parsing/profile forcing, remote upload/deploy/fetch snippets |
+| `engine` | migrated | profile formats, `Engine` interface, sing-box proxy (loopback) and TUN config preparation, check/run |
+| CLI (`easynet-controller`) | migrated | parity for `server add/list/remove/trust/check`, `deploy`, `status/logs/restart`, `profile fetch`, `connect` |
 
-## Build and test
+Remote SSH uses `ssh2`/libssh2; SQLite is bundled via `rusqlite` (3.55.0 at the
+time of migration) with the same on-disk table and canonical snapshot as Go's
+SQLite 3.53.4 driver. Both implementations have been verified to read each
+other's inventory databases.
 
-Requires Rust 1.98+ on macOS arm64 for the store tests (SQLite bundled via
-`rusqlite`, no extension loading API enabled).
+## Build and checks
+
+Requires Rust 1.98+; the current inventory store is qualified on macOS arm64.
 
 ```sh
 cd controller-rs
 cargo fmt -- --check
 cargo clippy --all-targets -- -D warnings
 cargo test
+cargo build --bin easynet-controller
 ```
 
-`inventory` writes the same format as `controller/internal/inventory`:
-`<state>/inventory/{inventory.db,inventory.lock}`. SQLite is bundled (3.55.0
-at the time of this migration); the on-disk schema/canonical snapshot is
-unchanged from Go's SQLite 3.53.4 driver.
+The CLI binary is `target/debug/easynet-controller`. State defaults to
+`~/Library/Application Support/EasyNet` (override `--state-dir` or
+`$EASYNET_HOME`); the state directory format is shared with Go:
+
+```text
+<root>/inventory/{inventory.db,inventory.lock}
+<root>/known_hosts
+<root>/profiles/<id>/{singbox,clash,sub}
+```
+
+## Acceptance recorded on the test VPS
+
+- Trust flow: fetched SSH host key, matched `~/.ssh/known_hosts`, recorded a
+  `0600` app-owned `known_hosts` entry, and dialed with agent/key auth.
+- Read-only `server check`, `profile fetch` (all three client formats),
+  `status`, `restart` and `logs` behavior verified against the existing test
+  deployment.
+- `deploy --profile compat` uploaded scripts/.env and ran the server-side
+  deployment successfully; re-fetched `singbox`/`clash`/`sub` were byte-identical
+  to the prior deployment, and `sing-box check` passed.
+- `connect` ran a real sing-box proxy; traffic returned the test server's egress
+  IP, and Ctrl-C cleanly stopped sing-box with no leftover process.
