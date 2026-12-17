@@ -79,6 +79,7 @@ else
   HELPER_BUILT="$HELPER_SRC"
 fi
 
+install -d -o root -g wheel -m 0755 "/Library/PrivilegedHelperTools"
 install -o root -g wheel -m 0755 "$HELPER_BUILT" "$HELPER_DST"
 install -o root -g wheel -m 0755 "$SING_BOX_SRC" "$SING_BOX_DST"
 render_plist > "$PLIST"
