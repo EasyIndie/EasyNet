@@ -5,7 +5,7 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，
 本项目遵循 [语义化版本](https://semver.org/spec/v2.0.0.html)。
 
-## [未发布]
+## [0.4.0] - 2026-12-17
 
 ### 变更
 - **客户端技术栈方向调整为 NSH + Rust 核心（开发中）**：Flutter + Go 方向由 NSH（TSX UI）+
@@ -16,6 +16,10 @@
   现有 Go `controller/` v0.1 CLI 保留至 Rust 核心迁移完成。
 
 ### 新增
+- **Android 发布签名与 CI 发布流程**：`app/android/build-android.sh --release` 生成非 debuggable
+  release APK，使用仓库级 Android keystore secrets 签名并校验 v2/v3 签名与 manifest；新增
+  `android-release` workflow（`workflow_dispatch` / tag 触发，上传签名 APK、SHA-256 与构建日志，
+  发布 tag 时附加到 GitHub Release）。release APK 已在 Pico A8110 真机安装启动验证通过。
 - **v0.4 运维核心能力**：`easynet-controller backup create/list/restore`（本机 0600 备份归档 +
   SHA-256 manifest，覆盖 `.env`/状态/Edge 证书/acme.sh；恢复校验条目并远端解包、部署、拉取配置）
   和 `cost add/list/remove`（本地 `costs.json` 手工成本记录、按币种汇总，金额十进制字符串）；

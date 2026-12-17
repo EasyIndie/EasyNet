@@ -108,7 +108,10 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
 - Pico A8110（Android 10，arm64-v8a）真机验收通过：前台服务 `VpnService` + libbox 建立
   `tun0`，真实 HTTPS 经测试服出口返回测试 VPS 地址，断开后恢复 `disconnected`、`tun0`
   移除且无残留；测试后应用数据已清理。
-- 待完成：Android 发布签名（当前为 debug APK）。
+- 发布签名：`app/android/build-android.sh --release` 支持非 debuggable release APK、
+  release keystore 签名与 v2/v3 签名校验；新增 `android-release` workflow
+  （`workflow_dispatch` 与版本 tag 触发，上传 APK/SHA-256，tag 时附加到 GitHub Release）；
+  仓库级 Android 签名 secrets 已配置，签名 APK 已在 Pico A8110 安装启动验证。
 
 ## v0.4 运维（验收通过）
 

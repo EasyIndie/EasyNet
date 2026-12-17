@@ -1,0 +1,198 @@
+name: Android release
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch or commit to build"
+        type: string
+        default: main
+      version:
+        description: "Version name for non-tag builds"
+        type: string
+        default: "0.4.0"
+  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: write
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  android:
+    name: Build signed Android release APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: |
+            platforms;android-35
+            build-tools;36.0.0
+            ndk;28.1.13356709
+
+      - name: Set up Rust Android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Set up Go for libbox
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.10'
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config unzip zip curl ca-certificates perl make
+
+      - name: Cache libbox.aar
+        id: cache-libbox
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/easynet/libbox.aar
+          key: libbox-arm64-v8a-singbox-v1.14.2
+
+      - name: Prepare Android vendor artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          VENDOR="$RUNNER_TEMP/easynet-android-vendor"
+          mkdir -p "$VENDOR/nsh-cli" "$VENDOR/android" "$VENDOR/kotlin"
+
+          curl -fsSL --retry 3 \
+            https://github.com/longbridge/nsh/releases/download/v0.10.0/nsh-linux-x86_64.tar.gz \
+            -o "$VENDOR/nsh-linux-x86_64.tar.gz"
+          printf '%s  %s\n' \
+            e3cf02629ba3efc781f76a60a29b7a85d89c5fba700dc868f346136f987e7f01 \
+            "$VENDOR/nsh-linux-x86_64.tar.gz" | sha256sum --check --strict
+          tar -xzf "$VENDOR/nsh-linux-x86_64.tar.gz" -C "$VENDOR/nsh-cli"
+          test -x "$VENDOR/nsh-cli/nsh/bin/nsh"
+
+          curl -fsSL --retry 3 \
+            https://github.com/longbridge/nsh/releases/download/v0.10.0/nsh-embed-android.zip \
+            -o "$VENDOR/nsh-embed-android.zip"
+          printf '%s  %s\n' \
+            d9d15c5fa2893718b47f308d44467ffa748c3b20a48a2e730219576ea9372db8 \
+            "$VENDOR/nsh-embed-android.zip" | sha256sum --check --strict
+          unzip -q "$VENDOR/nsh-embed-android.zip" -d "$VENDOR/android"
+
+          curl -fsSL --retry 3 \
+            https://github.com/JetBrains/kotlin/releases/download/v2.5.0/kotlin-compiler-2.5.0.zip \
+            -o "$VENDOR/kotlin-compiler-2.5.0.zip"
+          printf '%s  %s\n' \
+            eed3e0c994d7588d27f74e80c5623a97118006d78ed2c5bb756af97903815a27 \
+            "$VENDOR/kotlin-compiler-2.5.0.zip" | sha256sum --check --strict
+          unzip -q "$VENDOR/kotlin-compiler-2.5.0.zip" -d "$VENDOR/kotlin"
+
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          [[ -d "$ANDROID_HOME" ]] || { echo "ANDROID_HOME is not set" >&2; exit 1; }
+          export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/28.1.13356709}"
+          if [[ ! -f "$HOME/.cache/easynet/libbox.aar" ]]; then
+            mkdir -p "$HOME/.cache/easynet"
+            SING_BOX_SRC="$RUNNER_TEMP/sing-box" \
+              LIBBOX_AAR="$HOME/.cache/easynet/libbox.aar" \
+              bash spike/nsh-embed/android/build-libbox.sh
+          fi
+          printf '%s  %s\n' \
+            52bfa2d21cf8e8b34f51d2420a5e3c0cc215d00411f681829e80963f0fd118a1 \
+            "$HOME/.cache/easynet/libbox.aar" | sha256sum --check --strict
+          cp "$HOME/.cache/easynet/libbox.aar" "$VENDOR/android/libbox.aar"
+
+      - name: Build and sign release APK
+        id: build
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+          INPUTS_VERSION: ${{ inputs.version }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          VENDOR="$RUNNER_TEMP/easynet-android-vendor"
+          if [[ -z "${ANDROID_KEYSTORE_BASE64:-}" || -z "${ANDROID_KEYSTORE_PASSWORD:-}" || -z "${ANDROID_KEY_ALIAS:-}" || -z "${ANDROID_KEY_PASSWORD:-}" ]]; then
+            echo "missing repository Android release secrets" >&2
+            exit 1
+          fi
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            VERSION_NAME="${GITHUB_REF_NAME#v}"
+          else
+            VERSION_NAME="$INPUTS_VERSION"
+          fi
+          IFS=. read -r major minor patch <<< "$VERSION_NAME"
+          VERSION_CODE=$((10#${major} * 10000 + 10#${minor} * 100 + 10#${patch}))
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+
+          umask 077
+          KEYSTORE="$RUNNER_TEMP/release.keystore"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
+          chmod 600 "$KEYSTORE"
+
+          export ANDROID_KEYSTORE="$KEYSTORE"
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          [[ -d "$ANDROID_HOME" ]] || { echo "ANDROID_HOME is not set" >&2; exit 1; }
+          export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/28.1.13356709}"
+          export VERSION_NAME VERSION_CODE
+          export NSH="$VENDOR/nsh-cli/nsh/bin/nsh"
+          export NSH_EMBED_AAR="$VENDOR/android/nsh-embed-android/nsh.aar"
+          export LIBBOX_AAR="$VENDOR/android/libbox.aar"
+          export KOTLINC="$VENDOR/kotlin/kotlinc/bin/kotlinc"
+          export KOTLIN_STDLIB="$VENDOR/kotlin/kotlinc/lib/kotlin-stdlib.jar"
+          export APK_OUT="$RUNNER_TEMP/EasyNetAndroid-${VERSION_NAME}.apk"
+          app/android/build-android.sh --release
+
+          mkdir -p dist
+          cp "$APK_OUT" "dist/EasyNetAndroid-${VERSION_NAME}.apk"
+          (cd dist && sha256sum "EasyNetAndroid-${VERSION_NAME}.apk" > "EasyNetAndroid-${VERSION_NAME}.apk.sha256")
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: easynet-android-release
+          path: |
+            dist/EasyNetAndroid-${{ steps.build.outputs.version_name }}.apk
+            dist/EasyNetAndroid-${{ steps.build.outputs.version_name }}.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Attach APK to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_NAME: ${{ steps.build.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 60); do
+            if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              break
+            fi
+            sleep 10
+          done
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null
+          gh release upload "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            "dist/EasyNetAndroid-${VERSION_NAME}.apk" \
+            "dist/EasyNetAndroid-${VERSION_NAME}.apk.sha256" \
+            --clobber

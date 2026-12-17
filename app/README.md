@@ -147,8 +147,8 @@ Verified in development (macOS arm64):
   process. TUN uses the gVisor stack: the macOS `system` stack returned no
   payload on this macOS 27.2.1 host when other utun/Network Extension state was
   present, while gVisor worked on both arm64 and Intel hosts.
-- Not yet verified: Developer ID signing/notarization (packages are ad-hoc
-  signed for local acceptance).
+- Developer ID signing/notarization: verified via `notarize-preview` workflow
+  (see the macOS notarization section above).
 
 
 ## Android (v0.3, in progress)
@@ -165,7 +165,22 @@ preparation) runs in the Rust core through `controller-rs/android-jni`
 app/android/build-android.sh
 adb install -r app/android/EasyNetAndroid.apk
 adb shell cmd appops set com.easynet.android ACTIVATE_VPN allow  # test devices
+
+# Release build (non-debuggable, release keystore, defaults to
+# EasyNetAndroid-${VERSION_NAME}.apk; VERSION_NAME defaults to 0.4.0)
+export ANDROID_KEYSTORE=/path/to/release.keystore
+export ANDROID_KEYSTORE_PASSWORD=...
+export ANDROID_KEY_ALIAS=...
+export ANDROID_KEY_PASSWORD=...
+app/android/build-android.sh --release
 ```
+
+Release signing secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) are repository-level GitHub
+secrets; `.github/workflows/android-release.yml` builds the signed APK on
+`workflow_dispatch` or version tags and attaches it to the GitHub Release on
+tags. The release keystore and its passwords must be backed up outside the repo;
+losing the key prevents in-place updates of installed release APKs.
 
 The shared UI bundle is built into the APK; the server Bash scripts are bundled
 as assets and extracted to the app files dir so `deploy` works on Android.

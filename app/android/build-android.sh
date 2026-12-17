@@ -1,13 +1,38 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Builds the v0.3 EasyNet Android debug APK without Gradle:
+# Builds the EasyNet Android APK without Gradle:
 # - shared NSH TSX UI from app/ui
 # - Rust core JNI library (controller-rs/android-jni, arm64-v8a)
 # - Kotlin host + existing NSH/libbox AARs
 # Requires Android SDK (platform android-35, build-tools 36.0.0), NDK 28.1,
 # JDK 17, rust target aarch64-linux-android, and the NSH/libbox/Kotlin vendor
 # artifacts (defaults to the spike vendor directory or env overrides).
+#
+# Usage: build-android.sh [--release]
+#   --release  build non-debuggable APK signed with ANDROID_KEYSTORE,
+#              ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD.
+#              Defaults to EasyNetAndroid-${VERSION_NAME}.apk.
+#   (no flag)  debug-signed APK using ~/.android/debug.keystore.
+# VERSION_NAME / VERSION_CODE / APK_OUT override the defaults.
+
+RELEASE=false
+case "${1:-}" in
+  "") ;;
+  --release) RELEASE=true ;;
+  -h|--help)
+    sed -n '1,24p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0
+    ;;
+  *)
+    echo "unknown argument: $1 (expected --release or no arguments)" >&2
+    exit 2
+    ;;
+esac
+if [[ $# -gt 1 ]]; then
+  echo "unexpected extra arguments" >&2
+  exit 2
+fi
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$ROOT/../.." && pwd)"
@@ -23,7 +48,32 @@ NDK="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/28.1.13356709}"
 BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
 ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
 OUT="$ROOT/build"
-APK_OUT="${APK_OUT:-$ROOT/EasyNetAndroid.apk}"
+VERSION_NAME="${VERSION_NAME:-0.4.0}"
+VERSION_CODE="${VERSION_CODE:-400}"
+if [[ "$RELEASE" == true ]]; then
+  APK_OUT="${APK_OUT:-$ROOT/EasyNetAndroid-${VERSION_NAME}.apk}"
+else
+  APK_OUT="${APK_OUT:-$ROOT/EasyNetAndroid.apk}"
+fi
+
+if [[ "$RELEASE" == true ]]; then
+  [[ -n "${ANDROID_KEYSTORE:-}" && -f "$ANDROID_KEYSTORE" ]] || {
+    echo "--release requires ANDROID_KEYSTORE pointing to a release keystore" >&2
+    exit 1
+  }
+  [[ -n "${ANDROID_KEYSTORE_PASSWORD:-}" ]] || {
+    echo "--release requires ANDROID_KEYSTORE_PASSWORD" >&2
+    exit 1
+  }
+  [[ -n "${ANDROID_KEY_ALIAS:-}" ]] || {
+    echo "--release requires ANDROID_KEY_ALIAS" >&2
+    exit 1
+  }
+  [[ -n "${ANDROID_KEY_PASSWORD:-}" ]] || {
+    echo "--release requires ANDROID_KEY_PASSWORD" >&2
+    exit 1
+  }
+fi
 
 export JAVA_HOME
 export PATH="$JAVA_HOME/bin:/opt/homebrew/bin:$PATH"
@@ -40,7 +90,14 @@ rm -rf "$OUT"
 mkdir -p "$OUT/assets" "$OUT/assets/scripts" "$OUT/aar" "$OUT/aar-libbox" "$OUT/classes" "$OUT/dex" "$OUT/stage/lib/arm64-v8a"
 (cd "$REPO_ROOT/app/ui" && "$NSH" build App.tsx --release --out "$OUT/assets/nsh")
 cp -R "$REPO_ROOT/scripts/." "$OUT/assets/scripts/"
-NDK_BIN="$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin"
+NDK_BIN=""
+for candidate in "$NDK"/toolchains/llvm/prebuilt/*/bin; do
+  if [[ -x "$candidate/aarch64-linux-android24-clang" ]]; then
+    NDK_BIN="$candidate"
+    break
+  fi
+done
+[[ -n "$NDK_BIN" ]] || { echo "missing NDK clang under $NDK/toolchains/llvm/prebuilt"; exit 1; }
 TOOLBIN="$OUT/toolchain-bin"
 mkdir -p "$TOOLBIN"
 ln -sf "$NDK_BIN/llvm-ranlib" "$TOOLBIN/aarch64-linux-android-ranlib"
@@ -63,15 +120,24 @@ NSH_CLASSES_JAR="$OUT/aar/classes.jar"
 LIBBOX_CLASSES_JAR="$OUT/aar-libbox/classes.jar"
 
 echo "==> 3/8 link manifest + assets"
+MANIFEST="$ROOT/AndroidManifest.xml"
+if [[ "$RELEASE" == true ]]; then
+  MANIFEST="$OUT/AndroidManifest.xml"
+  sed 's/android:debuggable="true"/android:debuggable="false"/' "$ROOT/AndroidManifest.xml" > "$MANIFEST"
+  grep -q 'android:debuggable="false"' "$MANIFEST" || {
+    echo "failed to disable android:debuggable for release build" >&2
+    exit 1
+  }
+fi
 "$BUILD_TOOLS/aapt2" link \
   -o "$OUT/base.apk" \
   -I "$ANDROID_JAR" \
-  --manifest "$ROOT/AndroidManifest.xml" \
+  --manifest "$MANIFEST" \
   -A "$OUT/assets" \
   --min-sdk-version 26 \
   --target-sdk-version 35 \
-  --version-code 1 \
-  --version-name 0.3.0
+  --version-code "$VERSION_CODE" \
+  --version-name "$VERSION_NAME"
 
 echo "==> 4/8 compile Kotlin host"
 "$KOTLINC" -jvm-target 17 -no-reflect \
@@ -100,19 +166,39 @@ cp "$OUT/base.apk" "$OUT/unsigned.apk"
 (cd "$OUT/stage" && zip -q -0 -r "$OUT/unsigned.apk" classes.dex lib)
 "$BUILD_TOOLS/zipalign" -f -P 16 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
 
-KEYSTORE="$HOME/.android/debug.keystore"
-if [[ ! -f "$KEYSTORE" ]]; then
-  echo "==> creating debug keystore"
-  "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$KEYSTORE" \
-    -storepass android -alias androiddebugkey -keypass android \
-    -keyalg RSA -keysize 2048 -validity 10000 \
-    -dname "CN=Android Debug,O=Android,C=US" >/dev/null
+if [[ "$RELEASE" == true ]]; then
+  echo "==> 7/8 sign release APK"
+  export ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_PASSWORD
+  "$BUILD_TOOLS/apksigner" sign \
+    --ks "$ANDROID_KEYSTORE" \
+    --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+    --key-pass env:ANDROID_KEY_PASSWORD \
+    --ks-key-alias "$ANDROID_KEY_ALIAS" \
+    --out "$APK_OUT" "$OUT/aligned.apk"
+else
+  KEYSTORE="$HOME/.android/debug.keystore"
+  if [[ ! -f "$KEYSTORE" ]]; then
+    echo "==> creating debug keystore"
+    "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$KEYSTORE" \
+      -storepass android -alias androiddebugkey -keypass android \
+      -keyalg RSA -keysize 2048 -validity 10000 \
+      -dname "CN=Android Debug,O=Android,C=US" >/dev/null
+  fi
+
+  echo "==> 7/8 sign debug APK"
+  "$BUILD_TOOLS/apksigner" sign \
+    --ks "$KEYSTORE" --ks-pass pass:android --key-pass pass:android \
+    --ks-key-alias androiddebugkey \
+    --out "$APK_OUT" "$OUT/aligned.apk"
 fi
 
-echo "==> 7/8 sign APK"
-"$BUILD_TOOLS/apksigner" sign \
-  --ks "$KEYSTORE" --ks-pass pass:android --key-pass pass:android \
-  --ks-key-alias androiddebugkey \
-  --out "$APK_OUT" "$OUT/aligned.apk"
+echo "==> 8/8 verify APK"
+"$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK_OUT"
+if [[ "$RELEASE" == true ]]; then
+  if "$BUILD_TOOLS/aapt2" dump badging "$APK_OUT" | grep -q '^application-debuggable'; then
+    echo "release APK is still debuggable" >&2
+    exit 1
+  fi
+fi
 
 echo "built $APK_OUT"
