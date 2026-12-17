@@ -180,5 +180,9 @@ Verified on the arm64 Android 15 emulator: shared UI loads (`bridge.ready`),
 CoreBridge JNI added the server, fetched/trusted the host key, deployed and
 fetched configs, prepared the libbox tun config, brought up `tun0`, egress
 checked through the test VPS, and disconnected cleanly. Shared UI SSH key
-management is covered by `nsh test` and the macOS/Android host bridge. Pico
-A8110 real-device re-acceptance remains.
+management is covered by `nsh test` and the macOS/Android host bridge.
+Verified on Pico A8110 (Android 10, arm64-v8a): foreground-service
+`VpnService` + libbox brought up `tun0`, real HTTPS egress returned the test
+VPS address, and disconnect restored `disconnected` with `tun0` removed
+(SSH key/env were seeded via `run-as` for the test; app data cleared).
+Android release signing remains before shipping.

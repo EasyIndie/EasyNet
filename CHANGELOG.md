@@ -20,7 +20,8 @@
   Rust 核心通过 `controller-rs/android-jni`（`libeasynet_core.so`）复用，支持服务器管理、
   SSH 信任/部署、配置拉取与 libbox `VpnService` TUN；在 Android 15 arm64 模拟器完成
   `tun0` 连接、经测试服出口访问与断开清理；共享 UI 新增 SSH 凭据管理（导入/删除未加密私钥，
-  仅存本机 state/ssh mode 600）。Pico 真机复验与 Android 发布签名待补。
+  仅存本机 state/ssh mode 600）。Pico A8110（Android 10）真机验收通过：部署/拉取配置与
+  libbox `tun0` 连接经测试服出口访问、断开清理；Android 发布签名待补。
 - **macOS 应用 v0.2（`app/`，开发中）**：NSH TSX UI + Rust 宿主 + root sing-box helper，
   接入 Rust 核心完成服务器管理、主机指纹确认、只读预检、部署（流式日志）、配置拉取、
   状态/日志与一键连接/断开；已通过 `nsh check`/`nsh test` 及测试 VPS 上的 host proxy

@@ -92,7 +92,7 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
   栈在存在其他 utun/Network Extension 状态下不回包，gVisor 在 arm64/Intel 均正常）。
 - 发布包装已补齐应用图标、LICENSE/THIRD_PARTY_NOTICES/sing-box GPL 文本；`package.sh` 支持 Developer ID + hardened runtime 签名；仓库级 Apple secrets 已接入 `notarize-preview` workflow，并完成一次 Apple 公证（status Accepted、staple 校验通过、`spctl` 报告 Notarized Developer ID），产物作为 Actions artifact 上传。
 
-## v0.3 Android（进行中）
+## v0.3 Android（验收通过）
 
 - `app/android/`：复用共享 `app/ui`（NSH TSX），Kotlin `NshView` 宿主实现同一
   `server.*` / `deploy.start` / `profile.fetch` / `vpn.*` bridge；Rust 核心经
@@ -105,7 +105,10 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
 - 应用内 SSH 密钥/凭据管理已完成：共享 UI `SSH 凭据` 区域 + `ssh.status` / `ssh.import_key` /
   `ssh.remove_key` bridge（macOS host 与 Android JNI 均写入 `state/ssh/id_ed25519` mode 600；
   macOS 仍支持 agent/`~/.ssh` 回退）。
-- 待完成：Pico A8110 真机用新 app 重新验收、Android 发布签名。
+- Pico A8110（Android 10，arm64-v8a）真机验收通过：前台服务 `VpnService` + libbox 建立
+  `tun0`，真实 HTTPS 经测试服出口返回测试 VPS 地址，断开后恢复 `disconnected`、`tun0`
+  移除且无残留；测试后应用数据已清理。
+- 待完成：Android 发布签名（当前为 debug APK）。
 
 ## 已知限制
 
