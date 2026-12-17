@@ -304,6 +304,36 @@ fn openssh_key_encrypted(data: &[u8]) -> bool {
 }
 
 impl Auth {
+    /// Discovers agent/default keys and the app-owned `state/ssh/id_*` keys.
+    pub fn discover_with_state(state_root: Option<&Path>) -> Self {
+        let mut auth = Self::discover();
+        if let Some(root) = state_root {
+            let ssh_dir = root.join("ssh");
+            for name in ["id_ed25519", "id_ecdsa", "id_rsa"] {
+                let path = ssh_dir.join(name);
+                if let Ok(data) = fs::read(&path) {
+                    if openssh_key_encrypted(&data) {
+                        if auth.hint.is_empty() {
+                            auth.hint = format!(
+                                "encrypted key state/ssh/{name} skipped; import an unencrypted key"
+                            );
+                        }
+                        continue;
+                    }
+                    if !auth.methods.iter().any(|method| {
+                        matches!(method, AuthMethod::KeyFile { path: existing, .. } if existing == &path)
+                    }) {
+                        auth.methods.push(AuthMethod::KeyFile {
+                            path,
+                            encrypted: false,
+                        });
+                    }
+                }
+            }
+        }
+        auth
+    }
+
     pub fn discover() -> Self {
         let mut methods = Vec::new();
         let mut hint = String::new();

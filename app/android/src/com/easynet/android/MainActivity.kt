@@ -159,6 +159,7 @@ class MainActivity : Activity() {
         for (method in listOf(
             "servers.list", "server.add", "server.remove", "server.probe",
             "server.trust", "server.check", "server.status", "server.logs", "profile.fetch",
+            "ssh.status", "ssh.import_key", "ssh.remove_key",
         )) {
             nsh.handle(method) { data, reply -> handleCore(method, data, reply) }
         }

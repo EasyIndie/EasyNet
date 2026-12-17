@@ -70,13 +70,48 @@ fn handle_call(method: &str, args: &str, state_dir: &str) -> Result<Value, Strin
         }
         "deploy.start" => deploy_server(&dirs, &data),
         "vpn.prepare" => prepare_vpn(&dirs, &data),
+        "ssh.status" => {
+            let ssh_dir = dirs.root.join("ssh");
+            let keys: Vec<String> = ["id_ed25519", "id_ecdsa", "id_rsa"]
+                .into_iter()
+                .filter(|name| ssh_dir.join(name).is_file())
+                .map(str::to_string)
+                .collect();
+            let configured = !keys.is_empty();
+            let detail = if configured {
+                format!("应用私钥：{}", keys.join(", "))
+            } else {
+                "未配置 SSH 私钥；请导入未加密 OpenSSH/PEM 私钥".to_string()
+            };
+            Ok(json!({"configured": configured, "detail": detail, "keys": keys}))
+        }
         "ssh.import_key" => {
             let key = string_field(&data, "key")?;
+            let trimmed = key.trim();
+            if trimmed.is_empty()
+                || !trimmed.contains("PRIVATE KEY-----")
+                || trimmed.contains("ENCRYPTED")
+            {
+                return Err("请粘贴未加密的 PEM/OpenSSH 私钥".into());
+            }
             let ssh_dir = dirs.root.join("ssh");
             fs::create_dir_all(&ssh_dir).map_err(|e| e.to_string())?;
-            state::write_private(&ssh_dir.join("id_ed25519"), key.as_bytes())
-                .map_err(|e| e.to_string())?;
-            Ok(json!({"message": "SSH key imported"}))
+            state::write_private(
+                &ssh_dir.join("id_ed25519"),
+                format!("{trimmed}\n").as_bytes(),
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(json!({"message": "SSH 私钥已保存（仅本机，mode 600）"}))
+        }
+        "ssh.remove_key" => {
+            let ssh_dir = dirs.root.join("ssh");
+            let mut removed = 0usize;
+            for name in ["id_ed25519", "id_ecdsa", "id_rsa"] {
+                if fs::remove_file(ssh_dir.join(name)).is_ok() {
+                    removed += 1;
+                }
+            }
+            Ok(json!({"message": format!("已删除 {removed} 个应用 SSH 私钥文件")}))
         }
         _ => Err(format!("unknown method: {method}")),
     }

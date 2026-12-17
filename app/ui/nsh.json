@@ -19,6 +19,9 @@
       "vpn.status",
       "vpn.connect",
       "vpn.disconnect",
+      "ssh.status",
+      "ssh.import_key",
+      "ssh.remove_key",
       "bridge.ready",
       "bridge.event"
     ]

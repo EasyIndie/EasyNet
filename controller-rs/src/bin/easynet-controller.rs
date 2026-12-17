@@ -333,7 +333,7 @@ impl App {
     }
 
     fn dial(&self, target: &Target) -> Result<Client, AppError> {
-        let auth = Auth::discover();
+        let auth = Auth::discover_with_state(Some(&self.dirs.root));
         let hint = auth.hint.clone();
         match remote::dial(&endpoint(target), &self.trust(), &auth) {
             Ok(client) => Ok(client),

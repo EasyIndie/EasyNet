@@ -102,7 +102,10 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
   vendor）；生成 `EasyNetAndroid.apk`。
 - 已在 Android 15 arm64 模拟器验证：UI bridge 加载、添加服务器、主机指纹信任、远程部署、
   配置拉取、libbox `tun0` 建立与经测试 VPS 出口访问、断开清理。
-- 待完成：应用内 SSH 密钥/凭据管理 UI、Pico A8110 真机用新 app 重新验收、发布签名。
+- 应用内 SSH 密钥/凭据管理已完成：共享 UI `SSH 凭据` 区域 + `ssh.status` / `ssh.import_key` /
+  `ssh.remove_key` bridge（macOS host 与 Android JNI 均写入 `state/ssh/id_ed25519` mode 600；
+  macOS 仍支持 agent/`~/.ssh` 回退）。
+- 待完成：Pico A8110 真机用新 app 重新验收、Android 发布签名。
 
 ## 已知限制
 

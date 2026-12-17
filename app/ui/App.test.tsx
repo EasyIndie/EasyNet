@@ -10,7 +10,7 @@ const initialServer: Server = {
   profile_fetched: false,
 };
 
-function handlers(state: { servers: Server[]; deployed: boolean; calls: { name: string; data: unknown }[] }) {
+function handlers(state: { servers: Server[]; deployed: boolean; sshKey: string; calls: { name: string; data: unknown }[] }) {
   return {
     "servers.list": () => ({
       servers: state.servers,
@@ -76,12 +76,26 @@ function handlers(state: { servers: Server[]; deployed: boolean; calls: { name: 
       state.calls.push({ name: "vpn.disconnect", data: null });
       return { status: "disconnected", mode: "tun", server: null, detail: "" };
     },
+    "ssh.status": () => ({
+      configured: state.sshKey !== "",
+      detail: state.sshKey !== "" ? "应用私钥：id_ed25519" : "未配置 SSH 私钥",
+    }),
+    "ssh.import_key": (data: unknown) => {
+      state.calls.push({ name: "ssh.import_key", data });
+      state.sshKey = String((data as { key?: string })?.key ?? "");
+      return { message: "SSH 私钥已保存" };
+    },
+    "ssh.remove_key": () => {
+      state.calls.push({ name: "ssh.remove_key", data: null });
+      state.sshKey = "";
+      return { message: "已删除 1 个应用 SSH 私钥文件" };
+    },
     "bridge.ready": null,
   };
 }
 
 test("server, trust, deploy and VPN flow through the host bridge", async () => {
-  const state = { servers: [initialServer], deployed: false, calls: [] as { name: string; data: unknown }[] };
+  const state = { servers: [initialServer], deployed: false, sshKey: "", calls: [] as { name: string; data: unknown }[] };
   const app = await open("./App.tsx", {
     host: {
       params: {
@@ -141,6 +155,22 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   await app.waitFor("disconnected");
   expect(app.texts()).toContain("Connect");
   expect(state.calls.some((call) => call.name === "vpn.disconnect")).toBe(true);
+
+  // SSH key management through the bridge.
+  await app.waitFor("SSH 凭据");
+  expect(app.texts()).toContain("未配置");
+  await app.type("id:ssh-key", "-----BEGIN PRIVATE KEY-----FAKE");
+  await app.press("id:ssh-import");
+  await app.waitFor("SSH 私钥已保存");
+  expect(state.sshKey).toContain("BEGIN PRIVATE KEY");
+  expect(app.texts()).toContain("已配置");
+  expect(state.calls.find((call) => call.name === "ssh.import_key")?.data).toMatchObject({
+    key: "-----BEGIN PRIVATE KEY-----FAKE",
+  });
+  await app.press("id:ssh-remove");
+  await app.waitFor("已删除 1 个应用 SSH 私钥文件");
+  expect(state.sshKey).toBe("");
+  expect(app.texts()).toContain("未配置");
 
   // Load logs and status.
   await app.press("id:load-logs");

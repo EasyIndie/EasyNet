@@ -168,13 +168,17 @@ adb shell cmd appops set com.easynet.android ACTIVATE_VPN allow  # test devices
 ```
 
 The shared UI bundle is built into the APK; the server Bash scripts are bundled
-as assets and extracted to the app files dir so `deploy` works on Android. For
-emulator/Pico autotest, pass `easynet_autotest`, `easynet_server`,
-`easynet_host`, optional `easynet_env` extras; the SSH key is read from
-`<app files>/state/ssh/id_ed25519` (UI key import is not implemented yet).
+as assets and extracted to the app files dir so `deploy` works on Android.
+SSH credentials can be imported from the shared UI's "SSH 凭据" section:
+`ssh.import_key` / `ssh.status` / `ssh.remove_key` store an unencrypted private
+key at `<app state>/ssh/id_ed25519` (mode 600) on both macOS and Android; macOS
+also falls back to ssh-agent / `~/.ssh` default keys. For emulator/Pico
+autotest, pass `easynet_autotest`, `easynet_server`, `easynet_host`, optional
+`easynet_env` extras.
 
 Verified on the arm64 Android 15 emulator: shared UI loads (`bridge.ready`),
 CoreBridge JNI added the server, fetched/trusted the host key, deployed and
 fetched configs, prepared the libbox tun config, brought up `tun0`, egress
-checked through the test VPS, and disconnected cleanly. Pico A8110 real-device
-re-acceptance and in-app SSH key management remain.
+checked through the test VPS, and disconnected cleanly. Shared UI SSH key
+management is covered by `nsh test` and the macOS/Android host bridge. Pico
+A8110 real-device re-acceptance remains.

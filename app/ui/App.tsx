@@ -39,6 +39,8 @@ type ProbeResult = {
 type Finding = { name: string; status: string; detail: string };
 type CheckResult = { id: string; findings: Finding[]; blocking: boolean };
 type TextResult = { id: string; text: string };
+type SshStatus = { configured: boolean; detail?: string; keys?: string[] };
+type SshResult = { message?: string };
 type DeployLog = { server?: string; text?: string };
 
 const params = host.params as Record<string, unknown>;
@@ -60,6 +62,9 @@ const newHost = signal("");
 const newPort = signal("22");
 const newUser = signal("root");
 const logService = signal("");
+const sshConfigured = signal(false);
+const sshDetail = signal("");
+const sshKey = signal("");
 
 function errorText(error: unknown): string {
   if (error instanceof Error) return error.message;
@@ -89,11 +94,23 @@ host.on<DeployLog>("deploy.log", (payload) => {
   if (payload.text) appendLog(payload.text);
 });
 
+async function refreshSsh() {
+  try {
+    const status = await host.call<SshStatus>("ssh.status", null, { timeout: 15000 });
+    sshConfigured.set(Boolean(status.configured));
+    sshDetail.set(status.detail ?? "");
+  } catch (error) {
+    sshConfigured.set(false);
+    sshDetail.set(errorText(error));
+  }
+}
+
 async function refresh() {
   try {
     const result = await host.call<ServersResult>("servers.list", null, { timeout: 15000 });
     applyServers(result);
     message.set("");
+    await refreshSsh();
   } catch (error) {
     message.set(errorText(error));
   }
@@ -306,6 +323,23 @@ function App() {
     if (server) void connect(server.id);
   };
 
+  const importSshKey = () =>
+    run("ssh", async () => {
+      const key = sshKey();
+      if (!key.trim()) throw new Error("请粘贴未加密的 SSH 私钥");
+      const result = await host.call<SshResult>("ssh.import_key", { key }, { timeout: 15000 });
+      sshKey.set("");
+      await refreshSsh();
+      message.set(result.message ?? "SSH 私钥已保存");
+    });
+
+  const removeSshKey = () =>
+    run("ssh", async () => {
+      const result = await host.call<SshResult>("ssh.remove_key", null, { timeout: 15000 });
+      await refreshSsh();
+      message.set(result.message ?? "SSH 私钥已删除");
+    });
+
   return (
     <View
       class="flex-1 bg-background"
@@ -453,6 +487,29 @@ function App() {
               </View>
             </Section>
           ) : null}
+
+          <Section title="SSH 凭据">
+            <Row label="状态" value={sshConfigured() ? "已配置" : "未配置"} />
+            {sshDetail() ? (
+              <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{sshDetail()}</Text>
+            ) : null}
+            <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+              粘贴未加密的 OpenSSH/PEM 私钥；私钥只保存在本机应用状态目录（mode 600），不会上传或写入日志。
+            </Text>
+            <Input
+              testID="ssh-key"
+              multiline
+              value={sshKey()}
+              onChange={(event) => sshKey.set(event.value)}
+              placeholder="-----BEGIN OPENSSH PRIVATE KEY----- ..."
+              class="rounded-md border border-input bg-background text-foreground"
+              style={{ height: 110, paddingLeft: 8, paddingRight: 8, paddingTop: 6, paddingBottom: 6, fontSize: 11 }}
+            />
+            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+              <PrimaryButton testID="ssh-import" label="保存 SSH 私钥" tone="primary" onPress={importSshKey} disabled={currentBusy() || !sshKey().trim()} />
+              <PrimaryButton testID="ssh-remove" label="删除应用私钥" tone="danger" onPress={removeSshKey} disabled={currentBusy() || !sshConfigured()} />
+            </View>
+          </Section>
 
           <Section title="Logs / Output">
             <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end" }}>

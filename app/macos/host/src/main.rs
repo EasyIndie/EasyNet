@@ -353,6 +353,55 @@ impl CoreState {
             .ok_or_else(|| format!("no server named {id:?}"))
     }
 
+    fn ssh_status(&self) -> Value {
+        let ssh_dir = self.dirs.root.join("ssh");
+        let keys: Vec<String> = ["id_ed25519", "id_ecdsa", "id_rsa"]
+            .into_iter()
+            .filter(|name| ssh_dir.join(name).is_file())
+            .map(str::to_string)
+            .collect();
+        let auth = Auth::discover_with_state(Some(&self.dirs.root));
+        let configured = !keys.is_empty() || !auth.methods.is_empty();
+        let detail = if !keys.is_empty() {
+            format!("应用私钥：{}", keys.join(", "))
+        } else if !auth.methods.is_empty() {
+            "使用 ssh-agent 或 ~/.ssh 默认私钥".to_string()
+        } else {
+            "未找到 SSH 私钥；请导入未加密私钥或配置 ssh-agent".to_string()
+        };
+        json!({"configured": configured, "detail": detail, "keys": keys})
+    }
+
+    fn ssh_import_key(&self, data: &Value) -> Result<Value, String> {
+        let key = string_field(data, "key")?;
+        let trimmed = key.trim();
+        if trimmed.is_empty()
+            || !trimmed.contains("PRIVATE KEY-----")
+            || trimmed.contains("ENCRYPTED")
+        {
+            return Err(
+                "请粘贴未加密的 PEM/OpenSSH 私钥（-----BEGIN ... PRIVATE KEY-----）".into(),
+            );
+        }
+        self.dirs.ensure_root().map_err(|error| error.to_string())?;
+        let path = self.dirs.root.join("ssh").join("id_ed25519");
+        state::write_private(&path, format!("{trimmed}\n").as_bytes())
+            .map_err(|error| error.to_string())?;
+        Ok(json!({"message": "SSH 私钥已保存（仅本机，mode 600）"}))
+    }
+
+    fn ssh_remove_key(&self) -> Result<Value, String> {
+        let ssh_dir = self.dirs.root.join("ssh");
+        let mut removed = 0usize;
+        for name in ["id_ed25519", "id_ecdsa", "id_rsa"] {
+            let path = ssh_dir.join(name);
+            if fs::remove_file(&path).is_ok() {
+                removed += 1;
+            }
+        }
+        Ok(json!({"message": format!("已删除 {removed} 个应用 SSH 私钥文件")}))
+    }
+
     fn vpn_payload_locked(&self, helper: &Helper) -> Value {
         let mut payload = helper.response_payload();
         let active = self
@@ -397,7 +446,7 @@ impl CoreState {
     }
 
     fn dial(&self, target: &Target) -> Result<Client, String> {
-        let auth = Auth::discover();
+        let auth = Auth::discover_with_state(Some(&self.dirs.root));
         let hint = auth.hint.clone();
         let trust = Trust::new(self.dirs.known_hosts());
         match remote::dial(&endpoint(target), &trust, &auth) {
@@ -1031,6 +1080,27 @@ fn main() -> ExitCode {
         ),
     ]));
 
+    {
+        let state = Arc::clone(&state);
+        host.handle("ssh.status", move |call| call.resolve(state.ssh_status()));
+    }
+    {
+        let state = Arc::clone(&state);
+        host.handle("ssh.import_key", move |call| {
+            let data = call.data().clone();
+            match state.ssh_import_key(&data) {
+                Ok(value) => call.resolve(value),
+                Err(error) => call.reject(error),
+            }
+        });
+    }
+    {
+        let state = Arc::clone(&state);
+        host.handle("ssh.remove_key", move |call| match state.ssh_remove_key() {
+            Ok(value) => call.resolve(value),
+            Err(error) => call.reject(error),
+        });
+    }
     {
         let state = Arc::clone(&state);
         let host_clone = host.clone();
