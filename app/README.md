@@ -105,6 +105,12 @@ Verified in development (macOS arm64):
   cleanly; profile fetch succeeded. Deploy uploaded scripts/env and ran
   `deploy.sh` until an external Ubuntu mirror package 404 interrupted that test
   VPS run (the same packaged deploy succeeded earlier on arm64 and x86_64 hosts).
-- Not yet verified: clean-Mac (macOS 14+, admin rights) **root helper install
-  and TUN** acceptance, and Developer ID signing/notarization. The test arm64
-  Mac had an existing VPN and no passwordless sudo, so TUN was not started.
+- Clean arm64 Mac (macOS 27.2.1, admin installed root helper via bundled
+  `install-helper.sh`): full host TUN selftest passed — root helper created
+  `utun11`, HTTP egress check returned the test server address, disconnect
+  removed `utun11`, restored the `en0` default route, and left no sing-box
+  process. TUN uses the gVisor stack: the macOS `system` stack returned no
+  payload on this macOS 27.2.1 host when other utun/Network Extension state was
+  present, while gVisor worked on both arm64 and Intel hosts.
+- Not yet verified: Developer ID signing/notarization (packages are ad-hoc
+  signed for local acceptance).

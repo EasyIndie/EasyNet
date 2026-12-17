@@ -14,7 +14,7 @@ behavior reference and are still kept in sync with the shared state format.
 | `state` | migrated | state root resolution, `0700` root check, atomic `0600` private writes |
 | `remote` | migrated | app-owned `known_hosts` trust, host-key fingerprint fetch, SSH agent/default-key auth, command exec/output, shell quoting |
 | `deploy` | migrated | read-only preflight, gzipped tar bundle, `.env` parsing/profile forcing, remote upload/deploy/fetch snippets |
-| `engine` | migrated | profile formats, `Engine` interface, sing-box proxy (loopback) and TUN config preparation, check/run |
+| `engine` | migrated | profile formats, `Engine` interface, sing-box proxy (loopback) and TUN config preparation (gVisor stack), check/run |
 | CLI (`easynet-controller`) | migrated | parity for `server add/list/remove/trust/check`, `deploy`, `status/logs/restart`, `profile fetch`, `connect` |
 
 Remote SSH uses `ssh2`/libssh2 with vendored OpenSSL (`vendored-openssl`) so the

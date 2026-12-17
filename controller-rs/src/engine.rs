@@ -271,7 +271,7 @@ impl SingBox {
                 "address": ["172.19.0.1/30"],
                 "auto_route": true,
                 "strict_route": false,
-                "stack": "system",
+                "stack": "gvisor",
                 "mtu": 1500
             }]),
         );
@@ -517,6 +517,7 @@ mod tests {
         assert_eq!(config["inbounds"][0]["type"], "tun");
         assert_eq!(config["inbounds"][0]["tag"], "tun-in");
         assert_eq!(config["inbounds"][0]["auto_route"], true);
+        assert_eq!(config["inbounds"][0]["stack"], "gvisor");
         assert_eq!(config["route"]["auto_detect_interface"], true);
         assert_eq!(config["route"]["default_domain_resolver"], "local");
         assert_eq!(config["dns"]["final"], "remote");

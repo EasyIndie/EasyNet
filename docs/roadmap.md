@@ -67,7 +67,7 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
   connect/status/restart 验收，重复 deploy 生成的客户端配置与之前字节一致，代理流量经测试服出口。
 - Go `controller/` v0.1 保留作行为参考；下一步是将 Rust 核心接入 NSH macOS 宿主（v0.2 应用）。
 
-## v0.2 macOS 应用（进行中）
+## v0.2 macOS 应用（验收通过）
 
 - `app/`：NSH TSX UI（`app/ui`）+ Rust 宿主（`app/macos/host`）+ root helper
   （`app/macos/helper`），已接入 `controller-rs` 的 inventory/SSH/deploy/profile/engine。
@@ -86,8 +86,11 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
   （vendored OpenSSL）、打包资源解析、profile 拉取及 bundled helper/sing-box 代理连接/出口
   检查/断开；部署上传并运行到服务端 `deploy.sh`（该次因测试 VPS 的 Ubuntu apt 镜像包 404
   中断，同一打包部署在此前 arm64/x86_64 宿主已完成）。
-- 待完成：在具备管理员权限且无现有 VPN 冲突的 macOS 14+ Mac 上安装 root helper 并完成
-  应用 TUN 端到端验收；以及 Developer ID 签名/公证。
+- 已在一台干净 arm64 Mac（macOS 27.2.1）上由管理员安装 root helper，并完成打包 app TUN
+  端到端验收：root helper 创建 `utun11`、HTTP 出口检查返回测试服地址、断开后 `utun11`
+  消失、默认路由恢复 `en0`、无残留 sing-box。TUN 改用 sing-box `gvisor` 栈（该机 `system`
+  栈在存在其他 utun/Network Extension 状态下不回包，gVisor 在 arm64/Intel 均正常）。
+- 发布前仍需 Developer ID 签名/公证（当前验收包为 ad-hoc 签名）。
 
 ## 已知限制
 
