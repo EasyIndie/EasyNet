@@ -1,0 +1,26 @@
+{
+  "name": "EasyNet",
+  "id": "com.easynet.macos",
+  "version": "0.2.0",
+  "build": 1,
+  "capabilities": {
+    "host": [
+      "app.info",
+      "servers.list",
+      "server.add",
+      "server.remove",
+      "server.probe",
+      "server.trust",
+      "server.check",
+      "server.status",
+      "server.logs",
+      "deploy.start",
+      "profile.fetch",
+      "vpn.status",
+      "vpn.connect",
+      "vpn.disconnect",
+      "bridge.ready",
+      "bridge.event"
+    ]
+  }
+}

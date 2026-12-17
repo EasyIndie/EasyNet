@@ -1,0 +1,88 @@
+# EasyNet desktop app (v0.2)
+
+NSH TSX UI + Rust macOS host over the `easynet-core` management core, plus the
+root privileged sing-box helper.
+
+```text
+app/
+├── ui/                 shared NSH app (App.tsx, App.test.tsx, nsh.json)
+├── macos/host/         Rust host: AppView + host.call bridge + easynet-core
+├── macos/helper/       root tunnel helper (Unix socket; proxy/TUN sing-box)
+└── macos/install-helper.sh
+```
+
+## Build and test
+
+Requires NSH `0.10.0`, Rust 1.98+, and `sing-box` on PATH.
+
+```sh
+# TSX app
+cd app/ui
+nsh check
+nsh test                         # headless UI + fake host bridge test
+nsh build App.tsx --release --out bundle
+
+# Rust host (and helper)
+cd app
+cargo build -p easynet-macos
+cargo build --release -p easynet-tunnel-helper
+```
+
+Install/update the root helper on macOS (once, or after helper changes):
+
+```sh
+cd app/macos
+sudo ./install-helper.sh
+```
+
+The helper listens on `/var/run/easynet-helper.sock` (mode 600, owned by the
+invoking user), runs `sing-box check` before starting, refuses TUN mode without
+root, and cleans up the child process/temp config on stop.
+
+## Run
+
+```sh
+# UI app (default mode tun; state defaults to ~/Library/Application Support/EasyNet)
+app/target/debug/easynet-macos
+
+# development / proxy mode without root helper changes
+app/target/debug/easynet-macos --mode proxy
+```
+
+The UI supports server add/remove/select, host-key probe and fingerprint
+confirmation, read-only preflight check, profile fetch, deploy with streamed
+progress/log output, status/logs, and one-click connect/disconnect. All state
+is shared with the Rust/Go CLI formats (`inventory/`, `known_hosts`,
+`profiles/<id>/`).
+
+## Selftest (host -> core -> helper)
+
+Pre-populate a private state dir with `easynet-controller` (`server add/trust`,
+`profile fetch`), then:
+
+```sh
+# proxy: deploy (optional), connect, HTTP check through proxy, disconnect
+app/target/debug/easynet-macos \
+  --state-dir /path/to/state --mode proxy --background \
+  --selftest --selftest-server test \
+  --selftest-deploy-env /path/to/mode-600.env \
+  --http-check api.ipify.org
+
+# tun (requires the root helper and no competing local VPN default route)
+app/target/debug/easynet-macos \
+  --state-dir /path/to/state --mode tun --background \
+  --selftest --selftest-server test --http-check api.ipify.org
+```
+
+Verified in development (macOS arm64):
+
+- `nsh check`, `nsh test` (UI bridge flow: add, probe, trust, check, fetch,
+  deploy + streamed log event, connect/disconnect, logs, status);
+- host `--mode proxy` selftest on the test VPS: deploy, profile fetch,
+  `sing-box` proxy start, HTTP egress check, clean disconnect and no leftover
+  sing-box process;
+- root helper TUN creation/cleanup and direct TUN egress were validated in the
+  `spike/nsh-macos` work with the same helper protocol; the app's TUN path uses
+  `engine` TUN preparation (validated with real `sing-box check`).
+- Not yet verified: clean-Mac packaging/install and full app TUN egress while no
+  other VPN holds the default route.

@@ -8,7 +8,7 @@ EASYNET_AUTOTEST status=connecting detail=Packet Tunnel connecting
 EASYNET_AUTOTEST status=connecting detail=Packet Tunnel connecting
 EASYNET_VPN status=connected detail=Packet Tunnel connected
 EASYNET_AUTOTEST status=connected detail=Packet Tunnel connected
-EASYNET_AUTOTEST ip=45.76.146.94
+EASYNET_AUTOTEST ip=203.0.113.10
 EASYNET_VPN status=connected detail=Packet Tunnel connected
 EASYNET_AUTOTEST stop=["status": "connected", "detail": "Packet Tunnel connected", "host": "ios-swift"]
 EASYNET_AUTOTEST done

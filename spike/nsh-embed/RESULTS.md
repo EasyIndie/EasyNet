@@ -1,5 +1,7 @@
 # NSH 嵌入宿主 + 最小 VPN 扩展接口 — 验证结果
 
+> 注：文档与 artifacts 中的真实测试出口/本机直连 IP 已用 RFC 5737 保留地址（203.0.113.x）脱敏。
+
 日期：2026-12-17。NSH `0.10.0`、Xcode `27.3`、iPhone 18 Pro 模拟器（iOS 27.2）、
 Android 15（API 35）arm64 模拟器、OpenJDK 17、Kotlin 2.5.0。
 
@@ -136,10 +138,10 @@ adb shell am start -n com.example.easynet.host/.MainActivity
 
 - 点击 `Connect` → 系统 VPN 授权（首次）→ `libbox started active=true`；
   `dumpsys connectivity`：`VPN CONNECTED`、`tun0`、`172.19.0.1/30`、DNS `172.19.0.2`、`0.0.0.0/0 -> tun0`。
-- 通过模拟器内 `nc` 发起 HTTP 请求（`api.ipify.org`）返回 `45.76.146.94`（测试 VPS 出口 IP），
+- 通过模拟器内 `nc` 发起 HTTP 请求（`api.ipify.org`）返回 `203.0.113.10`（测试 VPS 出口 IP），
   证明流量经 `tun0 → libbox → 测试服协议 → 外网`；见 `artifacts/android-libbox-traffic.txt` 与
   `artifacts/android-libbox-connected.png`。
-- 点击 `Disconnect`：UI 恢复 `disconnected`，`tun0` 与 VPN 网络移除；随后直连外网返回 `203.0.113.10`
+- 点击 `Disconnect`：UI 恢复 `disconnected`，`tun0` 与 VPN 网络移除；随后直连外网返回 `203.0.113.20`
   （非测试服 IP），证明 VPN 已干净关闭。
 - 仅验证 Android 模拟器（arm64-v8a）；真机验收仍待做。
 
@@ -184,7 +186,7 @@ adb shell am start -n com.example.easynet.host/.MainActivity
 - `xcrun devicectl device process launch ... -- --easynet-autotest` 日志
   （`artifacts/ios-device-autotest.txt`）：
   - `status=connecting` → `status=connected`；
-  - 通过真机 URLSession 访问 `https://api.ipify.org` 返回 **`45.76.146.94`**（测试 VPS 出口 IP）；
+  - 通过真机 URLSession 访问 `https://api.ipify.org` 返回 **`203.0.113.10`**（测试 VPS 出口 IP）；
   - `vpn.stop` 后状态依次 `disconnecting` → `disconnected`。
 - 扩展日志（`artifacts/ios-device-tunnel.txt`）：`libbox started`、`TUN fd=6 (libbox)`、
   `outbound/vless[EasyNet-Reality]: outbound connection ...`。
@@ -202,7 +204,7 @@ adb shell am start -n com.example.easynet.host/.MainActivity
 - 自动化验证（头显未佩戴时用 adb 预授权 `cmd appops set com.example.easynet.host ACTIVATE_VPN allow`
   跳过系统 VPN 弹窗）：
   - `EASYNET_AUTOTEST status=connected detail=TUN active`
-  - `EASYNET_AUTOTEST ip=45.76.146.94`（通过 PICO 的 `tun0 → libbox → 测试服` 访问外网）
+  - `EASYNET_AUTOTEST ip=203.0.113.10`（通过 PICO 的 `tun0 → libbox → 测试服` 访问外网）
   - `EASYNET_AUTOTEST stopping` → `libbox stopped` → `status=disconnected detail=VpnService idle`
   - 停止后 `dumpsys connectivity` 无 VPN/tun0，服务已退出。
 - 日志：`artifacts/pico-autotest.txt`。普通用户流程仍会通过 `VpnService.prepare()` 弹出系统授权

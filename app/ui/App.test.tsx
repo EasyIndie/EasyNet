@@ -1,0 +1,150 @@
+import { expect, open, test } from "nsh/test";
+
+type Server = { id: string; host: string; port: number; user: string; profile_fetched: boolean };
+
+const initialServer: Server = {
+  id: "alpha",
+  host: "vps.example.com",
+  port: 22,
+  user: "root",
+  profile_fetched: false,
+};
+
+function handlers(state: { servers: Server[]; deployed: boolean; calls: { name: string; data: unknown }[] }) {
+  return {
+    "servers.list": () => ({
+      servers: state.servers,
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "server.add": (data: unknown) => {
+      state.calls.push({ name: "server.add", data });
+      const input = data as { id: string; host: string; port: number; user: string };
+      state.servers = [
+        ...state.servers,
+        {
+          id: input.id,
+          host: input.host,
+          port: input.port,
+          user: input.user,
+          profile_fetched: false,
+        },
+      ];
+      return { servers: state.servers, vpn: { status: "disconnected", mode: "tun" } };
+    },
+    "server.probe": () => ({
+      id: "alpha",
+      address: "vps.example.com:22",
+      algorithm: "ssh-ed25519",
+      fingerprint: "SHA256:testfingerprint",
+      trust: "untrusted",
+      user_known_hosts: "missing",
+    }),
+    "server.trust": (data: unknown) => {
+      state.calls.push({ name: "server.trust", data });
+      return { message: "trusted alpha", servers: state.servers };
+    },
+    "server.check": () => ({
+      id: "alpha",
+      findings: [{ name: "os", status: "pass", detail: "ubuntu 24.04" }],
+      blocking: false,
+    }),
+    "profile.fetch": () => {
+      state.servers = state.servers.map((s) =>
+        s.id === "alpha" ? { ...s, profile_fetched: true } : s,
+      );
+      return {
+        servers: state.servers,
+        message: "fetched singbox, clash, sub",
+        vpn: { status: "disconnected", mode: "tun" },
+      };
+    },
+    "deploy.start": (data: unknown) => {
+      state.calls.push({ name: "deploy.start", data });
+      state.deployed = true;
+      return {
+        servers: state.servers.map((s) => (s.id === "alpha" ? { ...s, profile_fetched: true } : s)),
+        message: "deployed",
+      };
+    },
+    "server.status": () => ({ id: "alpha", text: "xray active" }),
+    "server.logs": () => ({ id: "alpha", text: "deploy log line" }),
+    "vpn.connect": (data: unknown) => {
+      state.calls.push({ name: "vpn.connect", data });
+      return { status: "connected", mode: "tun", server: "alpha", detail: "pid=1 mode=tun root=true" };
+    },
+    "vpn.disconnect": () => {
+      state.calls.push({ name: "vpn.disconnect", data: null });
+      return { status: "disconnected", mode: "tun", server: null, detail: "" };
+    },
+    "bridge.ready": null,
+  };
+}
+
+test("server, trust, deploy and VPN flow through the host bridge", async () => {
+  const state = { servers: [initialServer], deployed: false, calls: [] as { name: string; data: unknown }[] };
+  const app = await open("./App.tsx", {
+    host: {
+      params: {
+        host: "macos-rust",
+        mode: "tun",
+        source_dir: "/repo",
+      },
+      handlers: handlers(state),
+    },
+  });
+  expect(app.texts()).toContain("EasyNet");
+  expect(app.texts()).toContain("alpha");
+  expect(app.texts()).toContain("root@vps.example.com:22");
+  expect(app.host.posts().some((post) => post.name === "bridge.ready")).toBe(true);
+
+  // Add a server through the form.
+  await app.type("id:input-name", "beta");
+  await app.type("id:input-host", "vps2.example.com");
+  await app.press("id:add-server");
+  expect(app.texts()).toContain("beta");
+  const addCall = state.calls.find((call) => call.name === "server.add");
+  expect(addCall?.data).toMatchObject({ id: "beta", host: "vps2.example.com", port: 22, user: "root" });
+
+  // Select alpha and run probe/trust/check/fetch.
+  await app.press("id:server-alpha");
+  await app.waitFor("Server alpha");
+  await app.press("id:probe-key");
+  await app.waitFor("SHA256:testfingerprint");
+  await app.press("id:trust-key");
+  expect(app.texts()).toContain("trusted alpha");
+  await app.press("id:check-server");
+  await app.waitFor("PASS · os · ubuntu 24.04");
+  await app.press("id:fetch-profile");
+  await app.waitFor("profile fetched");
+
+  // Deploy streams log events and uses the selected profile/paths.
+  await app.type("id:env-path", "/tmp/test.env");
+  await app.press("id:profile-balanced");
+  await app.press("id:deploy-server");
+  await app.waitFor("deployed");
+  await app.host.send("deploy.log", { server: "alpha", text: "deploy stream chunk" });
+  await app.waitFor("deploy stream chunk");
+  const deployCall = state.calls.find((call) => call.name === "deploy.start");
+  expect(deployCall?.data).toMatchObject({
+    id: "alpha",
+    env_path: "/tmp/test.env",
+    profile: "balanced",
+    source: "/repo",
+  });
+
+  // VPN connect/disconnect toggles through the top button.
+  await app.press("id:vpn-toggle");
+  await app.waitFor("connected via tun for alpha");
+  expect(app.texts()).toContain("Disconnect");
+  expect(state.calls.find((call) => call.name === "vpn.connect")?.data).toEqual({ id: "alpha" });
+  await app.press("id:vpn-toggle");
+  await app.waitFor("disconnected");
+  expect(app.texts()).toContain("Connect");
+  expect(state.calls.some((call) => call.name === "vpn.disconnect")).toBe(true);
+
+  // Load logs and status.
+  await app.press("id:load-logs");
+  await app.waitFor("deploy log line");
+  await app.press("id:status-server");
+  await app.waitFor("xray active");
+});

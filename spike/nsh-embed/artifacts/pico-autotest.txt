@@ -15,7 +15,7 @@
 12-17 06:57:21.476  7131  9464 I EasyNetVpnService: startOrReloadService returned
 12-17 06:57:21.476  7131  9464 I EasyNetVpnService: libbox started active=true
 12-17 06:57:21.781  7131  7131 I EasyNetHost: EASYNET_AUTOTEST status=connected detail=TUN active
-12-17 06:57:23.362  7131  9529 I EasyNetHost: EASYNET_AUTOTEST ip=45.76.146.94
+12-17 06:57:23.362  7131  9529 I EasyNetHost: EASYNET_AUTOTEST ip=203.0.113.10
 12-17 06:57:23.365  1213  3554 I AUTO_FREEZE: makeQuickJudgment, uid:10058 to do nothing for totalState:6e |isFrozen:false |procState:5 |reason:check bumpServiceExecutingLocked = com.example.easynet.host/.EasyNetVpnService
 12-17 06:57:23.367  7131  7131 I EasyNetHost: EASYNET_AUTOTEST stopping
 12-17 06:57:23.497  7131  7131 I EasyNetVpnService: libbox stopped

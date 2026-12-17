@@ -1,5 +1,7 @@
 # NSH macOS Rust host + sing-box helper spike — 验证结果
 
+> 注：文档与 artifacts 中的真实测试出口/本机直连 IP 已用 RFC 5737 保留地址（203.0.113.x）脱敏。
+
 日期：2026-12-17。NSH `0.10.0`、Rust `1.98.1`、`sing-box 1.14.4`（Homebrew，darwin/arm64）。
 
 ## 目标
@@ -168,7 +170,7 @@ sudo ./install-helper.sh
 `tun` inbound + `auto_route=true` + 测试服 outbounds）通过已安装的 root helper 验证真实 TUN 流量：
 
 - `helper start: {"detail":"pid=62277 mode=tun root=true","status":"connected"}`
-- `curl https://api.ipify.org` → `45.76.146.94`（测试 VPS 出口 IP）
+- `curl https://api.ipify.org` → `203.0.113.10`（测试 VPS 出口 IP）
 - `helper stop` → `status=disconnected`；停止后无残留 sing-box 进程、`utun7` 消失、默认路由恢复 `en0`
 - 日志：`artifacts/tun-e2e-root.txt`
 

@@ -46,15 +46,15 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
 - `spike/nsh-minimal`：NSH `0.10.0` 的 TSX + Rust `nshm` app 在 macOS、iOS 模拟器、Android 模拟器上验证。
 - `spike/nsh-embed`：NSH 嵌入 Swift/Kotlin 宿主与 VPN 扩展验证（`host.call`/`host.post` 桥接、
   Packet Tunnel 扩展编译嵌入；Android 已跑通 `VpnService.prepare` 系统授权 + 真实 TUN，
-  并接入 sing-box v1.14.2 libbox：Android 模拟器内流量经测试服出口 `45.76.146.94`，断开后恢复直连；
+  并接入 sing-box v1.14.2 libbox：Android 模拟器内流量经测试服出口 `203.0.113.10`，断开后恢复直连；
   Android 已在 Pico A8110（Android 10）真机验证：`VpnService` 前台服务 + libbox 连接经测试服出口
-  `45.76.146.94`，断开后恢复直连；iOS 已在 iPhone SE3 真机完成 Packet Tunnel + libbox：真实连接经
-  测试服出口 `45.76.146.94`，断开后状态恢复 disconnected）。
+  `203.0.113.10`，断开后恢复直连；iOS 已在 iPhone SE3 真机完成 Packet Tunnel + libbox：真实连接经
+  测试服出口 `203.0.113.10`，断开后状态恢复 disconnected）。
 - `spike/nsh-macos`：Rust 宿主（`nsh-platform-macos` `AppView`）加载 TSX + 真实 `sing-box` helper；
   helper 已改为 Unix socket daemon（JSON 协议、配置校验、root/TUN 守卫），proxy 模式 IPC 端到端
   HTTP 200 通过；已安装 root launchd helper，并在断开本机 VPN 后完成完整 TUN 流量验收：
   `tun-e2e.py` 经 root helper 建立 utun + auto_route，`https://api.ipify.org` 返回测试服出口
-  `45.76.146.94`，断开后 utun/路由清理干净。
+  `203.0.113.10`，断开后 utun/路由清理干净。
 
 ## Rust 核心迁移（v0.2 依赖，2026-12-17 完成）
 
@@ -66,6 +66,17 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
   `sing-box check`、CLI 生命周期；并已在测试 VPS 完成 trust/check/deploy/profile fetch/
   connect/status/restart 验收，重复 deploy 生成的客户端配置与之前字节一致，代理流量经测试服出口。
 - Go `controller/` v0.1 保留作行为参考；下一步是将 Rust 核心接入 NSH macOS 宿主（v0.2 应用）。
+
+## v0.2 macOS 应用（进行中）
+
+- `app/`：NSH TSX UI（`app/ui`）+ Rust 宿主（`app/macos/host`）+ root helper
+  （`app/macos/helper`），已接入 `controller-rs` 的 inventory/SSH/deploy/profile/engine。
+- UI 已支持服务器添加/移除/选择、主机密钥探测与指纹确认、只读预检、profile 拉取、
+  部署（流式日志）、状态/日志、一键连接/断开。
+- 已验证：`nsh check`/`nsh test`（UI 桥接全流程）、host proxy selftest（测试 VPS 部署、
+  拉取配置、sing-box 代理启动、HTTP 出口检查、断开清理）；helper 仍使用已安装的 root
+  launchd 服务（TUN 创建/清理及直接出口已在 spike 验证）。
+- 待完成：干净 Mac 的打包/安装验收，以及本机无其他 VPN 占用默认路由时的应用 TUN 端到端验收。
 
 ## 已知限制
 
