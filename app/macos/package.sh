@@ -19,7 +19,7 @@ APP_ROOT="$(cd "$ROOT/.." && pwd)"
 REPO_ROOT="$(cd "$APP_ROOT/.." && pwd)"
 VERSION="0.2.0"
 IDENTITY="${EASYNET_CODESIGN_IDENTITY:--}"
-SING_BOX="${EASYNET_SINGBOX:-/opt/homebrew/bin/sing-box}"
+SING_BOX="${EASYNET_SINGBOX:-}"
 OUT="$APP_ROOT/dist"
 BUILD=1
 
@@ -42,6 +42,26 @@ UI_BUNDLE="$APP_ROOT/ui/bundle"
 
 [[ -x "$HOST" ]] || { echo "host binary missing: $HOST" >&2; exit 1; }
 [[ -x "$HELPER" ]] || { echo "helper binary missing: $HELPER" >&2; exit 1; }
+if [[ -z "$SING_BOX" ]]; then
+  ARCH="$(uname -m)"
+  case "$ARCH" in
+    arm64) SING_BOX_ARCH_NAME="darwin-arm64"; SING_BOX_SHA="925c5382eca8492b0150f868a6db20b18290a38700e621724b3703fd453e032d" ;;
+    x86_64) SING_BOX_ARCH_NAME="darwin-amd64"; SING_BOX_SHA="b0bfb0dc70a5fc708710b9f5ea98b9ee76d40fa4169928d25d73edc4331df2fe" ;;
+    *) echo "unsupported architecture: $ARCH" >&2; exit 1 ;;
+  esac
+  SING_BOX_VERSION="1.14.2"
+  CACHE_DIR="$APP_ROOT/.cache/sing-box-$SING_BOX_VERSION-$SING_BOX_ARCH_NAME"
+  if [[ ! -x "$CACHE_DIR/sing-box" ]]; then
+    mkdir -p "$CACHE_DIR"
+    TARBALL="$CACHE_DIR/sing-box.tar.gz"
+    curl -fsSL -o "$TARBALL" "https://github.com/SagerNet/sing-box/releases/download/v$SING_BOX_VERSION/sing-box-$SING_BOX_VERSION-$SING_BOX_ARCH_NAME.tar.gz"
+    printf '%s  %s\n' "$SING_BOX_SHA" "$TARBALL" | shasum -a 256 -c - >/dev/null
+    tar -xzf "$TARBALL" -C "$CACHE_DIR"
+    install -m 0755 "$CACHE_DIR/sing-box-$SING_BOX_VERSION-$SING_BOX_ARCH_NAME/sing-box" "$CACHE_DIR/sing-box"
+    rm -rf "$TARBALL" "$CACHE_DIR/sing-box-$SING_BOX_VERSION-$SING_BOX_ARCH_NAME"
+  fi
+  SING_BOX="$CACHE_DIR/sing-box"
+fi
 [[ -x "$SING_BOX" ]] || { echo "sing-box binary missing: $SING_BOX" >&2; exit 1; }
 if [[ ! -f "$UI_BUNDLE/bundle.js" ]]; then
   command -v nsh >/dev/null || { echo "missing $UI_BUNDLE/bundle.js and nsh not on PATH" >&2; exit 1; }
@@ -102,7 +122,9 @@ cat > "$CONTENTS/Info.plist" <<PLIST
 PLIST
 plutil -lint "$CONTENTS/Info.plist" >/dev/null
 
-if [[ "$IDENTITY" == "-" ]]; then
+if [[ -z "$IDENTITY" || "$IDENTITY" == "none" ]]; then
+  :
+elif [[ "$IDENTITY" == "-" ]]; then
   codesign --force --deep --sign - "$APP" >/dev/null
 else
   # Sign nested Mach-O binaries first with hardened runtime + secure timestamp,
@@ -112,6 +134,8 @@ else
   done
   codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP" >/dev/null
 fi
-codesign --verify --deep --strict "$APP"
+if [[ -n "$IDENTITY" && "$IDENTITY" != "none" ]]; then
+  codesign --verify --deep --strict "$APP"
+fi
 echo "packaged $APP ($HOST_ARCH, codesign identity: ${IDENTITY:-none})"
 du -sh "$APP"

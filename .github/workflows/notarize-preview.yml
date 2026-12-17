@@ -1,0 +1,50 @@
+name: Notarize preview
+
+# Builds, Developer-ID signs and notarizes the current main without creating a
+# GitHub Release. The notarized app and EasyRelease manifest are uploaded as a
+# workflow artifact for local acceptance. Uses EasyIndie organization shared
+# Apple credentials via secrets: inherit.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch or commit to preview"
+        type: string
+        default: main
+
+permissions:
+  contents: write
+
+jobs:
+  preview:
+    uses: EasyIndie/EasyRelease/.github/workflows/apple-release.yml@413c858e74da35b69af69fa81de25331c03d14fc
+    with:
+      runs_on: macos-15
+      kit_ref: 1b2ccaec5bec0a557e86e11e28c9459a0b7c5633
+      checkout_ref: ${{ inputs.ref }}
+      app: EasyNet
+      bundle_id: com.easynet.macos
+      version: "0.2.0"
+      build_number: "1"
+      artifact: app/dist/EasyNet.app
+      build_command: |
+        set -euo pipefail
+        export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin:$PATH"
+        if ! command -v nsh >/dev/null 2>&1; then
+          brew install longbridge/tap/nsh
+        fi
+        if ! command -v cargo >/dev/null 2>&1; then
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          export PATH="$HOME/.cargo/bin:$PATH"
+        fi
+        cd app/ui
+        nsh build App.tsx --release --out bundle
+        cd ../macos
+        ./package.sh --identity none
+      mode: developer-id
+      notarize: true
+      staple: true
+      dry_run: false
+      upload_artifact: true
+      release: false
+    secrets: inherit

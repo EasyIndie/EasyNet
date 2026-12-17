@@ -3,3 +3,4 @@ ui/bundle/
 ui/.nsh/
 *.sock
 vpn-helper.log
+.cache/
