@@ -75,6 +75,9 @@ cp -R "$REPO_ROOT/scripts/." "$RESOURCES/scripts/"
 cp "$HELPER" "$RESOURCES/easynet-tunnel-helper"
 cp "$SING_BOX" "$RESOURCES/sing-box"
 cp "$ROOT/install-helper.sh" "$RESOURCES/install-helper.sh"
+cp "$ROOT/AppIcon.icns" "$RESOURCES/AppIcon.icns"
+cp "$APP_ROOT/THIRD_PARTY_NOTICES.md" "$RESOURCES/THIRD_PARTY_NOTICES.md"
+cp "$ROOT/third_party/sing-box-LICENSE" "$RESOURCES/sing-box-LICENSE"
 cp "$REPO_ROOT/LICENSE" "$RESOURCES/LICENSE"
 chmod 0755 "$RESOURCES/easynet-tunnel-helper" "$RESOURCES/sing-box" "$RESOURCES/install-helper.sh"
 
@@ -88,6 +91,7 @@ cat > "$CONTENTS/Info.plist" <<PLIST
   <key>CFBundleName</key><string>EasyNet</string>
   <key>CFBundleDisplayName</key><string>EasyNet</string>
   <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
@@ -98,9 +102,16 @@ cat > "$CONTENTS/Info.plist" <<PLIST
 PLIST
 plutil -lint "$CONTENTS/Info.plist" >/dev/null
 
-if [[ -n "$IDENTITY" ]]; then
-  codesign --force --deep --sign "$IDENTITY" "$APP" >/dev/null
-  codesign --verify --deep --strict "$APP"
+if [[ "$IDENTITY" == "-" ]]; then
+  codesign --force --deep --sign - "$APP" >/dev/null
+else
+  # Sign nested Mach-O binaries first with hardened runtime + secure timestamp,
+  # then the app bundle itself.
+  for nested in "$RESOURCES/easynet-tunnel-helper" "$RESOURCES/sing-box"; do
+    codesign --force --options runtime --timestamp --sign "$IDENTITY" "$nested" >/dev/null
+  done
+  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP" >/dev/null
 fi
+codesign --verify --deep --strict "$APP"
 echo "packaged $APP ($HOST_ARCH, codesign identity: ${IDENTITY:-none})"
 du -sh "$APP"

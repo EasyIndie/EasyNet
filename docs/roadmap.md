@@ -90,7 +90,7 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
   端到端验收：root helper 创建 `utun11`、HTTP 出口检查返回测试服地址、断开后 `utun11`
   消失、默认路由恢复 `en0`、无残留 sing-box。TUN 改用 sing-box `gvisor` 栈（该机 `system`
   栈在存在其他 utun/Network Extension 状态下不回包，gVisor 在 arm64/Intel 均正常）。
-- 发布前仍需 Developer ID 签名/公证（当前验收包为 ad-hoc 签名）。
+- 发布包装已补齐应用图标、LICENSE/THIRD_PARTY_NOTICES/sing-box GPL 文本；`package.sh` 支持 Developer ID + hardened runtime 签名（已本地验证签名通过）；公证仍需 App Store Connect API issuer/notary 凭据。
 
 ## 已知限制
 

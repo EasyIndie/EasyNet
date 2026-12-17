@@ -26,7 +26,8 @@
   （vendored OpenSSL）、打包资源解析、profile 拉取、部署、代理连接/断开；由管理员安装
   root helper 后完成应用 TUN 端到端验收（utun 创建、测试服出口校验、断开后路由恢复/无残留）。
   TUN 配置改用 gVisor 栈以兼容存在其他 utun/Network Extension 的 macOS 环境。
-  Developer ID 签名/公证待发布前完成。
+  已补齐应用图标与第三方许可证/声明，`package.sh` 支持 Developer ID + hardened runtime
+  签名（本地签名验证通过）；公证待提供 App Store Connect API issuer/notary 凭据。
 - **Rust 核心迁移完成（`controller-rs/`，包 `easynet-core`）**：已迁移 `inventory`、
   `privatepath`、`state`、`remote`、`deploy`、`engine` 及 `easynet-controller` CLI；
   保持 inventory 存储格式兼容（Go/Rust 双向可读），并在测试 VPS 完成信任、只读预检、

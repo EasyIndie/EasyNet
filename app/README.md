@@ -28,9 +28,25 @@ cd app
 cargo build -p easynet-macos
 cargo build --release -p easynet-tunnel-helper
 
-# Package dist/EasyNet.app (host + UI bundle + scripts + helper + sing-box)
+# Package dist/EasyNet.app (host + UI bundle + scripts + helper + sing-box,
+# app icon, LICENSE/THIRD_PARTY_NOTICES and sing-box license)
 cd app/macos
 ./package.sh --sing-box /path/to/sing-box-for-this-arch
+
+# Developer ID + hardened runtime signed package
+./package.sh --sing-box /opt/homebrew/bin/sing-box \
+  --identity "Developer ID Application: Zhizhou Wang (2N62934Y28)"
+```
+
+Notarization (requires an App Store Connect API issuer id or a stored
+`notarytool` keychain profile; not run automatically):
+
+```sh
+ditto -c -k --keepParent dist/EasyNet.app dist/EasyNet.zip
+xcrun notarytool submit dist/EasyNet.zip \
+  --key ~/.appstoreconnect/private_keys/AuthKey_KEYID.p8 \
+  --key-id KEYID --issuer ISSUER-UUID --wait
+xcrun stapler staple dist/EasyNet.app
 ```
 
 Install/update the root helper on macOS (once, or after helper changes):
