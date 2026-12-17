@@ -381,8 +381,8 @@ configure_reality() {
 
     # Warn about XHTTP + sing-box incompatibility
     if [ "$transport" = "xhttp" ]; then
-        log_warn "XHTTP 传输仅 Xray-core 支持，sing-box 客户端将自动降级为 TCP"
-        log_warn "如需 sing-box 客户端支持，请使用 TCP 传输 (EASYNET_REALITY_TRANSPORT=tcp)"
+        log_warn "XHTTP 传输仅 Xray-core 支持：sing-box 订阅（/singbox）将不包含 Reality 节点"
+        log_warn "XHTTP 节点仍在 URI / Clash 订阅中；如需 sing-box 客户端使用 Reality，请改用 TCP 传输 (EASYNET_REALITY_TRANSPORT=tcp)"
     fi
 
     local server_names_arr

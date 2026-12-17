@@ -186,10 +186,22 @@ append_metadata_singbox_outbound() {
         target_file="$output_file"
     fi
 
-    # A module that sing-box cannot represent (e.g. AmneziaWG) renders nothing;
-    # skip it entirely so it is not referenced by the selector/urltest either.
+    # A node that sing-box cannot represent (AmneziaWG, Reality over XHTTP)
+    # renders nothing; skip it entirely so it is not referenced by the
+    # selector/urltest either, and say so — it is still in URI/Clash.
     rendered="$(jq -c -f "$render_jq" "$metadata_file")" || return 1
-    [ -n "$rendered" ] || return 1
+    if [ -z "$rendered" ]; then
+        local name network reason
+        name=$(jq -r '.client.clash.name // .module' "$metadata_file")
+        network=$(jq -r '.client.clash.network // empty' "$metadata_file")
+        if [ "$network" = "xhttp" ]; then
+            reason="XHTTP 传输仅 Xray-core 支持，sing-box 无法连接"
+        else
+            reason="sing-box 不支持该协议"
+        fi
+        log_warn "sing-box 订阅已省略节点 ${name}（${reason}）；该节点仍在 URI / Clash 订阅中" >&2
+        return 1
+    fi
     printf '%s\n' "$rendered" >> "$target_file"
 }
 
