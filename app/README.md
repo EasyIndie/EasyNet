@@ -245,5 +245,17 @@ Verified so far:
   `VPNExtension.appex` + `nsh/bundle.nshc` + `scripts/`, and installs on the
   iPhone SE3.
 - Simulator app builds successfully (`Release-iphonesimulator/EasyNet.app`).
-- Pending: unlock the iPhone and complete the live Network Extension +
-  libbox connect/egress/disconnect acceptance on the production app.
+- Real-device acceptance on iPhone SE3: production app loads the shared NSH UI
+  (`bridge.ready from ios-swift`), imports an SSH key, trusts the host key,
+  fetches profiles, starts the Packet Tunnel through `NETunnelProviderManager`,
+  observes `connecting -> connected`, checks HTTPS egress through the test VPS
+  (different from the phone's direct egress), stops the tunnel, and returns to
+  `disconnected`. This was driven by launch arguments:
+  ```sh
+  xcrun devicectl device process launch --device <UDID> --console \
+    --terminate-existing com.joker.easynet.host -- \
+    --easynet-autotest --easynet-server test --easynet-host <host> \
+    --easynet-key-base64 <base64-of-unencrypted-ssh-key>
+  ```
+  The autotest hooks are debug/acceptance only; the normal UI path uses the
+  same bridge methods and the in-app SSH import field.

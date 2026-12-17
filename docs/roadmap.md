@@ -37,7 +37,7 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
 | v0.2 macOS 应用 | NSH UI（TSX）+ Rust macOS 宿主；服务器列表、部署与日志、一键连接/断开；VPN 走 sing-box TUN + 特权辅助程序 | 干净 Mac 上安装、部署、连接、断开、恢复网络 |
 | v0.3 Android | 同一 NSH UI + Kotlin 宿主（`NshView`）+ `VpnService` + libbox | 真机连接与断开 |
 | v0.4 运维 | 配置备份/恢复到另一台 VPS、手工成本记录 | 第二台 VPS 恢复演练 |
-| **v0.5 iOS** | Swift 宿主 + `NshAppView` + Network Extension + libbox；共享 NSH UI/Rust 移动桥 | iPhone 真机安装、连接、断开与真实流量 |
+| **v0.5 iOS**（验收通过） | Swift 宿主 + `NshAppView` + Network Extension + libbox；共享 NSH UI/Rust 移动桥 | iPhone SE3 真机安装、连接、断开与真实流量 |
 
 每个里程碑验收通过后合并到 `main`。
 
@@ -140,7 +140,7 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
 - NSH 仍在 v0.x；Swift/Kotlin 宿主只加载 TSX bundle，macOS/桌面宿主必须是 Rust。
 
 
-## v0.5 iOS（进行中）
+## v0.5 iOS（验收通过）
 
 - 新增 `app/ios/` 生产宿主：`EmbedViewController`（NSH bridge 全方法）、`CoreBridge`
   （Swift 调用 C ABI）、`SystemVPNController`（真机 `NETunnelProviderManager` / 模拟器
@@ -150,7 +150,11 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
 - `build-ios.sh` 生成 Rust iOS XCFramework、Xcode 工程并构建/安装；已在 iPhone SE3 完成
   Release 自动签名安装（`com.joker.easynet.host`，`VPNExtension.appex` 已嵌入），
   模拟器产物构建成功。
-- 待完成：解锁 iPhone 后用生产 app 完成真实 Network Extension + libbox 连接/出口/断开验收。
+- iPhone SE3 真机验收通过：生产 app 加载共享 NSH UI（`bridge.ready from ios-swift`），
+  导入 SSH 私钥、信任主机密钥、拉取 `singbox`/`clash`/`sub` profile，经
+  `NETunnelProviderManager` + Packet Tunnel + libbox 建立连接，HTTPS 出口由手机直连地址切换为
+  测试 VPS 地址，断开后恢复 `disconnected`；`--easynet-autotest` 驱动完整流程。
+- 仍需后续：App Store/TestFlight 正式打包、iOS 上备份/成本入口、多平台统一发布流水线。
 
 ## iOS 核心桥接可行性（2026-12-17）
 

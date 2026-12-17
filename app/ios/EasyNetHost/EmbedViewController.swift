@@ -169,17 +169,104 @@ final class EmbedViewController: UIViewController {
         }
     }
 
+    private func launchArgument(_ flag: String) -> String? {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: flag), index + 1 < args.count else { return nil }
+        return args[index + 1]
+    }
+
     private func runAutotestIfNeeded() {
         guard ProcessInfo.processInfo.arguments.contains("--easynet-autotest") else { return }
+        let server = launchArgument("--easynet-server") ?? "test"
+        let host = launchArgument("--easynet-host")
+        let keyBase64 = launchArgument("--easynet-key-base64")
         Task { @MainActor in
-            NSLog("EASYNET_AUTOTEST start")
+            NSLog("EASYNET_AUTOTEST start server=\(server)")
             do {
-                let servers = try await core.callAsync("servers.list")
-                NSLog("EASYNET_AUTOTEST servers=\(servers)")
-                let ssh = try await core.callAsync("ssh.status")
-                NSLog("EASYNET_AUTOTEST ssh=\(ssh)")
+                if let url = URL(string: "https://api.ipify.org") {
+                    let started = Date()
+                    do {
+                        let (data, _) = try await URLSession.shared.data(from: url)
+                        let ip = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                        NSLog("EASYNET_AUTOTEST https ip=\(ip) elapsed=\(Date().timeIntervalSince(started))")
+                    } catch {
+                        NSLog("EASYNET_AUTOTEST https_error=\(error.localizedDescription) elapsed=\(Date().timeIntervalSince(started))")
+                    }
+                }
+                if let keyBase64, let keyData = Data(base64Encoded: keyBase64),
+                   let key = String(data: keyData, encoding: .utf8)
+                {
+                    _ = try await core.callAsync("ssh.import_key", ["key": key])
+                    NSLog("EASYNET_AUTOTEST ssh key imported")
+                }
+                let listed = try await core.callAsync("servers.list")
+                let servers = listed["servers"] as? [[String: Any]] ?? []
+                if !servers.contains(where: { $0["id"] as? String == server }) {
+                    guard let host, !host.isEmpty else {
+                        throw NSError(domain: "EasyNet", code: 30, userInfo: [
+                            NSLocalizedDescriptionKey: "missing --easynet-host for a new server",
+                        ])
+                    }
+                    _ = try await core.callAsync("server.add", [
+                        "id": server, "host": host, "port": 22, "user": "root",
+                    ])
+                    NSLog("EASYNET_AUTOTEST added \(server)")
+                }
+                let probe = try await core.callAsync("server.probe", ["id": server])
+                if (probe["trust"] as? String) != "trusted" {
+                    guard let fingerprint = probe["fingerprint"] as? String else {
+                        throw NSError(domain: "EasyNet", code: 31, userInfo: [
+                            NSLocalizedDescriptionKey: "missing host key fingerprint",
+                        ])
+                    }
+                    _ = try await core.callAsync("server.trust", [
+                        "id": server, "fingerprint": fingerprint,
+                    ])
+                    NSLog("EASYNET_AUTOTEST trusted \(fingerprint)")
+                }
+                let fetched = try await core.callAsync("profile.fetch", ["id": server])
+                NSLog("EASYNET_AUTOTEST profile=\(fetched["message"] as? String ?? "")")
+                let prepared = try await core.callAsync("vpn.prepare", ["id": server])
+                guard let config = prepared["config"] as? String, !config.isEmpty else {
+                    throw NSError(domain: "EasyNet", code: 32, userInfo: [
+                        NSLocalizedDescriptionKey: "empty VPN config",
+                    ])
+                }
+                _ = await vpn.start(config: config, server: server)
+                var connected = false
+                for _ in 0..<40 {
+                    try await Task.sleep(nanoseconds: 500_000_000)
+                    let payload = vpn.refreshPayload()
+                    let status = payload[VPNTunnelContract.statusKey] as? String ?? ""
+                    let detail = payload[VPNTunnelContract.detailKey] as? String ?? ""
+                    NSLog("EASYNET_AUTOTEST status=\(status) detail=\(detail)")
+                    if status == VPNTunnelContract.connected {
+                        connected = true
+                        break
+                    }
+                    if status == "error" { break }
+                }
+                if connected {
+                    if let url = URL(string: "https://api.ipify.org") {
+                        do {
+                            let (data, _) = try await URLSession.shared.data(from: url)
+                            let ip = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                            NSLog("EASYNET_AUTOTEST ip=\(ip)")
+                        } catch {
+                            NSLog("EASYNET_AUTOTEST http_error=\(error.localizedDescription)")
+                        }
+                    }
+                    _ = await vpn.stop()
+                    try await Task.sleep(nanoseconds: 1_500_000_000)
+                    let payload = vpn.refreshPayload()
+                    NSLog("EASYNET_AUTOTEST stopped status=\(payload[VPNTunnelContract.statusKey] as? String ?? "")")
+                } else {
+                    NSLog("EASYNET_AUTOTEST failed to connect")
+                    _ = await vpn.stop()
+                }
             } catch {
                 NSLog("EASYNET_AUTOTEST error=\(error.localizedDescription)")
+                _ = await vpn.stop()
             }
             NSLog("EASYNET_AUTOTEST done")
         }

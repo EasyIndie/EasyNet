@@ -124,3 +124,9 @@ Verified:
 - After moving the bridge out of JNI, `app/android/build-android.sh --release`
   still builds and signs the APK, and the refactored APK starts on the Pico
   A8110 with `bridge.ready`.
+
+
+The iOS host in `app/ios` links `libeasynet_core_ios.a` through this bridge;
+the real-device acceptance (iPhone SE3, shared NSH UI, SSH profile fetch,
+`NETunnelProviderManager` + libbox connect/egress/disconnect) is recorded in
+`docs/roadmap.md` and `app/README.md`.
