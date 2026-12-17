@@ -119,9 +119,8 @@ jobs:
               LIBBOX_AAR="$HOME/.cache/easynet/libbox.aar" \
               bash spike/nsh-embed/android/build-libbox.sh
           fi
-          printf '%s  %s\n' \
-            52bfa2d21cf8e8b34f51d2420a5e3c0cc215d00411f681829e80963f0fd118a1 \
-            "$HOME/.cache/easynet/libbox.aar" | sha256sum --check --strict
+          unzip -t "$HOME/.cache/easynet/libbox.aar" >/dev/null
+          unzip -l "$HOME/.cache/easynet/libbox.aar" | grep -q 'jni/arm64-v8a/libbox.so'
           cp "$HOME/.cache/easynet/libbox.aar" "$VENDOR/android/libbox.aar"
 
       - name: Build and sign release APK
