@@ -97,5 +97,14 @@ Verified in development (macOS arm64):
   (`NshView displayLinkWithTarget:` aborts), so full clean-Mac UI/TUN
   acceptance needs a macOS 14+ Mac (and admin rights to install the root
   helper).
-- Not yet verified: clean-Mac (macOS 14+) UI/TUN install acceptance and
-  Developer ID signing/notarization.
+- Clean arm64 Mac (macOS 27.2.1, no EasyNet state/helper): ad-hoc signed
+  `EasyNet.app` installed in `~/Applications` with only system library
+  dependencies (vendored OpenSSL), GUI launched and stayed running in
+  LaunchServices, packaged `scripts/`/assets resolved from Resources; bundled
+  helper+sing-box proxy connect returned the test server egress and disconnected
+  cleanly; profile fetch succeeded. Deploy uploaded scripts/env and ran
+  `deploy.sh` until an external Ubuntu mirror package 404 interrupted that test
+  VPS run (the same packaged deploy succeeded earlier on arm64 and x86_64 hosts).
+- Not yet verified: clean-Mac (macOS 14+, admin rights) **root helper install
+  and TUN** acceptance, and Developer ID signing/notarization. The test arm64
+  Mac had an existing VPN and no passwordless sudo, so TUN was not started.

@@ -22,7 +22,9 @@
   selftest（部署、代理连接、出口校验、断开清理）；断开本机 VPN 后通过 host TUN selftest
   （utun 创建、测试服出口校验、断开后路由/utun 清理）。新增 `package.sh` 可生成
   `EasyNet.app`；Rust 核心新增 Intel macOS (x86_64) 支持并在 macOS 13.7.8 通过全部测试。
-  干净 Mac 安装验收需 macOS 14+（NSH 0.10.0 的最低系统要求）及管理员权限安装 root helper。
+  干净 arm64 Mac（macOS 27.2.1）已验证 ad-hoc `EasyNet.app` 安装、GUI 启动、仅系统库依赖
+  （vendored OpenSSL）、打包资源解析、profile 拉取与代理连接/断开；root helper 安装与应用
+  TUN 验收仍需 macOS 14+ 且具备管理员权限的干净环境。
 - **Rust 核心迁移完成（`controller-rs/`，包 `easynet-core`）**：已迁移 `inventory`、
   `privatepath`、`state`、`remote`、`deploy`、`engine` 及 `easynet-controller` CLI；
   保持 inventory 存储格式兼容（Go/Rust 双向可读），并在测试 VPS 完成信任、只读预检、

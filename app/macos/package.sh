@@ -48,6 +48,14 @@ if [[ ! -f "$UI_BUNDLE/bundle.js" ]]; then
   (cd "$APP_ROOT/ui" && nsh build App.tsx --release --out bundle)
 fi
 
+for bin in "$HOST" "$HELPER" "$SING_BOX"; do
+  if otool -L "$bin" | awk 'NR > 1 { print $1 }' | grep -vE '^(/System/|/usr/lib/|@rpath/|@loader_path/)' | grep -q .; then
+    echo "non-system library dependency in $bin:" >&2
+    otool -L "$bin" | awk 'NR > 1 { print "  " $1 }' >&2
+    exit 1
+  fi
+done
+
 HOST_ARCH="$(lipo -archs "$HOST" | awk '{print $1}')"
 SING_BOX_ARCH="$(lipo -archs "$SING_BOX" | awk '{print $1}')"
 if [[ "$HOST_ARCH" != "$SING_BOX_ARCH" ]]; then

@@ -80,9 +80,14 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
 - 已新增 `app/macos/package.sh` 生成 ad-hoc 签名 `EasyNet.app`（内含宿主、UI bundle、
   `scripts/`、helper 与 sing-box）；Rust 核心全部测试在 macOS 13.7.8 x86_64 通过，并修复
   Intel 上私有路径检查的 `lstatx_np$INODE64` ABI。干净 Intel Mac 上已分别走到部署/拉取配置
-  和 bunded helper 代理连接，但 NSH 0.10.0 要求 macOS 14+，该机（macOS 13.7.8）在 NSH 视图
-  `displayLink` 处中止；完整干净 Mac UI/TUN 验收需 macOS 14+ 机器，且安装 root helper
-  需要管理员权限。
+  和 bundled helper 代理连接，但 NSH 0.10.0 要求 macOS 14+，该机（macOS 13.7.8）在 NSH 视图
+  `displayLink` 处中止。
+- 已在干净 arm64 Mac（macOS 27.2.1）验证 ad-hoc `EasyNet.app` 安装、GUI 启动、仅系统库依赖
+  （vendored OpenSSL）、打包资源解析、profile 拉取及 bundled helper/sing-box 代理连接/出口
+  检查/断开；部署上传并运行到服务端 `deploy.sh`（该次因测试 VPS 的 Ubuntu apt 镜像包 404
+  中断，同一打包部署在此前 arm64/x86_64 宿主已完成）。
+- 待完成：在具备管理员权限且无现有 VPN 冲突的 macOS 14+ Mac 上安装 root helper 并完成
+  应用 TUN 端到端验收；以及 Developer ID 签名/公证。
 
 ## 已知限制
 

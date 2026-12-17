@@ -17,9 +17,10 @@ behavior reference and are still kept in sync with the shared state format.
 | `engine` | migrated | profile formats, `Engine` interface, sing-box proxy (loopback) and TUN config preparation, check/run |
 | CLI (`easynet-controller`) | migrated | parity for `server add/list/remove/trust/check`, `deploy`, `status/logs/restart`, `profile fetch`, `connect` |
 
-Remote SSH uses `ssh2`/libssh2; SQLite is bundled via `rusqlite` (3.55.0 at the
-time of migration) with the same on-disk table and canonical snapshot as Go's
-SQLite 3.53.4 driver. Both implementations have been verified to read each
+Remote SSH uses `ssh2`/libssh2 with vendored OpenSSL (`vendored-openssl`) so the
+app/CLI binaries on a clean Mac depend only on system libraries; SQLite is
+bundled via `rusqlite` (3.55.0 at the time of migration) with the same on-disk
+table and canonical snapshot as Go's SQLite 3.53.4 driver. Both implementations have been verified to read each
 other's inventory databases. On Intel macOS the ACL/stat guard uses
 `lstatx_np$INODE64`; the full Rust test suite passes on macOS 13.7.8 x86_64 as
 well as macOS arm64.
