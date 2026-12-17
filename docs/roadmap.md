@@ -92,6 +92,18 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
   栈在存在其他 utun/Network Extension 状态下不回包，gVisor 在 arm64/Intel 均正常）。
 - 发布包装已补齐应用图标、LICENSE/THIRD_PARTY_NOTICES/sing-box GPL 文本；`package.sh` 支持 Developer ID + hardened runtime 签名；仓库级 Apple secrets 已接入 `notarize-preview` workflow，并完成一次 Apple 公证（status Accepted、staple 校验通过、`spctl` 报告 Notarized Developer ID），产物作为 Actions artifact 上传。
 
+## v0.3 Android（进行中）
+
+- `app/android/`：复用共享 `app/ui`（NSH TSX），Kotlin `NshView` 宿主实现同一
+  `server.*` / `deploy.start` / `profile.fetch` / `vpn.*` bridge；Rust 核心经
+  `controller-rs/android-jni`（JNI JSON bridge）复用，Android 平台已补齐
+  inventory/privatepath 支持（应用沙箱祖先路径信任）。
+- 构建：`app/android/build-android.sh`（无 Gradle，Android SDK/NDK + NSH/libbox/kotlinc
+  vendor）；生成 `EasyNetAndroid.apk`。
+- 已在 Android 15 arm64 模拟器验证：UI bridge 加载、添加服务器、主机指纹信任、远程部署、
+  配置拉取、libbox `tun0` 建立与经测试 VPS 出口访问、断开清理。
+- 待完成：应用内 SSH 密钥/凭据管理 UI、Pico A8110 真机用新 app 重新验收、发布签名。
+
 ## 已知限制
 
 - sing-box 不支持 AmneziaWG 和 XHTTP；这类节点只能导出给对应官方客户端

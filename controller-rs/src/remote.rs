@@ -249,7 +249,15 @@ fn connect_session(ep: &Endpoint, timeout: Duration) -> Result<Session, RemoteEr
 #[derive(Debug, Clone)]
 pub enum AuthMethod {
     Agent,
-    KeyFile { path: PathBuf, encrypted: bool },
+    KeyFile {
+        path: PathBuf,
+        encrypted: bool,
+    },
+    /// Unencrypted private key loaded in memory (used by Android where the
+    /// app sandbox path is not passed through file APIs).
+    Memory {
+        key: String,
+    },
 }
 
 /// SSH authentication candidates: agent (SSH_AUTH_SOCK) and unencrypted
@@ -362,6 +370,13 @@ fn authenticate(session: &Session, ep: &Endpoint, auth: &Auth) -> Result<(), Rem
             AuthMethod::KeyFile { path, .. } => {
                 attempted.push("publickey");
                 match session.userauth_pubkey_file(&ep.user, None, path, None) {
+                    Ok(()) => return Ok(()),
+                    Err(error) => last = Some(error),
+                }
+            }
+            AuthMethod::Memory { key } => {
+                attempted.push("publickey");
+                match session.userauth_pubkey_memory(&ep.user, None, key, None) {
                     Ok(()) => return Ok(()),
                     Err(error) => last = Some(error),
                 }

@@ -22,9 +22,9 @@ example `CLAUDE.md`) reference this file instead of keeping their own copy.
 - `controller-rs/`: the migrated Rust core (`inventory`, `privatepath`, `state`,
   `remote`, `deploy`, `engine`, and the `easynet-controller` CLI). The future GUI
   is a thin layer over this core; Go `controller/` remains the v0.1 reference.
-- `app/`: NSH TSX UI (`app/ui`) + Rust macOS host and root tunnel helper
-  (`app/macos`), built on `controller-rs`; v0.2 macOS app (NSH requires macOS 14+;
-  `app/macos/package.sh` packages `EasyNet.app`).
+- `app/`: NSH TSX UI (`app/ui`) + Rust macOS host/helper (`app/macos`, v0.2,
+  NSH requires macOS 14+; `package.sh` builds `EasyNet.app`) and Kotlin Android
+  host (`app/android`, v0.3, shared UI + Rust JNI core + libbox).
 - `tests/`: Bats tests for `scripts/`; Go tests live next to the Go code.
 - `docs/`: operational docs, [roadmap](docs/roadmap.md) and [ADRs](docs/adr/).
 - The directory `scripts/protocols/wireguard/` deploys **AmneziaWG**, not native

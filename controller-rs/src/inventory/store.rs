@@ -32,10 +32,8 @@ struct HeldState {
 }
 
 fn supported() -> bool {
-    cfg!(all(
-        target_os = "macos",
-        any(target_arch = "aarch64", target_arch = "x86_64")
-    )) && unsafe { libc::getuid() > 0 && libc::getuid() == libc::geteuid() }
+    cfg!(any(target_os = "macos", target_os = "android"))
+        && unsafe { libc::getuid() > 0 && libc::getuid() == libc::geteuid() }
 }
 
 fn check_object(path: &Path, ancestor: bool, kind: Kind) -> Result<(), InventoryError> {

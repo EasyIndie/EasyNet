@@ -4,3 +4,6 @@ ui/.nsh/
 *.sock
 vpn-helper.log
 .cache/
+android/build/
+android/*.apk
+android/*.idsig

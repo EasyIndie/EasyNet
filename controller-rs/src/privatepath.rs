@@ -51,15 +51,24 @@ pub(crate) fn check_path(path: &Path) -> Result<(), UnsafePrivatePath> {
     if !clean {
         return Err(UnsafePrivatePath);
     }
-    let mut current = path.parent();
-    while let Some(p) = current {
-        check_object(p, true, Kind::Directory)?;
-        match p.parent() {
-            Some(parent) if parent != p => current = Some(parent),
-            _ => break,
+    // Android's app data directories sit under system ancestors whose modes
+    // are not Unix-private (e.g. /data is group-writable); the app sandbox
+    // kernel enforces the isolation boundary, so only the state objects under
+    // the app's own files directory are checked there.
+    #[cfg(target_os = "android")]
+    return Ok(());
+    #[cfg(not(target_os = "android"))]
+    {
+        let mut current = path.parent();
+        while let Some(p) = current {
+            check_object(p, true, Kind::Directory)?;
+            match p.parent() {
+                Some(parent) if parent != p => current = Some(parent),
+                _ => break,
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 #[cfg(target_os = "macos")]
@@ -234,7 +243,51 @@ mod imp {
     use super::Kind;
     use std::ffi::CStr;
 
-    pub(super) fn owned(_path: &CStr, _ancestor: bool, _kind: Kind) -> i32 {
-        -1
+    pub(super) fn owned(path: &CStr, ancestor: bool, kind: Kind) -> i32 {
+        unsafe {
+            let mut st: libc::stat = std::mem::zeroed();
+            if libc::lstat(path.as_ptr(), &mut st) != 0 {
+                return -1;
+            }
+            let mode = st.st_mode as u32;
+            let file_type = mode & (libc::S_IFMT as u32);
+            if file_type == libc::S_IFLNK as u32 {
+                return -1;
+            }
+            let type_ok = match kind {
+                Kind::Socket => file_type == libc::S_IFSOCK as u32,
+                Kind::Directory => file_type == libc::S_IFDIR as u32,
+                Kind::File => file_type == libc::S_IFREG as u32,
+            };
+            if !type_ok {
+                return -1;
+            }
+            let uid = st.st_uid;
+            if ancestor {
+                if uid != 0 && uid != libc::getuid() {
+                    return -1;
+                }
+                if (mode & 0o022) != 0 && !(uid == 0 && (mode & 0o1000) != 0 && (mode & 0o002) != 0)
+                {
+                    return -1;
+                }
+            } else {
+                if uid != libc::getuid() {
+                    return -1;
+                }
+                let expected = match kind {
+                    Kind::Socket => mode & 0o700,
+                    Kind::Directory => 0o700,
+                    Kind::File => 0o600,
+                };
+                if (mode & 0o7777) != expected {
+                    return -1;
+                }
+                if !matches!(kind, Kind::Directory | Kind::Socket) && st.st_nlink != 1 {
+                    return -1;
+                }
+            }
+            0
+        }
     }
 }

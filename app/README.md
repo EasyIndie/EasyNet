@@ -149,3 +149,32 @@ Verified in development (macOS arm64):
   present, while gVisor worked on both arm64 and Intel hosts.
 - Not yet verified: Developer ID signing/notarization (packages are ad-hoc
   signed for local acceptance).
+
+
+## Android (v0.3, in progress)
+
+The Android app reuses `app/ui` and embeds it with Kotlin `NshView`; server
+management (inventory, SSH trust/auth, deploy, profile fetch, VPN config
+preparation) runs in the Rust core through `controller-rs/android-jni`
+(`libeasynet_core.so`), and `VpnService` + libbox carry the tunnel.
+
+```sh
+# Requires Android SDK platform 35, build-tools 36.0.0, NDK 28.1.13356709,
+# JDK 17, rust target aarch64-linux-android, and the NSH/libbox/kotlinc vendor
+# artifacts (defaults to spike/nsh-embed/.vendor; override with env vars).
+app/android/build-android.sh
+adb install -r app/android/EasyNetAndroid.apk
+adb shell cmd appops set com.easynet.android ACTIVATE_VPN allow  # test devices
+```
+
+The shared UI bundle is built into the APK; the server Bash scripts are bundled
+as assets and extracted to the app files dir so `deploy` works on Android. For
+emulator/Pico autotest, pass `easynet_autotest`, `easynet_server`,
+`easynet_host`, optional `easynet_env` extras; the SSH key is read from
+`<app files>/state/ssh/id_ed25519` (UI key import is not implemented yet).
+
+Verified on the arm64 Android 15 emulator: shared UI loads (`bridge.ready`),
+CoreBridge JNI added the server, fetched/trusted the host key, deployed and
+fetched configs, prepared the libbox tun config, brought up `tun0`, egress
+checked through the test VPS, and disconnected cleanly. Pico A8110 real-device
+re-acceptance and in-app SSH key management remain.

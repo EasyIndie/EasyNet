@@ -27,7 +27,9 @@ well as macOS arm64.
 
 ## Build and checks
 
-Requires Rust 1.98+; the inventory store is qualified on macOS arm64 and Intel (x86_64).
+Requires Rust 1.98+; the inventory store is qualified on macOS arm64/Intel
+(x86_64) and Android (POSIX private-path checks; app-sandbox ancestors are
+trusted). Android JNI bridge: `controller-rs/android-jni` (`libeasynet_core.so`).
 
 ```sh
 cd controller-rs
