@@ -110,6 +110,19 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
   移除且无残留；测试后应用数据已清理。
 - 待完成：Android 发布签名（当前为 debug APK）。
 
+## v0.4 运维（进行中）
+
+- Rust 核心 + CLI 已加入：
+  - `backup create/list/restore`：备份归档包含 `/opt/easynet/.env`、`/var/lib/easynet`
+    （排除回滚备份目录）、`/etc/ssl/easynet-edge`、`/root/.acme.sh`；保存在本机
+    `<state>/backups/<server>/<timestamp>.tar.gz`（0600）并附 SHA-256/size/env keys manifest；
+    restore 校验归档条目/校验和、上传最新 scripts、远端解包、执行 `easynet deploy` 并拉取配置。
+  - `cost add/list/remove`：本机 `<state>/costs.json`（0600）手工成本记录，金额用十进制字符串
+    避免浮点误差，按币种汇总。
+- 已在测试 VPS 完成备份 → 原地恢复演练：备份约 522 KB，恢复后 `singbox`/`clash`/`sub`
+  与恢复前字节一致，部署健康。
+- 待完成：第二台 VPS 的恢复演练（需要第二台目标 VPS）；应用 UI 的备份/成本入口。
+
 ## 已知限制
 
 - sing-box 不支持 AmneziaWG 和 XHTTP；这类节点只出现在对应官方客户端订阅中

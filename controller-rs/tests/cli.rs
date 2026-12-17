@@ -141,6 +141,74 @@ fn rejects_bad_input() {
 }
 
 #[test]
+fn cost_lifecycle() {
+    let (_temp, root) = state_root();
+    let output = run_cli(
+        &root,
+        "",
+        &[
+            "cost",
+            "add",
+            "--server",
+            "tokyo",
+            "--amount",
+            "5",
+            "--currency",
+            "usd",
+            "--date",
+            "2026-12-17",
+            "--note",
+            "monthly",
+        ],
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(stdout(&output).contains("cost #1 added"));
+    let output = run_cli(
+        &root,
+        "",
+        &[
+            "cost",
+            "add",
+            "--server",
+            "tokyo",
+            "--amount",
+            "12.5",
+            "--currency",
+            "USD",
+            "--date",
+            "2027-01-17",
+        ],
+    );
+    assert!(output.status.success());
+    let output = run_cli(&root, "", &["cost", "list", "--server", "tokyo"]);
+    assert!(output.status.success());
+    let text = stdout(&output);
+    assert!(text.contains("17.50 USD"), "{text}");
+    assert!(text.contains("monthly"));
+    assert_eq!(
+        fs::metadata(root.join("costs.json"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+    let output = run_cli(&root, "", &["cost", "remove", "1"]);
+    assert!(output.status.success());
+    let output = run_cli(&root, "", &["cost", "list"]);
+    assert!(stdout(&output).contains("12.50"));
+    assert!(!stdout(&output).contains("monthly"));
+}
+
+#[test]
+fn backup_list_empty() {
+    let (_temp, root) = state_root();
+    let output = run_cli(&root, "", &["backup", "list", "tokyo"]);
+    assert!(output.status.success());
+    assert!(stdout(&output).contains("no backups for tokyo"));
+}
+
+#[test]
 fn trust_fails_on_unreachable_server() {
     let (_temp, root) = state_root();
     let output = run_cli(

@@ -15,7 +15,9 @@ behavior reference and are still kept in sync with the shared state format.
 | `remote` | migrated | app-owned `known_hosts` trust, host-key fingerprint fetch, SSH agent/default-key/state-ssh-key auth, command exec/output, shell quoting |
 | `deploy` | migrated | read-only preflight, gzipped tar bundle, `.env` parsing/profile forcing, remote upload/deploy/fetch snippets |
 | `engine` | migrated | profile formats, `Engine` interface, sing-box proxy (loopback) and TUN config preparation (gVisor stack), check/run |
-| CLI (`easynet-controller`) | migrated | parity for `server add/list/remove/trust/check`, `deploy`, `status/logs/restart`, `profile fetch`, `connect` |
+| CLI (`easynet-controller`) | migrated | parity for `server add/list/remove/trust/check`, `deploy`, `status/logs/restart`, `profile fetch`, `connect`; v0.4 `backup create/list/restore` and `cost add/list/remove` |
+| `backup` | v0.4 | local state backup archive/manifest (`state/backups/<server>/`), archive entry validation, remote restore + deploy |
+| `costs` | v0.4 | manual VPS cost records in `state/costs.json` (mode 600), decimal-string amounts and currency totals |
 
 Remote SSH uses `ssh2`/libssh2 with vendored OpenSSL (`vendored-openssl`) so the
 app/CLI binaries on a clean Mac depend only on system libraries; SQLite is
@@ -48,6 +50,30 @@ The CLI binary is `target/debug/easynet-controller`. State defaults to
 <root>/known_hosts
 <root>/profiles/<id>/{singbox,clash,sub}
 ```
+
+## v0.4 operations
+
+```sh
+# Backup: exports /opt/easynet/.env, /var/lib/easynet (excluding rollback backups),
+# /etc/ssl/easynet-edge and /root/.acme.sh; stores a 0600 archive + manifest
+# (SHA-256, size, env keys) under <state>/backups/<server>/.
+easynet-controller backup create NAME
+easynet-controller backup list NAME
+
+# Restore: validates the archive + checksum, uploads local scripts, extracts the
+# backup on the target, runs the server-side deploy and fetches profiles.
+easynet-controller backup restore NAME latest --source /path/to/EasyNet [--yes]
+
+# Manual cost records (local costs.json, mode 600; decimal strings, no floats).
+easynet-controller cost add --server NAME --amount 5.00 --currency USD \
+  --date 2026-12-17 --note "monthly"
+easynet-controller cost list [--server NAME]
+easynet-controller cost remove ID
+```
+
+Verified: backup/restore in place on the test VPS restored byte-identical
+`singbox`/`clash`/`sub` profiles and a healthy deployment; a second-VPS restore
+drill still needs a second target VPS.
 
 ## Acceptance recorded on the test VPS
 

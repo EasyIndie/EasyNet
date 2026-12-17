@@ -10,6 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
+use easynet_core::backup::{self, BackupError};
+use easynet_core::costs::{self, CostError};
 use easynet_core::deploy::{self, DeployError};
 use easynet_core::engine::{self, Mode, Options, Profile};
 use easynet_core::inventory::{self, InventoryError, Privilege, Ssh, Target};
@@ -34,6 +36,14 @@ Deploy and operate (runs the EasyNet Bash tool on the server as root)
 Client
   profile fetch NAME                fetch generated client configs
   connect NAME [--engine sing-box] [--port 7890]
+
+Operations (v0.4)
+  backup create NAME
+  backup list NAME
+  backup restore NAME [ARCHIVE|latest] [--source DIR] [--yes]
+  cost add --server NAME --amount N --currency USD [--date YYYY-MM-DD] [--note TEXT]
+  cost list [--server NAME]
+  cost remove ID
 
 State defaults to ~/Library/Application Support/EasyNet (override: $EASYNET_HOME).
 ";
@@ -72,6 +82,18 @@ impl From<StateError> for AppError {
 
 impl From<DeployError> for AppError {
     fn from(error: DeployError) -> Self {
+        Self::Message(error.to_string())
+    }
+}
+
+impl From<BackupError> for AppError {
+    fn from(error: BackupError) -> Self {
+        Self::Message(error.to_string())
+    }
+}
+
+impl From<CostError> for AppError {
+    fn from(error: CostError) -> Self {
         Self::Message(error.to_string())
     }
 }
@@ -641,6 +663,251 @@ impl App {
         Ok(())
     }
 
+    fn backup_create(&self, args: &[String]) -> Result<(), AppError> {
+        let name = leading_name(args, "backup create")?;
+        if args.len() > 1 {
+            return Err(usage("backup create NAME"));
+        }
+        let target = self.server(&name)?;
+        let client = self.dial(&target)?;
+        let sudo = target.privilege.mode == "sudo";
+        let result = backup::create(&client, &self.dirs, &name, &target.ssh.host, sudo);
+        let _ = client.close();
+        let manifest = result?;
+        let manifest_path = self
+            .dirs
+            .root
+            .join("backups")
+            .join(&name)
+            .join(manifest.archive.trim_end_matches(".tar.gz").to_string() + ".json");
+        println!(
+            "backup created for {name}
+  archive: {}
+  size: {} bytes
+  sha256: {}
+  env keys: {}
+  manifest: {}",
+            self.dirs
+                .root
+                .join("backups")
+                .join(&name)
+                .join(&manifest.archive)
+                .display(),
+            manifest.size,
+            manifest.sha256,
+            if manifest.env_keys.is_empty() {
+                "-".to_string()
+            } else {
+                manifest.env_keys.join(" ")
+            },
+            manifest_path.display()
+        );
+        Ok(())
+    }
+
+    fn backup_list(&self, args: &[String]) -> Result<(), AppError> {
+        let name = leading_name(args, "backup list")?;
+        if args.len() > 1 {
+            return Err(usage("backup list NAME"));
+        }
+        let manifests = backup::backup_list(&self.dirs, &name)?;
+        if manifests.is_empty() {
+            println!("no backups for {name}");
+            return Ok(());
+        }
+        println!("ARCHIVE	CREATED_UNIX	SIZE	SHA256	ENV_KEYS");
+        for (_, manifest) in manifests {
+            println!(
+                "{}	{}	{}	{}	{}",
+                manifest.archive,
+                manifest.created_unix,
+                manifest.size,
+                &manifest.sha256[..manifest.sha256.len().min(12)],
+                manifest.env_keys.join(",")
+            );
+        }
+        Ok(())
+    }
+
+    fn backup_restore(&self, args: &[String]) -> Result<(), AppError> {
+        let name = leading_name(args, "backup restore")?;
+        let mut archive_arg: Option<String> = None;
+        let mut source: Option<String> = None;
+        let mut yes = false;
+        let mut index = 1;
+        while index < args.len() {
+            match args[index].as_str() {
+                "--source" => source = Some(next_value(args, &mut index, "--source")?),
+                "--yes" => yes = true,
+                other if other.starts_with('-') => {
+                    return Err(usage(format!("backup restore: unknown argument {other}")));
+                }
+                other => {
+                    if archive_arg.is_some() {
+                        return Err(usage(
+                            "backup restore NAME [ARCHIVE|latest] [--source DIR] [--yes]",
+                        ));
+                    }
+                    archive_arg = Some(other.to_string());
+                }
+            }
+            index += 1;
+        }
+        let backup_dir = self.dirs.root.join("backups").join(&name);
+        let archive_path = match archive_arg.as_deref() {
+            None | Some("latest") => {
+                let manifests = backup::backup_list(&self.dirs, &name)?;
+                let Some((_, latest)) = manifests.last() else {
+                    return Err(AppError::message(format!(
+                        "no backups for {name}; run backup create {name}"
+                    )));
+                };
+                backup_dir.join(&latest.archive)
+            }
+            Some(value) => {
+                let direct = PathBuf::from(value);
+                if direct.is_file() {
+                    direct
+                } else if backup_dir.join(value).is_file() {
+                    backup_dir.join(value)
+                } else {
+                    return Err(AppError::message(format!(
+                        "backup archive not found: {value}"
+                    )));
+                }
+            }
+        };
+        let target = self.server(&name)?;
+        let manifest = backup::verify_backup(&self.dirs, &name, &archive_path)?;
+        let root = if let Some(source) = source {
+            PathBuf::from(source)
+        } else {
+            deploy::find_source(&env::current_dir().map_err(|e| AppError::message(e.to_string()))?)?
+        };
+        if fs::metadata(root.join("scripts").join("deploy.sh")).is_err() {
+            return Err(AppError::message(format!(
+                "{} does not contain scripts/deploy.sh",
+                root.display()
+            )));
+        }
+        println!(
+            "restore plan for {name} ({}):
+  archive: {}
+  sha256: {}
+  source: {}
+  this overwrites /opt/easynet/.env, /var/lib/easynet, /etc/ssl/easynet-edge and /root/.acme.sh on the server, then runs deploy",
+            endpoint(&target).addr(),
+            archive_path.display(),
+            manifest.as_ref().map(|m| m.sha256.as_str()).unwrap_or("(unverified archive)"),
+            root.display()
+        );
+        if !yes && !confirm("Apply this restore?") {
+            return Err(AppError::message(
+                "cancelled; nothing was changed on the server",
+            ));
+        }
+        let client = self.dial(&target)?;
+        let sudo = target.privilege.mode == "sudo";
+        let mut stdout = io::stdout();
+        let mut stderr = io::stderr();
+        let result = backup::restore(
+            &client,
+            &self.dirs,
+            &name,
+            &archive_path,
+            &root,
+            sudo,
+            &mut stdout,
+            &mut stderr,
+        );
+        if let Err(error) = result {
+            let _ = client.close();
+            return Err(AppError::from(error));
+        }
+        println!("restore deploy finished; fetching client configs ...");
+        let fetched = self.fetch_profile(&client, &target);
+        let _ = client.close();
+        fetched
+    }
+
+    fn cost_add(&self, args: &[String]) -> Result<(), AppError> {
+        let mut server = None;
+        let mut amount = None;
+        let mut currency = None;
+        let mut date = None;
+        let mut note = String::new();
+        let mut index = 0;
+        while index < args.len() {
+            match args[index].as_str() {
+                "--server" => server = Some(next_value(args, &mut index, "--server")?),
+                "--amount" => amount = Some(next_value(args, &mut index, "--amount")?),
+                "--currency" => currency = Some(next_value(args, &mut index, "--currency")?),
+                "--date" => date = Some(next_value(args, &mut index, "--date")?),
+                "--note" => note = next_value(args, &mut index, "--note")?,
+                other => return Err(usage(format!("cost add: unknown argument {other}"))),
+            }
+            index += 1;
+        }
+        let (Some(server), Some(amount), Some(currency)) = (server, amount, currency) else {
+            return Err(usage(
+                "cost add --server NAME --amount N --currency USD [--date YYYY-MM-DD] [--note TEXT]",
+            ));
+        };
+        let date = date.unwrap_or_else(today);
+        let entry = costs::add(&self.dirs.root, &server, &amount, &currency, &date, &note)?;
+        println!(
+            "cost #{} added: {} {} {} {} {}",
+            entry.id, entry.date, entry.server, entry.amount, entry.currency, entry.note
+        );
+        Ok(())
+    }
+
+    fn cost_list(&self, args: &[String]) -> Result<(), AppError> {
+        let mut server = None;
+        let mut index = 0;
+        while index < args.len() {
+            match args[index].as_str() {
+                "--server" => server = Some(next_value(args, &mut index, "--server")?),
+                other => return Err(usage(format!("cost list: unknown argument {other}"))),
+            }
+            index += 1;
+        }
+        let entries = costs::list(&self.dirs.root, server.as_deref())?;
+        if entries.is_empty() {
+            println!("no cost records");
+            return Ok(());
+        }
+        println!("ID	DATE	SERVER	AMOUNT	CURRENCY	NOTE");
+        for entry in &entries {
+            println!(
+                "{}	{}	{}	{}	{}	{}",
+                entry.id, entry.date, entry.server, entry.amount, entry.currency, entry.note
+            );
+        }
+        let totals = costs::totals(&entries)?;
+        let summary: Vec<String> = totals
+            .into_iter()
+            .map(|(currency, value)| format!("{} {}", costs::format_amount(value), currency))
+            .collect();
+        println!("total: {}", summary.join(", "));
+        Ok(())
+    }
+
+    fn cost_remove(&self, args: &[String]) -> Result<(), AppError> {
+        if args.len() != 1 {
+            return Err(usage("cost remove ID"));
+        }
+        let id: u64 = args[0]
+            .parse()
+            .map_err(|_| usage("cost remove ID: ID must be a number"))?;
+        let removed = costs::remove(&self.dirs.root, id)?;
+        println!(
+            "cost #{} removed: {} {} {} {}",
+            removed.id, removed.date, removed.server, removed.amount, removed.currency
+        );
+        Ok(())
+    }
+
     fn ops(&self, cmd: &str, args: &[String]) -> Result<(), AppError> {
         let name = leading_name(args, cmd)?;
         let extra = &args[1..];
@@ -678,6 +945,17 @@ impl App {
         }
         Ok(())
     }
+}
+
+fn today() -> String {
+    std::process::Command::new("date")
+        .arg("+%F")
+        .output()
+        .ok()
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .map(|text| text.trim().to_string())
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| "1970-01-01".into())
 }
 
 fn empty_target() -> Target {
@@ -763,11 +1041,12 @@ fn run(args: Vec<String>) -> Result<(), AppError> {
     let app = App { dirs };
     let cmd = args[0].clone();
     let rest = &args[1..];
-    let (sub, rest) = if matches!(cmd.as_str(), "server" | "profile") && !rest.is_empty() {
-        (rest[0].clone(), &rest[1..])
-    } else {
-        (String::new(), rest)
-    };
+    let (sub, rest) =
+        if matches!(cmd.as_str(), "server" | "profile" | "backup" | "cost") && !rest.is_empty() {
+            (rest[0].clone(), &rest[1..])
+        } else {
+            (String::new(), rest)
+        };
     match (cmd.as_str(), sub.as_str()) {
         ("server", "add") => app.server_add(rest),
         ("server", "list") => app.server_list(rest),
@@ -780,6 +1059,12 @@ fn run(args: Vec<String>) -> Result<(), AppError> {
         ("restart", "") => app.ops("restart", rest),
         ("profile", "fetch") => app.profile_fetch(rest),
         ("connect", "") => app.connect(rest),
+        ("backup", "create") => app.backup_create(rest),
+        ("backup", "list") => app.backup_list(rest),
+        ("backup", "restore") => app.backup_restore(rest),
+        ("cost", "add") => app.cost_add(rest),
+        ("cost", "list") => app.cost_list(rest),
+        ("cost", "remove") => app.cost_remove(rest),
         _ => Err(usage(format!(
             "unknown command: {}",
             format!("{cmd} {sub}").trim()

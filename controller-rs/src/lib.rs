@@ -4,6 +4,8 @@
 //! `inventory` is the first migrated module and preserves the on-disk SQLite
 //! format written by the Go implementation.
 
+pub mod backup;
+pub mod costs;
 pub mod deploy;
 pub mod engine;
 pub mod inventory;
