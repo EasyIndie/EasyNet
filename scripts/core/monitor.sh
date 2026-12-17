@@ -288,10 +288,16 @@ monitor_install_cron() {
         return 0
     fi
 
-    local project command
+    local project command current
     project="$(easynet_project_root)"
     command="/usr/bin/bash '$project/scripts/core/monitor.sh' run >/dev/null 2>&1"
-    (crontab -l 2>/dev/null | grep -v "EASYNET_MANAGED_MONITOR"; echo "$MONITOR_CRON $command # EASYNET_MANAGED_MONITOR") | crontab -
+    current=$(crontab -l 2>/dev/null || true)
+    {
+        if [ -n "$current" ]; then
+            printf '%s\n' "$current" | grep -v "EASYNET_MANAGED_MONITOR" || true
+        fi
+        echo "$MONITOR_CRON $command # EASYNET_MANAGED_MONITOR"
+    } | crontab -
     log_info "监控 cron 已安装（${MONITOR_CRON}，推送渠道: ${channel}）"
 }
 

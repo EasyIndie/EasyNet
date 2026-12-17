@@ -29,12 +29,18 @@ cron_restart_command() {
 }
 
 cron_install_restart_job() {
-    local command
+    local command current
     command=$(cron_restart_command) || {
         cron_remove_restart_job
         return 0
     }
-    (crontab -l 2>/dev/null | grep -v "EASYNET_MANAGED_RESTART"; echo "0 4 * * * $command # EASYNET_MANAGED_RESTART") | crontab -
+    current=$(crontab -l 2>/dev/null || true)
+    {
+        if [ -n "$current" ]; then
+            printf '%s\n' "$current" | grep -v "EASYNET_MANAGED_RESTART" || true
+        fi
+        echo "0 4 * * * $command # EASYNET_MANAGED_RESTART"
+    } | crontab -
 }
 
 cron_remove_restart_job() {
@@ -42,5 +48,10 @@ cron_remove_restart_job() {
         return 0
     fi
 
-    crontab -l 2>/dev/null | grep -v "EASYNET_MANAGED_RESTART" | crontab - 2>/dev/null || true
+    local current
+    current=$(crontab -l 2>/dev/null || true)
+    if [ -z "$current" ]; then
+        return 0
+    fi
+    printf '%s\n' "$current" | grep -v "EASYNET_MANAGED_RESTART" | crontab - 2>/dev/null || true
 }
