@@ -51,13 +51,14 @@ pub(crate) fn check_path(path: &Path) -> Result<(), UnsafePrivatePath> {
     if !clean {
         return Err(UnsafePrivatePath);
     }
-    // Android's app data directories sit under system ancestors whose modes
-    // are not Unix-private (e.g. /data is group-writable); the app sandbox
-    // kernel enforces the isolation boundary, so only the state objects under
-    // the app's own files directory are checked there.
-    #[cfg(target_os = "android")]
+    // Android/iOS app data directories sit under system ancestors whose modes
+    // are not Unix-private (e.g. Android /data is group-writable, and iOS app
+    // containers live under system-managed Library directories); the app
+    // sandbox kernel enforces the isolation boundary, so only the state objects
+    // under the app's own files directory are checked there.
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     return Ok(());
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let mut current = path.parent();
         while let Some(p) = current {

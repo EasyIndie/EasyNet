@@ -92,3 +92,35 @@ protocol config/key files in the first backup scope.
   to the prior deployment, and `sing-box check` passed.
 - `connect` ran a real sing-box proxy; traffic returned the test server's egress
   IP, and Ctrl-C cleanly stopped sing-box with no leftover process.
+
+
+## Mobile bridge and iOS core bridge (feasibility verified 2026-12-17)
+
+`mobile-bridge/` contains the single JSON-in/JSON-out bridge used by mobile
+hosts (`servers.*`, `server.*`, `profile.fetch`, `deploy.start`, `vpn.prepare`,
+`ssh.*`). `android-jni/` only wraps it for JNI; `ios-ffi/` builds
+`libeasynet_core_ios.a` with the C ABI in `ios-ffi/include/easynet_core_ios.h`:
+
+```c
+char *easynet_call(const char *method, const char *args, const char *state_dir);
+void easynet_free_string(char *ptr);
+```
+
+Verified:
+
+- `cargo test -p easynet-mobile-bridge -p easynet-ios-ffi` passes (JSON bridge
+  and C ABI round trips, null-pointer handling).
+- `IPHONEOS_DEPLOYMENT_TARGET=15.0 cargo build -p easynet-ios-ffi --target
+  aarch64-apple-ios` and `--target aarch64-apple-ios-sim` both produce static
+  libraries; `nm` exports `_easynet_call` and `_easynet_free_string`. This
+  confirms vendored OpenSSL/`ssh2` and bundled SQLite compile for iOS device
+  and simulator.
+- `cargo build --target aarch64-apple-ios` for the whole package still fails
+  only when final-linking the `easynet-controller` CLI **binary**
+  (`___chkstk_darwin` unresolved); the library and iOS staticlib build fine, and
+  the iOS app links the staticlib rather than the CLI executable.
+- `privatepath` applies the same app-sandbox ancestor exemption on iOS as on
+  Android; state files under the app container keep 0700/0600 checks.
+- After moving the bridge out of JNI, `app/android/build-android.sh --release`
+  still builds and signs the APK, and the refactored APK starts on the Pico
+  A8110 with `bridge.ready`.

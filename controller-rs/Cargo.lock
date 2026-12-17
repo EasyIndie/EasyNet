@@ -109,9 +109,8 @@ dependencies = [
 name = "easynet-android-jni"
 version = "0.3.0-dev"
 dependencies = [
- "easynet-core",
+ "easynet-mobile-bridge",
  "jni",
- "serde_json",
 ]
 
 [[package]]
@@ -128,6 +127,22 @@ dependencies = [
  "ssh2",
  "tar",
  "tempfile",
+]
+
+[[package]]
+name = "easynet-ios-ffi"
+version = "0.4.0-dev"
+dependencies = [
+ "easynet-mobile-bridge",
+ "serde_json",
+]
+
+[[package]]
+name = "easynet-mobile-bridge"
+version = "0.4.0-dev"
+dependencies = [
+ "easynet-core",
+ "serde_json",
 ]
 
 [[package]]

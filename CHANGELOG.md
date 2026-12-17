@@ -5,6 +5,17 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，
 本项目遵循 [语义化版本](https://semver.org/spec/v2.0.0.html)。
 
+## [未发布]
+
+### 新增
+- **iOS 核心桥接（可行性已验证）**：抽取 Android JNI 中的 JSON bridge 到共享 crate
+  `controller-rs/mobile-bridge`，新增 `controller-rs/ios-ffi`（`staticlib` + C ABI：
+  `easynet_call` / `easynet_free_string` + `include/easynet_core_ios.h`）。Rust 核心
+  （含 vendored OpenSSL/`ssh2` 与 bundled SQLite）已在 `aarch64-apple-ios` 与
+  `aarch64-apple-ios-sim` 编译通过，导出静态库并完成 C ABI 单元测试；privatepath 为
+  iOS 应用沙箱补充与 Android 相同的祖先目录豁免。Android release APK 在重构后重新构建、
+  签名并在 Pico A8110 启动验证通过。下一步接入 Swift 宿主与 Network Extension。
+
 ## [0.4.0] - 2026-12-17
 
 ### 变更

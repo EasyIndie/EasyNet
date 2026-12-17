@@ -1,0 +1,84 @@
+//! iOS C ABI bridge for the shared EasyNet mobile bridge.
+//!
+//! Swift calls `easynet_call(method, args, state_dir)` and receives a
+//! heap-allocated JSON C string that must be released with
+//! `easynet_free_string`.
+
+use std::ffi::{CStr, CString, c_char};
+
+fn read_c_string(ptr: *const c_char) -> String {
+    if ptr.is_null() {
+        return String::new();
+    }
+    unsafe { CStr::from_ptr(ptr) }
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn into_c_string(value: String) -> *mut c_char {
+    const FALLBACK: &str = r#"{"ok":false,"error":"response contained NUL"}"#;
+    CString::new(value)
+        .unwrap_or_else(|_| CString::new(FALLBACK).expect("fallback JSON has no NUL"))
+        .into_raw()
+}
+
+/// Calls the shared mobile bridge. The returned pointer must be freed with
+/// `easynet_free_string`.
+#[unsafe(no_mangle)]
+pub extern "C" fn easynet_call(
+    method: *const c_char,
+    args: *const c_char,
+    state_dir: *const c_char,
+) -> *mut c_char {
+    let method = read_c_string(method);
+    let args = if args.is_null() {
+        "null".to_string()
+    } else {
+        read_c_string(args)
+    };
+    let state_dir = read_c_string(state_dir);
+    into_c_string(easynet_mobile_bridge::call_json(&method, &args, &state_dir))
+}
+
+/// Frees a string previously returned by `easynet_call`.
+#[unsafe(no_mangle)]
+pub extern "C" fn easynet_free_string(ptr: *mut c_char) {
+    if !ptr.is_null() {
+        unsafe {
+            drop(CString::from_raw(ptr));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn c_abi_round_trip_unknown_method() {
+        let method = CString::new("nope").unwrap();
+        let args = CString::new("{}").unwrap();
+        let state = CString::new("/tmp/easynet-ios-ffi-test").unwrap();
+        let ptr = easynet_call(method.as_ptr(), args.as_ptr(), state.as_ptr());
+        assert!(!ptr.is_null());
+        let response = unsafe { CStr::from_ptr(ptr) }
+            .to_string_lossy()
+            .into_owned();
+        easynet_free_string(ptr);
+        let value: serde_json::Value = serde_json::from_str(&response).unwrap();
+        assert_eq!(value["ok"], false);
+        assert!(value["error"].as_str().unwrap().contains("unknown method"));
+    }
+
+    #[test]
+    fn null_pointers_are_handled() {
+        let ptr = easynet_call(std::ptr::null(), std::ptr::null(), std::ptr::null());
+        assert!(!ptr.is_null());
+        let response = unsafe { CStr::from_ptr(ptr) }
+            .to_string_lossy()
+            .into_owned();
+        easynet_free_string(ptr);
+        let value: serde_json::Value = serde_json::from_str(&response).unwrap();
+        assert_eq!(value["ok"], false);
+    }
+}

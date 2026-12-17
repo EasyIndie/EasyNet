@@ -1,0 +1,12 @@
+[package]
+name = "easynet-mobile-bridge"
+version = "0.4.0-dev"
+edition = "2024"
+publish = false
+
+[lib]
+name = "easynet_mobile_bridge"
+
+[dependencies]
+easynet-core = { path = ".." }
+serde_json = "1"

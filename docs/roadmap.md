@@ -138,3 +138,19 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
   （XHTTP 的 sing-box 渲染省略与警告已由 PR #15 修复）。
 - v0.1 仅支持 Ubuntu/Debian + systemd 的已有 VPS，管理端为 macOS。
 - NSH 仍在 v0.x；Swift/Kotlin 宿主只加载 TSX bundle，macOS/桌面宿主必须是 Rust。
+
+
+## iOS 核心桥接可行性（2026-12-17）
+
+- 抽取共享 `controller-rs/mobile-bridge`（JSON-in/JSON-out，同一组 `servers.*` /
+  `server.*` / `profile.fetch` / `deploy.start` / `vpn.prepare` / `ssh.*` 方法），
+  Android JNI 与新增 iOS FFI 共用。
+- `controller-rs/ios-ffi` 以 `staticlib` 构建 `libeasynet_core_ios.a`，导出 C ABI
+  `easynet_call` / `easynet_free_string`（头文件 `ios-ffi/include/easynet_core_ios.h`）。
+- 验证：`aarch64-apple-ios` 与 `aarch64-apple-ios-sim` 均编译通过，确认 vendored
+  OpenSSL/`ssh2` 与 bundled SQLite 可用于 iOS 真机与模拟器；C ABI 单元测试通过；
+  Android release APK 经共享 bridge 重构后重新构建并在 Pico A8110 启动验证。
+- 限制：`cargo build --target aarch64-apple-ios` 对 `easynet-controller` CLI 可执行文件
+  做最终链接时缺少 `___chkstk_darwin`，不影响库/静态库；iOS 应用直接链接静态库。
+- 下一步：Swift 宿主 + `NshAppView` + `CoreBridge`、SSH 私钥导入与真实 profile 拉取/
+  部署，以及 Network Extension + libbox 真机验收。
