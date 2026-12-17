@@ -43,11 +43,10 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4.0.4
-        with:
-          packages: |
-            platforms;android-35
-            build-tools;36.0.0
-            ndk;28.1.13356709
+
+      - name: Install Android platform, build-tools and NDK
+        run: |
+          sdkmanager --install "platforms;android-35" "build-tools;36.0.0" "ndk;28.1.13356709"
 
       - name: Set up Rust Android target
         uses: dtolnay/rust-toolchain@stable
