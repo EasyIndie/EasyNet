@@ -201,3 +201,49 @@ Verified on Pico A8110 (Android 10, arm64-v8a): foreground-service
 VPS address, and disconnect restored `disconnected` with `tun0` removed
 (SSH key/env were seeded via `run-as` for the test; app data cleared).
 Android release signing remains before shipping.
+
+
+## iOS (v0.5, in progress)
+
+`app/ios/` is the production iOS host over the same shared `app/ui` bundle and
+Rust mobile bridge (`controller-rs/mobile-bridge` + `controller-rs/ios-ffi`):
+
+- `EasyNetHost/EmbedViewController.swift`: `NshAppView` + all shared UI bridge
+  methods (`servers.*`, `server.*`, `profile.fetch`, `deploy.start`,
+  `vpn.connect/disconnect/status`, `ssh.*`, `app.info`).
+- `EasyNetHost/CoreBridge.swift`: Swift wrapper over `easynet_call`; state root
+  is `<Application Support>/EasyNet/state` (0700), and bundled `scripts/` are
+  copied to `<Application Support>/EasyNet/source/scripts` for remote deploy.
+- `EasyNetHost/SystemVPNController.swift` drives the Packet Tunnel extension
+  via `NETunnelProviderManager`; the simulator uses a mock controller.
+- `VPNExtension/PacketTunnelProvider.swift`: Network Extension + libbox
+  (arm64 device/simulator XCFramework already built in the spike vendor dir).
+- `build-ios.sh` builds the NSH bundle, the Rust iOS `staticlib` + XCFramework,
+  gives the app its bundled scripts, generates `EasyNet.xcodeproj` with
+  `xcodegen`, and builds `EasyNet.app` (or installs on a paired device).
+
+Requirements: macOS + Xcode, `xcodegen`, NSH 0.10.0, Rust targets
+`aarch64-apple-ios` / `aarch64-apple-ios-sim`, and the vendor artifacts under
+`spike/nsh-embed/.vendor/ios` (`NativeShell.xcframework`,
+`Libbox.xcframework`). Signing uses team `2N62934Y28` and bundle IDs
+`com.joker.easynet.host` / `com.joker.easynet.host.tunnel` (same IDs as the
+verified device spike).
+
+```sh
+# simulator build (arm64 simulator slice; no signing required)
+app/ios/build-ios.sh --simulator --debug
+
+# device build + install on the paired iPhone (automatic signing)
+app/ios/build-ios.sh --device
+```
+
+Verified so far:
+
+- Rust iOS staticlib (`aarch64-apple-ios`, `aarch64-apple-ios-sim`) and
+  `CoreBridge` C ABI tests pass.
+- Release device app builds, signs with Apple Development, embeds
+  `VPNExtension.appex` + `nsh/bundle.nshc` + `scripts/`, and installs on the
+  iPhone SE3.
+- Simulator app builds successfully (`Release-iphonesimulator/EasyNet.app`).
+- Pending: unlock the iPhone and complete the live Network Extension +
+  libbox connect/egress/disconnect acceptance on the production app.

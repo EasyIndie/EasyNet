@@ -8,6 +8,13 @@
 ## [未发布]
 
 ### 新增
+- **iOS 宿主应用（`app/ios/`，真机安装待解锁验收）**：Swift `NshAppView` 宿主 +
+  `CoreBridge.swift`（调用 `easynet_call`/`easynet_free_string`）+ 共享 `app/ui` bundle +
+  `VPNController`（真机走 `NETunnelProviderManager`，模拟器 mock）+ `VPNExtension`
+  （Packet Tunnel + libbox，沿用已验证的 spike 实现）；应用沙箱复制 bundled `scripts`，
+  状态目录 0700。`app/ios/build-ios.sh` 可构建 NSH bundle、Rust iOS 静态库 XCFramework、
+  `EasyNet.app` 与 `VPNExtension`；Release 构建已通过自动签名、安装到 iPhone SE3
+  （`com.joker.easynet.host`），模拟器产物也构建成功。真机实际连接/流量验收需解锁设备后执行。
 - **iOS 核心桥接（可行性已验证）**：抽取 Android JNI 中的 JSON bridge 到共享 crate
   `controller-rs/mobile-bridge`，新增 `controller-rs/ios-ffi`（`staticlib` + C ABI：
   `easynet_call` / `easynet_free_string` + `include/easynet_core_ios.h`）。Rust 核心
