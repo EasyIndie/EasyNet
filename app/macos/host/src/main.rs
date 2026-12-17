@@ -31,9 +31,16 @@ use serde_json::{Map, Value, json};
 const PROXY_ADDR: &str = "127.0.0.1:17890";
 const SYSTEM_SOCKET: &str = "/var/run/easynet-helper.sock";
 
+fn resource_dir() -> Option<PathBuf> {
+    let exe = env::current_exe().ok()?;
+    let resources = exe.parent()?.parent()?.join("Resources");
+    resources.is_dir().then_some(resources)
+}
+
 struct Args {
     state_dir: Option<String>,
     mode: String,
+    bundle_dir: PathBuf,
     helper: PathBuf,
     sing_box: PathBuf,
     socket: PathBuf,
@@ -48,18 +55,37 @@ struct Args {
 impl Args {
     fn parse() -> Self {
         let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let resources = resource_dir();
         let mut state_dir = None;
         let mut mode = env::var("EASYNET_MODE").unwrap_or_else(|_| "tun".into());
-        let default_helper = env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(|d| d.join("easynet-tunnel-helper")))
+        let default_bundle = resources
+            .as_ref()
+            .map(|dir| dir.join("ui").join("bundle"))
+            .filter(|dir| dir.join("bundle.js").is_file())
+            .unwrap_or_else(|| manifest_dir.join("../../ui/bundle"));
+        let mut bundle_dir = env::var_os("EASYNET_NSH_BUNDLE")
+            .map(PathBuf::from)
+            .unwrap_or(default_bundle);
+        let default_helper = resources
+            .as_ref()
+            .map(|dir| dir.join("easynet-tunnel-helper"))
+            .filter(|path| path.is_file())
+            .or_else(|| {
+                env::current_exe()
+                    .ok()
+                    .and_then(|p| p.parent().map(|d| d.join("easynet-tunnel-helper")))
+            })
             .unwrap_or_else(|| PathBuf::from("easynet-tunnel-helper"));
         let mut helper = env::var_os("EASYNET_HELPER")
             .map(PathBuf::from)
             .unwrap_or(default_helper);
-        let mut sing_box = env::var_os("EASYNET_SINGBOX")
-            .map(PathBuf::from)
+        let default_sing_box = resources
+            .as_ref()
+            .map(|dir| dir.join("sing-box"))
+            .filter(|path| path.is_file())
+            .or_else(|| env::var_os("EASYNET_SINGBOX").map(PathBuf::from))
             .unwrap_or_else(|| PathBuf::from("/opt/homebrew/bin/sing-box"));
+        let mut sing_box = default_sing_box;
         let default_socket = if PathBuf::from(SYSTEM_SOCKET).exists() {
             PathBuf::from(SYSTEM_SOCKET)
         } else {
@@ -68,7 +94,11 @@ impl Args {
         let mut socket = env::var_os("EASYNET_HELPER_SOCKET")
             .map(PathBuf::from)
             .unwrap_or(default_socket);
-        let mut source_dir = manifest_dir.join("../../..");
+        let mut source_dir = resources
+            .as_ref()
+            .filter(|dir| dir.join("scripts").join("deploy.sh").is_file())
+            .cloned()
+            .unwrap_or_else(|| manifest_dir.join("../../.."));
         let mut selftest = false;
         let mut selftest_server = None;
         let mut selftest_deploy_env = None;
@@ -83,6 +113,9 @@ impl Args {
                 "--helper" => helper = it.next().map(PathBuf::from).unwrap_or(helper),
                 "--sing-box" => sing_box = it.next().map(PathBuf::from).unwrap_or(sing_box),
                 "--socket" => socket = it.next().map(PathBuf::from).unwrap_or(socket),
+                "--bundle" => {
+                    bundle_dir = it.next().map(PathBuf::from).unwrap_or(bundle_dir);
+                }
                 "--source" => {
                     source_dir = it.next().map(PathBuf::from).unwrap_or(source_dir);
                 }
@@ -97,6 +130,7 @@ impl Args {
         Self {
             state_dir,
             mode,
+            bundle_dir,
             helper,
             sing_box,
             socket,
@@ -124,12 +158,11 @@ struct Helper {
 
 impl Helper {
     fn new(args: &Args) -> Self {
-        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         Self {
             socket: args.socket.clone(),
             helper: args.helper.clone(),
             sing_box: args.sing_box.clone(),
-            helper_log: manifest_dir.join("../../vpn-helper.log"),
+            helper_log: env::temp_dir().join("easynet-macos-helper.log"),
             child: None,
             status: "disconnected".into(),
             detail: String::new(),
@@ -285,7 +318,7 @@ struct CoreState {
 fn describe_inventory(error: InventoryError) -> String {
     match error {
         InventoryError::Unsupported => {
-            "the local inventory currently supports macOS arm64 only".into()
+            "the local inventory currently supports macOS (arm64/Intel) only".into()
         }
         InventoryError::UnsafePath => {
             "state directory permissions are unsafe (must be yours, mode 700, no ACLs, no symlinks)"
@@ -955,10 +988,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let bundle_dir = env::var_os("EASYNET_NSH_BUNDLE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| manifest_dir.join("../../ui/bundle"));
+    let bundle_dir = args.bundle_dir.clone();
     let bundle_js = bundle_dir.join("bundle.js");
     let bundle = match Bundle::read(&bundle_js) {
         Ok(bundle) => bundle,

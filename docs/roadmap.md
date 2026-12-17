@@ -77,7 +77,12 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
   拉取配置、sing-box 代理启动、HTTP 出口检查、断开清理）；断开本机 VPN 后完成 host TUN
   selftest：root helper 创建 utun、HTTP 出口检查返回测试服地址，断开后 utun 消失、
   默认路由恢复 en0、无残留 sing-box。
-- 待完成：干净 Mac 上的打包/安装（含签名/公证）验收。
+- 已新增 `app/macos/package.sh` 生成 ad-hoc 签名 `EasyNet.app`（内含宿主、UI bundle、
+  `scripts/`、helper 与 sing-box）；Rust 核心全部测试在 macOS 13.7.8 x86_64 通过，并修复
+  Intel 上私有路径检查的 `lstatx_np$INODE64` ABI。干净 Intel Mac 上已分别走到部署/拉取配置
+  和 bunded helper 代理连接，但 NSH 0.10.0 要求 macOS 14+，该机（macOS 13.7.8）在 NSH 视图
+  `displayLink` 处中止；完整干净 Mac UI/TUN 验收需 macOS 14+ 机器，且安装 root helper
+  需要管理员权限。
 
 ## 已知限制
 

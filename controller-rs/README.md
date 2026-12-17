@@ -20,11 +20,13 @@ behavior reference and are still kept in sync with the shared state format.
 Remote SSH uses `ssh2`/libssh2; SQLite is bundled via `rusqlite` (3.55.0 at the
 time of migration) with the same on-disk table and canonical snapshot as Go's
 SQLite 3.53.4 driver. Both implementations have been verified to read each
-other's inventory databases.
+other's inventory databases. On Intel macOS the ACL/stat guard uses
+`lstatx_np$INODE64`; the full Rust test suite passes on macOS 13.7.8 x86_64 as
+well as macOS arm64.
 
 ## Build and checks
 
-Requires Rust 1.98+; the current inventory store is qualified on macOS arm64.
+Requires Rust 1.98+; the inventory store is qualified on macOS arm64 and Intel (x86_64).
 
 ```sh
 cd controller-rs

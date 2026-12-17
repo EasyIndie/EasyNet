@@ -13,7 +13,8 @@ app/
 
 ## Build and test
 
-Requires NSH `0.10.0`, Rust 1.98+, and `sing-box` on PATH.
+Requires macOS 14+ (NSH `0.10.0`'s macOS backend uses `NSView.displayLink`),
+NSH `0.10.0`, Rust 1.98+, and `sing-box` on PATH.
 
 ```sh
 # TSX app
@@ -26,6 +27,10 @@ nsh build App.tsx --release --out bundle
 cd app
 cargo build -p easynet-macos
 cargo build --release -p easynet-tunnel-helper
+
+# Package dist/EasyNet.app (host + UI bundle + scripts + helper + sing-box)
+cd app/macos
+./package.sh --sing-box /path/to/sing-box-for-this-arch
 ```
 
 Install/update the root helper on macOS (once, or after helper changes):
@@ -85,4 +90,12 @@ Verified in development (macOS arm64):
   disconnected): root helper created `utun7`, the HTTP egress check returned the
   test server's address, disconnect removed `utun7`, restored the `en0` default
   route, and left no sing-box process;
-- Not yet verified: clean-Mac packaging/install and code signing/notarization.
+- Intel (x86_64) build: Rust core's full test suite passes on macOS 13.7.8
+  x86_64; the ad-hoc signed x86_64 `EasyNet.app` was packaged and on a clean
+  Intel Mac reached deploy/profile fetch and bundled-helper proxy connect.
+  That machine runs macOS 13.7.8, below NSH 0.10.0's macOS 14+ requirement
+  (`NshView displayLinkWithTarget:` aborts), so full clean-Mac UI/TUN
+  acceptance needs a macOS 14+ Mac (and admin rights to install the root
+  helper).
+- Not yet verified: clean-Mac (macOS 14+) UI/TUN install acceptance and
+  Developer ID signing/notarization.

@@ -81,6 +81,7 @@ mod imp {
     unsafe extern "C" {
         fn filesec_init() -> *mut c_void;
         fn filesec_free(security: *mut c_void);
+        #[cfg_attr(target_arch = "x86_64", link_name = "lstatx_np$INODE64")]
         fn lstatx_np(
             path: *const c_char,
             metadata: *mut libc::stat,

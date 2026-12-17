@@ -97,7 +97,7 @@ impl From<io::Error> for AppError {
 fn describe_inventory(error: InventoryError) -> String {
     match error {
         InventoryError::Unsupported => {
-            "the local inventory currently supports macOS arm64 only".into()
+            "the local inventory currently supports macOS (arm64/Intel) only".into()
         }
         InventoryError::UnsafePath => {
             "state directory permissions are unsafe (must be yours, mode 700, no ACLs, no symlinks)"

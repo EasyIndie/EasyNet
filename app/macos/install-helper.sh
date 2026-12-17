@@ -3,8 +3,12 @@ set -euo pipefail
 
 # Installs the root launchd daemon for EasyNet macOS:
 #   /Library/PrivilegedHelperTools/com.easynet.tunnelhelper
+#   /Library/PrivilegedHelperTools/com.easynet.singbox
 #   /Library/LaunchDaemons/com.easynet.tunnelhelper.plist
 #   socket /var/run/easynet-helper.sock owned by the invoking user (mode 600)
+#
+# Works both from a packaged EasyNet.app Resources directory (bundled
+# easynet-tunnel-helper + sing-box) and from the source checkout.
 #
 # Run with sudo:  sudo ./install-helper.sh
 # Dry-run plist:  ./install-helper.sh --print-plist
@@ -13,11 +17,21 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 APP_ROOT="$(cd "$ROOT/.." && pwd)"
 LABEL="com.easynet.tunnelhelper"
 HELPER_DST="/Library/PrivilegedHelperTools/$LABEL"
+SING_BOX_DST="/Library/PrivilegedHelperTools/com.easynet.singbox"
 PLIST="/Library/LaunchDaemons/$LABEL.plist"
 SOCKET="/var/run/easynet-helper.sock"
-SING_BOX="${EASYNET_SINGBOX:-/opt/homebrew/bin/sing-box}"
 SOCKET_UID="${SUDO_UID:-$(id -u)}"
 LOG="/var/log/easynet-helper.log"
+
+if [[ -x "$ROOT/easynet-tunnel-helper" && -x "$ROOT/sing-box" ]]; then
+  BUNDLED=1
+  HELPER_SRC="$ROOT/easynet-tunnel-helper"
+  SING_BOX_SRC="$ROOT/sing-box"
+else
+  BUNDLED=0
+  HELPER_SRC="$APP_ROOT/target/release/easynet-tunnel-helper"
+  SING_BOX_SRC="${EASYNET_SINGBOX:-/opt/homebrew/bin/sing-box}"
+fi
 
 render_plist() {
   cat <<PLIST
@@ -32,7 +46,7 @@ render_plist() {
     <string>serve</string>
     <string>--socket</string><string>$SOCKET</string>
     <string>--socket-uid</string><string>$SOCKET_UID</string>
-    <string>--sing-box</string><string>$SING_BOX</string>
+    <string>--sing-box</string><string>$SING_BOX_DST</string>
     <string>--log</string><string>$LOG</string>
   </array>
   <key>RunAtLoad</key><true/>
@@ -52,10 +66,21 @@ if [[ "$(id -u)" -ne 0 ]]; then
   echo "run with sudo: sudo $0" >&2
   exit 1
 fi
+if [[ ! -x "$SING_BOX_SRC" ]]; then
+  echo "sing-box not found: $SING_BOX_SRC" >&2
+  exit 1
+fi
 
-export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
-(cd "$APP_ROOT" && cargo build --release -p easynet-tunnel-helper)
-install -o root -g wheel -m 0755 "$APP_ROOT/target/release/easynet-tunnel-helper" "$HELPER_DST"
+if [[ "$BUNDLED" -eq 1 ]]; then
+  HELPER_BUILT="$HELPER_SRC"
+else
+  export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
+  (cd "$APP_ROOT" && cargo build --release -p easynet-tunnel-helper)
+  HELPER_BUILT="$HELPER_SRC"
+fi
+
+install -o root -g wheel -m 0755 "$HELPER_BUILT" "$HELPER_DST"
+install -o root -g wheel -m 0755 "$SING_BOX_SRC" "$SING_BOX_DST"
 render_plist > "$PLIST"
 chown root:wheel "$PLIST"
 chmod 0644 "$PLIST"
@@ -67,4 +92,4 @@ rm -f "$SOCKET"
 launchctl bootout "system/$LABEL" 2>/dev/null || true
 launchctl bootstrap system "$PLIST"
 launchctl enable "system/$LABEL"
-echo "installed $LABEL (socket $SOCKET, owner uid $SOCKET_UID)"
+echo "installed $LABEL (socket $SOCKET, owner uid $SOCKET_UID, sing-box $SING_BOX_DST)"
