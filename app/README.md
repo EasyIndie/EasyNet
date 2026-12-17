@@ -38,8 +38,27 @@ cd app/macos
   --identity "Developer ID Application: Zhizhou Wang (2N62934Y28)"
 ```
 
-Notarization (requires an App Store Connect API issuer id or a stored
-`notarytool` keychain profile; not run automatically):
+Notarization is run by `.github/workflows/notarize-preview.yml` (manual
+`workflow_dispatch`, no public Release). It uses repository-level secrets
+(`APPLE_CERTIFICATE_P12_BASE64`, `APPLE_CERTIFICATE_P12_PASSWORD`,
+`APPLE_ASC_API_KEY_ID`, `APPLE_ASC_ISSUER_ID`, `APPLE_ASC_API_KEY`): imports
+the Developer ID certificate into a temporary keychain, builds/signs the app
+and nested helper/sing-box via `package.sh`, submits with `notarytool`,
+staples, runs `spctl`, and uploads `EasyNet-0.2.0-notarized.zip` plus SHA-256
+and notary result for 14 days:
+
+```sh
+gh workflow run notarize-preview.yml --ref main -f ref=main
+gh run download <run-id> -n easynet-macos-notarized -D /tmp/easynet-notarized
+```
+
+Verified preview (run `50018635174`, notarization id
+`ca0e2a6d-f565-42ba-a101-709794dd2fb8`): status `Accepted`, `stapler validate`
+passed, `spctl` reports `accepted / source=Notarized Developer ID`; app and
+nested `easynet-tunnel-helper`/`sing-box` are all Developer ID signed with
+hardened runtime and secure timestamps.
+
+Local manual notarization (requires issuer id or a stored profile):
 
 ```sh
 ditto -c -k --keepParent dist/EasyNet.app dist/EasyNet.zip
