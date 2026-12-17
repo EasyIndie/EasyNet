@@ -107,7 +107,12 @@ jobs:
 
           export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           [[ -d "$ANDROID_HOME" ]] || { echo "ANDROID_HOME is not set" >&2; exit 1; }
-          export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/28.1.13356709}"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.1.13356709"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          [[ -x "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" ]] || {
+            echo "missing NDK 28.1 at $ANDROID_NDK_HOME" >&2
+            exit 1
+          }
           if [[ ! -f "$HOME/.cache/easynet/libbox.aar" ]]; then
             mkdir -p "$HOME/.cache/easynet"
             SING_BOX_SRC="$RUNNER_TEMP/sing-box" \
@@ -154,7 +159,8 @@ jobs:
           export ANDROID_KEYSTORE="$KEYSTORE"
           export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           [[ -d "$ANDROID_HOME" ]] || { echo "ANDROID_HOME is not set" >&2; exit 1; }
-          export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/28.1.13356709}"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.1.13356709"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
           export VERSION_NAME VERSION_CODE
           export NSH="$VENDOR/nsh-cli/nsh/bin/nsh"
           export NSH_EMBED_AAR="$VENDOR/android/nsh-embed-android/nsh.aar"
