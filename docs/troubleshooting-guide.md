@@ -209,7 +209,7 @@ EASYNET_DIAG_CLIENT_IP=<客户端公网IP> bash scripts/diagnose_reachability.sh
 - `EASYNET_REALITY_TRANSPORT=xhttp` 部署后客户端无法连接
 
 处理：
-- 确认客户端支持 XHTTP/HTTP3 传输（需 Clash Verge Rev ≥1.7 或 sing-box ≥1.11）
+- 确认客户端支持 XHTTP/HTTP3 传输（需 Clash Verge Rev ≥1.7 等 Xray 系客户端）；**sing-box 不支持 XHTTP**，XHTTP 模式下 `/singbox` 订阅不含 Reality 节点（生成订阅时会打 WARN）
 - 查看 Xray 日志：`journalctl -u xray -n 100 --no-pager -l`
 - 检查 Xray 配置中 xhttpSettings：`jq '.inbounds[0].streamSettings.xhttpSettings' /usr/local/etc/xray/config.json`
 - 如客户端版本不兼容，切回 TCP：取消设置 `EASYNET_REALITY_TRANSPORT` 重新部署
