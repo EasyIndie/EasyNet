@@ -220,6 +220,8 @@ EASYNET_UNINSTALL_MODULE=edge ./scripts/uninstall.sh
 
 ## 文档
 
+- [路线图](./docs/roadmap.md) — 本地管理应用（Go 核心 + 客户端）路线与里程碑；技术决策见 [docs/adr](./docs/adr/)
+
 - [部署说明](./docs/deployment.md) — 部署、协议选择、订阅承载、完整配置项清单
 - [客户端说明](./docs/clients.md) — 全平台客户端安装、导入与常见问题
 - [故障排查指南](./docs/troubleshooting-guide.md) — 分协议、分场景的排障流程

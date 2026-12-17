@@ -1,0 +1,100 @@
+# EasyNet 路线图
+
+更新：2026-12-17。取代 `docs/planning/` 下的 G0–G6 计划与任务卡（保存在标签
+`archive/chatgpt-g0-2026-10-18`）。
+
+## 目标
+
+**You own your VPN**：用户在自己的电脑上，用自己的 VPS 完成
+检测 → 部署 → 连接 → 运维，之后再扩展到成本、备份、迁移和云厂商开机（BYOC）。
+
+原则保持不变（见 [ADR-001](adr/ADR-001-local-first.md)、[ADR-003](adr/ADR-003-ssh-first.md)）：
+本地优先、无中央服务、SSH 为管理通道、Agent 可选、数据面独立运行、配置可随时导出给第三方客户端。
+
+## 架构
+
+```
+NSH UI（TSX）        ── macOS: Rust 宿主 / iOS: Swift NshAppView / Android: Kotlin NshView
+CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现有 Go v0.1 保留作行为参考）
+                              ├─ inventory   服务器清单（SQLite）
+                              ├─ remote      SSH（agent / known_hosts 信任）
+                              ├─ deploy      上传 scripts/ + .env，远程执行 deploy.sh
+                              ├─ profile     拉取服务端生成的客户端配置
+                              └─ engine      客户端内核接口（sing-box 首个实现）
+                                     │
+                            VPS 上现有 Bash 工具（scripts/）
+```
+
+技术栈见 [ADR-004](adr/ADR-004-controller-language.md)（历史 Go 选择；2026-12-17 修订为新核心用 Rust）、
+[ADR-005](adr/ADR-005-local-state-storage.md)（SQLite）、
+[ADR-006](adr/ADR-006-client-stack.md)（NSH UI + Rust 核心 + 可替换引擎）。
+
+## 里程碑
+
+| 版本 | 内容 | 验收 |
+|---|---|---|
+| **v0.1 CLI 闭环** | 添加服务器、确认主机指纹、只读检查、远程部署（`compat`/`balanced`）、拉取 sing-box 配置、本机 `connect`、远程 status/logs/restart | 测试 VPS 上：首次部署、重复部署不轮换密钥、拉取的配置 `sing-box check` 通过并能真实连接；管理器退出后数据面继续工作 |
+| v0.2 macOS 应用 | NSH UI（TSX）+ Rust macOS 宿主；服务器列表、部署与日志、一键连接/断开；VPN 走 sing-box TUN + 特权辅助程序 | 干净 Mac 上安装、部署、连接、断开、恢复网络 |
+| v0.3 Android | 同一 NSH UI + Kotlin 宿主（`NshView`）+ `VpnService` + libbox | 真机连接与断开 |
+| v0.4 运维 | 配置备份/恢复到另一台 VPS、手工成本记录 | 第二台 VPS 恢复演练 |
+| 之后 | iOS（Swift 宿主 + `NshAppView` + Network Extension，需 Apple 开发者账号）、BYOC、Windows/Linux | 按平台单独验收 |
+
+每个里程碑验收通过后合并到 `main`。
+
+## 已完成的客户端栈 spike（2026-12）
+
+- `spike/nsh-minimal`：NSH `0.10.0` 的 TSX + Rust `nshm` app 在 macOS、iOS 模拟器、Android 模拟器上验证。
+- `spike/nsh-embed`：NSH 嵌入 Swift/Kotlin 宿主与 VPN 扩展验证（`host.call`/`host.post` 桥接、
+  Packet Tunnel 扩展编译嵌入；Android 已跑通 `VpnService.prepare` 系统授权 + 真实 TUN，
+  并接入 sing-box v1.14.2 libbox：Android 模拟器内流量经测试服出口 `203.0.113.10`，断开后恢复直连；
+  Android 已在 Pico A8110（Android 10）真机验证：`VpnService` 前台服务 + libbox 连接经测试服出口
+  `203.0.113.10`，断开后恢复直连；iOS 已在 iPhone SE3 真机完成 Packet Tunnel + libbox：真实连接经
+  测试服出口 `203.0.113.10`，断开后状态恢复 disconnected）。
+- `spike/nsh-macos`：Rust 宿主（`nsh-platform-macos` `AppView`）加载 TSX + 真实 `sing-box` helper；
+  helper 已改为 Unix socket daemon（JSON 协议、配置校验、root/TUN 守卫），proxy 模式 IPC 端到端
+  HTTP 200 通过；已安装 root launchd helper，并在断开本机 VPN 后完成完整 TUN 流量验收：
+  `tun-e2e.py` 经 root helper 建立 utun + auto_route，`https://api.ipify.org` 返回测试服出口
+  `203.0.113.10`，断开后 utun/路由清理干净。
+
+## Rust 核心迁移（v0.2 依赖，2026-12-17 完成）
+
+- `controller-rs/` 为 Rust 核心工作区（包名 `easynet-core`），已迁移原 Go 核心全部模块：
+  `inventory`、`privatepath`、`state`、`remote`（SSH trust/agent/key 认证与命令执行）、
+  `deploy`（预检、bundle、env、上传/部署/拉取）、`engine`（sing-box 代理与 TUN 配置）以及
+  CLI 命令（server/deploy/status/logs/restart/profile/connect）。
+- Rust 测试覆盖 inventory 兼容性/ACL/CAS、env/bundle/preflight、sing-box 配置准备与真实
+  `sing-box check`、CLI 生命周期；并已在测试 VPS 完成 trust/check/deploy/profile fetch/
+  connect/status/restart 验收，重复 deploy 生成的客户端配置与之前字节一致，代理流量经测试服出口。
+- Go `controller/` v0.1 保留作行为参考；下一步是将 Rust 核心接入 NSH macOS 宿主（v0.2 应用）。
+
+## v0.2 macOS 应用（验收通过）
+
+- `app/`：NSH TSX UI（`app/ui`）+ Rust 宿主（`app/macos/host`）+ root helper
+  （`app/macos/helper`），已接入 `controller-rs` 的 inventory/SSH/deploy/profile/engine。
+- UI 已支持服务器添加/移除/选择、主机密钥探测与指纹确认、只读预检、profile 拉取、
+  部署（流式日志）、状态/日志、一键连接/断开。
+- 已验证：`nsh check`/`nsh test`（UI 桥接全流程）、host proxy selftest（测试 VPS 部署、
+  拉取配置、sing-box 代理启动、HTTP 出口检查、断开清理）；断开本机 VPN 后完成 host TUN
+  selftest：root helper 创建 utun、HTTP 出口检查返回测试服地址，断开后 utun 消失、
+  默认路由恢复 en0、无残留 sing-box。
+- 已新增 `app/macos/package.sh` 生成 ad-hoc 签名 `EasyNet.app`（内含宿主、UI bundle、
+  `scripts/`、helper 与 sing-box）；Rust 核心全部测试在 macOS 13.7.8 x86_64 通过，并修复
+  Intel 上私有路径检查的 `lstatx_np$INODE64` ABI。干净 Intel Mac 上已分别走到部署/拉取配置
+  和 bundled helper 代理连接，但 NSH 0.10.0 要求 macOS 14+，该机（macOS 13.7.8）在 NSH 视图
+  `displayLink` 处中止。
+- 已在干净 arm64 Mac（macOS 27.2.1）验证 ad-hoc `EasyNet.app` 安装、GUI 启动、仅系统库依赖
+  （vendored OpenSSL）、打包资源解析、profile 拉取及 bundled helper/sing-box 代理连接/出口
+  检查/断开；部署上传并运行到服务端 `deploy.sh`（该次因测试 VPS 的 Ubuntu apt 镜像包 404
+  中断，同一打包部署在此前 arm64/x86_64 宿主已完成）。
+- 已在一台干净 arm64 Mac（macOS 27.2.1）上由管理员安装 root helper，并完成打包 app TUN
+  端到端验收：root helper 创建 `utun11`、HTTP 出口检查返回测试服地址、断开后 `utun11`
+  消失、默认路由恢复 `en0`、无残留 sing-box。TUN 改用 sing-box `gvisor` 栈（该机 `system`
+  栈在存在其他 utun/Network Extension 状态下不回包，gVisor 在 arm64/Intel 均正常）。
+- 发布包装已补齐应用图标、LICENSE/THIRD_PARTY_NOTICES/sing-box GPL 文本；`package.sh` 支持 Developer ID + hardened runtime 签名；仓库级 Apple secrets 已接入 `notarize-preview` workflow，并完成一次 Apple 公证（status Accepted、staple 校验通过、`spctl` 报告 Notarized Developer ID），产物作为 Actions artifact 上传。
+
+## 已知限制
+
+- sing-box 不支持 AmneziaWG 和 XHTTP；这类节点只能导出给对应官方客户端
+  （XHTTP 导出问题在 `main` 上单独修复）。
+- v0.1 仅支持 Ubuntu/Debian + systemd 的已有 VPS，管理端为 macOS。
+- NSH 仍在 v0.x；Swift/Kotlin 宿主只加载 TSX bundle，macOS/桌面宿主必须是 Rust。

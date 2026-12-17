@@ -1,0 +1,5 @@
+helper status before: {'detail': '', 'mode': 'tun', 'pid': 0, 'root': True, 'status': 'disconnected'}
+helper start: {'detail': 'pid=62277 mode=tun root=true', 'mode': 'tun', 'pid': 62277, 'root': True, 'status': 'connected'}
+curl rc=0 body='203.0.113.10' err=''
+helper stop: {'detail': '', 'mode': 'tun', 'pid': 0, 'root': True, 'status': 'disconnected'}
+helper status after: {'detail': '', 'mode': 'tun', 'pid': 0, 'root': True, 'status': 'disconnected'}

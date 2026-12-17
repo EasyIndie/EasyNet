@@ -1,0 +1,130 @@
+name: Notarize preview
+
+# Builds, Developer-ID signs and notarizes the current main without creating a
+# GitHub release. Uses repository-level Apple secrets (organization secrets
+# cannot be used by private repositories on the current plan).
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch or commit to preview"
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Build and Developer-ID sign
+        env:
+          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          APPLE_CERTIFICATE_P12_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_P12_PASSWORD }}
+        run: |
+          set -euo pipefail
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin:$PATH"
+          if ! command -v nsh >/dev/null 2>&1; then
+            brew install longbridge/tap/nsh
+          fi
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+
+          KEYCHAIN="$RUNNER_TEMP/easynet-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security default-keychain -d user -s "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+
+          umask 077
+          printf '%s' "$APPLE_CERTIFICATE_P12_BASE64" | base64 -D > "$RUNNER_TEMP/signing.p12"
+          security import "$RUNNER_TEMP/signing.p12" -k "$KEYCHAIN" \
+            -P "$APPLE_CERTIFICATE_P12_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple: -s \
+            -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          rm -f "$RUNNER_TEMP/signing.p12"
+
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" \
+            | awk -F '"' '/Developer ID Application/ { print $2; exit }')"
+          if [[ -z "$IDENTITY" ]]; then
+            echo "Developer ID Application identity not found in imported certificate" >&2
+            security find-identity -v -p codesigning "$KEYCHAIN" >&2 || true
+            exit 1
+          fi
+          echo "signing identity: $IDENTITY"
+
+          cd app/ui
+          nsh build App.tsx --release --out bundle
+          cd ../macos
+          ./package.sh --identity "$IDENTITY"
+          codesign --verify --deep --strict --verbose=2 ../../app/dist/EasyNet.app
+          echo "SIGNED_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+
+      - name: Notarize and staple
+        env:
+          APPLE_ASC_API_KEY_ID: ${{ secrets.APPLE_ASC_API_KEY_ID }}
+          APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+          APPLE_ASC_API_KEY: ${{ secrets.APPLE_ASC_API_KEY }}
+        run: |
+          set -euo pipefail
+          APP="app/dist/EasyNet.app"
+          umask 077
+          KEY_DIR="$RUNNER_TEMP/notary"
+          mkdir -p "$KEY_DIR"
+          if [[ "$APPLE_ASC_API_KEY" == *"BEGIN PRIVATE KEY"* ]]; then
+            printf '%s\n' "$APPLE_ASC_API_KEY" > "$KEY_DIR/AuthKey.p8"
+          else
+            printf '%s' "$APPLE_ASC_API_KEY" | base64 -D > "$KEY_DIR/AuthKey.p8"
+          fi
+
+          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/EasyNet-notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/EasyNet-notarize.zip" \
+            --key "$KEY_DIR/AuthKey.p8" \
+            --key-id "$APPLE_ASC_API_KEY_ID" \
+            --issuer "$APPLE_ASC_ISSUER_ID" \
+            --wait --output-format json > "$RUNNER_TEMP/notary-result.json"
+          cat "$RUNNER_TEMP/notary-result.json"
+          STATUS="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("status",""))' "$RUNNER_TEMP/notary-result.json")"
+          if [[ "$STATUS" != "Accepted" ]]; then
+            echo "notarization failed: status=$STATUS" >&2
+            SUBMISSION_ID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("id",""))' "$RUNNER_TEMP/notary-result.json")"
+            if [[ -n "$SUBMISSION_ID" ]]; then
+              xcrun notarytool log "$SUBMISSION_ID" \
+                --key "$KEY_DIR/AuthKey.p8" --key-id "$APPLE_ASC_API_KEY_ID" \
+                --issuer "$APPLE_ASC_ISSUER_ID" || true
+            fi
+            exit 1
+          fi
+          rm -f "$KEY_DIR/AuthKey.p8"
+
+          xcrun stapler staple "$APP"
+          xcrun stapler validate "$APP"
+          spctl -a -vv --type execute "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+
+          mkdir -p dist
+          ditto -c -k --keepParent "$APP" "dist/EasyNet-0.2.0-notarized.zip"
+          shasum -a 256 "dist/EasyNet-0.2.0-notarized.zip" > "dist/EasyNet-0.2.0-notarized.zip.sha256"
+          cp "$RUNNER_TEMP/notary-result.json" "dist/EasyNet-0.2.0-notary-result.json"
+
+      - name: Upload notarized app
+        uses: actions/upload-artifact@v7
+        with:
+          name: easynet-macos-notarized
+          path: |
+            dist/EasyNet-0.2.0-notarized.zip
+            dist/EasyNet-0.2.0-notarized.zip.sha256
+            dist/EasyNet-0.2.0-notary-result.json
+          if-no-files-found: error
+          retention-days: 14

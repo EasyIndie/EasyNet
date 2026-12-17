@@ -1,0 +1,9 @@
+{
+  "name": "EasyNet Embedded",
+  "id": "com.example.easynet.embedded",
+  "version": "1.0.0",
+  "build": 1,
+  "capabilities": {
+    "host": ["vpn.status", "vpn.start", "vpn.stop", "bridge.ready", "bridge.event"]
+  }
+}

@@ -1,0 +1,21 @@
+[package]
+name = "easynet-core"
+version = "0.2.0-dev"
+edition = "2024"
+license = "MIT"
+description = "EasyNet local-first management core (Rust migration from controller/)"
+publish = false
+
+[dependencies]
+base64 = "0.22"
+flate2 = "1"
+libc = "0.2"
+rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["arbitrary_precision"] }
+sha2 = "0.10"
+ssh2 = { version = "0.9", features = ["vendored-openssl"] }
+tar = "0.4"
+
+[dev-dependencies]
+tempfile = "3"

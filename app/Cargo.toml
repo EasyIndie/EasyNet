@@ -1,0 +1,3 @@
+[workspace]
+members = ["macos/host", "macos/helper"]
+resolver = "2"

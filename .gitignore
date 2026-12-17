@@ -38,3 +38,6 @@ ehthumbs.db
 *~
 .project
 .settings/
+
+# Rust build output
+/controller-rs/target/

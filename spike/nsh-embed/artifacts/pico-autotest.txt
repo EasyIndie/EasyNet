@@ -1,0 +1,25 @@
+12-17 06:57:20.957  7131  7131 I EasyNetHost: EASYNET_AUTOTEST start
+12-17 06:57:20.963  1213  3556 I AUTO_FREEZE: makeQuickJudgment, uid:10058 to do nothing for totalState:42 |isFrozen:false |procState:17 |reason:check bumpServiceExecutingLocked = com.example.easynet.host/.EasyNetVpnService
+12-17 06:57:20.992  7131  9464 I EasyNetVpnService: starting libbox
+12-17 06:57:20.992  1213  6908 I AUTO_FREEZE: makeQuickJudgment, uid:10058 to do nothing for totalState:64 |isFrozen:false |procState:5 |reason:check serviceDoneExecuting = com.example.easynet.host/.EasyNetVpnService
+12-17 06:57:21.053  7131  9464 I EasyNetVpnService: libbox setup ok base=/data/user/0/com.example.easynet.host/files
+12-17 06:57:21.054  7131  9464 I EasyNetVpnService: config loaded (2828 bytes)
+12-17 06:57:21.055  7131  9464 I EasyNetVpnService: command server created
+12-17 06:57:21.057  7131  9464 I EasyNetVpnService: command server started
+12-17 06:57:21.352  7131  9464 I EasyNetVpnService: startDefaultInterfaceMonitor
+12-17 06:57:21.360  7131  9464 I EasyNetVpnService: default interface: wlan0 index=10 expensive=false
+12-17 06:57:21.369  7131  9464 I EasyNetVpnService: openTun called mtu=1500 autoRoute=true
+12-17 06:57:21.396  1213  1300 I AUTO_FREEZE: makeQuickJudgment, uid:10058 to do nothing for totalState:66 |isFrozen:false |procState:5 |reason:check bumpServiceExecutingLocked = com.example.easynet.host/.EasyNetVpnService
+12-17 06:57:21.399  1213  6908 I AUTO_FREEZE: makeQuickJudgment, uid:10058 to do nothing for totalState:6c |isFrozen:false |procState:5 |reason:check serviceDoneExecuting = com.example.easynet.host/.EasyNetVpnService
+12-17 06:57:21.402  7131  9464 I EasyNetVpnService: TUN established fd=64
+12-17 06:57:21.476  7131  9464 I EasyNetVpnService: startOrReloadService returned
+12-17 06:57:21.476  7131  9464 I EasyNetVpnService: libbox started active=true
+12-17 06:57:21.781  7131  7131 I EasyNetHost: EASYNET_AUTOTEST status=connected detail=TUN active
+12-17 06:57:23.362  7131  9529 I EasyNetHost: EASYNET_AUTOTEST ip=203.0.113.10
+12-17 06:57:23.365  1213  3554 I AUTO_FREEZE: makeQuickJudgment, uid:10058 to do nothing for totalState:6e |isFrozen:false |procState:5 |reason:check bumpServiceExecutingLocked = com.example.easynet.host/.EasyNetVpnService
+12-17 06:57:23.367  7131  7131 I EasyNetHost: EASYNET_AUTOTEST stopping
+12-17 06:57:23.497  7131  7131 I EasyNetVpnService: libbox stopped
+12-17 06:57:23.509  7131  7131 I EasyNetVpnService: libbox stopped
+12-17 06:57:23.510  1213  3554 I AUTO_FREEZE: makeQuickJudgment, uid:10058 to do nothing for totalState:60 |isFrozen:false |procState:11 |reason:check serviceDoneExecuting = com.example.easynet.host/.EasyNetVpnService
+12-17 06:57:24.871  7131  7131 I EasyNetHost: EASYNET_AUTOTEST status=disconnected detail=VpnService idle
+12-17 06:57:24.872  7131  7131 I EasyNetHost: EASYNET_AUTOTEST done

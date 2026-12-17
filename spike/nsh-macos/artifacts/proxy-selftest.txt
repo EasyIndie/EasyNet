@@ -1,0 +1,10 @@
+[host] starting: mode=proxy config=/Users/joker/Documents/EasyNet/spike/nsh-macos/host/../config/proxy.json helper=/Users/joker/Documents/EasyNet/spike/nsh-macos/target/debug/easynet-tunnel-helper selftest=true
+[host] bridge.ready: {"host":"macos-rust"}
+[host] vpn.status
+[selftest] starting VPN
+[selftest] start result: {"detail":"pid=8090 mode=proxy config=/Users/joker/Documents/EasyNet/spike/nsh-macos/host/../config/proxy.json","host":"macos-rust","mode":"proxy","status":"connected"}
+[host] bridge.event: {"detail":"pid=8090 mode=proxy config=/Users/joker/Documents/EasyNet/spike/nsh-macos/host/../config/proxy.json","event":"vpn.status","status":"connected"}
+[selftest] proxy HTTP check OK: HTTP/1.0 200 OK
+[selftest] stop result: {"detail":"","host":"macos-rust","mode":"proxy","status":"disconnected"}
+[host] bridge.event: {"detail":"","event":"vpn.status","status":"disconnected"}
+[selftest] done

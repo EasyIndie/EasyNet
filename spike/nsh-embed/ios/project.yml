@@ -1,0 +1,55 @@
+name: EasyNetHost
+options:
+  minimumXcodeGenVersion: "2.38.0"
+  deploymentTarget:
+    iOS: "15.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+    DEVELOPMENT_TEAM: "2N62934Y28"
+    CODE_SIGN_STYLE: Automatic
+targets:
+  EasyNetHost:
+    type: application
+    platform: iOS
+    sources:
+      - EasyNetHost
+      - Shared
+      - path: nsh
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - framework: ../.vendor/ios/nsh-embed-ios/NativeShell.xcframework
+        embed: false
+      - sdk: Network.framework
+      - sdk: NetworkExtension.framework
+      - target: VPNExtension
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.joker.easynet.host
+        INFOPLIST_FILE: EasyNetHost/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: EasyNetHost/EasyNetHost.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+  VPNExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - VPNExtension
+      - Shared
+    dependencies:
+      - framework: ../.vendor/ios/Libbox.xcframework
+        embed: false
+      - sdk: Network.framework
+      - sdk: NetworkExtension.framework
+      - sdk: UIKit.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.joker.easynet.host.tunnel
+        INFOPLIST_FILE: VPNExtension/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: VPNExtension/VPNExtension.entitlements
+        OTHER_LDFLAGS: "-lresolv"
+        TARGETED_DEVICE_FAMILY: "1,2"

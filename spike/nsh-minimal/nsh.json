@@ -1,0 +1,11 @@
+{
+  "name": "NSH Spike",
+  "id": "com.example.nshspike",
+  "version": "1.0.0",
+  "build": 1,
+  "dependencies": {
+    "nsh-spike-native": {
+      "path": "ext/nsh-spike-native"
+    }
+  }
+}
