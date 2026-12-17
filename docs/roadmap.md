@@ -106,7 +106,7 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
 
 ## 已知限制
 
-- sing-box 不支持 AmneziaWG 和 XHTTP；这类节点只能导出给对应官方客户端
-  （XHTTP 导出问题在 `main` 上单独修复）。
+- sing-box 不支持 AmneziaWG 和 XHTTP；这类节点只出现在对应官方客户端订阅中
+  （XHTTP 的 sing-box 渲染省略与警告已由 PR #15 修复）。
 - v0.1 仅支持 Ubuntu/Debian + systemd 的已有 VPS，管理端为 macOS。
 - NSH 仍在 v0.x；Swift/Kotlin 宿主只加载 TSX bundle，macOS/桌面宿主必须是 Rust。
