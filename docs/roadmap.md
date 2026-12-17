@@ -110,7 +110,7 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
   移除且无残留；测试后应用数据已清理。
 - 待完成：Android 发布签名（当前为 debug APK）。
 
-## v0.4 运维（进行中）
+## v0.4 运维（验收通过）
 
 - Rust 核心 + CLI 已加入：
   - `backup create/list/restore`：备份归档包含 `/opt/easynet/.env`、`/var/lib/easynet`
@@ -121,7 +121,13 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
     避免浮点误差，按币种汇总。
 - 已在测试 VPS 完成备份 → 原地恢复演练：备份约 522 KB，恢复后 `singbox`/`clash`/`sub`
   与恢复前字节一致，部署健康。
-- 待完成：第二台 VPS 的恢复演练（需要第二台目标 VPS）；应用 UI 的备份/成本入口。
+- 恢复演练（重装后的测试 VPS 作为干净第二目标，并在删除全部受管状态/配置/证书、停止服务后再次演练）：
+  - 修复演练发现的两个问题：新主机无 crontab 时 `cron_install_restart_job` 在 `pipefail` 下失败；
+    备份初版缺少协议运行配置/密钥（`/usr/local/etc/xray`、`/etc/hysteria`、`/etc/shadowsocks-rust`、
+    `/etc/amnezia/amneziawg`）
+  - 最终恢复成功：`singbox`/`clash`/`sub` 与恢复前字节一致，四个协议服务/nginx/fail2ban 全部
+    active，HTTPS 200，经恢复 VPS 的真实代理出口校验通过；本地 `cost add/list/remove` 验证通过
+- 应用 UI 的备份/成本入口仍可作为后续增强（当前通过 `easynet-controller` CLI 使用）。
 
 ## 已知限制
 

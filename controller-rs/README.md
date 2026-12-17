@@ -55,8 +55,10 @@ The CLI binary is `target/debug/easynet-controller`. State defaults to
 
 ```sh
 # Backup: exports /opt/easynet/.env, /var/lib/easynet (excluding rollback backups),
-# /etc/ssl/easynet-edge and /root/.acme.sh; stores a 0600 archive + manifest
-# (SHA-256, size, env keys) under <state>/backups/<server>/.
+# /etc/ssl/easynet-edge, /root/.acme.sh and the protocol config/key files
+# (/usr/local/etc/xray, /etc/hysteria, /etc/shadowsocks-rust,
+# /etc/amnezia/amneziawg); stores a 0600 archive + manifest (SHA-256, size,
+# env keys) under <state>/backups/<server>/.
 easynet-controller backup create NAME
 easynet-controller backup list NAME
 
@@ -71,9 +73,12 @@ easynet-controller cost list [--server NAME]
 easynet-controller cost remove ID
 ```
 
-Verified: backup/restore in place on the test VPS restored byte-identical
-`singbox`/`clash`/`sub` profiles and a healthy deployment; a second-VPS restore
-drill still needs a second target VPS.
+Verified on the test VPS: after reinstall, restore to a clean target (managed
+state/configs/certs removed, services stopped) recreated the deployment with
+byte-identical `singbox`/`clash`/`sub` profiles, all services active, HTTPS 200,
+and real proxy egress through the restored VPS. The drill also caught and fixed
+fresh-host crontab installation under `set -euo pipefail` and the missing
+protocol config/key files in the first backup scope.
 
 ## Acceptance recorded on the test VPS
 

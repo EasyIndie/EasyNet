@@ -19,7 +19,8 @@
 - **v0.4 运维核心能力**：`easynet-controller backup create/list/restore`（本机 0600 备份归档 +
   SHA-256 manifest，覆盖 `.env`/状态/Edge 证书/acme.sh；恢复校验条目并远端解包、部署、拉取配置）
   和 `cost add/list/remove`（本地 `costs.json` 手工成本记录、按币种汇总，金额十进制字符串）；
-  已在测试 VPS 完成备份与原地恢复演练，配置字节一致；第二台 VPS 恢复演练待目标机器。
+  在重装后的干净测试 VPS 上完成恢复演练：修复了备份遗漏协议运行配置/密钥、以及新系统无
+  crontab 时安装失败的问题；最终恢复后配置字节一致、服务全部 active、HTTPS 与真实代理出口可用。
 - **v0.3 Android 起步（`app/android/`）**：共享 `app/ui` 接到 Kotlin `NshView` 宿主，
   Rust 核心通过 `controller-rs/android-jni`（`libeasynet_core.so`）复用，支持服务器管理、
   SSH 信任/部署、配置拉取与 libbox `VpnService` TUN；在 Android 15 arm64 模拟器完成

@@ -6,6 +6,10 @@
 //!   var/lib/easynet/ (excluding deploy rollback backups)
 //!   etc/ssl/easynet-edge/
 //!   root/.acme.sh/
+//!   usr/local/etc/xray/
+//!   etc/hysteria/
+//!   etc/shadowsocks-rust/
+//!   etc/amnezia/amneziawg/
 //! Archives are stored locally under `<state>/backups/<server>/` (mode 600)
 //! with a JSON manifest and SHA-256. Restore validates every archive entry,
 //! uploads the local scripts bundle, extracts the backup, runs the server-side
@@ -173,7 +177,15 @@ pub fn validate_archive(path: &Path) -> Result<(), BackupError> {
             || cleaned == "etc/ssl/easynet-edge"
             || cleaned.starts_with("etc/ssl/easynet-edge/")
             || cleaned == "root/.acme.sh"
-            || cleaned.starts_with("root/.acme.sh/");
+            || cleaned.starts_with("root/.acme.sh/")
+            || cleaned == "usr/local/etc/xray"
+            || cleaned.starts_with("usr/local/etc/xray/")
+            || cleaned == "etc/hysteria"
+            || cleaned.starts_with("etc/hysteria/")
+            || cleaned == "etc/shadowsocks-rust"
+            || cleaned.starts_with("etc/shadowsocks-rust/")
+            || cleaned == "etc/amnezia/amneziawg"
+            || cleaned.starts_with("etc/amnezia/amneziawg/");
         if !allowed {
             return Err(BackupError(format!(
                 "archive entry outside backup scope: {raw}"
@@ -199,7 +211,7 @@ pub fn validate_archive(path: &Path) -> Result<(), BackupError> {
 }
 
 fn backup_cmd() -> String {
-    "set -eu\ncd /\n[ -f opt/easynet/.env ] || { echo 'missing /opt/easynet/.env' >&2; exit 4; }\nset -- opt/easynet/.env\nfor p in var/lib/easynet etc/ssl/easynet-edge root/.acme.sh; do [ -e \"$p\" ] && set -- \"$@\" \"$p\"; done\ntar -czf - --exclude='var/lib/easynet/backups' \"$@\"".to_string()
+    "set -eu\ncd /\n[ -f opt/easynet/.env ] || { echo 'missing /opt/easynet/.env' >&2; exit 4; }\nset -- opt/easynet/.env\nfor p in var/lib/easynet etc/ssl/easynet-edge root/.acme.sh usr/local/etc/xray etc/hysteria etc/shadowsocks-rust etc/amnezia/amneziawg; do [ -e \"$p\" ] && set -- \"$@\" \"$p\"; done\ntar -czf - --exclude='var/lib/easynet/backups' \"$@\"".to_string()
 }
 
 fn restore_cmd() -> String {
@@ -410,6 +422,10 @@ mod tests {
             ),
             ("etc/ssl/easynet-edge/fullchain.crt", b"cert", false),
             ("root/.acme.sh/account.conf", b"x", false),
+            ("usr/local/etc/xray/config.json", b"{}", false),
+            ("etc/hysteria/config.yaml", b"x", false),
+            ("etc/shadowsocks-rust/config.json", b"{}", false),
+            ("etc/amnezia/amneziawg/wg0.conf", b"x", false),
         ]);
         validate_archive(&path).unwrap();
 
