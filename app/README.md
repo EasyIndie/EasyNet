@@ -81,8 +81,8 @@ Verified in development (macOS arm64):
 - host `--mode proxy` selftest on the test VPS: deploy, profile fetch,
   `sing-box` proxy start, HTTP egress check, clean disconnect and no leftover
   sing-box process;
-- root helper TUN creation/cleanup and direct TUN egress were validated in the
-  `spike/nsh-macos` work with the same helper protocol; the app's TUN path uses
-  `engine` TUN preparation (validated with real `sing-box check`).
-- Not yet verified: clean-Mac packaging/install and full app TUN egress while no
-  other VPN holds the default route.
+- host `--mode tun` selftest on the test VPS (with the local Mac VPN
+  disconnected): root helper created `utun7`, the HTTP egress check returned the
+  test server's address, disconnect removed `utun7`, restored the `en0` default
+  route, and left no sing-box process;
+- Not yet verified: clean-Mac packaging/install and code signing/notarization.

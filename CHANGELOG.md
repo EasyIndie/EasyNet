@@ -19,8 +19,8 @@
 - **macOS 应用 v0.2（`app/`，开发中）**：NSH TSX UI + Rust 宿主 + root sing-box helper，
   接入 Rust 核心完成服务器管理、主机指纹确认、只读预检、部署（流式日志）、配置拉取、
   状态/日志与一键连接/断开；已通过 `nsh check`/`nsh test` 及测试 VPS 上的 host proxy
-  selftest（部署、代理连接、出口校验、断开清理）。干净 Mac 打包安装与应用 TUN 端到端
-  验收待完成。
+  selftest（部署、代理连接、出口校验、断开清理）；断开本机 VPN 后通过 host TUN selftest
+  （utun 创建、测试服出口校验、断开后路由/utun 清理）。干净 Mac 打包安装验收待完成。
 - **Rust 核心迁移完成（`controller-rs/`，包 `easynet-core`）**：已迁移 `inventory`、
   `privatepath`、`state`、`remote`、`deploy`、`engine` 及 `easynet-controller` CLI；
   保持 inventory 存储格式兼容（Go/Rust 双向可读），并在测试 VPS 完成信任、只读预检、

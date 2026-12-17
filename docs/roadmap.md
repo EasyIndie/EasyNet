@@ -74,9 +74,10 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
 - UI 已支持服务器添加/移除/选择、主机密钥探测与指纹确认、只读预检、profile 拉取、
   部署（流式日志）、状态/日志、一键连接/断开。
 - 已验证：`nsh check`/`nsh test`（UI 桥接全流程）、host proxy selftest（测试 VPS 部署、
-  拉取配置、sing-box 代理启动、HTTP 出口检查、断开清理）；helper 仍使用已安装的 root
-  launchd 服务（TUN 创建/清理及直接出口已在 spike 验证）。
-- 待完成：干净 Mac 的打包/安装验收，以及本机无其他 VPN 占用默认路由时的应用 TUN 端到端验收。
+  拉取配置、sing-box 代理启动、HTTP 出口检查、断开清理）；断开本机 VPN 后完成 host TUN
+  selftest：root helper 创建 utun、HTTP 出口检查返回测试服地址，断开后 utun 消失、
+  默认路由恢复 en0、无残留 sing-box。
+- 待完成：干净 Mac 上的打包/安装（含签名/公证）验收。
 
 ## 已知限制
 
