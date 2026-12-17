@@ -142,7 +142,7 @@ jobs:
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             VERSION_NAME="${GITHUB_REF_NAME#v}"
           else
-            VERSION_NAME="$INPUTS_VERSION"
+            VERSION_NAME="${INPUTS_VERSION:-0.4.0}"
           fi
           IFS=. read -r major minor patch <<< "$VERSION_NAME"
           VERSION_CODE=$((10#${major} * 10000 + 10#${minor} * 100 + 10#${patch}))
