@@ -20,7 +20,7 @@ HELPER_DST="/Library/PrivilegedHelperTools/$LABEL"
 SING_BOX_DST="/Library/PrivilegedHelperTools/com.easynet.singbox"
 PLIST="/Library/LaunchDaemons/$LABEL.plist"
 SOCKET="/var/run/easynet-helper.sock"
-SOCKET_UID="${SUDO_UID:-$(id -u)}"
+SOCKET_UID="${SUDO_UID:-${EASYNET_SOCKET_UID:-$(id -u)}}"
 LOG="/var/log/easynet-helper.log"
 
 if [[ -x "$ROOT/easynet-tunnel-helper" && -x "$ROOT/sing-box" ]]; then
