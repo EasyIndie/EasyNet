@@ -40,7 +40,7 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 core/（已迁移；现有 Go v0.
 | **v0.5 iOS**（验收通过） | Swift 宿主 + `NshAppView` + Network Extension + libbox；共享 NSH UI/Rust 移动桥 | iPhone SE3 真机安装、连接、断开与真实流量 |
 | **v0.6 BYOC**（Vultr 验收通过） | 可扩展 Provider + Vultr 开机/销毁 + 备份恢复/成本联动 | 创建、恢复、DNS、真实代理验收 |
 | **v0.7 共享 UI / DNS**（验收通过） | 共享 UI 云厂商/成本/备份/DNS 入口 + Cloudflare DNS 自动化 | `nsh test` + macOS 打包启动 + iOS 真机 bridge 冒烟 + Android 模拟器面板 + Cloudflare 实测 |
-| **v0.8 移动端发布**（进行中） | iOS TestFlight/App Store 打包、Android AAB/Play 打包、真机完整运维流程验收 | 本地 Distribution IPA/AAB 构建 + CI release 产物 + 真机完整 cloud/cost/backup/DNS 流程 |
+| **v0.8 移动端发布**（验收通过） | iOS TestFlight/App Store 打包、Android AAB/Play 打包、真机完整运维流程验收 | 本地 Distribution IPA/AAB 构建 + CI release 产物 + 真机完整 cloud/cost/backup/DNS 流程 |
 
 每个里程碑验收通过后合并到 `main`。
 
@@ -211,3 +211,26 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 core/（已迁移；现有 Go v0.
   Cloudflare 真实 API 使用临时最小权限 Token 完成 `dns auth/records/set` 实测（精确主机
   A 记录不变确认、无 AAAA、其他主机未改动、公共 DNS 与 HTTPS 200），测试后删除本地 Token。
 - 后续：iOS/Android 正式 TestFlight/商店打包、云厂商第二 provider、Windows/Linux 桌面端。
+
+## v0.8 移动端发布（验收通过）
+
+- 应用标识统一：macOS `com.easynet.macos`、iOS `com.easynet.ios` / `com.easynet.ios.tunnel`、
+  Android `com.easynet.android`、共享 NSH UI `com.easynet.app`。
+- 修复移动端云端/DNS 操作：iOS/Android 宿主注册共享 `cloud.*`/`cost.*`/`backup.*`/`dns.*`
+  bridge 方法；核心 HTTP 从外部 curl 改为原生 Rust HTTP（ureq + native-tls）。
+- iOS 发布链：无 alpha 1024 图标、主 app/扩展 PrivacyInfo、版本变量、archive/export/TestFlight
+  脚本、`iOS release` CI（Xcode 27、Apple Distribution 证书、App Store profiles、Libbox 缓存、
+  IPA artifact）。
+- Android 发布链：launcher 图标、`build-android.sh --release --aab`（bundletool 1.18.3）、
+  `Android release` CI 同时产出签名 APK/AAB，支持配置 Play 服务账号后自动上传 internal track。
+- 真机验收（iPhone SE3，干净新 bundle id 首次授权后）：共享 UI `bridge.ready`，Vultr
+  `cloud.status/auth/plans/instances/managed`、Cloudflare `dns.auth/status/records/set`
+  （测试主机 A 记录保持 `203.0.113.10` DNS-only、无 AAAA、生产记录未动）、`cost.add/list/remove`、
+  SSH 密钥导入/主机信任/profile 拉取、`backup.create/list`、真实 Packet Tunnel 连接（出口切换为
+  `TestVPN-BYOC` 地址）与断开恢复均通过；测试后重装干净应用并删除本地临时 Cloudflare Token。
+- Android 模拟器：签名 AAB 生成 universal APK 安装启动，完成 Vultr cloud auth/plans/instances、
+  cost 增删、SSH profile 拉取与 backup 创建/列表。
+- 验收：Bats 459 测试通过（5 skipped）、Core workspace 测试、macOS host `cargo check`、
+  `nsh check`/`nsh test`、ShellCheck 与 identifier guard 通过；iOS/Android release CI 均成功。
+- 后续：用户准备 App Store Connect / Play Console 账号后创建应用记录并执行 TestFlight/Play
+  上传与商店资料提交。

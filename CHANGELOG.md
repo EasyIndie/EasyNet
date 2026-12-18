@@ -1,24 +1,3 @@
-## [未发布]
-
-### 新增
-- **统一应用标识**：各端使用 `com.easynet.<platform>` 命名：macOS `com.easynet.macos`、iOS `com.easynet.ios`（VPN Extension `com.easynet.ios.tunnel`）、Android `com.easynet.android`；共享 NSH UI id 统一为 `com.easynet.app`。iOS 原 bundle id 已停止使用（尚未在 App Store 发布），App Store Connect 需使用新 bundle id `com.easynet.ios` 创建记录。
-- **移动端正式发布准备（v0.8 进行中）**：
-  - 修复 iOS/Android 宿主未注册 `cloud.*`/`cost.*`/`backup.*`/`dns.*` bridge 方法的问题，
-    共享 UI 的运维入口现在可在手机端真实调用核心。
-  - iOS 增加 App Store 图标（无 alpha 1024 图标）、`PrivacyInfo.xcprivacy`、版本变量与
-    出口合规声明；新增 `app/ios/release-ios.sh`（archive/export/TestFlight upload）与
-    `iOS release` workflow，支持 Apple Distribution 自动签名、IPA 导出和可选 TestFlight 上传。
-  - Android 增加 launcher 图标；`build-android.sh --release --aab` 支持生成并校验签名的
-    Android App Bundle（bundletool 1.18.3）供 Google Play 使用；`Android release` workflow
-    同时产出 APK/AAB 并支持可选 Play internal track 上传。
-  - 新增 `PRIVACY.md` 与 `docs/mobile-release.md`，记录商店前置条件、secrets 与发布检查清单。
-- 修复 `Core` CI 在 Ubuntu 上的 inventory 平台支持与 macOS ACL 测试条件化。
-- 修复移动端云端/DNS 操作失败：`core` 的 HTTP 传输从外部 `curl` 子进程改为原生
-  Rust HTTP（ureq + native-tls，Apple 用 Security framework，Android/Linux 用 vendored
-  OpenSSL），无需系统 curl；Android 模拟器（由签名 AAB 生成的 universal APK）与 iOS
-  模拟器均已通过 cloud.auth/plans/instances、cost.add/list/remove、SSH profile 拉取与
-  backup.create/list 端到端流程，Cloudflare DNS mock 回归通过。
-
 # 变更日志
 
 项目所有重要变更都将记录在此文件中。
@@ -35,6 +14,33 @@
   并澄清 Xray XHTTP 传输伪装（默认 `stream-one` 为 TCP HTTP/2）不等于转发目标 HTTP/3 流量。
 - 新增回归测试校验服务端 Shadowsocks `tcp_and_udp`、Xray `freedom` 出站、Clash/sing-box
   渲染的 UDP 能力且不拦截 QUIC。
+
+## [0.8.0] - 2026-12-18
+
+### 新增
+- **统一应用标识**：各端使用 `com.easynet.<platform>` 命名：macOS `com.easynet.macos`、iOS `com.easynet.ios`（VPN Extension `com.easynet.ios.tunnel`）、Android `com.easynet.android`；共享 NSH UI id 统一为 `com.easynet.app`。iOS 原 bundle id 已停止使用（尚未在 App Store 发布），App Store Connect 需使用新 bundle id `com.easynet.ios` 创建记录。
+- **移动端正式发布准备（v0.8）**：
+  - 修复 iOS/Android 宿主未注册 `cloud.*`/`cost.*`/`backup.*`/`dns.*` bridge 方法的问题，
+    共享 UI 的运维入口现在可在手机端真实调用核心。
+  - iOS 增加 App Store 图标（无 alpha 1024 图标）、`PrivacyInfo.xcprivacy`、版本变量与
+    出口合规声明；新增 `app/ios/release-ios.sh`（archive/export/TestFlight upload）与
+    `iOS release` workflow，支持 Apple Distribution 自动签名、IPA 导出和可选 TestFlight 上传。
+  - Android 增加 launcher 图标；`build-android.sh --release --aab` 支持生成并校验签名的
+    Android App Bundle（bundletool 1.18.3）供 Google Play 使用；`Android release` workflow
+    同时产出 APK/AAB 并支持可选 Play internal track 上传。
+  - 新增 `PRIVACY.md` 与 `docs/mobile-release.md`，记录商店前置条件、secrets 与发布检查清单。
+  - 验收：iOS release CI（Xcode 27、Apple Distribution 证书、App Store profiles、解析出的 IPA/
+    SHA-256 artifact）与 Android release CI（签名 APK+AAB artifact）均通过；iPhone SE3 真机完成
+    完整运维流程（Vultr cloud.auth/plans/instances、Cloudflare dns.auth/records/set、成本增删、
+    SSH 信任/profile 拉取、备份创建、真实 VPN 连接出口切换为测试 BYOC 并断开），Android 模拟器
+    基于签名 AAB 生成的 universal APK 完成 cloud/cost/profile/backup 流程；测试后清理真机与应用
+    本地数据。iOS App Store Connect 与 Google Play 实际账号/商店上架仍待用户创建账号后执行。
+- 修复 `Core` CI 在 Ubuntu 上的 inventory 平台支持与 macOS ACL 测试条件化。
+- 修复移动端云端/DNS 操作失败：`core` 的 HTTP 传输从外部 `curl` 子进程改为原生
+  Rust HTTP（ureq + native-tls，Apple 用 Security framework，Android/Linux 用 vendored
+  OpenSSL），无需系统 curl；Android 模拟器（由签名 AAB 生成的 universal APK）与 iOS
+  模拟器均已通过 cloud.auth/plans/instances、cost.add/list/remove、SSH profile 拉取与
+  backup.create/list 端到端流程，Cloudflare DNS mock 回归通过。
 
 ## [0.7.0] - 2026-12-18
 
