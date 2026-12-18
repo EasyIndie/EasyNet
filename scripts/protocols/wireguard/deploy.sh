@@ -45,12 +45,26 @@ install_wireguard() {
     fi
 
     apt update
-    apt install -y software-properties-common python3-launchpadlib gnupg2 "linux-headers-$(uname -r)" qrencode
-    if ! command -v add-apt-repository >/dev/null 2>&1; then
-        log_error "AmneziaWG 安装失败：缺少 add-apt-repository（software-properties-common）"
-        exit 1
+    apt install -y gnupg2 dirmngr ca-certificates "linux-headers-$(uname -r)" qrencode
+    if [ -f /etc/os-release ] && . /etc/os-release && [ "${ID:-}" = "ubuntu" ]; then
+        apt install -y software-properties-common python3-launchpadlib
+        if ! command -v add-apt-repository >/dev/null 2>&1; then
+            log_error "AmneziaWG 安装失败：缺少 add-apt-repository（software-properties-common）"
+            exit 1
+        fi
+        add-apt-repository -y ppa:amnezia/ppa
+    else
+        # Debian minimal images (notably Debian 13) do not ship
+        # software-properties-common; use the official focal PPA repository via
+        # a signed keyring, as documented by AmneziaWG for Debian.
+        mkdir -p /etc/apt/keyrings
+        if [ ! -s /etc/apt/keyrings/amnezia.gpg ]; then
+            gpg --keyserver keyserver.ubuntu.com --recv-keys 57290828 >/dev/null 2>&1
+            gpg --export 57290828 > /etc/apt/keyrings/amnezia.gpg
+            chmod 644 /etc/apt/keyrings/amnezia.gpg
+        fi
+        echo "deb [signed-by=/etc/apt/keyrings/amnezia.gpg] https://ppa.launchpadcontent.net/amnezia/ppa/ubuntu focal main" > /etc/apt/sources.list.d/amnezia.list
     fi
-    add-apt-repository -y ppa:amnezia/ppa
     apt update
     apt install -y amneziawg
 
