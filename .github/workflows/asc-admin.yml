@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install asc CLI
         run: brew install asccli
-      - name: Apply App Store Connect availability
+      - name: Set App Store Connect availability excluding China mainland
         env:
           APPLE_ASC_API_KEY_ID: ${{ secrets.APPLE_ASC_API_KEY_ID }}
           APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
@@ -30,25 +30,58 @@ jobs:
           fi
           chmod 600 "$KEY"
           asc auth login --key-id "$APPLE_ASC_API_KEY_ID" --issuer-id "$APPLE_ASC_ISSUER_ID" --private-key-path "$KEY" --name ci >/dev/null
-          rm -f "$KEY"
           APP_ID="$(asc apps list | jq -r '.data[] | select(.bundleId == "com.easynet.ios") | .id' | head -1)"
           echo "APP_ID=$APP_ID"
-          BEFORE="$(asc app-availability get --app-id "$APP_ID" 2>/dev/null | jq -r '.data | length' 2>/dev/null || echo 0)"
-          echo "availability_records_before=$BEFORE"
-          if [[ "$BEFORE" == "0" ]]; then
-            TERR=()
-            while IFS= read -r t; do [ -n "$t" ] && TERR+=("$t"); done < <(asc territories list | jq -r '.data[].id' | grep -vx 'CHN')
-            printf '%s\n' "${TERR[@]}" | grep -qx 'CHN' && { echo 'CHN unexpectedly included' >&2; exit 1; }
-            printf '%s\n' "${TERR[@]}" | grep -qx 'USA' || { echo 'USA missing from territory list' >&2; exit 1; }
-            echo "territories_to_enable=${#TERR[@]}"
-            ARGS=()
-            for t in "${TERR[@]}"; do ARGS+=(--territory "$t"); done
-            asc app-availability create --app-id "$APP_ID" "${ARGS[@]}" --available-in-new-territories > "$RUNNER_TEMP/avail-create.json"
-            echo '=== create result summary ==='
-            jq '{id: (.data.id // .id // null), availableInNewTerritories: (.data.availableInNewTerritories // .availableInNewTerritories // null), territoryCount: ((.data.territories // .territories // []) | length)}' "$RUNNER_TEMP/avail-create.json" || head -80 "$RUNNER_TEMP/avail-create.json"
-          else
-            echo 'existing availability record present; no create executed'
+          export KEY_PATH="$KEY" KEY_ID="$APPLE_ASC_API_KEY_ID" ISSUER_ID="$APPLE_ASC_ISSUER_ID" APP_ID
+          TOKEN="$(node - <<'NODE'
+          const crypto = require('crypto');
+          const fs = require('fs');
+          const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+          const now = Math.floor(Date.now() / 1000);
+          const header = { alg: 'ES256', kid: process.env.KEY_ID, typ: 'JWT' };
+          const payload = { iss: process.env.ISSUER_ID, iat: now, exp: now + 600, aud: 'appstoreconnect-v1' };
+          const unsigned = b64(header) + '.' + b64(payload);
+          const key = fs.readFileSync(process.env.KEY_PATH, 'utf8');
+          const sig = crypto.sign('sha256', Buffer.from(unsigned), { key, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+          process.stdout.write(unsigned + '.' + sig);
+          NODE
+          )"
+          rm -f "$KEY"
+          BEFORE="$(curl -sS -H "Authorization: Bearer $TOKEN" -o "$RUNNER_TEMP/avail-before.json" -w '%{http_code}' "https://api.appstoreconnect.apple.com/v1/apps/$APP_ID/appAvailabilityV2?fields%5BappAvailabilities%5D=availableInNewTerritories")"
+          echo "availability_http_before=$BEFORE"
+          head -c 1000 "$RUNNER_TEMP/avail-before.json"; echo
+          if [[ "$BEFORE" == "404" ]]; then
+            curl -sS -H "Authorization: Bearer $TOKEN" -o "$RUNNER_TEMP/territories.json" "https://api.appstoreconnect.apple.com/v1/territories?limit=200"
+            node - <<'NODE'
+          const fs = require('fs');
+          const dir = process.env.RUNNER_TEMP;
+          const terr = JSON.parse(fs.readFileSync(dir + '/territories.json', 'utf8')).data;
+          const ids = terr.map((t) => t.id);
+          console.log('territory_count', ids.length, 'has_CHN', ids.includes('CHN'));
+          const local = ids.map((tid) => '$' + '{ta-' + tid + '}');
+          const body = {
+            data: {
+              type: 'appAvailabilities',
+              attributes: { isAvailableInNewTerritories: true },
+              relationships: {
+                app: { data: { type: 'apps', id: process.env.APP_ID } },
+                territoryAvailabilities: { data: local.map((id) => ({ type: 'territoryAvailabilities', id })) },
+              },
+            },
+            included: ids.map((tid, i) => ({
+              type: 'territoryAvailabilities',
+              id: local[i],
+              attributes: { isAvailable: tid !== 'CHN' },
+              relationships: { territory: { data: { type: 'territories', id: tid } } },
+            })),
+          };
+          fs.writeFileSync(dir + '/availability-create.json', JSON.stringify(body));
+          NODE
+            CODE="$(curl -sS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data-binary @"$RUNNER_TEMP/availability-create.json" -o "$RUNNER_TEMP/availability-create-response.json" -w '%{http_code}' "https://api.appstoreconnect.apple.com/v2/appAvailabilities")"
+            echo "create_availability_http=$CODE"
+            head -c 2000 "$RUNNER_TEMP/availability-create-response.json"; echo
+            test "$CODE" = "201" -o "$CODE" = "200"
           fi
-          echo '=== availability after summary ==='
-          asc app-availability get --app-id "$APP_ID" 2>/dev/null > "$RUNNER_TEMP/avail-after.json" || true
-          cat "$RUNNER_TEMP/avail-after.json" | head -80
+          echo '=== availability summary after ==='
+          asc app-availability get --app-id "$APP_ID" 2>/dev/null > "$RUNNER_TEMP/asc-avail.json" || true
+          jq '{availableCount: ([.data[].territories[]? | select(.isAvailable == true)] | length), total: ([.data[].territories[]?] | length), chn: ([.data[].territories[]? | select(.territoryId == "CHN")] | map({isAvailable})), usa: ([.data[].territories[]? | select(.territoryId == "USA")] | map({isAvailable}))}' "$RUNNER_TEMP/asc-avail.json" 2>/dev/null || head -100 "$RUNNER_TEMP/asc-avail.json"
