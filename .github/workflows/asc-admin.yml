@@ -1,0 +1,71 @@
+name: ASC admin (temporary)
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Action"
+        type: string
+        default: "inspect"
+
+permissions:
+  contents: read
+
+jobs:
+  asc:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install asc CLI
+        run: brew install asccli
+      - name: Authenticate and inspect App Store Connect
+        env:
+          APPLE_ASC_API_KEY_ID: ${{ secrets.APPLE_ASC_API_KEY_ID }}
+          APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+          APPLE_ASC_API_KEY: ${{ secrets.APPLE_ASC_API_KEY }}
+          ACTION: ${{ inputs.action }}
+        run: |
+          set -euo pipefail
+          umask 077
+          KEY="$RUNNER_TEMP/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"
+          if [[ "$APPLE_ASC_API_KEY" == *"BEGIN PRIVATE KEY"* ]]; then
+            printf '%s\n' "$APPLE_ASC_API_KEY" > "$KEY"
+          else
+            printf '%s' "$APPLE_ASC_API_KEY" | base64 -D > "$KEY"
+          fi
+          chmod 600 "$KEY"
+          asc auth login --key-id "$APPLE_ASC_API_KEY_ID" --issuer-id "$APPLE_ASC_ISSUER_ID" --private-key-path "$KEY" --name ci >/dev/null
+          rm -f "$KEY"
+
+          echo '=== apps ==='
+          asc apps list --pretty
+          APP_ID="$(asc apps list | jq -r '.data[] | select((.attributes.bundleId // .bundleId) == "com.easynet.ios") | .id' | head -1)"
+          echo "APP_ID=$APP_ID"
+          test -n "$APP_ID"
+
+          echo '=== app-infos ==='
+          asc app-infos list --app-id "$APP_ID" --pretty
+          APP_INFO_ID="$(asc app-infos list --app-id "$APP_ID" | jq -r '.data[0].id')"
+          echo "APP_INFO_ID=$APP_INFO_ID"
+
+          echo '=== app-info-localizations ==='
+          asc app-info-localizations list --app-info-id "$APP_INFO_ID" --pretty
+
+          echo '=== versions ==='
+          asc versions list --app-id "$APP_ID" --pretty
+          VERSION_ID="$(asc versions list --app-id "$APP_ID" | jq -r '.data[] | select((.attributes.platform // .platform) == "IOS") | .id' | head -1)"
+          echo "VERSION_ID=$VERSION_ID"
+          if [[ -n "$VERSION_ID" ]]; then
+            echo '=== version-localizations ==='
+            asc version-localizations list --version-id "$VERSION_ID" --pretty
+          fi
+
+          echo '=== availability ==='
+          asc app-availability get --app-id "$APP_ID" --pretty || true
+
+          echo '=== categories ==='
+          asc app-categories list --platform IOS --pretty | head -80
+
+          echo '=== territories sample ==='
+          asc territories list --pretty | head -80
