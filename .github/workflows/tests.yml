@@ -4,13 +4,11 @@ on:
   push:
     branches:
       - main
-      - codex/feature/self-hosted-byos-byoc
     tags:
       - '[0-9]+.[0-9]+.[0-9]+'
   pull_request:
     branches:
       - main
-      - codex/feature/self-hosted-byos-byoc
 
 permissions:
   contents: read
@@ -107,7 +105,7 @@ jobs:
           echo "https" > /tmp/easynet-test/exposure/edge/scheme.txt
           echo "/s/test" > /tmp/easynet-test/exposure/edge/subscription_path_prefix.txt
           EASYNET_STATE_DIR=/tmp/easynet-test EASYNET_WEB_ROOT=/tmp/easynet-web \
-            bash scripts/generate_subscription.sh
+            bash server/generate_subscription.sh
           [ -s /tmp/easynet-web/sub ] && echo "OK: subscription generated"
           [ -s /tmp/easynet-web/clash ] && echo "OK: clash generated"
           [ -s /tmp/easynet-web/singbox ] && echo "OK: singbox generated"
@@ -132,7 +130,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.cache/easynet/client-bin
-          key: clientbins-${{ runner.os }}-${{ hashFiles('scripts/core/pins.sh') }}
+          key: clientbins-${{ runner.os }}-${{ hashFiles('server/core/pins.sh') }}
 
       - name: Validate subscriptions with real mihomo / sing-box
         env:
@@ -175,7 +173,7 @@ jobs:
           # 生成 sha256sum -c 兼容的校验文件（固定引用 easynet.tar.gz）
           sha256sum easynet.tar.gz > easynet.tar.gz.sha256
           # 自举安装器作为固定资产发布，供 latest/download/ 稳定拉取
-          cp scripts/install.sh easynet-install.sh
+          cp server/install.sh easynet-install.sh
           ls -l easynet.tar.gz easynet.tar.gz.sha256 easynet-install.sh
 
       - name: Create Release

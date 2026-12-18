@@ -72,24 +72,24 @@ final class CoreBridge: @unchecked Sendable {
     }
 
     private func copyBundledScripts(into source: URL, fileManager fm: FileManager) {
-        let destination = source.appendingPathComponent("scripts", isDirectory: true)
+        let destination = source.appendingPathComponent("server", isDirectory: true)
         if fm.fileExists(atPath: destination.appendingPathComponent("deploy.sh").path) {
             return
         }
         let candidates: [URL] = [
-            Bundle.main.url(forResource: "scripts", withExtension: nil),
-            Bundle.main.resourceURL?.appendingPathComponent("scripts"),
+            Bundle.main.url(forResource: "server", withExtension: nil),
+            Bundle.main.resourceURL?.appendingPathComponent("server"),
         ].compactMap { $0 }
         guard let bundled = candidates.first(where: {
             fm.fileExists(atPath: $0.appendingPathComponent("deploy.sh").path)
-                || fm.fileExists(atPath: $0.appendingPathComponent("scripts/deploy.sh").path)
+                || fm.fileExists(atPath: $0.appendingPathComponent("server/deploy.sh").path)
         }) else {
             NSLog("EasyNet: bundled scripts directory not found")
             return
         }
         let scriptsSource = fm.fileExists(atPath: bundled.appendingPathComponent("deploy.sh").path)
             ? bundled
-            : bundled.appendingPathComponent("scripts")
+            : bundled.appendingPathComponent("server")
         do {
             try? fm.removeItem(at: destination)
             try fm.copyItem(at: scriptsSource, to: destination)

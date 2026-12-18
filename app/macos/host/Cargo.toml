@@ -5,7 +5,8 @@ edition = "2024"
 publish = false
 
 [dependencies]
-easynet-core = { path = "../../../controller-rs" }
+easynet-core = { path = "../../../core" }
+easynet-mobile-bridge = { path = "../../../core/mobile-bridge" }
 nsh-base = { version = "0.10.0", default-features = false }
 nsh-engine = { version = "0.10.0", default-features = false }
 nsh-platform-macos = { version = "0.10.0", default-features = false, features = ["js"] }

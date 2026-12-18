@@ -12,8 +12,8 @@
 2026-11 初版选择 Flutter UI + Go 核心（`controller/`）。2026-12 的调研与 spike 结论：
 
 - 两个 NSH spike 已验证：
-  - `spike/nsh-minimal`：TSX + Rust `nshm` 混合 app 在 macOS、iOS 模拟器、Android 模拟器上构建运行；
-  - `spike/nsh-embed`：共享 TSX 通过 `NshAppView` 嵌入 Swift/UIKit 宿主、通过 `NshView` 嵌入
+  - `tools/spikes/nsh-minimal`：TSX + Rust `nshm` 混合 app 在 macOS、iOS 模拟器、Android 模拟器上构建运行；
+  - `tools/spikes/nsh-embed`：共享 TSX 通过 `NshAppView` 嵌入 Swift/UIKit 宿主、通过 `NshView` 嵌入
     Kotlin/Android 宿主，`host.call` / `host.post` 双向桥接工作；Swift 宿主内的 Packet Tunnel
     扩展和 Kotlin 宿主内的 `VpnService` 空壳可编译并嵌入。
 - NSH（Native Shell，`longbridge/nsh`，Apache-2.0，v0.10.0）当前官方覆盖 iOS、Android、
@@ -33,7 +33,7 @@
    - Android：Kotlin 宿主（`NshView` + `nsh.aar`）。
    - 嵌入 app 只随包发布 TSX bundle；签名 OTA 包留作后续能力，不作为首版依赖。
 2. **核心：Rust**（取代 ADR-004 的 Go 选择）。管理核心与 UI 同语言，可在桌面宿主、iOS/Android
-   壳和后续客户端复用；现有 Go `controller/` v0.1 CLI 作为行为参考保留到 Rust 核心迁移完成。
+   壳和后续客户端复用；Go `controller/` v0.1 已在 Rust 迁移完成后移除。
 3. **客户端引擎：sing-box**，置于 Rust `engine` 接口之后；桌面用 sing-box helper 进程，
    Android 用 `VpnService` + libbox，iOS 用 Packet Tunnel + libbox。核心与 UI 不直接拼接
    引擎专有配置；每个引擎声明自己需要的配置格式与能力。
@@ -51,5 +51,5 @@
   通过宿主桥接或 Rust 静态库/FFI 暴露核心能力。
 - sing-box 不支持 AmneziaWG 与 XHTTP，这类节点只导出给对应官方客户端。
 - sing-box 为 GPL-3.0-or-later 并附名称使用条款；NSH 为 Apache-2.0；发布前需整理许可证与声明。
-- 证据：`spike/nsh-minimal/RESULTS.md`、`spike/nsh-embed/RESULTS.md`、`spike/nsh-macos/RESULTS.md`
+- 证据：`tools/spikes/nsh-minimal/RESULTS.md`、`tools/spikes/nsh-embed/RESULTS.md`、`tools/spikes/nsh-macos/RESULTS.md`
   （每项验证的构建命令、截图与未覆盖边界）。

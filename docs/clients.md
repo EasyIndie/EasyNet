@@ -14,7 +14,7 @@
 
 部署完成后终端会打印三组订阅链接（URI / Clash / sing-box）。Edge Gateway 使用首次部署时生成的稳定随机路径承载订阅。
 
-忘记链接时，在项目目录运行 `./scripts/show_subscription.sh`；怀疑泄露时运行 `./scripts/rotate_subscription.sh`（`--grace` 可临时保留旧入口供多设备迁移）。
+忘记链接时，在项目目录运行 `./server/show_subscription.sh`；怀疑泄露时运行 `./server/rotate_subscription.sh`（`--grace` 可临时保留旧入口供多设备迁移）。
 
 使用建议：
 - `Clash Verge Rev` / `Mihomo` 使用 `clash` 端点
@@ -42,7 +42,7 @@
 
 树莓、软路由、卡片机建议使用 `sing-box`（要求 **1.14+**：订阅使用 1.14 引入的 `http_clients` / `route.default_http_client` 下载远端规则集）。
 
-**安装：** 在服务端运行 `./scripts/show_subscription.sh`，复制输出中的”树莓派快速安装”两行命令，到树莓派上执行：
+**安装：** 在服务端运行 `./server/show_subscription.sh`，复制输出中的”树莓派快速安装”两行命令，到树莓派上执行：
 
 ```bash
 curl -fsSL “https://your-domain/s/<random>/singbox-client.sh” -o easynet-singbox-client.sh
@@ -114,8 +114,8 @@ sudo bash easynet-singbox-client.sh doctor
 - 先运行 `/usr/local/bin/sing-box check -c /etc/sing-box/config.json`
 - 确认使用的是 `singbox` 配置链接；要求 sing-box **≥1.14**（订阅使用 `http_clients`）
 - Shadowsocks 2022 节点需 sing-box ≥1.8
-- 如报 `initial rule-set: ... unexpected status: 404`，说明服务端还没发布规则集：在服务器运行 `./scripts/generate_singbox_rules.sh`（远端规则集拉不到会让 sing-box 直接启动失败）
-- 如看到 `legacy inbound fields are deprecated`，先在服务端重新运行 `./scripts/generate_subscription.sh`，再在树莓派执行 `/usr/local/bin/easynet-singbox-update`
+- 如报 `initial rule-set: ... unexpected status: 404`，说明服务端还没发布规则集：在服务器运行 `./server/generate_singbox_rules.sh`（远端规则集拉不到会让 sing-box 直接启动失败）
+- 如看到 `legacy inbound fields are deprecated`，先在服务端重新运行 `./server/generate_subscription.sh`，再在树莓派执行 `/usr/local/bin/easynet-singbox-update`
 
 ### mixed 模式无法连接 7890
 
@@ -130,13 +130,13 @@ sudo bash easynet-singbox-client.sh doctor
 - 切换到 tun 并重新生成配置：`sudo bash easynet-singbox-client.sh switch-mode tun`
 - 运行自动诊断：`sudo bash easynet-singbox-client.sh doctor`
 - 如果诊断结论显示连通性失败，确认配置中存在 `tun-in`、`hijack-dns`、`dns.servers` 和 `route.default_domain_resolver`
-- 如看到 `missing route.default_domain_resolver`，先在服务端重新运行 `./scripts/generate_subscription.sh` 并重新下载客户端脚本
+- 如看到 `missing route.default_domain_resolver`，先在服务端重新运行 `./server/generate_subscription.sh` 并重新下载客户端脚本
 - 再测试：`curl https://www.google.com -I`
 
 ### 完整节点没有出现
 
-- 确认使用的是当前部署输出或 `./scripts/show_subscription.sh` 显示的订阅入口
-- 确认服务器已成功运行 `./scripts/generate_subscription.sh`
+- 确认使用的是当前部署输出或 `./server/show_subscription.sh` 显示的订阅入口
+- 确认服务器已成功运行 `./server/generate_subscription.sh`
 
 ### AmneziaWG 节点无法连接
 
@@ -169,7 +169,7 @@ sudo bash easynet-singbox-client.sh doctor
 > ⚠️ **把 `"30s"` 写给 mihomo 会让整份订阅导入失败**：mihomo 的 `hop-interval` 是整数秒字段，
 > 它会把 `30s` 拿去当**端口范围**解析，报出极易误判的
 > `proxy 1: invalid range: 30s`（Clash Verge 真实报错）。
-> `scripts/protocols/hysteria2/render_clash.sh` 会用 `mihomo_hop_interval_seconds()`
+> `server/protocols/hysteria2/render_clash.sh` 会用 `mihomo_hop_interval_seconds()`
 > 把 `30s→30`、`1m→60`，无法识别的值直接省略该字段（用客户端默认值），绝不写非法值。
 >
 > 新增/修改任何客户端渲染字段时，请用真二进制校验（`mihomo -t -f <config>`、
@@ -210,16 +210,16 @@ sudo bash easynet-singbox-client.sh doctor
 ## 客户端配置的发布前校验（真二进制）
 
 我们生成的订阅是**文本**，字段名/类型/单位写错时字符串断言看不出来 —— 必须由真实客户端判定。
-`scripts/client_check.sh` 负责这件事（CI 与验收都用它）：
+`server/client_check.sh` 负责这件事（CI 与验收都用它）：
 
 ```bash
-scripts/client_check.sh platform                 # 当前平台与 pin 可用性
-scripts/client_check.sh fetch mihomo             # 按 pin 下载 + SHA256 校验（缓存到 ~/.cache/easynet/client-bin）
-scripts/client_check.sh check-clash  /path/clash.yaml
-scripts/client_check.sh check-singbox /path/singbox.json
+server/client_check.sh platform                 # 当前平台与 pin 可用性
+server/client_check.sh fetch mihomo             # 按 pin 下载 + SHA256 校验（缓存到 ~/.cache/easynet/client-bin）
+server/client_check.sh check-clash  /path/clash.yaml
+server/client_check.sh check-singbox /path/singbox.json
 ```
 
-- 版本固定在 `scripts/core/pins.sh` 的 `EASYNET_PIN_MIHOMO_*` / `EASYNET_PIN_SINGBOX_*`
+- 版本固定在 `server/core/pins.sh` 的 `EASYNET_PIN_MIHOMO_*` / `EASYNET_PIN_SINGBOX_*`
   （Linux/amd64、Linux/arm64、Darwin/amd64 三个平台；缓存里的资产每次使用前都会重新校验 SHA256）。
 - CI 有独立 job `client-config-validation`，并作为 **release 的前置依赖**：真客户端拒收就发不出 release。
   该 job 设 `EASYNET_REQUIRE_CLIENT_CHECK=1`，拉不到二进制即失败（不允许静默通过）。
@@ -228,7 +228,7 @@ scripts/client_check.sh check-singbox /path/singbox.json
 
 ### 客户端安装器的版本固定
 
-`scripts/clients/install_singbox_client.sh`（端点设备上执行）也按 pin 安装 sing-box：
+`server/clients/install_singbox_client.sh`（端点设备上执行）也按 pin 安装 sing-box：
 
 | 变量 | 作用 |
 |------|------|
@@ -281,7 +281,7 @@ sudo bash /tmp/isb.sh --config-url "https://<域名>/s/<前缀>/singbox"
 
 ```bash
 # 在能上网的机器上下载官方包，核对 pin 哈希后 scp 到设备
-sha256sum sing-box-1.14.2-linux-arm64.tar.gz     # 见 scripts/core/pins.sh 的 EASYNET_PIN_SINGBOX_*
+sha256sum sing-box-1.14.2-linux-arm64.tar.gz     # 见 server/core/pins.sh 的 EASYNET_PIN_SINGBOX_*
 sudo EASYNET_SINGBOX_DOWNLOAD_URL=file:///tmp/sing-box-1.14.2-linux-arm64.tar.gz \
      EASYNET_SINGBOX_INSTALL_SHA256=<pin 哈希> \
   bash /tmp/isb.sh --config-url "https://<域名>/s/<前缀>/singbox"

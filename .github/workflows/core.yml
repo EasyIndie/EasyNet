@@ -1,0 +1,43 @@
+name: Core
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'core/**'
+      - 'app/**'
+      - '.github/workflows/core.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'core/**'
+      - 'app/**'
+      - '.github/workflows/core.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    name: Rust core checks (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Format and test core
+        run: |
+          cd core
+          cargo fmt -- --check
+          cargo test --workspace
+      - name: Check macOS host crate
+        if: runner.os == 'macOS'
+        run: |
+          cd app
+          cargo check --workspace

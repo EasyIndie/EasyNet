@@ -42,6 +42,39 @@ type TextResult = { id: string; text: string };
 type SshStatus = { configured: boolean; detail?: string; keys?: string[] };
 type SshResult = { message?: string };
 type DeployLog = { server?: string; text?: string };
+type CloudStatus = { provider?: string; configured?: boolean };
+type CloudPlan = {
+  id: string;
+  kind: string;
+  vcpu_count: number;
+  ram_mb: number;
+  disk_gb: number;
+  monthly_usd: number;
+  hourly_usd: number;
+  locations: string[];
+  bandwidth_gb: number;
+  supports_ipv4: boolean;
+};
+type CloudPlansResult = { provider?: string; plans?: CloudPlan[] };
+type CloudManaged = {
+  server: string;
+  provider: string;
+  instance_id: string;
+  label: string;
+  host: string;
+  region: string;
+  plan: string;
+  monthly_usd: number;
+  hourly_usd: number;
+};
+type CloudManagedResult = { instances?: CloudManaged[] };
+type CloudResult = ServersResult & { message?: string; log?: string; instance_id?: string; ip?: string };
+type CostEntry = { id: number; date: string; server: string; amount: string; currency: string; note: string };
+type CostListResult = { entries?: CostEntry[]; totals?: { currency: string; total: string }[] };
+type BackupItem = { archive: string; created_unix: number; size: number; sha256: string; env_keys: string[] };
+type BackupListResult = { id?: string; backups?: BackupItem[] };
+type DnsStatus = { configured?: boolean; provider?: string; zones?: { domain: string; zone_id: string }[] };
+type DnsResult = { message?: string; host?: string; ip?: string; action?: string; removed_aaaa?: number };
 
 const params = host.params as Record<string, unknown>;
 const hostName = signal(String(params.host ?? "unknown"));
@@ -65,6 +98,37 @@ const logService = signal("");
 const sshConfigured = signal(false);
 const sshDetail = signal("");
 const sshKey = signal("");
+const cloudConfigured = signal(false);
+const cloudKey = signal("");
+const cloudPlans = signal<CloudPlan[]>([]);
+const cloudManaged = signal<CloudManaged[]>([]);
+const cloudName = signal("byoc");
+const cloudPlan = signal("vc2-1c-0.5gb");
+const cloudRegion = signal("ewr");
+const cloudOs = signal("Debian 13 x64 (trixie)");
+const cloudLabel = signal("EasyNet-BYOC");
+const cloudPublicKey = signal("");
+const cloudPending = signal<CloudPlan | null>(null);
+const cloudDestroyConfirm = signal("");
+const dnsConfigured = signal(false);
+const dnsZones = signal<{ domain: string; zone_id: string }[]>([]);
+const dnsDomain = signal("");
+const dnsToken = signal("");
+const dnsZoneId = signal("");
+const dnsHost = signal("");
+const dnsIp = signal("");
+const dnsPending = signal(false);
+const costs = signal<CostEntry[]>([]);
+const costTotals = signal<{ currency: string; total: string }[]>([]);
+const costServer = signal("");
+const costAmount = signal("");
+const costCurrency = signal("");
+const costDate = signal("");
+const costNote = signal("");
+const backups = signal<BackupItem[]>([]);
+const backupSource = signal("");
+const backupArchive = signal("latest");
+const backupPending = signal(false);
 
 function errorText(error: unknown): string {
   if (error instanceof Error) return error.message;
@@ -105,12 +169,65 @@ async function refreshSsh() {
   }
 }
 
+async function refreshCloud() {
+  try {
+    const status = await host.call<CloudStatus>("cloud.status", { provider: "vultr" }, { timeout: 15000 });
+    cloudConfigured.set(Boolean(status.configured));
+    if (status.configured) {
+      const managed = await host.call<CloudManagedResult>("cloud.managed", null, { timeout: 15000 });
+      cloudManaged.set(managed.instances ?? []);
+    } else {
+      cloudManaged.set([]);
+    }
+  } catch {
+    cloudConfigured.set(false);
+    cloudManaged.set([]);
+  }
+}
+
+async function refreshDns() {
+  try {
+    const status = await host.call<DnsStatus>("dns.status", null, { timeout: 15000 });
+    dnsConfigured.set(Boolean(status.configured));
+    dnsZones.set(status.zones ?? []);
+  } catch {
+    dnsConfigured.set(false);
+    dnsZones.set([]);
+  }
+}
+
+async function refreshCosts() {
+  try {
+    const result = await host.call<CostListResult>("cost.list", null, { timeout: 15000 });
+    costs.set(result.entries ?? []);
+    costTotals.set(result.totals ?? []);
+  } catch {
+    costs.set([]);
+    costTotals.set([]);
+  }
+}
+
+async function refreshBackups(serverId = "") {
+  const id = backupSource().trim() || serverId || selected();
+  if (!id) {
+    backups.set([]);
+    return;
+  }
+  if (!backupSource()) backupSource.set(id);
+  try {
+    const result = await host.call<BackupListResult>("backup.list", { id }, { timeout: 15000 });
+    backups.set(result.backups ?? []);
+  } catch {
+    backups.set([]);
+  }
+}
+
 async function refresh() {
   try {
     const result = await host.call<ServersResult>("servers.list", null, { timeout: 15000 });
     applyServers(result);
     message.set("");
-    await refreshSsh();
+    await Promise.all([refreshSsh(), refreshCloud(), refreshDns(), refreshCosts()]);
   } catch (error) {
     message.set(errorText(error));
   }
@@ -340,6 +457,198 @@ function App() {
       message.set(result.message ?? "SSH 私钥已删除");
     });
 
+  const saveCloudKey = () =>
+    run("cloud-key", async () => {
+      if (!cloudKey().trim()) throw new Error("请输入 Vultr API Key");
+      const result = await host.call<SshResult>("cloud.auth", { provider: "vultr", key: cloudKey() }, { timeout: 15000 });
+      cloudKey.set("");
+      await refreshCloud();
+      message.set(result.message ?? "Vultr API Key 已保存");
+    });
+
+  const loadCloudPlans = () =>
+    run("cloud-plans", async () => {
+      const result = await host.call<CloudPlansResult>(
+        "cloud.plans",
+        { provider: "vultr", ipv4: true, region: cloudRegion().trim() || undefined, limit: 20 },
+        { timeout: 30000 },
+      );
+      cloudPlans.set(result.plans ?? []);
+      message.set(`已加载 ${result.plans?.length ?? 0} 个可用套餐`);
+    });
+
+  const prepareCloudCreate = async () => {
+    let list = cloudPlans();
+    if (list.length === 0) {
+      const result = await host.call<CloudPlansResult>(
+        "cloud.plans",
+        { provider: "vultr", ipv4: true, region: cloudRegion().trim() || undefined, limit: 50 },
+        { timeout: 30000 },
+      );
+      list = result.plans ?? [];
+      cloudPlans.set(list);
+    }
+    const plan = list.find((item) => item.id === cloudPlan().trim());
+    if (!plan) throw new Error("未找到套餐，请先点击“加载套餐”并确认 plan/region");
+    cloudPending.set(plan);
+    message.set(`请确认：${plan.id} 在 ${cloudRegion()} 约 $${plan.monthly_usd.toFixed(2)}/月`);
+  };
+
+  const prepareCloud = () =>
+    run("cloud-price", async () => {
+      await prepareCloudCreate();
+    });
+
+  const createCloud = () =>
+    run("cloud-create", async () => {
+      const plan = cloudPending();
+      if (!plan) throw new Error("请先查询并确认价格");
+      if (!cloudName().trim()) throw new Error("请输入服务器名");
+      const result = await host.call<CloudResult>(
+        "cloud.create",
+        {
+          id: cloudName().trim(),
+          provider: "vultr",
+          plan: plan.id,
+          region: cloudRegion().trim(),
+          os_name: cloudOs().trim(),
+          label: cloudLabel().trim() || cloudName().trim(),
+          public_key: cloudPublicKey().trim() || undefined,
+          dns_host: dnsConfigured() && dnsHost().trim() ? dnsHost().trim() : undefined,
+          confirmed: true,
+          source: sourcePath(),
+        },
+        { timeout: 0 },
+      );
+      applyServers(result);
+      appendLog(result.log ?? "");
+      cloudPending.set(null);
+      message.set(result.message ?? "BYOC 实例已创建");
+      await refreshCloud();
+    });
+
+  const destroyCloud = (name: string) =>
+    run("cloud-destroy", async () => {
+      if (cloudDestroyConfirm() !== name) {
+        cloudDestroyConfirm.set(name);
+        message.set(`再次点击确认销毁 ${name}`);
+        return;
+      }
+      cloudDestroyConfirm.set("");
+      const result = await host.call<SshResult>("cloud.destroy", { id: name, confirmed: true }, { timeout: 60000 });
+      await Promise.all([refreshCloud(), refresh()]);
+      message.set(result.message ?? "实例销毁请求已提交");
+    });
+
+  const saveDnsConfig = () =>
+    run("dns-auth", async () => {
+      if (!dnsDomain().trim() || !dnsToken().trim()) throw new Error("请输入 Cloudflare zone 域名和 API Token");
+      const result = await host.call<SshResult>(
+        "dns.auth",
+        {
+          provider: "cloudflare",
+          domain: dnsDomain().trim(),
+          token: dnsToken().trim(),
+          zone_id: dnsZoneId().trim() || undefined,
+        },
+        { timeout: 30000 },
+      );
+      dnsToken.set("");
+      await refreshDns();
+      message.set(result.message ?? "Cloudflare DNS 已配置");
+    });
+
+  const prepareDns = () =>
+    run("dns-prepare", async () => {
+      if (!dnsHost().trim() || !dnsIp().trim()) throw new Error("请输入主机名和 IPv4");
+      dnsPending.set(true);
+      message.set(`请确认将 ${dnsHost().trim()} 的 A 记录设为 ${dnsIp().trim()}（DNS-only，删除该主机 AAAA）`);
+    });
+
+  const applyDns = () =>
+    run("dns-set", async () => {
+      const result = await host.call<DnsResult>(
+        "dns.set",
+        { host: dnsHost().trim(), ip: dnsIp().trim(), confirmed: true },
+        { timeout: 30000 },
+      );
+      dnsPending.set(false);
+      message.set(result.message ?? "DNS 已更新");
+    });
+
+  const addCost = () =>
+    run("cost-add", async () => {
+      const serverName = costServer().trim() || selected();
+      if (!serverName) throw new Error("请输入服务器名或选择服务器");
+      if (!costAmount().trim()) throw new Error("请输入金额");
+      const result = await host.call<SshResult>(
+        "cost.add",
+        {
+          server: serverName,
+          amount: costAmount().trim(),
+          currency: costCurrency().trim() || "USD",
+          date: costDate().trim() || undefined,
+          note: costNote().trim(),
+        },
+        { timeout: 15000 },
+      );
+      costAmount.set("");
+      costNote.set("");
+      await refreshCosts();
+      message.set(result.message ?? "成本记录已添加");
+    });
+
+  const removeCost = (id: number) =>
+    run("cost-remove", async () => {
+      const result = await host.call<SshResult>("cost.remove", { id }, { timeout: 15000 });
+      await refreshCosts();
+      message.set(result.message ?? "成本记录已删除");
+    });
+
+  const loadBackups = () =>
+    run("backup-list", async () => {
+      await refreshBackups();
+      message.set(`已加载 ${backups().length} 个备份`);
+    });
+
+  const createBackup = () =>
+    run("backup-create", async () => {
+      const id = backupSource().trim() || selected();
+      if (!id) throw new Error("请选择服务器");
+      const result = await host.call<SshResult>("backup.create", { id }, { timeout: 0 });
+      await refreshBackups(id);
+      message.set(result.message ?? "备份完成");
+    });
+
+  const restoreBackup = () =>
+    run("backup-restore", async () => {
+      const id = selected();
+      if (!id) throw new Error("请选择目标服务器");
+      const sourceServer = backupSource().trim() || id;
+      const archive = backupArchive().trim() || "latest";
+      if (!backupPending()) {
+        backupPending.set(true);
+        message.set(`再次点击确认：用 ${sourceServer} 的 ${archive} 恢复 ${id}（会覆盖远端状态并重新部署）`);
+        return;
+      }
+      backupPending.set(false);
+      const result = await host.call<CloudResult>(
+        "backup.restore",
+        {
+          id,
+          backup_server: sourceServer,
+          archive,
+          source: sourcePath(),
+          confirmed: true,
+        },
+        { timeout: 0 },
+      );
+      applyServers(result);
+      appendLog(result.log ?? "");
+      await refreshBackups(id);
+      message.set(result.message ?? "恢复完成");
+    });
+
   return (
     <View
       class="flex-1 bg-background"
@@ -537,6 +846,151 @@ function App() {
                 {log() || "No output yet."}
               </Text>
             </Scroll>
+          </Section>
+
+          <Section title="云厂商 / BYOC（Vultr）">
+            <Row label="Vultr API Key" value={cloudConfigured() ? "已配置" : "未配置"} />
+            {!cloudConfigured() ? (
+              <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+                <Field testID="cloud-key" label="VULTR API KEY" value={cloudKey()} onChange={cloudKey.set} placeholder="仅保存在本机 mode 600" grow />
+                <PrimaryButton testID="cloud-key-save" label="保存 API Key" tone="primary" onPress={saveCloudKey} disabled={currentBusy() || !cloudKey().trim()} />
+              </View>
+            ) : (
+              <View style={{ gap: 8 }}>
+                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                  <PrimaryButton testID="cloud-plans-load" label="加载套餐" onPress={loadCloudPlans} disabled={currentBusy()} />
+                  <PrimaryButton testID="cloud-managed-refresh" label="刷新受管实例" onPress={() => run("cloud-managed", async () => { await refreshCloud(); message.set("受管实例已刷新"); })} disabled={currentBusy()} />
+                </View>
+                {cloudManaged().map((item) => (
+                  <View class="rounded-lg border border-border" style={{ padding: 10, gap: 4 }}>
+                    <Row label={`${item.server} / ${item.label}`} value={`${item.region} · ${item.plan} · $${item.monthly_usd.toFixed(2)}/mo`} />
+                    <Row label="IP" value={item.host} />
+                    <PrimaryButton
+                      testID={`cloud-destroy-${item.server}`}
+                      label={cloudDestroyConfirm() === item.server ? "确认销毁（不可恢复）" : "销毁实例"}
+                      tone="danger"
+                      onPress={() => destroyCloud(item.server)}
+                      disabled={currentBusy()}
+                    />
+                  </View>
+                ))}
+                {cloudPlans().length > 0 ? (
+                  <View class="rounded-lg border border-border" style={{ padding: 10, gap: 3 }}>
+                    {cloudPlans().slice(0, 8).map((plan) => (
+                      <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                        {plan.id} · {plan.ram_mb}MB/{plan.disk_gb}GB · ${plan.monthly_usd.toFixed(2)}/mo · {plan.locations.join(",")}
+                      </Text>
+                    ))}
+                  </View>
+                ) : null}
+                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                  <Field testID="cloud-name" label="NAME" value={cloudName()} onChange={cloudName.set} placeholder="byoc" grow />
+                  <Field testID="cloud-plan" label="PLAN" value={cloudPlan()} onChange={cloudPlan.set} placeholder="vc2-1c-0.5gb" grow />
+                  <Field testID="cloud-region" label="REGION" value={cloudRegion()} onChange={cloudRegion.set} placeholder="ewr" grow />
+                </View>
+                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                  <Field testID="cloud-os" label="OS" value={cloudOs()} onChange={cloudOs.set} placeholder="Debian 13 x64 (trixie)" grow />
+                  <Field testID="cloud-label" label="LABEL" value={cloudLabel()} onChange={cloudLabel.set} placeholder="EasyNet-BYOC" grow />
+                </View>
+                <Field testID="cloud-public-key" label="SSH 公钥（留空用 ~/.ssh/id_ed25519.pub）" value={cloudPublicKey()} onChange={cloudPublicKey.set} placeholder="ssh-ed25519 AAAA..." />
+                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                  <PrimaryButton testID="cloud-price" label="查询并确认价格" onPress={prepareCloud} disabled={currentBusy() || !cloudPlan().trim() || !cloudRegion().trim()} />
+                  {cloudPending() ? (
+                    <PrimaryButton
+                      testID="cloud-create"
+                      label={`确认创建 $${cloudPending()!.monthly_usd.toFixed(2)}/月`}
+                      tone="primary"
+                      onPress={createCloud}
+                      disabled={currentBusy() || !cloudName().trim()}
+                    />
+                  ) : null}
+                </View>
+                {cloudPending() ? (
+                  <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                    套餐 {cloudPending()!.id} · {cloudPending()!.vcpu_count} vCPU / {cloudPending()!.ram_mb}MB / {cloudPending()!.disk_gb}GB · ${cloudPending()!.monthly_usd.toFixed(2)}/月（${cloudPending()!.hourly_usd.toFixed(3)}/小时）· backups disabled
+                  </Text>
+                ) : null}
+              </View>
+            )}
+          </Section>
+
+          <Section title="DNS 自动化（Cloudflare）">
+            <Row label="状态" value={dnsConfigured() ? `已配置（${dnsZones().map((z) => z.domain).join(", ")}）` : "未配置"} />
+            {dnsConfigured() ? (
+              <View style={{ gap: 8 }}>
+                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                  <Field testID="dns-host" label="HOST" value={dnsHost()} onChange={dnsHost.set} placeholder="test.example.com" grow />
+                  <Field testID="dns-ip" label="IPv4" value={dnsIp()} onChange={dnsIp.set} placeholder="203.0.113.10" grow />
+                </View>
+                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                  <PrimaryButton testID="dns-prepare" label="检查并准备更新" onPress={prepareDns} disabled={currentBusy() || !dnsHost().trim() || !dnsIp().trim()} />
+                  {dnsPending() ? (
+                    <PrimaryButton testID="dns-apply" label="确认更新 DNS" tone="primary" onPress={applyDns} disabled={currentBusy()} />
+                  ) : null}
+                </View>
+              </View>
+            ) : null}
+            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+              <Field testID="dns-domain" label="CLOUDFLARE ZONE" value={dnsDomain()} onChange={dnsDomain.set} placeholder="example.com" grow />
+              <Field testID="dns-zone-id" label="ZONE ID（可选）" value={dnsZoneId()} onChange={dnsZoneId.set} placeholder="留空自动查询" grow />
+            </View>
+            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
+              <Field testID="dns-token" label="API TOKEN" value={dnsToken()} onChange={dnsToken.set} placeholder="仅保存在本机 mode 600" grow />
+              <PrimaryButton testID="dns-auth-save" label="保存 DNS 配置" tone="primary" onPress={saveDnsConfig} disabled={currentBusy() || !dnsDomain().trim() || !dnsToken().trim()} />
+            </View>
+          </Section>
+
+          <Section title="成本记录">
+            {costs().length === 0 ? (
+              <Text class="text-muted-foreground" style={{ fontSize: 12 }}>暂无成本记录</Text>
+            ) : (
+              costs().map((entry) => (
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                  <Text class="text-foreground" style={{ fontSize: 12 }}>
+                    #{entry.id} · {entry.date} · {entry.server} · {entry.amount} {entry.currency} {entry.note ? `· ${entry.note}` : ""}
+                  </Text>
+                  <PrimaryButton testID={`cost-remove-${entry.id}`} label="删除" tone="danger" onPress={() => removeCost(entry.id)} disabled={currentBusy()} />
+                </View>
+              ))
+            )}
+            {costTotals().length > 0 ? (
+              <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                {costTotals().map((total) => `${total.total} ${total.currency}`).join(" · ")}
+              </Text>
+            ) : null}
+            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+              <Field testID="cost-server" label="SERVER" value={costServer()} onChange={costServer.set} placeholder={selected() || "byoc"} grow />
+              <View style={{ width: 80 }}><Field testID="cost-amount" label="AMOUNT" value={costAmount()} onChange={costAmount.set} placeholder="3.50" /></View>
+              <View style={{ width: 60 }}><Field testID="cost-currency" label="CUR" value={costCurrency()} onChange={costCurrency.set} placeholder="USD" /></View>
+              <Field testID="cost-date" label="DATE（可空）" value={costDate()} onChange={costDate.set} placeholder="2026-12-18" grow />
+            </View>
+            <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+              <Field testID="cost-note" label="NOTE" value={costNote()} onChange={costNote.set} placeholder="VPS note" grow />
+              <PrimaryButton testID="cost-add" label="添加成本" tone="primary" onPress={addCost} disabled={currentBusy() || !costAmount().trim()} />
+            </View>
+          </Section>
+
+          <Section title="备份 / 恢复">
+            <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+              <Field testID="backup-source" label="备份所属服务器" value={backupSource()} onChange={backupSource.set} placeholder={selected() || "test"} grow />
+              <Field testID="backup-archive" label="ARCHIVE" value={backupArchive()} onChange={backupArchive.set} placeholder="latest" grow />
+              <PrimaryButton testID="backup-load" label="加载备份" onPress={loadBackups} disabled={currentBusy()} />
+              <PrimaryButton testID="backup-create" label="创建备份" tone="primary" onPress={createBackup} disabled={currentBusy() || !(backupSource().trim() || selected())} />
+            </View>
+            {backups().map((item) => (
+              <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                {item.archive} · {item.size} bytes · sha {item.sha256.slice(0, 12)} · {item.created_unix}
+              </Text>
+            ))}
+            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+              <PrimaryButton
+                testID="backup-restore"
+                label={backupPending() ? "确认恢复（覆盖远端状态）" : "恢复到当前服务器最新备份"}
+                tone="danger"
+                onPress={restoreBackup}
+                disabled={currentBusy() || !current()}
+              />
+            </View>
           </Section>
         </View>
       </Scroll>

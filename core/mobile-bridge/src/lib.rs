@@ -1,0 +1,1307 @@
+//! JSON-in/JSON-out bridge shared by the mobile hosts (Android JNI, iOS FFI).
+//!
+//! The Swift/Kotlin hosts and the shared NSH UI only speak one entry point:
+//! `call_json(method, args_json, state_dir) -> {"ok":...}`.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use easynet_core::{
+    backup,
+    cloud::{self, CloudMeta, CreateRequest, Provider},
+    costs, deploy, dns,
+    engine::{self, Mode, Options, Profile},
+    inventory::{self, InventoryError, Privilege, Ssh, Target},
+    remote::{self, Auth, AuthMethod, Client, Endpoint, RemoteError, Trust},
+    state::{self, Dirs},
+};
+use serde_json::{Value, json};
+
+pub fn call_json(method: &str, args: &str, state_dir: &str) -> String {
+    let body = match handle_call(method, args, state_dir) {
+        Ok(result) => json!({"ok": true, "result": result}),
+        Err(error) => json!({"ok": false, "error": error}),
+    };
+    body.to_string()
+}
+
+fn handle_call(method: &str, args: &str, state_dir: &str) -> Result<Value, String> {
+    let data: Value = serde_json::from_str(args).map_err(|e| format!("invalid args: {e}"))?;
+    let root = PathBuf::from(state_dir);
+    let dirs = Dirs::resolve(root.to_str()).map_err(|e| e.to_string())?;
+    match method {
+        "servers.list" => servers_value(&dirs),
+        "server.add" => add_server(&dirs, &data),
+        "server.remove" => remove_server(&dirs, &data),
+        "server.probe" => probe_key(&dirs, &data),
+        "server.trust" => trust_server(&dirs, &data),
+        "server.check" => check_server(&dirs, &data),
+        "server.status" => status_server(&dirs, &data),
+        "server.logs" => logs_server(&dirs, &data),
+        "profile.fetch" => {
+            let id = string_field(&data, "id")?;
+            let message = fetch_profile(&dirs, &id)?;
+            let mut value = servers_value(&dirs)?;
+            value["message"] = json!(message);
+            Ok(value)
+        }
+        "deploy.start" => deploy_server(&dirs, &data),
+        "vpn.prepare" => prepare_vpn(&dirs, &data),
+        "ssh.status" => {
+            let ssh_dir = dirs.root.join("ssh");
+            let keys: Vec<String> = ["id_ed25519", "id_ecdsa", "id_rsa"]
+                .into_iter()
+                .filter(|name| ssh_dir.join(name).is_file())
+                .map(str::to_string)
+                .collect();
+            let configured = !keys.is_empty();
+            let detail = if configured {
+                format!("应用私钥：{}", keys.join(", "))
+            } else {
+                "未配置 SSH 私钥；请导入未加密 OpenSSH/PEM 私钥".to_string()
+            };
+            Ok(json!({"configured": configured, "detail": detail, "keys": keys}))
+        }
+        "ssh.import_key" => {
+            let key = string_field(&data, "key")?;
+            let trimmed = key.trim();
+            if trimmed.is_empty()
+                || !trimmed.contains("PRIVATE KEY-----")
+                || trimmed.contains("ENCRYPTED")
+            {
+                return Err("请粘贴未加密的 PEM/OpenSSH 私钥".into());
+            }
+            let ssh_dir = dirs.root.join("ssh");
+            fs::create_dir_all(&ssh_dir).map_err(|e| e.to_string())?;
+            state::write_private(
+                &ssh_dir.join("id_ed25519"),
+                format!("{trimmed}\n").as_bytes(),
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(json!({"message": "SSH 私钥已保存（仅本机，mode 600）"}))
+        }
+        "ssh.remove_key" => {
+            let ssh_dir = dirs.root.join("ssh");
+            let mut removed = 0usize;
+            for name in ["id_ed25519", "id_ecdsa", "id_rsa"] {
+                if fs::remove_file(ssh_dir.join(name)).is_ok() {
+                    removed += 1;
+                }
+            }
+            Ok(json!({"message": format!("已删除 {removed} 个应用 SSH 私钥文件")}))
+        }
+        "cloud.status" => cloud_status(&dirs, &data),
+        "cloud.auth" => cloud_auth(&dirs, &data),
+        "cloud.plans" => cloud_plans(&dirs, &data),
+        "cloud.regions" => cloud_regions(&dirs, &data),
+        "cloud.os" => cloud_os(&dirs, &data),
+        "cloud.instances" => cloud_instances(&dirs, &data),
+        "cloud.managed" => {
+            let metas = cloud::list_meta(&dirs).map_err(|e| e.to_string())?;
+            Ok(json!({"instances": metas}))
+        }
+        "cloud.create" => cloud_create(&dirs, &data),
+        "cloud.destroy" => cloud_destroy(&dirs, &data),
+        "cost.list" => cost_list(&dirs, &data),
+        "cost.add" => cost_add(&dirs, &data),
+        "cost.remove" => cost_remove(&dirs, &data),
+        "backup.list" => backup_list(&dirs, &data),
+        "backup.create" => backup_create(&dirs, &data),
+        "backup.restore" => backup_restore(&dirs, &data),
+        "dns.status" => dns_status(&dirs),
+        "dns.auth" => dns_auth(&dirs, &data),
+        "dns.records" => dns_records(&dirs, &data),
+        "dns.set" => dns_set(&dirs, &data),
+        _ => Err(format!("unknown method: {method}")),
+    }
+}
+
+fn describe_inventory(error: InventoryError) -> String {
+    match error {
+        InventoryError::Unsupported => "inventory is not supported on this platform".into(),
+        InventoryError::UnsafePath => "state directory permissions are unsafe".into(),
+        InventoryError::Conflict | InventoryError::Busy => {
+            "inventory was changed by another process; retry".into()
+        }
+        InventoryError::Refused => "already exists".into(),
+        other => format!("inventory: {other}"),
+    }
+}
+
+fn empty_target() -> Target {
+    Target {
+        id: String::new(),
+        kind: String::new(),
+        ssh: Ssh {
+            host: String::new(),
+            port: 0,
+            user: String::new(),
+        },
+        credential_ref: String::new(),
+        privilege: Privilege {
+            mode: String::new(),
+            sudo_policy: String::new(),
+        },
+    }
+}
+
+fn string_field(data: &Value, key: &str) -> Result<String, String> {
+    data.get(key)
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .ok_or_else(|| format!("missing {key}"))
+}
+
+fn endpoint(target: &Target) -> Endpoint {
+    Endpoint {
+        host: target.ssh.host.clone(),
+        port: target.ssh.port as u16,
+        user: target.ssh.user.clone(),
+    }
+}
+
+fn desktop_dirs(dirs: &Dirs) -> Result<inventory::Snapshot, String> {
+    let path = dirs.inventory();
+    match fs::symlink_metadata(&path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            dirs.ensure_root().map_err(|e| e.to_string())?;
+            inventory::init(&path).map_err(describe_inventory)
+        }
+        _ => inventory::list(&path).map_err(describe_inventory),
+    }
+}
+
+fn target(dirs: &Dirs, id: &str) -> Result<Target, String> {
+    let snapshot = desktop_dirs(dirs)?;
+    snapshot
+        .targets
+        .into_iter()
+        .find(|target| target.id == id)
+        .ok_or_else(|| format!("no server named {id:?}"))
+}
+
+fn servers_value(dirs: &Dirs) -> Result<Value, String> {
+    let snapshot = desktop_dirs(dirs)?;
+    let mut servers = Vec::new();
+    for target in &snapshot.targets {
+        let profile = Profile::new(dirs.profile(&target.id));
+        servers.push(json!({
+            "id": target.id,
+            "host": target.ssh.host,
+            "port": target.ssh.port,
+            "user": target.ssh.user,
+            "profile_fetched": profile.has(engine::Format::SingBox),
+        }));
+    }
+    Ok(json!({"servers": servers}))
+}
+
+fn add_server(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let host = string_field(data, "host")?;
+    let user = data
+        .get("user")
+        .and_then(Value::as_str)
+        .filter(|v| !v.is_empty())
+        .unwrap_or("root")
+        .to_string();
+    let port = data.get("port").and_then(Value::as_i64).unwrap_or(22);
+    if !inventory::valid_id(&id) {
+        return Err("invalid NAME (letters, digits, - and _; must start with a letter)".into());
+    }
+    let target = Target {
+        id: id.clone(),
+        kind: "ExistingServer".into(),
+        ssh: Ssh {
+            host,
+            port,
+            user: user.clone(),
+        },
+        credential_ref: "cred_agent".into(),
+        privilege: if user == "root" {
+            Privilege {
+                mode: "effective-root".into(),
+                sudo_policy: String::new(),
+            }
+        } else {
+            Privilege {
+                mode: "sudo".into(),
+                sudo_policy: "noninteractive-root".into(),
+            }
+        },
+    };
+    target.validate().map_err(|_| {
+        "invalid server: HOST must be a DNS name or IPv4 address, port 1-65535, USER a POSIX login name"
+            .to_string()
+    })?;
+    let snapshot = desktop_dirs(dirs)?;
+    inventory::mutate(&dirs.inventory(), "add", &id, target, snapshot.generation)
+        .map_err(describe_inventory)?;
+    servers_value(dirs)
+}
+
+fn remove_server(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    target(dirs, &id)?;
+    let snapshot = desktop_dirs(dirs)?;
+    inventory::mutate(
+        &dirs.inventory(),
+        "remove",
+        &id,
+        empty_target(),
+        snapshot.generation,
+    )
+    .map_err(describe_inventory)?;
+    servers_value(dirs)
+}
+
+fn mobile_auth(dirs: &Dirs) -> Auth {
+    let mut methods = Vec::new();
+    let ssh_dir = dirs.root.join("ssh");
+    for name in ["id_ed25519", "id_ecdsa", "id_rsa"] {
+        let path = ssh_dir.join(name);
+        if let Ok(key) = fs::read_to_string(&path) {
+            methods.push(AuthMethod::Memory { key });
+        }
+    }
+    Auth {
+        methods,
+        hint: String::new(),
+    }
+}
+
+fn dial(dirs: &Dirs, target: &Target) -> Result<Client, String> {
+    let auth = mobile_auth(dirs);
+    let trust = Trust::new(dirs.known_hosts());
+    match remote::dial(&endpoint(target), &trust, &auth) {
+        Ok(client) => Ok(client),
+        Err(error) => {
+            if matches!(error, RemoteError::Untrusted | RemoteError::HostKeyChanged) {
+                Err(error.to_string())
+            } else if auth.methods.is_empty() {
+                Err(format!(
+                    "{error}; import an SSH private key into the app first"
+                ))
+            } else if !auth.hint.is_empty() {
+                Err(format!("{error} ({})", auth.hint))
+            } else {
+                Err(error.to_string())
+            }
+        }
+    }
+}
+
+fn probe_key(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let target = target(dirs, &id)?;
+    let ep = endpoint(&target);
+    let key = remote::fetch_host_key(&ep)
+        .map_err(|e| format!("could not read host key from {}: {e}", ep.addr()))?;
+    let trust = Trust::new(dirs.known_hosts());
+    let (trust_status, trust_detail) = match trust.check(&ep, &key) {
+        Ok(()) => ("trusted", String::new()),
+        Err(RemoteError::Untrusted) => ("untrusted", String::new()),
+        Err(RemoteError::HostKeyChanged) => (
+            "changed",
+            "HOST KEY CHANGED: refusing to use this key".to_string(),
+        ),
+        Err(error) => ("error", error.to_string()),
+    };
+    let user_known = match remote::user_known_hosts(&ep, &key) {
+        Ok(()) => "match",
+        Err(RemoteError::HostKeyChanged) => "changed",
+        _ => "missing",
+    };
+    Ok(json!({
+        "id": id,
+        "address": ep.addr(),
+        "algorithm": key.algorithm,
+        "fingerprint": key.fingerprint,
+        "trust": trust_status,
+        "trust_detail": trust_detail,
+        "user_known_hosts": user_known,
+    }))
+}
+
+fn trust_server(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let expected = string_field(data, "fingerprint")?;
+    let target = target(dirs, &id)?;
+    let ep = endpoint(&target);
+    let key = remote::fetch_host_key(&ep)
+        .map_err(|e| format!("could not read host key from {}: {e}", ep.addr()))?;
+    if key.fingerprint != expected {
+        return Err(format!(
+            "fingerprint mismatch: expected {expected}, server presents {}",
+            key.fingerprint
+        ));
+    }
+    let trust = Trust::new(dirs.known_hosts());
+    match trust.check(&ep, &key) {
+        Ok(()) => {
+            return Ok(
+                json!({"message": format!("{id} is already trusted"), "servers": servers_value(dirs)?["servers"].clone()}),
+            );
+        }
+        Err(RemoteError::HostKeyChanged) => return Err(
+            "HOST KEY CHANGED: the server key differs from the trusted one; refusing to connect"
+                .into(),
+        ),
+        Err(RemoteError::Untrusted) => {}
+        Err(error) => return Err(error.to_string()),
+    }
+    dirs.ensure_root().map_err(|e| e.to_string())?;
+    trust.add(&ep, &key).map_err(|e| e.to_string())?;
+    Ok(json!({
+        "message": format!("trusted {id} ({})", key.fingerprint),
+        "servers": servers_value(dirs)?["servers"].clone(),
+    }))
+}
+
+fn check_server(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let target = target(dirs, &id)?;
+    let client = dial(dirs, &target)?;
+    let out = client
+        .output(&format!("sh -c {}", remote::quote(deploy::PREFLIGHT_CMD)))
+        .map_err(|e| e.to_string())?;
+    let _ = client.close();
+    let findings = deploy::evaluate(&out);
+    let blocking = deploy::blocking(&findings);
+    let list: Vec<Value> = findings
+        .iter()
+        .map(|f| json!({"name": f.name, "status": f.status, "detail": f.detail}))
+        .collect();
+    Ok(json!({"id": id, "findings": list, "blocking": blocking}))
+}
+
+fn status_server(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let target = target(dirs, &id)?;
+    let client = dial(dirs, &target)?;
+    let sudo = target.privilege.mode == "sudo";
+    let out = client
+        .output(&remote::as_root(sudo, &deploy::easynet_cmd(&["status"])))
+        .map_err(|e| e.to_string())?;
+    let _ = client.close();
+    Ok(json!({"id": id, "text": String::from_utf8_lossy(&out)}))
+}
+
+fn logs_server(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let service = data
+        .get("service")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let target = target(dirs, &id)?;
+    let client = dial(dirs, &target)?;
+    let sudo = target.privilege.mode == "sudo";
+    let snippet = if service.is_empty() || service == "deploy" {
+        "tail -n 120 /root/.easynet/logs/latest.log 2>/dev/null || echo 'no deploy log yet'"
+            .to_string()
+    } else {
+        let unit = match service.as_str() {
+            "xray" => "xray",
+            "hysteria2" => "hysteria-server",
+            "shadowsocks" => "shadowsocks-rust-server",
+            "wireguard" => "awg-quick@wg0",
+            "nginx" => "nginx",
+            "fail2ban" => "fail2ban",
+            other => other,
+        };
+        if unit.is_empty()
+            || unit.len() > 64
+            || !unit
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'@' | b'.' | b'_' | b'-'))
+        {
+            let _ = client.close();
+            return Err(format!("invalid service name {service:?}"));
+        }
+        format!("journalctl -u {} -n 120 --no-pager", remote::quote(unit))
+    };
+    let out = client
+        .output(&remote::as_root(sudo, &snippet))
+        .map_err(|e| e.to_string())?;
+    let _ = client.close();
+    Ok(json!({"id": id, "text": String::from_utf8_lossy(&out)}))
+}
+
+fn fetch_profile(dirs: &Dirs, id: &str) -> Result<String, String> {
+    let target = target(dirs, id)?;
+    dirs.ensure_root().map_err(|e| e.to_string())?;
+    let client = dial(dirs, &target)?;
+    let result = fetch_profile_with(&client, dirs, &target);
+    let _ = client.close();
+    result
+}
+
+fn fetch_profile_with(client: &Client, dirs: &Dirs, target: &Target) -> Result<String, String> {
+    let sudo = target.privilege.mode == "sudo";
+    let output = client
+        .output(&remote::as_root(
+            sudo,
+            &format!("cat {}/.env 2>/dev/null || true", deploy::INSTALL_DIR),
+        ))
+        .map_err(|e| e.to_string())?;
+    let web_root = deploy::parse_env(&output).web_root();
+    let dir = dirs.profile(&target.id);
+    let mut got = Vec::new();
+    for format in deploy::CLIENT_FORMATS {
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let code = client
+            .run(
+                &remote::as_root(sudo, &deploy::fetch_cmd(&web_root, format)),
+                None,
+                &mut out,
+                &mut err,
+            )
+            .map_err(|e| e.to_string())?;
+        let path = dir.join(format);
+        if code == 3 {
+            let _ = fs::remove_file(&path);
+            continue;
+        }
+        if code != 0 {
+            return Err(format!(
+                "fetch {format} failed (exit {code}): {}",
+                String::from_utf8_lossy(&err).trim()
+            ));
+        }
+        state::write_private(&path, &out).map_err(|e| e.to_string())?;
+        got.push(format);
+    }
+    if got.is_empty() {
+        return Err(format!(
+            "no client configs found in {web_root} on the server; has deploy completed?"
+        ));
+    }
+    Ok(format!("fetched {} into {}", got.join(", "), dir.display()))
+}
+
+fn run_quiet(
+    client: &Client,
+    command: &str,
+    stdin: Option<&[u8]>,
+    what: &str,
+    log: &mut Vec<u8>,
+) -> Result<(), String> {
+    let mut reader = stdin.map(|b| b as &[u8]);
+    let mut err = Vec::new();
+    let code = client
+        .run(
+            command,
+            reader.as_mut().map(|r| r as &mut dyn std::io::Read),
+            log,
+            &mut err,
+        )
+        .map_err(|e| format!("{what}: {e}"))?;
+    log.extend_from_slice(&err);
+    if code != 0 {
+        return Err(format!(
+            "{what} failed (exit {code}): {}",
+            String::from_utf8_lossy(&err).trim()
+        ));
+    }
+    Ok(())
+}
+
+struct SinkWriter<'a>(&'a mut Vec<u8>);
+impl std::io::Write for SinkWriter<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn deploy_server(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let env_path = string_field(data, "env_path")?;
+    let profile_name = data
+        .get("profile")
+        .and_then(Value::as_str)
+        .unwrap_or("compat")
+        .to_string();
+    if !deploy::valid_profile(&profile_name) {
+        return Err("profile must be compat, balanced or strict".into());
+    }
+    let target = target(dirs, &id)?;
+    let env = deploy::read_env(Path::new(&env_path)).map_err(|e| e.to_string())?;
+    let root = match data
+        .get("source")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+    {
+        Some(path) => PathBuf::from(path),
+        None => deploy::find_source(Path::new(&dirs.root)).map_err(|e| e.to_string())?,
+    };
+    if fs::metadata(root.join("server").join("deploy.sh")).is_err() {
+        return Err(format!(
+            "{} does not contain server/deploy.sh",
+            root.display()
+        ));
+    }
+    let archive = deploy::bundle(&root).map_err(|e| e.to_string())?;
+    let client = dial(dirs, &target)?;
+    let preflight = client
+        .output(&format!("sh -c {}", remote::quote(deploy::PREFLIGHT_CMD)))
+        .map_err(|e| e.to_string())?;
+    let findings = deploy::evaluate(&preflight);
+    let mut log = Vec::new();
+    for finding in &findings {
+        log.extend_from_slice(
+            format!(
+                "{}\t{}\t{}\n",
+                finding.status.to_uppercase(),
+                finding.name,
+                finding.detail
+            )
+            .as_bytes(),
+        );
+    }
+    if deploy::blocking(&findings) {
+        let _ = client.close();
+        return Err("preflight failed; nothing was changed on the server".into());
+    }
+    log.extend_from_slice(
+        format!(
+            "plan: profile={profile_name} source={} rev={} bundle={}KB env={}\n",
+            root.display(),
+            deploy::revision(&root),
+            archive.len() / 1024,
+            env.keys().join(" ")
+        )
+        .as_bytes(),
+    );
+    let sudo = target.privilege.mode == "sudo";
+    if let Err(error) = run_quiet(
+        &client,
+        &remote::as_root(sudo, &deploy::upload_scripts_cmd()),
+        Some(&archive),
+        "upload scripts",
+        &mut log,
+    ) {
+        let _ = client.close();
+        return Err(error);
+    }
+    let env_content = env.with_profile(&profile_name);
+    if let Err(error) = run_quiet(
+        &client,
+        &remote::as_root(sudo, &deploy::upload_env_cmd()),
+        Some(&env_content),
+        "upload .env",
+        &mut log,
+    ) {
+        let _ = client.close();
+        return Err(error);
+    }
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let code = match client.run(
+        &remote::as_root(sudo, &deploy::run_deploy_cmd()),
+        None,
+        &mut SinkWriter(&mut out),
+        &mut SinkWriter(&mut err),
+    ) {
+        Ok(code) => code,
+        Err(error) => {
+            let _ = client.close();
+            return Err(format!("connection lost during deploy ({error})"));
+        }
+    };
+    log.extend_from_slice(&out);
+    log.extend_from_slice(&err);
+    if code != 0 {
+        let _ = client.close();
+        return Err(format!("deploy.sh exited with {code}"));
+    }
+    let fetched = fetch_profile_with(&client, dirs, &target);
+    let _ = client.close();
+    let fetched = fetched?;
+    log.extend_from_slice(format!("{fetched}\n").as_bytes());
+    let mut value = servers_value(dirs)?;
+    value["message"] = json!(fetched);
+    value["log"] = json!(String::from_utf8_lossy(&log));
+    Ok(value)
+}
+
+fn prepare_vpn(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let target = target(dirs, &id)?;
+    let profile = Profile::new(dirs.profile(&target.id));
+    if !profile.has(engine::Format::SingBox) {
+        return Err(format!(
+            "no sing-box config for {id}; run profile fetch first"
+        ));
+    }
+    let source = fs::read(profile.path(engine::Format::SingBox)).map_err(|e| e.to_string())?;
+    let config = engine::default_engine()
+        .prepare(
+            &source,
+            Options {
+                listen_port: 17890,
+                mode: Mode::Tun,
+            },
+        )
+        .map_err(|e| e.to_string())?;
+    Ok(json!({"id": id, "config": String::from_utf8_lossy(&config)}))
+}
+
+fn bool_field(data: &Value, key: &str, default: bool) -> bool {
+    data.get(key).and_then(Value::as_bool).unwrap_or(default)
+}
+
+fn optional_string(data: &Value, key: &str) -> Option<String> {
+    data.get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
+fn require_confirm(data: &Value) -> Result<(), String> {
+    if !bool_field(data, "confirmed", false) {
+        return Err("confirmation required (confirmed=true)".into());
+    }
+    Ok(())
+}
+
+fn today_ymd() -> String {
+    let days = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| (d.as_secs() / 86_400) as i64)
+        .unwrap_or(0);
+    // Howard Hinnant's civil_from_days
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    let y = y + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+fn cloud_provider(dirs: &Dirs, data: &Value) -> Result<(String, Box<dyn Provider>), String> {
+    let name = optional_string(data, "provider").unwrap_or_else(|| "vultr".into());
+    let provider = cloud::provider(dirs, &name).map_err(|e| e.to_string())?;
+    Ok((name, provider))
+}
+
+fn cloud_status(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let name = optional_string(data, "provider").unwrap_or_else(|| "vultr".into());
+    if !cloud::PROVIDERS.contains(&name.as_str()) {
+        return Err(format!("unknown cloud provider {name:?}"));
+    }
+    let configured = cloud::load_key(dirs, &name).is_ok();
+    Ok(json!({"provider": name, "configured": configured}))
+}
+
+fn cloud_auth(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let provider = optional_string(data, "provider").unwrap_or_else(|| "vultr".into());
+    let key = string_field(data, "key")?;
+    let path = cloud::store_key(dirs, &provider, &key).map_err(|e| e.to_string())?;
+    Ok(
+        json!({"provider": provider, "configured": true, "message": format!("API key saved ({} mode 600)", path.display())}),
+    )
+}
+
+fn cloud_plans(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let (name, provider) = cloud_provider(dirs, data)?;
+    let region = optional_string(data, "region");
+    let ipv4 = bool_field(data, "ipv4", false);
+    let min_memory = data.get("min_memory").and_then(Value::as_u64).unwrap_or(0);
+    let limit = data.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
+    let mut plans = provider.plans().map_err(|e| e.to_string())?;
+    plans.retain(|plan| {
+        (!ipv4 || plan.supports_ipv4)
+            && plan.ram_mb >= min_memory
+            && region
+                .as_ref()
+                .is_none_or(|want| plan.locations.iter().any(|location| location == want))
+    });
+    plans.sort_by(|a, b| {
+        a.monthly_usd
+            .partial_cmp(&b.monthly_usd)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    plans.truncate(limit);
+    Ok(json!({"provider": name, "plans": plans}))
+}
+
+fn cloud_regions(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let (name, provider) = cloud_provider(dirs, data)?;
+    let mut regions = provider.regions().map_err(|e| e.to_string())?;
+    regions.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(json!({"provider": name, "regions": regions}))
+}
+
+fn cloud_os(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let (name, provider) = cloud_provider(dirs, data)?;
+    let family = optional_string(data, "family");
+    let mut images = provider.os_images().map_err(|e| e.to_string())?;
+    images.retain(|image| {
+        family.as_ref().is_none_or(|want| {
+            image.family.eq_ignore_ascii_case(want)
+                || image
+                    .name
+                    .to_ascii_lowercase()
+                    .contains(&want.to_ascii_lowercase())
+        })
+    });
+    images.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+    Ok(json!({"provider": name, "os": images}))
+}
+
+fn cloud_instances(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let (name, provider) = cloud_provider(dirs, data)?;
+    let mut instances = provider.instances().map_err(|e| e.to_string())?;
+    instances.sort_by(|a, b| a.label.cmp(&b.label).then_with(|| a.id.cmp(&b.id)));
+    Ok(json!({"provider": name, "instances": instances}))
+}
+
+fn trust_new_host(dirs: &Dirs, id: &str, host: &str) -> Result<String, String> {
+    let ep = Endpoint {
+        host: host.to_string(),
+        port: 22,
+        user: "root".into(),
+    };
+    let key = remote::fetch_host_key(&ep)
+        .map_err(|e| format!("could not read host key from {}: {e}", ep.addr()))?;
+    dirs.ensure_root().map_err(|e| e.to_string())?;
+    let trust = Trust::new(dirs.known_hosts());
+    match trust.check(&ep, &key) {
+        Ok(()) => {}
+        Err(RemoteError::HostKeyChanged) => {
+            return Err(
+                "HOST KEY CHANGED: the server key differs from the trusted one; refusing".into(),
+            );
+        }
+        Err(RemoteError::Untrusted) => {
+            trust.add(&ep, &key).map_err(|e| e.to_string())?;
+        }
+        Err(error) => return Err(error.to_string()),
+    }
+    Ok(format!("trusted {id} ({})", key.fingerprint))
+}
+
+fn cloud_create(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    require_confirm(data)?;
+    let name = string_field(data, "id")?;
+    if !inventory::valid_id(&name) {
+        return Err("invalid NAME (letters, digits, - and _; must start with a letter)".into());
+    }
+    let plan_id = string_field(data, "plan")?;
+    let region_id = string_field(data, "region")?;
+    let label = optional_string(data, "label").unwrap_or_else(|| name.clone());
+    let (provider_name, provider) = cloud_provider(dirs, data)?;
+    let plans = provider.plans().map_err(|e| e.to_string())?;
+    let plan = plans
+        .iter()
+        .find(|plan| plan.id == plan_id)
+        .cloned()
+        .ok_or_else(|| format!("unknown plan {plan_id:?}"))?;
+    if !plan.supports_ipv4 {
+        return Err(format!(
+            "plan {} is IPv6-only; EasyNet requires IPv4",
+            plan.id
+        ));
+    }
+    let regions = provider.regions().map_err(|e| e.to_string())?;
+    if !regions.iter().any(|region| region.id == region_id) {
+        return Err(format!("unknown region {region_id:?}"));
+    }
+    if !plan.locations.iter().any(|location| location == &region_id) {
+        return Err(format!(
+            "plan {} is not available in {} (available: {})",
+            plan.id,
+            region_id,
+            plan.locations.join(", ")
+        ));
+    }
+    let images = provider.os_images().map_err(|e| e.to_string())?;
+    let image = if let Some(id) = data.get("os_id").and_then(Value::as_u64) {
+        let id = id as u32;
+        images
+            .iter()
+            .find(|image| image.id == id)
+            .cloned()
+            .ok_or_else(|| format!("unknown OS id {id}"))?
+    } else if let Some(os_name) = optional_string(data, "os_name") {
+        images
+            .iter()
+            .find(|image| image.name.eq_ignore_ascii_case(&os_name))
+            .cloned()
+            .ok_or_else(|| format!("unknown OS name {os_name:?}"))?
+    } else {
+        return Err("specify os_id or os_name".into());
+    };
+    if let Some(existing) = provider
+        .instances()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .find(|instance| instance.label.eq_ignore_ascii_case(&label))
+    {
+        return Err(format!(
+            "instance label {label:?} already exists (id {}); refusing to modify it",
+            existing.id
+        ));
+    }
+    let snapshot = desktop_dirs(dirs)?;
+    if snapshot.targets.iter().any(|target| target.id == name) {
+        return Err(format!("server {name} is already in inventory"));
+    }
+    if cloud::load_meta(dirs, &name)
+        .map_err(|e| e.to_string())?
+        .is_some()
+    {
+        return Err(format!("cloud metadata for {name} already exists"));
+    }
+    let hostname = optional_string(data, "hostname").unwrap_or_else(|| {
+        let lower: String = label
+            .to_ascii_lowercase()
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' {
+                    c
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        lower.trim_matches('-').to_string()
+    });
+    if hostname.is_empty() || hostname.len() > 63 {
+        return Err("invalid hostname".into());
+    }
+    let public_key = match optional_string(data, "public_key") {
+        Some(key) => key,
+        None => {
+            let home = std::env::var("HOME").map_err(|_| "missing public_key".to_string())?;
+            cloud::local_public_key(Path::new(&home).join(".ssh/id_ed25519.pub").as_path())
+                .map_err(|e| e.to_string())?
+        }
+    };
+    if public_key.contains('\n') || public_key.trim().is_empty() {
+        return Err("public_key must be one OpenSSH public key line".into());
+    }
+    let key_name = optional_string(data, "ssh_key_name").unwrap_or_else(|| "easynet-mobile".into());
+    let key_id = provider
+        .ensure_ssh_key(&key_name, public_key.trim())
+        .map_err(|e| e.to_string())?;
+    let created = provider
+        .create_instance(&CreateRequest {
+            label: label.clone(),
+            hostname: hostname.clone(),
+            region: region_id.clone(),
+            plan: plan.id.clone(),
+            os_id: image.id,
+            ssh_key_ids: vec![key_id],
+            backups: false,
+        })
+        .map_err(|e| e.to_string())?;
+    let mut meta = CloudMeta {
+        version: 1,
+        provider: provider_name,
+        server: name.clone(),
+        instance_id: created.id.clone(),
+        label: label.clone(),
+        host: created.main_ip.clone(),
+        region: region_id.clone(),
+        plan: plan.id.clone(),
+        os_id: image.id,
+        monthly_usd: plan.monthly_usd,
+        hourly_usd: plan.hourly_usd,
+        created_unix: cloud::now_unix(),
+    };
+    cloud::save_meta(dirs, &meta).map_err(|e| e.to_string())?;
+    let wait_seconds = data
+        .get("wait_seconds")
+        .and_then(Value::as_u64)
+        .unwrap_or(600);
+    let deadline = Instant::now() + Duration::from_secs(wait_seconds);
+    let active = loop {
+        match provider
+            .get_instance(&created.id)
+            .map_err(|e| e.to_string())?
+        {
+            Some(instance)
+                if instance.status == "active"
+                    && !instance.main_ip.is_empty()
+                    && instance.main_ip != "0.0.0.0" =>
+            {
+                break instance;
+            }
+            Some(instance) => {
+                if Instant::now() >= deadline {
+                    return Err(format!(
+                        "timed out waiting for instance {} (status={}, ip={})",
+                        created.id, instance.status, instance.main_ip
+                    ));
+                }
+            }
+            None => {
+                return Err(format!(
+                    "instance {} disappeared after creation",
+                    created.id
+                ));
+            }
+        }
+        std::thread::sleep(Duration::from_secs(5));
+    };
+    meta.host = active.main_ip.clone();
+    cloud::save_meta(dirs, &meta).map_err(|e| e.to_string())?;
+    let target = Target {
+        id: name.clone(),
+        kind: "ExistingServer".into(),
+        ssh: Ssh {
+            host: active.main_ip.clone(),
+            port: 22,
+            user: "root".into(),
+        },
+        credential_ref: "cred_agent".into(),
+        privilege: Privilege {
+            mode: "effective-root".into(),
+            sudo_policy: String::new(),
+        },
+    };
+    target
+        .validate()
+        .map_err(|_| "provider returned an invalid IP".to_string())?;
+    let snapshot = desktop_dirs(dirs)?;
+    inventory::mutate(&dirs.inventory(), "add", &name, target, snapshot.generation)
+        .map_err(describe_inventory)?;
+    let trusted;
+    loop {
+        match trust_new_host(dirs, &name, &active.main_ip) {
+            Ok(message) => {
+                trusted = message;
+                break;
+            }
+            Err(error) => {
+                if Instant::now() >= deadline {
+                    return Err(format!(
+                        "instance {} created, but SSH trust failed: {error}",
+                        active.id
+                    ));
+                }
+                std::thread::sleep(Duration::from_secs(5));
+            }
+        }
+    }
+    let mut summary = format!(
+        "instance {} ({}) ready at {}; {}",
+        active.id, label, active.main_ip, trusted
+    );
+    if let Some(host) = optional_string(data, "dns_host") {
+        let applied = dns::set_a(dirs, &host, &active.main_ip, true).map_err(|e| e.to_string())?;
+        summary.push_str(&format!(
+            "; DNS {} {} -> {}",
+            applied.action, applied.host, applied.ip
+        ));
+    }
+    if data.get("restore_backup").and_then(Value::as_str).is_some() {
+        let mut restore = data.clone();
+        restore["id"] = json!(name);
+        let value = backup_restore(dirs, &restore)?;
+        let mut out = servers_value(dirs)?;
+        out["message"] = json!(summary);
+        out["log"] = value.get("log").cloned().unwrap_or(Value::Null);
+        return Ok(out);
+    }
+    if let (Some(env_path), Some(profile_name)) = (
+        optional_string(data, "env_path"),
+        optional_string(data, "profile"),
+    ) {
+        let mut deploy = json!({
+            "id": name, "env_path": env_path, "profile": profile_name,
+        });
+        if let Some(source) = optional_string(data, "source") {
+            deploy["source"] = json!(source);
+        }
+        let value = deploy_server(dirs, &deploy)?;
+        let mut out = servers_value(dirs)?;
+        out["message"] = json!(summary);
+        out["log"] = value.get("log").cloned().unwrap_or(Value::Null);
+        return Ok(out);
+    }
+    if bool_field(data, "record_cost", false) {
+        let _ = costs::add(
+            &dirs.root,
+            &name,
+            &format!("{:.2}", plan.monthly_usd),
+            "USD",
+            &today_ymd(),
+            &format!(
+                "Vultr {} {} monthly list price (provisioned)",
+                plan.id, region_id
+            ),
+        );
+    }
+    let mut out = servers_value(dirs)?;
+    out["message"] = json!(summary);
+    out["instance_id"] = json!(active.id);
+    out["ip"] = json!(active.main_ip);
+    Ok(out)
+}
+
+fn cloud_destroy(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    require_confirm(data)?;
+    let name = string_field(data, "id")?;
+    let Some(meta) = cloud::load_meta(dirs, &name).map_err(|e| e.to_string())? else {
+        return Err(format!(
+            "refusing to destroy {name}: no EasyNet cloud metadata (pre-existing/production instances are never deleted)"
+        ));
+    };
+    let provider = cloud::provider(dirs, &meta.provider).map_err(|e| e.to_string())?;
+    match provider
+        .get_instance(&meta.instance_id)
+        .map_err(|e| e.to_string())?
+    {
+        None => {
+            cloud::remove_meta(dirs, &name).map_err(|e| e.to_string())?;
+            return Ok(
+                json!({"message": format!("instance {} already absent; metadata removed", meta.instance_id)}),
+            );
+        }
+        Some(instance) => {
+            if instance.id != meta.instance_id || instance.label != meta.label {
+                return Err(format!(
+                    "provider instance mismatch for {name}; refusing to delete"
+                ));
+            }
+            provider
+                .delete_instance(&meta.instance_id)
+                .map_err(|e| e.to_string())?;
+            cloud::remove_meta(dirs, &name).map_err(|e| e.to_string())?;
+            Ok(
+                json!({"message": format!("destroy requested for {} ({})", meta.instance_id, meta.label)}),
+            )
+        }
+    }
+}
+
+fn cost_list(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let server = optional_string(data, "server");
+    let entries = costs::list(&dirs.root, server.as_deref()).map_err(|e| e.to_string())?;
+    let totals = costs::totals(&entries).map_err(|e| e.to_string())?;
+    let totals_json: Vec<Value> = totals
+        .into_iter()
+        .map(
+            |(currency, value)| json!({"currency": currency, "total": costs::format_amount(value)}),
+        )
+        .collect();
+    Ok(json!({"entries": entries, "totals": totals_json}))
+}
+
+fn cost_add(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let server = string_field(data, "server")?;
+    let amount = string_field(data, "amount")?;
+    let currency = string_field(data, "currency")?;
+    let date = optional_string(data, "date").unwrap_or_else(today_ymd);
+    let note = optional_string(data, "note").unwrap_or_default();
+    let entry = costs::add(&dirs.root, &server, &amount, &currency, &date, &note)
+        .map_err(|e| e.to_string())?;
+    Ok(json!({"entry": entry, "message": format!("cost #{} added", entry.id)}))
+}
+
+fn cost_remove(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = data
+        .get("id")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| "missing numeric id".to_string())?;
+    let removed = costs::remove(&dirs.root, id).map_err(|e| e.to_string())?;
+    Ok(json!({"entry": removed, "message": format!("cost #{} removed", removed.id)}))
+}
+
+fn backup_list(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let manifests = backup::backup_list(dirs, &id).map_err(|e| e.to_string())?;
+    let backups: Vec<Value> = manifests
+        .into_iter()
+        .map(|(_, manifest)| json!(manifest))
+        .collect();
+    Ok(json!({"id": id, "backups": backups}))
+}
+
+fn backup_create(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let target = target(dirs, &id)?;
+    let client = dial(dirs, &target)?;
+    let sudo = target.privilege.mode == "sudo";
+    let result = backup::create(&client, dirs, &id, &target.ssh.host, sudo);
+    let _ = client.close();
+    let manifest = result.map_err(|e| e.to_string())?;
+    Ok(
+        json!({"id": id, "manifest": manifest, "message": format!("backup created: {}", manifest.archive)}),
+    )
+}
+
+fn backup_restore(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    require_confirm(data)?;
+    let id = string_field(data, "id")?;
+    let backup_server = optional_string(data, "backup_server").unwrap_or_else(|| id.clone());
+    let archive_arg = optional_string(data, "archive").unwrap_or_else(|| "latest".into());
+    let backup_dir = dirs.root.join("backups").join(&backup_server);
+    let archive_path = if archive_arg == "latest" {
+        let manifests = backup::backup_list(dirs, &backup_server).map_err(|e| e.to_string())?;
+        let Some((_, latest)) = manifests.last() else {
+            return Err(format!("no backups for {backup_server}"));
+        };
+        backup_dir.join(&latest.archive)
+    } else {
+        let direct = PathBuf::from(&archive_arg);
+        if direct.is_file() {
+            direct
+        } else if backup_dir.join(&archive_arg).is_file() {
+            backup_dir.join(&archive_arg)
+        } else {
+            return Err(format!("backup archive not found: {archive_arg}"));
+        }
+    };
+    let manifest = backup::verify_backup_for(dirs, &backup_server, &archive_path)
+        .map_err(|e| e.to_string())?;
+    let target = target(dirs, &id)?;
+    let root = match optional_string(data, "source") {
+        Some(path) => PathBuf::from(path),
+        None => deploy::find_source(Path::new(&dirs.root)).map_err(|e| e.to_string())?,
+    };
+    if fs::metadata(root.join("server").join("deploy.sh")).is_err() {
+        return Err(format!(
+            "{} does not contain server/deploy.sh",
+            root.display()
+        ));
+    }
+    let client = dial(dirs, &target)?;
+    let sudo = target.privilege.mode == "sudo";
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+    let result = backup::restore_from(
+        &client,
+        dirs,
+        &backup_server,
+        &archive_path,
+        &root,
+        sudo,
+        &mut stdout,
+        &mut stderr,
+    );
+    if let Err(error) = result {
+        let _ = client.close();
+        return Err(error.to_string());
+    }
+    let fetched = fetch_profile_with(&client, dirs, &target);
+    let _ = client.close();
+    let fetched = fetched?;
+    let mut log = stdout;
+    log.extend_from_slice(&stderr);
+    log.extend_from_slice(format!("{fetched}\n").as_bytes());
+    let mut out = servers_value(dirs)?;
+    out["message"] = json!(format!(
+        "restored {} (sha256 {})\n{}",
+        archive_path.display(),
+        manifest
+            .as_ref()
+            .map(|m| m.sha256.as_str())
+            .unwrap_or("(unverified)"),
+        fetched
+    ));
+    out["log"] = json!(String::from_utf8_lossy(&log));
+    Ok(out)
+}
+
+fn dns_status(dirs: &Dirs) -> Result<Value, String> {
+    let status = dns::status(dirs).map_err(|e| e.to_string())?;
+    serde_json::to_value(status).map_err(|e| e.to_string())
+}
+
+fn dns_auth(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let provider = optional_string(data, "provider").unwrap_or_else(|| "cloudflare".into());
+    if provider != "cloudflare" {
+        return Err(format!(
+            "unknown DNS provider {provider:?} (available: cloudflare)"
+        ));
+    }
+    let domain = string_field(data, "domain")?;
+    let token = string_field(data, "token")?;
+    let zone_id = optional_string(data, "zone_id");
+    let status = dns::auth_cloudflare(dirs, &domain, &token, zone_id.as_deref())
+        .map_err(|e| e.to_string())?;
+    let mut value = serde_json::to_value(status).map_err(|e| e.to_string())?;
+    value["message"] = json!("Cloudflare DNS config saved (mode 600)");
+    Ok(value)
+}
+
+fn dns_records(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let host = string_field(data, "host")?;
+    let records = dns::records(dirs, &host).map_err(|e| e.to_string())?;
+    Ok(json!({"host": host, "records": records}))
+}
+
+fn dns_set(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    require_confirm(data)?;
+    let host = string_field(data, "host")?;
+    let ip = string_field(data, "ip")?;
+    let applied = dns::set_a(dirs, &host, &ip, true).map_err(|e| e.to_string())?;
+    let mut value = serde_json::to_value(&applied).map_err(|e| e.to_string())?;
+    value["message"] = json!(format!(
+        "DNS {} {} -> {} (DNS-only; removed AAAA: {})",
+        applied.action, applied.host, applied.ip, applied.removed_aaaa
+    ));
+    Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_method_returns_error_json() {
+        let out = call_json("nope", "{}", "/tmp/easynet-mobile-test");
+        let value: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(value["ok"], false);
+        assert!(value["error"].as_str().unwrap().contains("unknown method"));
+    }
+
+    #[test]
+    fn ops_status_methods_work_with_empty_state() {
+        let dir = std::env::temp_dir().join(format!("easynet-mobile-ops-{}", std::process::id()));
+        let path = dir.to_string_lossy().to_string();
+        for (method, needle) in [
+            ("cloud.status", "configured"),
+            ("dns.status", "configured"),
+            ("cost.list", "entries"),
+            ("backup.list", "backups"),
+        ] {
+            let args = if method == "backup.list" {
+                r#"{"id":"alpha"}"#
+            } else {
+                "{}"
+            };
+            let out = call_json(method, args, &path);
+            let value: Value = serde_json::from_str(&out).unwrap();
+            assert_eq!(value["ok"], true, "{method}: {out}");
+            assert!(value["result"].get(needle).is_some(), "{method}: {out}");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn invalid_args_returns_error_json() {
+        let out = call_json("servers.list", "not-json", "/tmp/easynet-mobile-test");
+        let value: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(value["ok"], false);
+        assert!(value["error"].as_str().unwrap().contains("invalid args"));
+    }
+}

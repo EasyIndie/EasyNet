@@ -15,14 +15,14 @@
 
 ```
 NSH UI（TSX）        ── macOS: Rust 宿主 / iOS: Swift NshAppView / Android: Kotlin NshView
-CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现有 Go v0.1 保留作行为参考）
+CLI（过渡期 Go CLI）  ──> Rust 核心 core/（已迁移；现有 Go v0.1 保留作行为参考）
                               ├─ inventory   服务器清单（SQLite）
                               ├─ remote      SSH（agent / known_hosts 信任）
-                              ├─ deploy      上传 scripts/ + .env，远程执行 deploy.sh
+                              ├─ deploy      上传 server/ + .env，远程执行 deploy.sh
                               ├─ profile     拉取服务端生成的客户端配置
                               └─ engine      客户端内核接口（sing-box 首个实现）
                                      │
-                            VPS 上现有 Bash 工具（scripts/）
+                            VPS 上现有 Bash 工具（server/）
 ```
 
 技术栈见 [ADR-004](adr/ADR-004-controller-language.md)（历史 Go 选择；2026-12-17 修订为新核心用 Rust）、
@@ -38,19 +38,21 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
 | v0.3 Android | 同一 NSH UI + Kotlin 宿主（`NshView`）+ `VpnService` + libbox | 真机连接与断开 |
 | v0.4 运维 | 配置备份/恢复到另一台 VPS、手工成本记录 | 第二台 VPS 恢复演练 |
 | **v0.5 iOS**（验收通过） | Swift 宿主 + `NshAppView` + Network Extension + libbox；共享 NSH UI/Rust 移动桥 | iPhone SE3 真机安装、连接、断开与真实流量 |
+| **v0.6 BYOC**（Vultr 验收通过） | 可扩展 Provider + Vultr 开机/销毁 + 备份恢复/成本联动 | 创建、恢复、DNS、真实代理验收 |
+| **v0.7 共享 UI / DNS**（进行中） | 共享 UI 云厂商/成本/备份/DNS 入口 + Cloudflare DNS 自动化 | `nsh test` + macOS 实机验收 + 手机 UI 冒烟 |
 
 每个里程碑验收通过后合并到 `main`。
 
 ## 已完成的客户端栈 spike（2026-12）
 
-- `spike/nsh-minimal`：NSH `0.10.0` 的 TSX + Rust `nshm` app 在 macOS、iOS 模拟器、Android 模拟器上验证。
-- `spike/nsh-embed`：NSH 嵌入 Swift/Kotlin 宿主与 VPN 扩展验证（`host.call`/`host.post` 桥接、
+- `tools/spikes/nsh-minimal`：NSH `0.10.0` 的 TSX + Rust `nshm` app 在 macOS、iOS 模拟器、Android 模拟器上验证。
+- `tools/spikes/nsh-embed`：NSH 嵌入 Swift/Kotlin 宿主与 VPN 扩展验证（`host.call`/`host.post` 桥接、
   Packet Tunnel 扩展编译嵌入；Android 已跑通 `VpnService.prepare` 系统授权 + 真实 TUN，
   并接入 sing-box v1.14.2 libbox：Android 模拟器内流量经测试服出口 `203.0.113.10`，断开后恢复直连；
   Android 已在 Pico A8110（Android 10）真机验证：`VpnService` 前台服务 + libbox 连接经测试服出口
   `203.0.113.10`，断开后恢复直连；iOS 已在 iPhone SE3 真机完成 Packet Tunnel + libbox：真实连接经
   测试服出口 `203.0.113.10`，断开后状态恢复 disconnected）。
-- `spike/nsh-macos`：Rust 宿主（`nsh-platform-macos` `AppView`）加载 TSX + 真实 `sing-box` helper；
+- `tools/spikes/nsh-macos`：Rust 宿主（`nsh-platform-macos` `AppView`）加载 TSX + 真实 `sing-box` helper；
   helper 已改为 Unix socket daemon（JSON 协议、配置校验、root/TUN 守卫），proxy 模式 IPC 端到端
   HTTP 200 通过；已安装 root launchd helper，并在断开本机 VPN 后完成完整 TUN 流量验收：
   `tun-e2e.py` 经 root helper 建立 utun + auto_route，`https://api.ipify.org` 返回测试服出口
@@ -58,19 +60,19 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
 
 ## Rust 核心迁移（v0.2 依赖，2026-12-17 完成）
 
-- `controller-rs/` 为 Rust 核心工作区（包名 `easynet-core`），已迁移原 Go 核心全部模块：
+- `core/` 为 Rust 核心工作区（包名 `easynet-core`），已迁移原 Go 核心全部模块：
   `inventory`、`privatepath`、`state`、`remote`（SSH trust/agent/key 认证与命令执行）、
   `deploy`（预检、bundle、env、上传/部署/拉取）、`engine`（sing-box 代理与 TUN 配置）以及
   CLI 命令（server/deploy/status/logs/restart/profile/connect）。
 - Rust 测试覆盖 inventory 兼容性/ACL/CAS、env/bundle/preflight、sing-box 配置准备与真实
   `sing-box check`、CLI 生命周期；并已在测试 VPS 完成 trust/check/deploy/profile fetch/
   connect/status/restart 验收，重复 deploy 生成的客户端配置与之前字节一致，代理流量经测试服出口。
-- Go `controller/` v0.1 保留作行为参考；下一步是将 Rust 核心接入 NSH macOS 宿主（v0.2 应用）。
+- Go `controller/` v0.1 已移除，Rust 核心为唯一实现。
 
 ## v0.2 macOS 应用（验收通过）
 
 - `app/`：NSH TSX UI（`app/ui`）+ Rust 宿主（`app/macos/host`）+ root helper
-  （`app/macos/helper`），已接入 `controller-rs` 的 inventory/SSH/deploy/profile/engine。
+  （`app/macos/helper`），已接入 `core` 的 inventory/SSH/deploy/profile/engine。
 - UI 已支持服务器添加/移除/选择、主机密钥探测与指纹确认、只读预检、profile 拉取、
   部署（流式日志）、状态/日志、一键连接/断开。
 - 已验证：`nsh check`/`nsh test`（UI 桥接全流程）、host proxy selftest（测试 VPS 部署、
@@ -78,7 +80,7 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
   selftest：root helper 创建 utun、HTTP 出口检查返回测试服地址，断开后 utun 消失、
   默认路由恢复 en0、无残留 sing-box。
 - 已新增 `app/macos/package.sh` 生成 ad-hoc 签名 `EasyNet.app`（内含宿主、UI bundle、
-  `scripts/`、helper 与 sing-box）；Rust 核心全部测试在 macOS 13.7.8 x86_64 通过，并修复
+  `server/`、helper 与 sing-box）；Rust 核心全部测试在 macOS 13.7.8 x86_64 通过，并修复
   Intel 上私有路径检查的 `lstatx_np$INODE64` ABI。干净 Intel Mac 上已分别走到部署/拉取配置
   和 bundled helper 代理连接，但 NSH 0.10.0 要求 macOS 14+，该机（macOS 13.7.8）在 NSH 视图
   `displayLink` 处中止。
@@ -96,7 +98,7 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
 
 - `app/android/`：复用共享 `app/ui`（NSH TSX），Kotlin `NshView` 宿主实现同一
   `server.*` / `deploy.start` / `profile.fetch` / `vpn.*` bridge；Rust 核心经
-  `controller-rs/android-jni`（JNI JSON bridge）复用，Android 平台已补齐
+  `core/android-jni`（JNI JSON bridge）复用，Android 平台已补齐
   inventory/privatepath 支持（应用沙箱祖先路径信任）。
 - 构建：`app/android/build-android.sh`（无 Gradle，Android SDK/NDK + NSH/libbox/kotlinc
   vendor）；生成 `EasyNetAndroid.apk`。
@@ -145,7 +147,7 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
 - 新增 `app/ios/` 生产宿主：`EmbedViewController`（NSH bridge 全方法）、`CoreBridge`
   （Swift 调用 C ABI）、`SystemVPNController`（真机 `NETunnelProviderManager` / 模拟器
   mock）、`VPNExtension`（Packet Tunnel + libbox）、`project.yml`、`build-ios.sh`。
-- 共享 `app/ui` bundle 和内嵌 `scripts/` 随 app 打包；状态/源码目录在应用沙箱
+- 共享 `app/ui` bundle 和内嵌 `server/` 随 app 打包；状态/源码目录在应用沙箱
   `Application Support/EasyNet/`，保持 0700。
 - `build-ios.sh` 生成 Rust iOS XCFramework、Xcode 工程并构建/安装；已在 iPhone SE3 完成
   Release 自动签名安装（`com.joker.easynet.host`，`VPNExtension.appex` 已嵌入），
@@ -158,10 +160,10 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
 
 ## iOS 核心桥接可行性（2026-12-17）
 
-- 抽取共享 `controller-rs/mobile-bridge`（JSON-in/JSON-out，同一组 `servers.*` /
+- 抽取共享 `core/mobile-bridge`（JSON-in/JSON-out，同一组 `servers.*` /
   `server.*` / `profile.fetch` / `deploy.start` / `vpn.prepare` / `ssh.*` 方法），
   Android JNI 与新增 iOS FFI 共用。
-- `controller-rs/ios-ffi` 以 `staticlib` 构建 `libeasynet_core_ios.a`，导出 C ABI
+- `core/ios-ffi` 以 `staticlib` 构建 `libeasynet_core_ios.a`，导出 C ABI
   `easynet_call` / `easynet_free_string`（头文件 `ios-ffi/include/easynet_core_ios.h`）。
 - 验证：`aarch64-apple-ios` 与 `aarch64-apple-ios-sim` 均编译通过，确认 vendored
   OpenSSL/`ssh2` 与 bundled SQLite 可用于 iOS 真机与模拟器；C ABI 单元测试通过；
@@ -174,7 +176,7 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
 
 ## v0.6 BYOC（Vultr 验收通过）
 
-- 设计：`controller-rs/src/cloud/` 提供 `Provider` 抽象与注册表（后续可扩展
+- 设计：`core/src/cloud/` 提供 `Provider` 抽象与注册表（后续可扩展
   DigitalOcean/Hetzner 等 provider），provider 凭据保存于本机
   `<state>/providers/<provider>.key`（mode 600）或环境变量，禁止进入仓库。
 - 首批命令：`cloud auth`、`cloud plans/regions/os/instances`（只读）、`cloud create`
@@ -190,3 +192,16 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
   保护（仅本地 cloud metadata 匹配的实例可删）也已实测；期间修复 Debian 13 AmneziaWG
   安装与恢复后 Shadowsocks 配置组权限两处 Bash 问题（已合入 main）。
 - 后续：按需扩展更多 provider；BYOC 的实际账单成本录入与客户端 UI 入口后置。
+
+
+## v0.7 共享 UI 运维入口与 DNS 自动化（进行中）
+
+- 结构：`server/`（服务端 Bash 数据面，`scripts -> server` 兼容）、`core/`（Rust 核心 +
+  CLI + mobile-bridge/JNI/iOS FFI + cloud/dns）、`app/`（共享 UI + 三平台宿主）、
+  `tools/spikes/`；Go `controller/` 已删除。
+- 后端：mobile-bridge 新增 cloud/cost/backup/dns bridge 方法；macOS host 注册共享
+  bridge；`dns` 模块支持 Cloudflare token/zone 本地 600 配置、精确 A 记录更新和 AAAA
+  清理；CLI `dns auth/status/records/set` 与 `cloud create --dns-host`。
+- UI：共享 `app/ui` 新增 BYOC（API Key、套餐、价格确认、创建、安全销毁）、成本、备份/
+  恢复、Cloudflare DNS 配置与更新（均带确认步骤）；`nsh check` 与 `nsh test` 通过。
+- 待完成：iOS/Android 真机 UI 冒烟、Cloudflare DNS 实测、macOS 打包/实机回归与 v0.7 验收。

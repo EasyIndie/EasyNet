@@ -96,7 +96,7 @@ impl Args {
             .unwrap_or(default_socket);
         let mut source_dir = resources
             .as_ref()
-            .filter(|dir| dir.join("scripts").join("deploy.sh").is_file())
+            .filter(|dir| dir.join("server").join("deploy.sh").is_file())
             .cloned()
             .unwrap_or_else(|| manifest_dir.join("../../.."));
         let mut selftest = false;
@@ -852,9 +852,9 @@ fn deploy_with(
         Some(path) => PathBuf::from(path),
         None => deploy::find_source(&state.source_dir).map_err(|e| e.to_string())?,
     };
-    if fs::metadata(root.join("scripts").join("deploy.sh")).is_err() {
+    if fs::metadata(root.join("server").join("deploy.sh")).is_err() {
         return Err(format!(
-            "{} does not contain scripts/deploy.sh",
+            "{} does not contain server/deploy.sh",
             root.display()
         ));
     }
@@ -1266,6 +1266,56 @@ fn main() -> ExitCode {
                         Err(error) => call.reject(error),
                     },
                     Err(error) => call.reject(error),
+                }
+            });
+        });
+    }
+    for method in [
+        "cloud.status",
+        "cloud.auth",
+        "cloud.plans",
+        "cloud.regions",
+        "cloud.os",
+        "cloud.instances",
+        "cloud.managed",
+        "cloud.create",
+        "cloud.destroy",
+        "cost.list",
+        "cost.add",
+        "cost.remove",
+        "backup.list",
+        "backup.create",
+        "backup.restore",
+        "dns.status",
+        "dns.auth",
+        "dns.records",
+        "dns.set",
+    ] {
+        let state = Arc::clone(&state);
+        host.handle(method, move |call| {
+            let state = Arc::clone(&state);
+            let method = method.to_string();
+            let data = call.data().clone();
+            thread::spawn(move || {
+                let state_dir = state.dirs.root.to_string_lossy().to_string();
+                let args = if data.is_null() {
+                    "{}".to_string()
+                } else {
+                    data.to_string()
+                };
+                let response = easynet_mobile_bridge::call_json(&method, &args, &state_dir);
+                match serde_json::from_str::<Value>(&response) {
+                    Ok(value) if value.get("ok").and_then(Value::as_bool) == Some(true) => {
+                        call.resolve(value.get("result").cloned().unwrap_or(Value::Null));
+                    }
+                    Ok(value) => call.reject(
+                        value
+                            .get("error")
+                            .and_then(Value::as_str)
+                            .unwrap_or("bridge error")
+                            .to_string(),
+                    ),
+                    Err(error) => call.reject(error.to_string()),
                 }
             });
         });

@@ -5,6 +5,24 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，
 本项目遵循 [语义化版本](https://semver.org/spec/v2.0.0.html)。
 
+## [未发布]
+
+### 变更
+- **仓库结构整理与旧 Go 实现清理**：删除已完成迁移的 `controller/` Go v0.1 代码与
+  `controller.yml` workflow；目录收敛为 `server/`（服务端 Bash 数据面，保留
+  `scripts -> server` 兼容符号链接）、`core/`（Rust 管理核心 + CLI + 移动 bridge/FFI）、
+  `app/`（共享 NSH UI + macOS/iOS/Android 宿主）、`tools/spikes/`（历史 spike/vendor
+  辅助）；新增 Rust `Core` CI workflow；删除过期审计/方案文档并更新 README/AGENTS。
+- **v0.7 共享 UI / Cloudflare DNS 起步**：
+  - `core/mobile-bridge` 新增 `cloud.*`、`cost.*`、`backup.*`、`dns.*` JSON bridge；
+    macOS host 通过共享 bridge 暴露这些方法，iOS/Android 自动复用。
+  - `core::dns` 增加 Cloudflare DNS 自动化：token/zone 保存在本机 mode 600 配置，
+    `dns auth/status/records/set` CLI 与 bridge；仅更新精确主机名 A 记录、保持
+    DNS-only、清除同主机 AAAA，拒绝覆盖 CNAME/其他主机；`cloud create --dns-host`
+    可在开机后自动指向新 IP。
+  - 共享 `app/ui` 增加云厂商 API Key/套餐/受管实例创建/销毁、成本记录、备份创建/恢复与
+    Cloudflare DNS 配置/更新入口（创建/销毁/DNS 更新均二次确认），更新 bridge 能力清单。
+
 ## [0.6.0] - 2026-12-18
 
 ### 新增
@@ -38,7 +56,7 @@ SSH 私钥、信任主机密钥、拉取 profile，通过 `NETunnelProviderManag
 libbox 建立连接，HTTPS 出口切换为测试 VPS 地址，断开后恢复 `disconnected`；本地
 `--easynet-autotest` 驱动完整流程。
 - **iOS 核心桥接（可行性已验证）**：抽取 Android JNI 中的 JSON bridge 到共享 crate
-  `controller-rs/mobile-bridge`，新增 `controller-rs/ios-ffi`（`staticlib` + C ABI：
+  `core/mobile-bridge`，新增 `core/ios-ffi`（`staticlib` + C ABI：
   `easynet_call` / `easynet_free_string` + `include/easynet_core_ios.h`）。Rust 核心
   （含 vendored OpenSSL/`ssh2` 与 bundled SQLite）已在 `aarch64-apple-ios` 与
   `aarch64-apple-ios-sim` 编译通过，导出静态库并完成 C ABI 单元测试；privatepath 为
@@ -66,7 +84,7 @@ libbox 建立连接，HTTPS 出口切换为测试 VPS 地址，断开后恢复 `
   在重装后的干净测试 VPS 上完成恢复演练：修复了备份遗漏协议运行配置/密钥、以及新系统无
   crontab 时安装失败的问题；最终恢复后配置字节一致、服务全部 active、HTTPS 与真实代理出口可用。
 - **v0.3 Android 起步（`app/android/`）**：共享 `app/ui` 接到 Kotlin `NshView` 宿主，
-  Rust 核心通过 `controller-rs/android-jni`（`libeasynet_core.so`）复用，支持服务器管理、
+  Rust 核心通过 `core/android-jni`（`libeasynet_core.so`）复用，支持服务器管理、
   SSH 信任/部署、配置拉取与 libbox `VpnService` TUN；在 Android 15 arm64 模拟器完成
   `tun0` 连接、经测试服出口访问与断开清理；共享 UI 新增 SSH 凭据管理（导入/删除未加密私钥，
   仅存本机 state/ssh mode 600）。Pico A8110（Android 10）真机验收通过：部署/拉取配置与
@@ -84,7 +102,7 @@ libbox 建立连接，HTTPS 出口切换为测试 VPS 地址，断开后恢复 `
   已补齐应用图标与第三方许可证/声明，`package.sh` 支持 Developer ID + hardened runtime
   签名；仓库级 Apple secrets + `notarize-preview` workflow 已完成 Apple 公证与 staple
   （Accepted，`spctl` 报告 Notarized Developer ID）。
-- **Rust 核心迁移完成（`controller-rs/`，包 `easynet-core`）**：已迁移 `inventory`、
+- **Rust 核心迁移完成（`core/`，包 `easynet-core`）**：已迁移 `inventory`、
   `privatepath`、`state`、`remote`、`deploy`、`engine` 及 `easynet-controller` CLI；
   保持 inventory 存储格式兼容（Go/Rust 双向可读），并在测试 VPS 完成信任、只读预检、
   部署（重复部署配置字节一致）、配置拉取、真实代理连接、状态与重启验收。

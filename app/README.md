@@ -155,13 +155,13 @@ Verified in development (macOS arm64):
 
 The Android app reuses `app/ui` and embeds it with Kotlin `NshView`; server
 management (inventory, SSH trust/auth, deploy, profile fetch, VPN config
-preparation) runs in the Rust core through `controller-rs/android-jni`
+preparation) runs in the Rust core through `core/android-jni`
 (`libeasynet_core.so`), and `VpnService` + libbox carry the tunnel.
 
 ```sh
 # Requires Android SDK platform 35, build-tools 36.0.0, NDK 28.1.13356709,
 # JDK 17, rust target aarch64-linux-android, and the NSH/libbox/kotlinc vendor
-# artifacts (defaults to spike/nsh-embed/.vendor; override with env vars).
+# artifacts (defaults to tools/spikes/nsh-embed/.vendor; override with env vars).
 app/android/build-android.sh
 adb install -r app/android/EasyNetAndroid.apk
 adb shell cmd appops set com.easynet.android ACTIVATE_VPN allow  # test devices
@@ -206,7 +206,7 @@ Android release signing remains before shipping.
 ## iOS (v0.5, in progress)
 
 `app/ios/` is the production iOS host over the same shared `app/ui` bundle and
-Rust mobile bridge (`controller-rs/mobile-bridge` + `controller-rs/ios-ffi`):
+Rust mobile bridge (`core/mobile-bridge` + `core/ios-ffi`):
 
 - `EasyNetHost/EmbedViewController.swift`: `NshAppView` + all shared UI bridge
   methods (`servers.*`, `server.*`, `profile.fetch`, `deploy.start`,
@@ -224,7 +224,7 @@ Rust mobile bridge (`controller-rs/mobile-bridge` + `controller-rs/ios-ffi`):
 
 Requirements: macOS + Xcode, `xcodegen`, NSH 0.10.0, Rust targets
 `aarch64-apple-ios` / `aarch64-apple-ios-sim`, and the vendor artifacts under
-`spike/nsh-embed/.vendor/ios` (`NativeShell.xcframework`,
+`tools/spikes/nsh-embed/.vendor/ios` (`NativeShell.xcframework`,
 `Libbox.xcframework`). Signing uses team `2N62934Y28` and bundle IDs
 `com.joker.easynet.host` / `com.joker.easynet.host.tunnel` (same IDs as the
 verified device spike).
@@ -259,3 +259,24 @@ Verified so far:
   ```
   The autotest hooks are debug/acceptance only; the normal UI path uses the
   same bridge methods and the in-app SSH import field.
+
+
+## Shared operations UI (v0.7 in progress)
+
+The shared `app/ui` now exposes the v0.4/v0.6 operations through the bridge in
+addition to servers/deploy/VPN/SSH:
+
+- BYOC (Vultr first): store the provider API key locally (mode 600), load IPv4
+  plans, review monthly/hourly price, two-step confirm create, list/destroy
+  EasyNet-managed instances only. Cloud provider credentials never enter the repo.
+- Cost records: list totals, add and remove entries.
+- Backup/restore: list/create backups and two-step confirm restore (including
+  restoring another server's archive onto the selected target).
+- Cloudflare DNS: store token/zone config locally, set exact host A record to an
+  IPv4 address (DNS-only, removes AAAA for that exact host, refuses CNAME), with a
+  explicit confirmation step. `cloud create` can also update DNS when `dns_host`
+  is supplied.
+
+Bridge methods are shared by macOS (Rust host), Android (JNI) and iOS (FFI) via
+`core/mobile-bridge`; the shared UI capability list is in `app/ui/nsh.json`.
+`nsh check` and `nsh test` cover the new flows with fake bridge handlers.

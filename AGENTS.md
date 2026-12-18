@@ -9,26 +9,38 @@ example `CLAUDE.md`) reference this file instead of keeping their own copy.
 2. Check `git status --short`. Preserve unrelated user changes and untracked files.
 3. The user's current request sets the scope. The roadmap says what comes next;
    it is not permission to start later milestones on your own.
-4. Run the checks that fit the change and report what ran, what failed and what
+4. Read [docs/architecture.md](docs/architecture.md) for layer boundaries before
+   adding bridge methods, providers or UI panels.
+5. Run the checks that fit the change and report what ran, what failed and what
    was not verified.
 
 ## Repository map
 
-- `scripts/`: the server-side Bash tool (deploy, protocol plugins, Edge,
-  subscriptions, `easynet` ops CLI). It runs **on the VPS as root**.
-- `controller/`: the Go v0.1 core of the local management app (inventory, SSH,
-  remote deploy, profile fetch, client engine), kept as the behavior reference
-  until the Rust migration completes.
-- `controller-rs/`: the migrated Rust core (`inventory`, `privatepath`, `state`,
-  `remote`, `deploy`, `engine`, and the `easynet-controller` CLI). The future GUI
-  is a thin layer over this core; Go `controller/` remains the v0.1 reference.
-- `app/`: NSH TSX UI (`app/ui`) + Rust macOS host/helper (`app/macos`, v0.2,
-  NSH requires macOS 14+; `package.sh` builds `EasyNet.app`) and Kotlin Android
-  host (`app/android`, v0.3, shared UI + Rust JNI core + libbox).
-- `tests/`: Bats tests for `scripts/`; Go tests live next to the Go code.
-- `docs/`: operational docs, [roadmap](docs/roadmap.md) and [ADRs](docs/adr/).
-- The directory `scripts/protocols/wireguard/` deploys **AmneziaWG**, not native
-  WireGuard. `easynet ssh` reports local SSH hardening state on the server.
+```text
+server/        server-side Bash data plane (runs on the VPS as root)
+core/          Rust management core + easynet-controller CLI
+  src/         inventory, remote, deploy, engine, backup, costs, cloud, dns
+  mobile-bridge/  shared JSON bridge used by macOS/Android/iOS hosts
+  android-jni/    thin JNI wrapper
+  ios-ffi/        iOS staticlib + C ABI
+app/           client apps
+  ui/          shared NSH TSX UI
+  macos/       Rust NSH host + privileged sing-box helper (+ package.sh)
+  ios/         Swift NShAppView host + Packet Tunnel extension
+  android/     Kotlin NShView host + VpnService/libbox
+tests/         Bats tests for server/
+tools/spikes/  historical UI/embedding/vendor build spikes
+docs/          roadmap, ADRs, deployment/client docs, runbooks
+```
+
+- `scripts` is a compatibility symlink to `server/` for the deployed
+  `/opt/easynet/scripts` layout and older references; use `server/` in new code/docs.
+- `server/` is the data plane and must keep running without the management app.
+- `core/` is the single management core; the CLI and all app hosts are thin layers
+  over it. The old Go `controller/` implementation has been removed.
+- `core/mobile-bridge` is the shared JSON bridge for mobile hosts; put shared
+  management behavior there rather than duplicating it in platform hosts.
+- `server/protocols/wireguard/` deploys **AmneziaWG**, not native WireGuard.
 
 ## How we work
 
@@ -37,7 +49,7 @@ example `CLAUDE.md`) reference this file instead of keeping their own copy.
 - No task-card, model-routing, usage-audit or "qualification" scaffolding. Write
   an ADR only for a real, hard-to-reverse choice (language, framework, engine,
   storage format), and keep it short.
-- Work on the current feature branch; merge to `main` at each roadmap milestone
+- Work on a feature branch from `main`; merge to `main` at each roadmap milestone
   after its acceptance checklist passes. Bug fixes to the shipped Bash tool go on
   their own branch from `main`.
 - Timebox investigations (about one day). If something does not converge after
@@ -50,8 +62,8 @@ example `CLAUDE.md`) reference this file instead of keeping their own copy.
 - Test VPS uses profile `compat`; production uses `balanced`. No production
   change before the test VPS accepts it.
 - Never run deploy, uninstall, firewall, SSH-hardening or VPS acceptance scripts
-  on the development machine. The Go core may run them **remotely** over SSH only
-  against a server the user explicitly named and confirmed.
+  on the development machine. The management core may run them **remotely** over
+  SSH only against a server the user explicitly named and confirmed.
 - Preserve metadata v1, the existing CLI and subscription formats.
   `metadata_write()` does not validate; validation is separate.
 - Changed client rendering needs validation with a pinned real client
@@ -59,18 +71,19 @@ example `CLAUDE.md`) reference this file instead of keeping their own copy.
   full acceptance.
 - Bash: ShellCheck clean (style level), `set -u` safe expansions, downloads are
   pinned and checksum-verified.
-- Routing rule builds stay manual. Server data plane must keep working without
-  the management app. Do not reintroduce default third-party website reverse
-  proxying in Edge.
-- The Go core keeps client engines behind the `engine` interface; UI code never
-  builds engine-specific config (see ADR-006).
+- Routing rule builds stay manual. Server data plane must keep working without the
+  management app. Do not reintroduce default third-party website reverse proxying
+  in Edge.
+- Client engines stay behind the `engine` interface; UI/platform hosts never build
+  engine-specific config (see ADR-006).
 
 ## Commands
 
 ```sh
 bash tests/run_all_tests.bash                 # fast Bats (no network/client tags)
-shellcheck --rcfile=.shellcheckrc --shell=bash --severity=style scripts/
-cd controller && make check                   # gofmt + go test (Go 1.27+, CGO on)
+shellcheck --rcfile=.shellcheckrc --shell=bash --severity=style server/
+cd core && cargo fmt -- --check && cargo test --workspace
+cd app && cargo check                          # macOS host/helper
 ```
 
 More detail on the Bash side: [docs/agent-development-reference.md](docs/agent-development-reference.md).

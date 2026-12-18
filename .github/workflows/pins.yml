@@ -1,6 +1,6 @@
 name: Upstream Pins
 
-# Weekly check that the pinned upstream versions in scripts/core/pins.sh are still
+# Weekly check that the pinned upstream versions in server/core/pins.sh are still
 # the latest upstream *stable* releases. A red run means "consider bumping a pin",
 # it never blocks a PR (schedule + manual only).
 on:
@@ -21,4 +21,4 @@ jobs:
       - name: Check upstream pins
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash scripts/check_upstream_pins.sh
+        run: bash server/check_upstream_pins.sh

@@ -1,0 +1,9 @@
+[host] starting: mode=tun config=/Users/joker/Documents/EasyNet/tools/spikes/nsh-macos/host/../config/tun.json helper=/Users/joker/Documents/EasyNet/tools/spikes/nsh-macos/target/debug/easynet-tunnel-helper socket=/var/run/easynet-helper.sock selftest=true
+[host] bridge.ready: {"host":"macos-rust"}
+[host] vpn.status
+[selftest] starting VPN
+[selftest] start result: {"detail":"pid=61945 mode=tun root=true","host":"macos-rust","mode":"tun","status":"connected"}
+[host] bridge.event: {"detail":"pid=61945 mode=tun root=true","event":"vpn.status","status":"connected"}
+[selftest] stop result: {"detail":"","host":"macos-rust","mode":"tun","status":"disconnected"}
+[host] bridge.event: {"detail":"","event":"vpn.status","status":"disconnected"}
+[selftest] done

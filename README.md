@@ -55,66 +55,34 @@
 
 ## 项目结构
 
-```
+```text
 EasyNet/
-├── scripts/                    # 部署脚本目录
-│   ├── core/                   # 可复用核心函数（19 文件）
-│   │   ├── discovery.sh        #   插件系统（manifest 加载、校验、排序）
-│   │   ├── metadata.sh         #   metadata.json 写入/校验
-│   │   ├── bootstrap.sh        #   系统初始化（apt、BBR、防火墙、自动更新）
-│   │   ├── firewall.sh         #   UFW 规则管理
-│   │   ├── cron.sh             #   每日服务重启
-│   │   ├── profiles.sh         #   部署策略（strict/balanced/compat）
-│   │   ├── download.sh         #   下载 + SHA256 校验 + 执行
-│   │   ├── crypto.sh           #   密钥生成、架构检测
-│   │   ├── network.sh          #   公网 IP 检测
-│   │   ├── display.sh          #   QR 码显示
-│   │   ├── validate.sh         #   部署前预检
-│   │   ├── env.sh / env_file.sh#   状态目录路径、.env 解析
-│   │   ├── subscription*.sh    #   订阅生成（含 subscription_clash.sh）
-│   │   ├── logging.sh          #   统一日志函数
-│   │   ├── maintenance.sh      #   系统维护工具
-│   │   ├── url.sh              #   URL 编解码
-│   │   ├── uninstall.sh        #   安全路径/防火墙/服务删除
-│   │   └── metadata.schema.json#   metadata JSON Schema
-│   ├── protocols/              # 协议模块（4 种）
-│   │   ├── hysteria2/          #   6 文件：manifest、deploy、export、
-│   │   ├── xray-reality/       #   uninstall、render_clash、render_singbox.jq
-│   │   ├── shadowsocks/
-│   │   └── wireguard/
-│   ├── exposure/edge/          # Edge Gateway（Nginx + acme.sh + 订阅 + 证书续期）
-│   │   ├── manifest.sh         #   自身模块声明
-│   │   ├── deploy.sh / export.sh / uninstall.sh
-│   │   ├── routes.sh           #   Nginx 路由配置生成
-│   │   └── cert_renew_hook.sh  #   证书续期后处理（权限修正 + 服务重启）
-│   ├── clients/                # 客户端安装器（独立运行于终端设备）
-│   │   └── install_singbox_client.sh
-│   ├── install.sh              # 自举安装器（下载 release 包并部署，免 git clone）
-│   ├── deploy.sh               # 一键部署入口
-│   ├── uninstall.sh            # 模块化卸载入口
-│   ├── generate_subscription.sh# 订阅文件重新生成
-│   ├── show_subscription.sh    # 重新显示订阅链接和二维码
-│   ├── rotate_subscription.sh  # 轮换订阅入口（支持 --grace 迁移宽限）
-│   ├── generate_singbox_rules.sh # sing-box 分流规则集（.srs）生成
-│   ├── diagnose_reachability.sh # 公网可达性 / IP 封锁诊断
-│   ├── acceptance_test.sh      # VPS 一键验收脚本
-│   └── smoke_test.sh           # 部署后快速检查
-├── core/hub.sh                 # ~/.easynet 运维工作目录（符号链接索引）
-├── easynet                     # 统一运维命令（status/config/logs/restart/deploy…）
-├── tests/                      # 单元测试（28 个 bats 套件，366 个用例）
-├── docs/                       # 文档目录
-│   ├── deployment.md           #   部署、协议选择、订阅承载、完整配置项
-│   ├── clients.md              #   全平台客户端说明与常见问题
-│   ├── troubleshooting-guide.md#   故障排查指南
-│   ├── architecture-review.md  #   架构与代码质量评估报告
-│   ├── security-audit.md       #   安全审计报告
-│   ├── unified-backend-analysis.md  # 统一服务端（sing-box / Xray-core）可行性分析
-│   ├── audit-2026-09-27.md      # 第二轮全面审计（安全/稳定/性能/客户端）
-│   └── generate-protocol-table.sh  # 协议支持表自动生成工具
-├── tools/                      # 辅助工具（二维码生成等）
-├── .env.example                # 环境变量配置模板
-├── CHANGELOG.md                # 变更日志
-└── README.md                   # 项目概览（本文件）
+├── server/              # 服务端 Bash 数据面（在 VPS 上以 root 运行）
+│   ├── core/            #   公共函数、metadata、订阅、防火墙、cron、hub
+│   ├── protocols/       #   协议插件：xray-reality / hysteria2 / shadowsocks / wireguard(AmneziaWG)
+│   ├── exposure/edge/   #   Edge Gateway（Nginx + acme + 订阅 + 证书续期）
+│   ├── clients/         #   终端客户端安装脚本
+│   ├── deploy.sh        #   一键部署入口
+│   ├── install.sh       #   release 自举安装器（下载 + 校验 + 部署）
+│   ├── easynet          #   服务端统一运维命令
+│   └── ...
+├── scripts -> server/   # 兼容符号链接（远端布局固定为 /opt/easynet/scripts）
+├── core/                # Rust 管理核心 + easynet-controller CLI
+│   ├── src/             #   inventory/remote/deploy/engine/backup/costs/cloud/dns
+│   ├── mobile-bridge/   #   macOS/Android/iOS 共享 JSON bridge
+│   ├── android-jni/     #   Android JNI 包装
+│   └── ios-ffi/         #   iOS 静态库 + C ABI
+├── app/                 # 客户端
+│   ├── ui/              #   共享 NSH TSX UI
+│   ├── macos/           #   Rust NSH 宿主 + 特权 sing-box helper + package.sh
+│   ├── ios/             #   Swift NshAppView 宿主 + Packet Tunnel 扩展
+│   └── android/         #   Kotlin NshView 宿主 + VpnService/libbox
+├── tools/spikes/        # 历史 spike 与 NSH/libbox vendor 构建辅助
+├── tests/               # 服务端 Bash Bats 测试
+├── docs/                # 路线图、ADR、部署/客户端文档与 runbook
+├── .github/workflows/   # Tests / Core / Android release / Notarize preview
+├── CHANGELOG.md
+└── README.md
 ```
 
 ## 快速开始
@@ -165,33 +133,33 @@ sudo EASYNET_VERSION=<新版本 tag> bash install.sh
 ```bash
 git clone https://github.com/EasyIndie/EasyNet.git
 cd EasyNet
-./scripts/deploy.sh
+./server/deploy.sh
 ```
 
 最短流程：
 
 1. 运行脚本并按提示选择协议（交互菜单按抗 DPI 能力从高到低排列）
 2. 保存部署输出的密码、密钥参数和订阅链接
-3. 运行 `./scripts/smoke_test.sh` 快速检查服务、端口、防火墙和订阅入口
+3. 运行 `./server/smoke_test.sh` 快速检查服务、端口、防火墙和订阅入口
 4. 在客户端中按类型导入订阅：
    - `Clash Verge Rev` 使用部署输出中的 Clash 订阅（`clash` 端点）
    - `Shadowrocket` / `v2rayN` / `v2rayNG` 使用 URI 订阅（`sub` 端点）
    - `sing-box` 使用 sing-box 配置（`singbox` 端点）
    - Raspberry Pi / 卡片机使用 sing-box 配置 + 两行安装命令
-   - 忘记链接时运行 `./scripts/show_subscription.sh` 重新显示订阅链接和二维码
-   - 怀疑订阅链接泄露时运行 `./scripts/rotate_subscription.sh` 主动轮换
+   - 忘记链接时运行 `./server/show_subscription.sh` 重新显示订阅链接和二维码
+   - 怀疑订阅链接泄露时运行 `./server/rotate_subscription.sh` 主动轮换
 
 ### 自动部署
 
 ```bash
 # 按策略部署（推荐）
-EASYNET_PROFILE=balanced EASYNET_DOMAIN=world.example.com ./scripts/deploy.sh
+EASYNET_PROFILE=balanced EASYNET_DOMAIN=world.example.com ./server/deploy.sh
 
 # 按模块名称部署
-EASYNET_MODULE=xray-reality ./scripts/deploy.sh
+EASYNET_MODULE=xray-reality ./server/deploy.sh
 
 # 按编号部署（0 = 全部）
-EASYNET_SERVICE_CHOICE=0 EASYNET_DOMAIN=world.example.com ./scripts/deploy.sh
+EASYNET_SERVICE_CHOICE=0 EASYNET_DOMAIN=world.example.com ./server/deploy.sh
 
 # 最强抗 DPI 配置示例（Reality 自偷 + 端口跳变；XHTTP 节点不进 sing-box 订阅）
 EASYNET_PROFILE=balanced \
@@ -200,7 +168,7 @@ EASYNET_PROFILE=balanced \
   EASYNET_REALITY_TRANSPORT=xhttp \
   EASYNET_REALITY_XMUX_CONCURRENCY=4 \
   EASYNET_HYSTERIA2_PORT_HOPPING=20000-30000 \
-  ./scripts/deploy.sh
+  ./server/deploy.sh
 ```
 
 所有环境变量详见 [`.env.example`](./.env.example) 和[部署说明](./docs/deployment.md)。
@@ -209,18 +177,19 @@ EASYNET_PROFILE=balanced \
 
 ```bash
 # 全部卸载
-EASYNET_UNINSTALL_CHOICE=0 ./scripts/uninstall.sh
+EASYNET_UNINSTALL_CHOICE=0 ./server/uninstall.sh
 
 # 按模块卸载
-EASYNET_UNINSTALL_MODULE=xray-reality ./scripts/uninstall.sh
-EASYNET_UNINSTALL_MODULE=edge ./scripts/uninstall.sh
+EASYNET_UNINSTALL_MODULE=xray-reality ./server/uninstall.sh
+EASYNET_UNINSTALL_MODULE=edge ./server/uninstall.sh
 ```
 
 > 交互菜单中的编号由模块发现自动生成（卸载按字母序排列），当前顺序：edge → hysteria2 → shadowsocks → wireguard → xray-reality → 退出。
 
 ## 文档
 
-- [路线图](./docs/roadmap.md) — 本地管理应用（Go 核心 + 客户端）路线与里程碑；技术决策见 [docs/adr](./docs/adr/)
+- [架构与模块边界](./docs/architecture.md) — 目录分层、依赖规则与扩展方式
+- [路线图](./docs/roadmap.md) — 本地管理应用（Rust 核心 + 客户端）路线与里程碑；技术决策见 [docs/adr](./docs/adr/)
 
 - [部署说明](./docs/deployment.md) — 部署、协议选择、订阅承载、完整配置项清单
 - [客户端说明](./docs/clients.md) — 全平台客户端安装、导入与常见问题
@@ -232,7 +201,7 @@ EASYNET_UNINSTALL_MODULE=edge ./scripts/uninstall.sh
 - [统一跨平台客户端方案](./docs/unified-client-analysis.md) — Flutter + sing-box 核心的 7 平台方案（仅方案）
 - [第三轮全面审计（2026-09-27）](./docs/audit-round3.md) — 重置后复验 + 历史问题闭环核验（31 项）
 - [第二轮全面审计（2026-09-27）](./docs/audit-2026-09-27.md) — 重置后全新部署验收 + 安全/稳定/性能/客户端体验
-- [SSH 加固（可选）](./scripts/security/harden_ssh.sh) — `check\|apply\|confirm\|revert`，带 10 分钟自动回滚保险
+- [SSH 加固（可选）](./server/security/harden_ssh.sh) — `check\|apply\|confirm\|revert`，带 10 分钟自动回滚保险
 - [运维 Runbook](./docs/runbooks/) — [VPS 运行时审计](./docs/runbooks/vps-audit.md)、[SSH 加固手册](./docs/runbooks/ssh-hardening.md)、[监控告警配置](./docs/runbooks/monitoring.md)
 
 ## 贡献指南

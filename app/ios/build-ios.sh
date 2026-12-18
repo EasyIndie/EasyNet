@@ -4,7 +4,7 @@ set -euo pipefail
 # Builds the shared NSH UI bundle, the Rust iOS staticlib (XCFFramework), and
 # the EasyNet iOS app. Requires macOS + Xcode, xcodegen, NSH 0.10.0, Rust with
 # aarch64-apple-ios/aarch64-apple-ios-sim targets, and the NSH/Libbox iOS vendor
-# artifacts under spike/nsh-embed/.vendor/ios (or env overrides).
+# artifacts under tools/spikes/nsh-embed/.vendor/ios (or env overrides).
 #
 # Usage: build-ios.sh [--device|--simulator] [--debug]
 # Default: --simulator release Rust staticlib.
@@ -15,9 +15,9 @@ NSH="${NSH:-/opt/homebrew/bin/nsh}"
 XCODEGEN="${XCODEGEN:-/opt/homebrew/bin/xcodegen}"
 TARGET="simulator"
 CONFIG="Release"
-RUST_TARGETS="$REPO_ROOT/controller-rs/target"
-VENDOR_NSH="${NSH_EMBED_IOS_DIR:-$REPO_ROOT/spike/nsh-embed/.vendor/ios/nsh-embed-ios}"
-VENDOR_LIBBOX="${LIBBOX_XCFRAMEWORK:-$REPO_ROOT/spike/nsh-embed/.vendor/ios/Libbox.xcframework}"
+RUST_TARGETS="$REPO_ROOT/core/target"
+VENDOR_NSH="${NSH_EMBED_IOS_DIR:-$REPO_ROOT/tools/spikes/nsh-embed/.vendor/ios/nsh-embed-ios}"
+VENDOR_LIBBOX="${LIBBOX_XCFRAMEWORK:-$REPO_ROOT/tools/spikes/nsh-embed/.vendor/ios/Libbox.xcframework}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -36,10 +36,10 @@ done
 [[ -x "$NSH" ]] || { echo "missing NSH CLI at $NSH" >&2; exit 1; }
 [[ -x "$XCODEGEN" ]] || { echo "missing xcodegen at $XCODEGEN" >&2; exit 1; }
 if [[ ! -d "$VENDOR_NSH/NativeShell.xcframework" ]]; then
-  if [[ -d "$REPO_ROOT/spike/nsh-embed/.vendor/ios/nsh-embed-ios/NativeShell.xcframework" ]]; then
-    VENDOR_NSH="$REPO_ROOT/spike/nsh-embed/.vendor/ios/nsh-embed-ios"
+  if [[ -d "$REPO_ROOT/tools/spikes/nsh-embed/.vendor/ios/nsh-embed-ios/NativeShell.xcframework" ]]; then
+    VENDOR_NSH="$REPO_ROOT/tools/spikes/nsh-embed/.vendor/ios/nsh-embed-ios"
   else
-    echo "missing NativeShell.xcframework; download NSH v0.10.0 nsh-embed-ios.zip into spike/nsh-embed/.vendor/ios" >&2
+    echo "missing NativeShell.xcframework; download NSH v0.10.0 nsh-embed-ios.zip into tools/spikes/nsh-embed/.vendor/ios" >&2
     exit 1
   fi
 fi
@@ -62,13 +62,13 @@ if ! rustup target list --installed | grep -qx "$RUST_TARGET"; then
   echo "installing Rust target $RUST_TARGET"
   rustup target add "$RUST_TARGET"
 fi
-(cd "$REPO_ROOT/controller-rs" && \
+(cd "$REPO_ROOT/core" && \
   IPHONEOS_DEPLOYMENT_TARGET=15.0 cargo build "${PROFILE_FLAG[@]}" -p easynet-ios-ffi --target "$RUST_TARGET")
 mkdir -p "$ROOT/vendor"
 rm -rf "$ROOT/vendor/EasyNetCore.xcframework"
 xcodebuild -create-xcframework \
   -library "$RUST_TARGETS/$RUST_TARGET/$RUST_PROFILE/libeasynet_core_ios.a" \
-  -headers "$REPO_ROOT/controller-rs/ios-ffi/include" \
+  -headers "$REPO_ROOT/core/ios-ffi/include" \
   -output "$ROOT/vendor/EasyNetCore.xcframework" >/dev/null
 
 echo "==> 3/4 generate Xcode project"

@@ -529,9 +529,18 @@ name = "easynet-macos"
 version = "0.2.0"
 dependencies = [
  "easynet-core",
+ "easynet-mobile-bridge",
  "nsh-base",
  "nsh-engine",
  "nsh-platform-macos",
+ "serde_json",
+]
+
+[[package]]
+name = "easynet-mobile-bridge"
+version = "0.4.0-dev"
+dependencies = [
+ "easynet-core",
  "serde_json",
 ]
 

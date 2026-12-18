@@ -90,6 +90,9 @@ function handlers(state: { servers: Server[]; deployed: boolean; sshKey: string;
       state.sshKey = "";
       return { message: "已删除 1 个应用 SSH 私钥文件" };
     },
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
 }
@@ -177,4 +180,67 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   await app.waitFor("deploy log line");
   await app.press("id:status-server");
   await app.waitFor("xray active");
+});
+
+
+test("cloud key, cost and backup actions flow through the new ops bridge", async () => {
+  let cloudConfigured = false;
+  let costEntries: { id: number; date: string; server: string; amount: string; currency: string; note: string }[] = [];
+  const calls: { name: string; data: unknown }[] = [];
+  const handlers = {
+    "servers.list": () => ({
+      servers: [initialServer],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: false, detail: "未配置" }),
+    "cloud.status": () => ({ provider: "vultr", configured: cloudConfigured }),
+    "cloud.auth": (data: unknown) => {
+      calls.push({ name: "cloud.auth", data });
+      cloudConfigured = true;
+      return { configured: true, message: "API key saved" };
+    },
+    "cloud.managed": () => ({ instances: [] }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: costEntries, totals: [] }),
+    "cost.add": (data: unknown) => {
+      calls.push({ name: "cost.add", data });
+      const input = data as { server: string; amount: string; currency: string; date: string; note: string };
+      costEntries = [{ id: 1, ...input }];
+      return { message: "cost #1 added" };
+    },
+    "backup.list": (data: unknown) => {
+      calls.push({ name: "backup.list", data });
+      return {
+        backups: [{ archive: "1.tar.gz", created_unix: 1, size: 10, sha256: "abcdef0123456789", env_keys: ["EASYNET_DOMAIN"] }],
+      };
+    },
+    "backup.create": (data: unknown) => {
+      calls.push({ name: "backup.create", data });
+      return { message: "backup created" };
+    },
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "macos-rust", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("云厂商 / BYOC（Vultr）");
+  await app.type("id:cloud-key", "test-key");
+  await app.press("id:cloud-key-save");
+  await app.waitFor("已配置");
+  expect(calls.find((call) => call.name === "cloud.auth")?.data).toMatchObject({ provider: "vultr", key: "test-key" });
+
+  await app.type("id:cost-server", "alpha");
+  await app.type("id:cost-amount", "3.50");
+  await app.type("id:cost-currency", "USD");
+  await app.type("id:cost-date", "2026-12-18");
+  await app.type("id:cost-note", "monthly");
+  await app.press("id:cost-add");
+  await app.waitFor("cost #1 added");
+  expect(calls.find((call) => call.name === "cost.add")?.data).toMatchObject({ server: "alpha", amount: "3.50", currency: "USD" });
+
+  await app.type("id:backup-source", "alpha");
+  await app.press("id:backup-load");
+  await app.waitFor("已加载 1 个备份");
+  await app.press("id:backup-create");
+  expect(calls.some((call) => call.name === "backup.create")).toBe(true);
 });

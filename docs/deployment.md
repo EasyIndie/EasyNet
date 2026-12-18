@@ -73,29 +73,29 @@
 
 **方案 A — 仅部署 Xray+Reality（最简）**
 ```bash
-EASYNET_PROFILE=strict ./scripts/deploy.sh
+EASYNET_PROFILE=strict ./server/deploy.sh
 ```
 Xray+Reality 是抗 DPI 能力最强的协议，无域名时首选。
 
 **方案 B — 部署多个协议，跳过 Hysteria2**
 ```bash
 # 从交互菜单中选择 xray-reality、shadowsocks、wireguard（跳过 hysteria2）
-./scripts/deploy.sh
+./server/deploy.sh
 ```
 或通过环境变量单模块部署：
 ```bash
-EASYNET_MODULE=xray-reality ./scripts/deploy.sh
-EASYNET_MODULE=shadowsocks ./scripts/deploy.sh
-EASYNET_MODULE=wireguard ./scripts/deploy.sh
+EASYNET_MODULE=xray-reality ./server/deploy.sh
+EASYNET_MODULE=shadowsocks ./server/deploy.sh
+EASYNET_MODULE=wireguard ./server/deploy.sh
 ```
 
 **方案 C — 先无域名部署，后续补充域名**
 ```bash
 # 第一次：无域名部署
-EASYNET_PROFILE=strict ./scripts/deploy.sh
+EASYNET_PROFILE=strict ./server/deploy.sh
 
 # 后续有了域名：补充部署 Edge Gateway + Hysteria2
-EASYNET_DOMAIN=world.example.com EASYNET_MODULE=hysteria2 ./scripts/deploy.sh
+EASYNET_DOMAIN=world.example.com EASYNET_MODULE=hysteria2 ./server/deploy.sh
 ```
 注意：补充部署时需确保域名已 A 记录解析到服务器，且防火墙放行 `80/tcp`（acme 证书挑战用）和 `443/tcp+udp`。
 
@@ -206,7 +206,7 @@ hub 由 `core/hub.sh` 的 `ensure_easynet_hub()` 在每次部署/卸载结束时
 > **约定：服务器上一律用 `.env` 文件驱动部署**（不要内联环境变量）。
 > `.env` 是配置的唯一来源：改动可 diff、可回滚，反复重部署结果一致。
 > 它只接受 `EASYNET_[A-Z0-9_]+`，权限保持 `600`（含订阅路径密钥）。
-> 每次部署都是同一条命令 —— `bash scripts/deploy.sh`（自动加载同目录 `.env`）。
+> 每次部署都是同一条命令 —— `bash server/deploy.sh`（自动加载同目录 `.env`）。
 
 ### 1. 登录服务器
 
@@ -221,7 +221,7 @@ curl -fsSL https://github.com/EasyIndie/EasyNet/releases/latest/download/easynet
 sudo bash install.sh
 ```
 
-安装器会自动：下载 release 包 → 校验 SHA256 → 解压到 `/opt/easynet`（可用 `EASYNET_INSTALL_DIR` 覆盖）→ 执行 `scripts/deploy.sh`。
+安装器会自动：下载 release 包 → 校验 SHA256 → 解压到 `/opt/easynet`（可用 `EASYNET_INSTALL_DIR` 覆盖）→ 执行 `server/deploy.sh`。
 失败即中止，遵循项目「无 `curl | bash`、先落地后校验」规范。
 
 自动化部署（`EASYNET_*` 变量原样透传给 `deploy.sh`）：
@@ -240,7 +240,7 @@ sudo install -m 600 /dev/stdin /opt/easynet/.env <<'ENV'
 EASYNET_PROFILE=balanced
 EASYNET_DOMAIN=example.com
 ENV
-cd /opt/easynet && bash scripts/deploy.sh
+cd /opt/easynet && bash server/deploy.sh
 ```
 
 ### 3. 从源码部署（**仅开发 / 审计**，生产请用 release 安装）
@@ -249,7 +249,7 @@ cd /opt/easynet && bash scripts/deploy.sh
 apt update && apt install -y git          # 生产部署不需要 git（release 安装不装它）
 git clone https://github.com/EasyIndie/EasyNet.git
 cd EasyNet
-./scripts/deploy.sh
+./server/deploy.sh
 ```
 
 > 生产用 release 安装（第 2 节）；升级用同一条安装器路径：
@@ -265,7 +265,7 @@ cd EasyNet
 
 > 新增模块后按安全等级自动插入，编号随之变化。菜单仅在无自动化变量时显示；环境变量自动部署则执行一次后退出。
 
-说明：各协议模块部署后会导出标准 metadata，订阅生成器只读取 metadata。部署入口统一走 `scripts/protocols/*/` 与 `scripts/exposure/edge/`。订阅链接只在存在 Edge Gateway 域名时打印。
+说明：各协议模块部署后会导出标准 metadata，订阅生成器只读取 metadata。部署入口统一走 `server/protocols/*/` 与 `server/exposure/edge/`。订阅链接只在存在 Edge Gateway 域名时打印。
 
 ### 4. 自动化部署
 
@@ -274,30 +274,30 @@ cd EasyNet
 ```bash
 cd /opt/easynet          # 一键安装器默认目录；源码部署则在仓库根目录
 cp .env.example .env
-./scripts/deploy.sh
+./server/deploy.sh
 ```
 
 方式二：按编号部署
 
 ```bash
-EASYNET_SERVICE_CHOICE=0 EASYNET_DOMAIN=world.example.com ./scripts/deploy.sh
+EASYNET_SERVICE_CHOICE=0 EASYNET_DOMAIN=world.example.com ./server/deploy.sh
 ```
 
 方式三：按模块部署
 
 ```bash
-EASYNET_MODULE=xray-reality ./scripts/deploy.sh
-EASYNET_MODULE=hysteria2 EASYNET_DOMAIN=world.example.com ./scripts/deploy.sh
-EASYNET_MODULE=shadowsocks ./scripts/deploy.sh
-EASYNET_MODULE=wireguard ./scripts/deploy.sh
+EASYNET_MODULE=xray-reality ./server/deploy.sh
+EASYNET_MODULE=hysteria2 EASYNET_DOMAIN=world.example.com ./server/deploy.sh
+EASYNET_MODULE=shadowsocks ./server/deploy.sh
+EASYNET_MODULE=wireguard ./server/deploy.sh
 ```
 
 方式四：按策略部署
 
 ```bash
-EASYNET_PROFILE=strict ./scripts/deploy.sh
-EASYNET_PROFILE=balanced EASYNET_DOMAIN=world.example.com ./scripts/deploy.sh
-EASYNET_PROFILE=compat ./scripts/deploy.sh
+EASYNET_PROFILE=strict ./server/deploy.sh
+EASYNET_PROFILE=balanced EASYNET_DOMAIN=world.example.com ./server/deploy.sh
+EASYNET_PROFILE=compat ./server/deploy.sh
 ```
 
 策略说明：
@@ -324,13 +324,13 @@ EASYNET_PROFILE=compat ./scripts/deploy.sh
 
 - 默认**仅**提供随机路径（如 `/s/<32位hex>/sub`）；`/sub`、`/clash`、`/singbox` 这类固定路径可被猜中（域名可从证书透明度日志获知），默认关闭，可用 `EASYNET_SUBSCRIPTION_DIRECT_PATHS=true` 开启
 - 可用 `EASYNET_SUBSCRIPTION_PATH_PREFIX` **固定**随机路径：重装服务器后订阅 URL 不变，客户端无需重新导入
-- 随机订阅前缀会持久化保存，重启、重部署、证书续期和重新生成订阅都不会改变；可运行 `./scripts/show_subscription.sh` 随时重新显示链接和二维码
-- 如怀疑订阅链接泄露，可运行 `./scripts/rotate_subscription.sh` 主动轮换订阅入口；如需给多设备迁移留出时间，可使用 `./scripts/rotate_subscription.sh --grace` 暂时保留旧入口
+- 随机订阅前缀会持久化保存，重启、重部署、证书续期和重新生成订阅都不会改变；可运行 `./server/show_subscription.sh` 随时重新显示链接和二维码
+- 如怀疑订阅链接泄露，可运行 `./server/rotate_subscription.sh` 主动轮换订阅入口；如需给多设备迁移留出时间，可使用 `./server/rotate_subscription.sh --grace` 暂时保留旧入口
 - `Hysteria2` 使用 Edge 统一证书（`shared_tls` 模式），自身监听 `443/udp` 承载 QUIC 流量
 - 如同时配置 `EASYNET_DOMAIN` 与 `EASYNET_SUBSCRIPTION_DOMAIN`，两者都需要解析到当前服务器，Edge 证书会同时覆盖这两个域名
 - 如确需调整 Edge 端口，可使用高级变量 `EASYNET_EDGE_HTTPS_PORT`
 - Edge Gateway 根路径默认返回一个**自托管的自洽静态站**（`/var/www/html/index.html`），
-  由 `scripts/exposure/edge/render_site.sh` 按域名确定性生成（文案/配色随机化，重部署稳定）；
+  由 `server/exposure/edge/render_site.sh` 按域名确定性生成（文案/配色随机化，重部署稳定）；
   也可用 `EASYNET_EDGE_SITE_DIR` 指定自带站点目录（生产环境推荐）
 - **不要**把根路径反向代理到第三方大站：透明镜像会把「这是反代」写进响应
   （`canonical` 指向第三方、`Set-Cookie` 带 `domain=.第三方`、`origin` 字段点名第三方、
@@ -372,12 +372,12 @@ EASYNET_VERSION=<版本 tag，如 0.0.11> bash install.sh
 
 ## 卸载部署
 
-新架构下卸载也按模块边界执行。顶层入口只负责选择和编排，每个模块通过自己的 `scripts/*/<module>/uninstall.sh` 清理私有配置、服务文件和 metadata，公共层根据存活模块更新定时重启任务和防火墙规则。
+新架构下卸载也按模块边界执行。顶层入口只负责选择和编排，每个模块通过自己的 `server/*/<module>/uninstall.sh` 清理私有配置、服务文件和 metadata，公共层根据存活模块更新定时重启任务和防火墙规则。
 
 交互卸载：
 
 ```bash
-./scripts/uninstall.sh
+./server/uninstall.sh
 ```
 
 卸载菜单中的编号按模块目录名字母序排列，当前顺序如下（新增模块后顺延）：
@@ -390,14 +390,14 @@ EASYNET_VERSION=<版本 tag，如 0.0.11> bash install.sh
 
 ```bash
 # 卸载全部协议与 Edge Gateway
-EASYNET_UNINSTALL_CHOICE=0 ./scripts/uninstall.sh
+EASYNET_UNINSTALL_CHOICE=0 ./server/uninstall.sh
 
 # 按单个模块卸载
-EASYNET_UNINSTALL_MODULE=xray-reality ./scripts/uninstall.sh
-EASYNET_UNINSTALL_MODULE=hysteria2 ./scripts/uninstall.sh
-EASYNET_UNINSTALL_MODULE=shadowsocks ./scripts/uninstall.sh
-EASYNET_UNINSTALL_MODULE=wireguard ./scripts/uninstall.sh
-EASYNET_UNINSTALL_MODULE=edge ./scripts/uninstall.sh
+EASYNET_UNINSTALL_MODULE=xray-reality ./server/uninstall.sh
+EASYNET_UNINSTALL_MODULE=hysteria2 ./server/uninstall.sh
+EASYNET_UNINSTALL_MODULE=shadowsocks ./server/uninstall.sh
+EASYNET_UNINSTALL_MODULE=wireguard ./server/uninstall.sh
+EASYNET_UNINSTALL_MODULE=edge ./server/uninstall.sh
 ```
 
 默认行为：
@@ -413,7 +413,7 @@ EASYNET_UNINSTALL_MODULE=edge ./scripts/uninstall.sh
 
 根路径返回的内容是主动探测时看到的第一印象，必须**自洽**：域名、证书、内容三者一致。
 
-- **默认**：`scripts/exposure/edge/render_site.sh` 按域名生成一个自托管静态站
+- **默认**：`server/exposure/edge/render_site.sh` 按域名生成一个自托管静态站
   （`index.html` / `404.html` / `robots.txt`，内联 CSS、内联 SVG favicon、零外部请求）。
   文案与配色用 `cksum(域名)` 做种子抽取 —— 同一部署重部署结果稳定，不同部署内容不同
   （否则所有 EasyNet 实例默认页逐字节一致，本身就是工具指纹）。
@@ -440,7 +440,7 @@ EASYNET_UNINSTALL_MODULE=edge ./scripts/uninstall.sh
 - **fail2ban `ignoreip` 只包含「部署当刻的 SSH 出口 IP」**（取自 `$SSH_CLIENT`）：
   换网络/换设备后不再豁免。长期管理 IP 请写进 `.env` 的 `EASYNET_FAIL2BAN_IGNORE_IP`
   （多个用空格分隔）；若已被封禁：`fail2ban-client set sshd unbanip <IP>`。
-- **分流规则集是手动步骤（有意为之的决策）**：部署后跑一次 `easynet rules`（等价 `./scripts/generate_singbox_rules.sh`）。**不放进部署流程、也不加周期 timer**：生成需要从上游下载约 90MB 的 geosite/geoip 数据，放进部署会拖慢主流程并引入新的失败面，周期 timer 则让每台机器每周固定产生大流量下载。未发布时代价很小——订阅会自动省去远程 `rule_set`（客户端照常启动代理，只是没有国内直连/广告分流），`deploy.sh` 会打印 3 行提示，`easynet status` 也会显示"未发布"并给出补救命令。
+- **分流规则集是手动步骤（有意为之的决策）**：部署后跑一次 `easynet rules`（等价 `./server/generate_singbox_rules.sh`）。**不放进部署流程、也不加周期 timer**：生成需要从上游下载约 90MB 的 geosite/geoip 数据，放进部署会拖慢主流程并引入新的失败面，周期 timer 则让每台机器每周固定产生大流量下载。未发布时代价很小——订阅会自动省去远程 `rule_set`（客户端照常启动代理，只是没有国内直连/广告分流），`deploy.sh` 会打印 3 行提示，`easynet status` 也会显示"未发布"并给出补救命令。
   未发布时 `/singbox` 订阅会自动省去远程规则集，客户端仍能正常启动代理，只是没有国内直连/广告拦截。
 - **客户端二进制镜像**：Edge 会托管 pinned 的 sing-box（`$WEB_ROOT/bin/`，
   `easynet clients` 可查看/刷新），供设备在代理失效时从订阅站自愈下载——
@@ -462,30 +462,30 @@ systemctl status awg-quick@wg0
 
 ### 订阅链接
 
-- Shadowrocket / v2rayN / v2rayNG：以部署输出或 `./scripts/show_subscription.sh` 显示的 URI 订阅为准（`sub` 端点）
-- Clash Verge Rev / Mihomo：以部署输出或 `./scripts/show_subscription.sh` 显示的 Clash 订阅为准（`clash` 端点）
-- Raspberry Pi / 卡片机 / 无界面 Linux：以部署输出或 `./scripts/show_subscription.sh` 显示的 sing-box 配置为准，推荐 `sing-box 1.14+`
+- Shadowrocket / v2rayN / v2rayNG：以部署输出或 `./server/show_subscription.sh` 显示的 URI 订阅为准（`sub` 端点）
+- Clash Verge Rev / Mihomo：以部署输出或 `./server/show_subscription.sh` 显示的 Clash 订阅为准（`clash` 端点）
+- Raspberry Pi / 卡片机 / 无界面 Linux：以部署输出或 `./server/show_subscription.sh` 显示的 sing-box 配置为准，推荐 `sing-box 1.14+`
 
 ### 其他检查
 
 ```bash
 sysctl net.ipv4.tcp_congestion_control
-./scripts/smoke_test.sh
+./server/smoke_test.sh
 ```
 
 若服务都正常但客户端连不上，先用诊断脚本判断是否 VPS 公网 IP 被 GFW/运营商拦截：
 
 ```bash
-bash scripts/diagnose_reachability.sh
+bash server/diagnose_reachability.sh
 # 确诊回程丢包（先在客户端拿到公网 IP）：
-EASYNET_DIAG_CLIENT_IP=<客户端公网IP> bash scripts/diagnose_reachability.sh
+EASYNET_DIAG_CLIENT_IP=<客户端公网IP> bash server/diagnose_reachability.sh
 ```
 
 `smoke_test.sh` 会读取 metadata，快速检查服务状态、关键端口、防火墙规则和当前订阅入口，适合真实 VPS 部署后做第一轮回归验证。
 
 ### 长期运行检查
 
-Edge TLS 证书由 `acme.sh` 自动续期。续期完成后会调用 `scripts/exposure/edge/cert_renew_hook.sh`，该 hook 会自动：
+Edge TLS 证书由 `acme.sh` 自动续期。续期完成后会调用 `server/exposure/edge/cert_renew_hook.sh`，该 hook 会自动：
 
 1. 修正 Edge 证书目录和文件权限
 2. 动态读取所有已部署模块的 systemd 服务，为各服务用户授予证书读取权限
@@ -512,7 +512,7 @@ openssl x509 -in /etc/ssl/easynet-edge/fullchain.crt -noout -enddate
 | **中** | `EASYNET_MODULE` | 按名称部署单个模块 | `xray-reality` / `hysteria2` / `shadowsocks` / `wireguard` | 未设置时退至下一级 |
 | **最低** | `EASYNET_SERVICE_CHOICE` | 按编号选择（按安全等级排列） | `0`（全部）/ `1`–`N`（单个）/ `N+1`（退出） | 三者均未设置 → 弹出交互式菜单 |
 
-> 菜单编号由 `scripts/core/discovery.sh` 自动发现协议模块并按 `MODULE_SECURITY_RANK`（安全等级）升序排列。新增模块后编号会按安全等级插入，因此编号不固定。
+> 菜单编号由 `server/core/discovery.sh` 自动发现协议模块并按 `MODULE_SECURITY_RANK`（安全等级）升序排列。新增模块后编号会按安全等级插入，因此编号不固定。
 
 ### 卸载选择机制（独立变量空间）
 
@@ -531,7 +531,7 @@ openssl x509 -in /etc/ssl/easynet-edge/fullchain.crt -noout -enddate
 
 #### 自举安装器（`install.sh`）
 
-以下变量仅由 `scripts/install.sh` 读取；未通过安装器部署时可忽略。
+以下变量仅由 `server/install.sh` 读取；未通过安装器部署时可忽略。
 
 | 变量 | 作用 | 默认值 |
 |------|------|--------|
@@ -567,7 +567,7 @@ openssl x509 -in /etc/ssl/easynet-edge/fullchain.crt -noout -enddate
 | `EASYNET_EDGE_KEY_FILE` | TLS 私钥文件路径 | `${EASYNET_EDGE_CERT_DIR}/private.key` |
 | `EASYNET_EDGE_MASQUERADE_URL` | 根路径反向代理目标（留空=自托管静态站；只应指向自有站点） | 空（生成静态站） |
 | `EASYNET_EDGE_SITE_DIR` | 自带站点目录（优先级最高，生产推荐放自己的内容） | 未设置 |
-| `EASYNET_EDGE_RENEW_HOOK` | 证书续期钩子脚本路径 | `scripts/exposure/edge/cert_renew_hook.sh` |
+| `EASYNET_EDGE_RENEW_HOOK` | 证书续期钩子脚本路径 | `server/exposure/edge/cert_renew_hook.sh` |
 | `EASYNET_EDGE_STATE_DIR` | Edge Gateway 状态目录（routes、cert 等状态持久化） | `${EASYNET_STATE_DIR}/exposure/edge` |
 | `EASYNET_SUBSCRIPTION_SCHEME` | 订阅 URL 协议 | `https` |
 | `EASYNET_SUBSCRIPTION_URL_PORT` | 订阅 URL 端口号 | 回退到 Edge 状态文件中的端口（`443`） |
@@ -602,7 +602,7 @@ openssl x509 -in /etc/ssl/easynet-edge/fullchain.crt -noout -enddate
 | `EASYNET_REALITY_XMUX_CONN_IDLE` | XMUX 空闲连接超时（秒） | `60` |
 | `EASYNET_REALITY_LIMIT_FALLBACK_UPLOAD` | 回退上传限速 `afterBytes:bytesPerSec:burstBytesPerSec` | 未设置（禁用） |
 | `EASYNET_REALITY_LIMIT_FALLBACK_DOWNLOAD` | 回退下载限速（同上） | 未设置（禁用） |
-| `EASYNET_XRAY_VERSION` | 覆盖 Xray 版本（**须同时提供 `EASYNET_XRAY_SHA256`**） | pin 见 `scripts/core/pins.sh`：`26.3.27` |
+| `EASYNET_XRAY_VERSION` | 覆盖 Xray 版本（**须同时提供 `EASYNET_XRAY_SHA256`**） | pin 见 `server/core/pins.sh`：`26.3.27` |
 | `EASYNET_XRAY_SHA256` | 覆盖版本时的发布包 SHA256 | pin 内置，默认自动校验 |
 | `EASYNET_ALLOW_UNPINNED` | 设为 `1` 时允许无校验安装未 pin 的版本（不建议） | 未设置（拒绝） |
 
@@ -671,14 +671,14 @@ openssl x509 -in /etc/ssl/easynet-edge/fullchain.crt -noout -enddate
 | `EASYNET_MONITOR_TELEGRAM_CHAT_ID` | Telegram Chat ID | 未设置 |
 | `EASYNET_MONITOR_CRON` | 每日检查时间（cron 表达式） | `0 9 * * *` |
 
-监控脚本 `scripts/core/monitor.sh`（`easynet monitor run|check`）检查：协议服务 / nginx /
+监控脚本 `server/core/monitor.sh`（`easynet monitor run|check`）检查：协议服务 / nginx /
 fail2ban 存活、订阅端点可达、Edge 证书 7 天到期预警；失败时按渠道推送，成功时写心跳
 `/var/lib/easynet/monitor/last_ok`。仅当渠道 + 凭据齐全时 `deploy.sh` 才安装 cron；
 未配置渠道时可手工 `easynet monitor check` 体检。
 
 ### 默认部署行为
 
-当 **不设置任何环境变量** 直接运行 `./scripts/deploy.sh` 时，系统按以下默认逻辑执行：
+当 **不设置任何环境变量** 直接运行 `./server/deploy.sh` 时，系统按以下默认逻辑执行：
 
 1. **交互菜单** — 显示协议列表（按安全等级 `MODULE_SECURITY_RANK` 升序排列），等待用户手动选择
 2. **Edge 网关不部署** — `EASYNET_DOMAIN` 未设，Edge（Nginx + acme.sh TLS + 订阅托管）跳过
@@ -700,15 +700,15 @@ fail2ban 存活、订阅端点可达、Edge 证书 7 天到期预警；失败时
 规则集是 edge 上的静态文件，由下面的脚本从官方数据库生成：
 
 ```bash
-./scripts/generate_singbox_rules.sh              # 生成并发布到 ${EASYNET_WEB_ROOT}/rules/
-./scripts/generate_singbox_rules.sh --dry-run    # 只打印不写文件
+./server/generate_singbox_rules.sh              # 生成并发布到 ${EASYNET_WEB_ROOT}/rules/
+./server/generate_singbox_rules.sh --dry-run    # 只打印不写文件
 ```
 
 > 未发布规则集时 `/singbox` 订阅会**自动省去**`route.rule_set` 与依赖它的策略规则
 > （部署日志会给出 WARN 提示），客户端仍能正常启动与代理，只是没有国内直连/广告拦截。
 > 想拿到分流规则就至少跑一次上面的脚本（或 `easynet rules`）。
 
-- 类别清单：`scripts/core/singbox-rules.conf`（`tag|source|category|action`，加类别只改一行）；
+- 类别清单：`server/core/singbox-rules.conf`（`tag|source|category|action`，加类别只改一行）；
 - 生成物：`rules/<tag>.srs` 与 `rules/manifest.json`（含每个文件的 sha256）——属构建产物，**不进版本库**；
 - 订阅里 `route.rule_set` 用 `remote` 指向这些文件；**客户端安装器会下载到本地并改写为 `local`**
   （远程规则集启动时拉不到会让 sing-box 起不来），因此客户端启动不依赖网络；

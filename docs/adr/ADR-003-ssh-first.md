@@ -18,9 +18,9 @@ enforce trust, credentials, capability/preflight, approved plans and Operations;
 the Bash compatibility driver reuses existing deployment behavior only after those
 gates. Preserve existing native runtimes, metadata v1, CLI and consumers.
 
-The current [`scripts/easynet`](../../scripts/easynet) `cmd_ssh` calls the local
+The current [`server/easynet`](../../server/easynet) `cmd_ssh` calls the local
 hardening script's `status`; it is not remote transport or host-trust enrollment.
-The current [`scripts/deploy.sh`](../../scripts/deploy.sh) `main` loads env,
+The current [`server/deploy.sh`](../../server/deploy.sh) `main` loads env,
 checks root/OS and runs system/security bootstrap before module selection. It does
 not establish the future independent remote preflight/approval boundary. This ADR
 changes neither script and certifies no zero-side-effect deployment preflight.

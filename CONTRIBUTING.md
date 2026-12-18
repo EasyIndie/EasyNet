@@ -68,7 +68,7 @@
 ### 新增协议的 PR 必须包含
 
 ```
-scripts/protocols/<名称>/
+server/protocols/<名称>/
 ├── manifest.sh              # 模块声明（MANIFEST_VERSION、MODULE_ 系列变量）
 ├── deploy.sh                # 部署脚本
 ├── export.sh                # 配置导出为 metadata
@@ -136,8 +136,8 @@ options = "metadata,umask=22,fmask=11"
 改用显式指定文件路径的方式提交，例如：
 
 ```bash
-git add scripts/protocols/xray-reality/deploy.sh
-git add --chmod=+x scripts/protocols/xray-reality/deploy.sh  # 修复可执行位
+git add server/protocols/xray-reality/deploy.sh
+git add --chmod=+x server/protocols/xray-reality/deploy.sh  # 修复可执行位
 ```
 
 #### macOS
@@ -219,7 +219,7 @@ bats 核心断言模式：
 - 条件判断优先用 `[[ ]]` 而非 `[ ]`
 - 变量展开加引号：`"$var"` 而非 `$var`
 - 函数作用域变量使用 `local`
-- 遵循 `scripts/core/` 中已有函数的命名和参数模式
+- 遵循 `server/core/` 中已有函数的命名和参数模式
 
 ### 日志
 
@@ -238,7 +238,7 @@ log_error "域名解析失败：$domain"
 所有 Shell 脚本必须通过 `bash -n`：
 
 ```bash
-bash -n scripts/my-script.sh
+bash -n server/my-script.sh
 ```
 
 ### 避免硬编码
@@ -293,12 +293,12 @@ bash -n scripts/my-script.sh
 # 0. 本地预检（macOS 开发者必读）：BSD grep 不支持 --include/-P，
 #    下面的多字节 lint 在本地会**静默通过**，只有 CI 的 GNU grep 能拦到。
 #    提交前手动跑一遍：
-LC_ALL=C grep -rnE '\$[A-Za-z_][A-Za-z0-9_]*[^ -~]' scripts/ || echo OK
+LC_ALL=C grep -rnE '\$[A-Za-z_][A-Za-z0-9_]*[^ -~]' server/ || echo OK
 
 # 1. 确认 main 分支就绪（全量 bats + shellcheck + 真客户端校验通过）
 # 2. 更新 CHANGELOG.md（按 Added / Fixed / Changed 分类）
 # 3. 提交
-bash scripts/audit_runtime.sh   # 发版前在测试 VPS 跑一次运行时体检（可选但推荐）
+bash server/audit_runtime.sh   # 发版前在测试 VPS 跑一次运行时体检（可选但推荐）
 git add CHANGELOG.md
 git commit -m "Release X.Y.Z"
 # 4. 推送

@@ -40,4 +40,4 @@ ehthumbs.db
 .settings/
 
 # Rust build output
-/controller-rs/target/
+/core/target/

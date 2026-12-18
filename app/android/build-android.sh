@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Builds the EasyNet Android APK without Gradle:
 # - shared NSH TSX UI from app/ui
-# - Rust core JNI library (controller-rs/android-jni, arm64-v8a)
+# - Rust core JNI library (core/android-jni, arm64-v8a)
 # - Kotlin host + existing NSH/libbox AARs
 # Requires Android SDK (platform android-35, build-tools 36.0.0), NDK 28.1,
 # JDK 17, rust target aarch64-linux-android, and the NSH/libbox/Kotlin vendor
@@ -39,7 +39,7 @@ REPO_ROOT="$(cd "$ROOT/../.." && pwd)"
 ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@17}"
 NSH="${NSH:-/opt/homebrew/bin/nsh}"
-VENDOR="${EASYNET_ANDROID_VENDOR:-$REPO_ROOT/spike/nsh-embed/.vendor}"
+VENDOR="${EASYNET_ANDROID_VENDOR:-$REPO_ROOT/tools/spikes/nsh-embed/.vendor}"
 AAR="${NSH_EMBED_AAR:-$VENDOR/android/nsh-embed-android/nsh.aar}"
 LIBBOX_AAR="${LIBBOX_AAR:-$VENDOR/android/libbox.aar}"
 KOTLINC="${KOTLINC:-$VENDOR/kotlin/kotlinc/bin/kotlinc}"
@@ -87,9 +87,9 @@ export PATH="$JAVA_HOME/bin:/opt/homebrew/bin:$PATH"
 
 echo "==> 1/8 build shared NSH bundle + Rust Android JNI"
 rm -rf "$OUT"
-mkdir -p "$OUT/assets" "$OUT/assets/scripts" "$OUT/aar" "$OUT/aar-libbox" "$OUT/classes" "$OUT/dex" "$OUT/stage/lib/arm64-v8a"
+mkdir -p "$OUT/assets" "$OUT/assets/server" "$OUT/aar" "$OUT/aar-libbox" "$OUT/classes" "$OUT/dex" "$OUT/stage/lib/arm64-v8a"
 (cd "$REPO_ROOT/app/ui" && "$NSH" build App.tsx --release --out "$OUT/assets/nsh")
-cp -R "$REPO_ROOT/scripts/." "$OUT/assets/scripts/"
+cp -R "$REPO_ROOT/server/." "$OUT/assets/server/"
 NDK_BIN=""
 for candidate in "$NDK"/toolchains/llvm/prebuilt/*/bin; do
   if [[ -x "$candidate/aarch64-linux-android24-clang" ]]; then
@@ -109,8 +109,8 @@ export RANLIB_aarch64_linux_android="$TOOLBIN/aarch64-linux-android-ranlib"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
 export ANDROID_NDK_HOME="$NDK"
 export ANDROID_NDK_ROOT="$NDK"
-(cd "$REPO_ROOT/controller-rs" && cargo build --release -p easynet-android-jni --target aarch64-linux-android)
-CORE_SO="$REPO_ROOT/controller-rs/target/aarch64-linux-android/release/libeasynet_core.so"
+(cd "$REPO_ROOT/core" && cargo build --release -p easynet-android-jni --target aarch64-linux-android)
+CORE_SO="$REPO_ROOT/core/target/aarch64-linux-android/release/libeasynet_core.so"
 [[ -f "$CORE_SO" ]] || { echo "missing $CORE_SO"; exit 1; }
 
 echo "==> 2/8 extract NSH + libbox AARs"

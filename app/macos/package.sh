@@ -4,7 +4,7 @@ set -euo pipefail
 # Packages EasyNet.app for the current macOS architecture:
 #   Contents/MacOS/EasyNet
 #   Contents/Resources/ui/bundle/             NSH bundle
-#   Contents/Resources/scripts/               server-side Bash tool (for deploy)
+#   Contents/Resources/server/               server-side Bash tool (for deploy)
 #   Contents/Resources/easynet-tunnel-helper  root helper binary
 #   Contents/Resources/sing-box               pinned sing-box binary
 #   Contents/Resources/install-helper.sh      root launchd installer
@@ -87,11 +87,11 @@ APP="$OUT/EasyNet.app"
 CONTENTS="$APP/Contents"
 RESOURCES="$CONTENTS/Resources"
 rm -rf "$APP"
-mkdir -p "$CONTENTS/MacOS" "$RESOURCES/ui/bundle" "$RESOURCES/scripts"
+mkdir -p "$CONTENTS/MacOS" "$RESOURCES/ui/bundle" "$RESOURCES/server"
 cp "$HOST" "$CONTENTS/MacOS/EasyNet"
 chmod 0755 "$CONTENTS/MacOS/EasyNet"
 cp "$UI_BUNDLE"/bundle.js "$UI_BUNDLE"/bundle.nshc "$UI_BUNDLE"/app.json "$UI_BUNDLE"/capabilities.json "$RESOURCES/ui/bundle/"
-cp -R "$REPO_ROOT/scripts/." "$RESOURCES/scripts/"
+cp -R "$REPO_ROOT/server/." "$RESOURCES/server/"
 cp "$HELPER" "$RESOURCES/easynet-tunnel-helper"
 cp "$SING_BOX" "$RESOURCES/sing-box"
 cp "$ROOT/install-helper.sh" "$RESOURCES/install-helper.sh"

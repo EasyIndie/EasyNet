@@ -53,9 +53,9 @@ class MainActivity : Activity() {
     }
 
     private fun extractScripts() {
-        val target = File(filesDir, "scripts")
+        val target = File(filesDir, "server")
         if (File(target, "deploy.sh").isFile) return
-        copyAssetDir("scripts", target)
+        copyAssetDir("server", target)
     }
 
     private fun copyAssetDir(assetPath: String, target: File) {

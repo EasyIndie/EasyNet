@@ -13,7 +13,7 @@ The macOS app bundle includes or links the following third-party components:
 - **SQLite** (bundled via `rusqlite`/`libsqlite3-sys`), public domain
 - **libssh2**, BSD-3-Clause — https://libssh2.org
 - **OpenSSL** (vendored into the host/CLI binaries), Apache-2.0 — https://www.openssl.org
-- Rust crates used by the host/core (see `controller-rs/Cargo.lock` and
+- Rust crates used by the host/core (see `core/Cargo.lock` and
   `app/Cargo.lock`), including serde/serde_json (MIT OR Apache-2.0),
   rusqlite (MIT), ssh2 (MIT OR Apache-2.0), libc (MIT OR Apache-2.0),
   sha2 (MIT OR Apache-2.0), base64 (MIT OR Apache-2.0), flate2 (MIT OR

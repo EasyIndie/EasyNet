@@ -1,0 +1,9 @@
+[host] starting: mode=tun config=/Users/joker/Documents/EasyNet/tools/spikes/nsh-macos/host/../config/tun.json helper=/Users/joker/Documents/EasyNet/tools/spikes/nsh-macos/target/debug/easynet-tunnel-helper socket=/tmp/easynet-helper-test.sock selftest=true
+[host] bridge.ready: {"host":"macos-rust"}
+[host] vpn.status
+[selftest] starting VPN
+[selftest] start result: {"detail":"privileged helper is not running as root; install/launch the helper with sudo","host":"macos-rust","mode":"tun","status":"error"}
+[host] bridge.event: {"detail":"privileged helper is not running as root; install/launch the helper with sudo","event":"vpn.status","status":"error"}
+[selftest] stop result: {"detail":"","host":"macos-rust","mode":"tun","status":"disconnected"}
+[host] bridge.event: {"detail":"","event":"vpn.status","status":"disconnected"}
+[selftest] done

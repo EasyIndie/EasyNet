@@ -23,7 +23,26 @@
       "ssh.import_key",
       "ssh.remove_key",
       "bridge.ready",
-      "bridge.event"
+      "bridge.event",
+      "cloud.status",
+      "cloud.auth",
+      "cloud.plans",
+      "cloud.regions",
+      "cloud.os",
+      "cloud.instances",
+      "cloud.managed",
+      "cloud.create",
+      "cloud.destroy",
+      "cost.list",
+      "cost.add",
+      "cost.remove",
+      "backup.list",
+      "backup.create",
+      "backup.restore",
+      "dns.status",
+      "dns.auth",
+      "dns.records",
+      "dns.set"
     ]
   }
 }

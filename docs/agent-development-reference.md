@@ -14,19 +14,19 @@ EasyNet is a Bash-based server deployment tool that installs and manages proxy p
 | `bash tests/run_all_tests.bash` | 本地快速迭代：跳过 network/client 用例并自动并行（`--full` 跑全量） |
 | `bats tests/test_protocol_metadata.bats` | Run a single test file |
 | `bats --formatter tap tests/` | TAP output (used in CI) |
-| `shellcheck --rcfile=.shellcheckrc --shell=bash --severity=style scripts/` | Lint all scripts |
-| `bash scripts/deploy.sh` | Start deployment (must run as root on target VPS) |
-| `EASYNET_DOMAIN=... bash scripts/acceptance_test.sh` | VPS acceptance harness (root, real VPS) |
-| `bash scripts/diagnose_reachability.sh` | Diagnose public reachability / IP blocking |
+| `shellcheck --rcfile=.shellcheckrc --shell=bash --severity=style server/` | Lint all scripts |
+| `bash server/deploy.sh` | Start deployment (must run as root on target VPS) |
+| `EASYNET_DOMAIN=... bash server/acceptance_test.sh` | VPS acceptance harness (root, real VPS) |
+| `bash server/diagnose_reachability.sh` | Diagnose public reachability / IP blocking |
 
 CI runs both shellcheck and bats on push/PR to `main` (see `.github/workflows/tests.yml`). Unit tests use temporary fixtures; network-tagged tests probe upstream URLs and client-tagged tests may download real binaries. VPS acceptance is a separate root-only integration step.
 
-One-command install (no `git clone`): releases publish `easynet-install.sh`, which downloads the release tarball, verifies SHA256, extracts to `/opt/easynet`, then runs `scripts/deploy.sh`.
+One-command install (no `git clone`): releases publish `easynet-install.sh`, which downloads the release tarball, verifies SHA256, extracts to `/opt/easynet`, then runs `server/deploy.sh`.
 
 ## Architecture
 
 ```
-scripts/
+server/
   install.sh                   ← Bootstrap installer (release tarball + SHA256 + deploy)
   deploy.sh / uninstall.sh     ← Main orchestrators
   generate_subscription.sh/
@@ -69,7 +69,7 @@ scripts/
 
 ## Plugin Architecture
 
-Protocol modules are discovered via filesystem: any `scripts/protocols/<name>/manifest.sh` is a plugin. The manifest declares variables:
+Protocol modules are discovered via filesystem: any `server/protocols/<name>/manifest.sh` is a plugin. The manifest declares variables:
 
 ```
 MANIFEST_VERSION=1
@@ -114,7 +114,7 @@ generated `README.md` index:
 ```
 
 `ensure_easynet_hub()` runs at the end of every deploy/uninstall (pure `mkdir`/`ln` — deleting
-the hub is always safe). `scripts/easynet` is the unified CLI (`status`, `where`, `path`,
+the hub is always safe). `server/easynet` is the unified CLI (`status`, `where`, `path`,
 `config`, `edit`, `logs`, `restart`, `sub`, `rules`, `clients`, `services`, `hub`, `ssh`,
 `harden-ssh`, `doctor`, `monitor`, `env`, `deploy`, `upgrade`, `update`, `version`);
 `ensure_easynet_hub` also symlinks it to `/usr/local/bin/easynet`.
@@ -139,7 +139,7 @@ New protocols must declare `MODULE_CONFIG_DIR` in their manifest so the hub inde
   仓库内示例统一用保留域名 `example.com`；各环境的真实值只放在那台机器上的 `.env`（600）或本地验收目录。
   `tests/test_no_private_identifiers.bats` 会在 CI 里拦截已知标识的回归（含哨兵断言，防止检查本身失效）。
 - **VPS 上一律用 `.env` 文件驱动部署**，不要在命令行内联环境变量：`.env` 是唯一配置来源，
-  既能反复重部署得到一致结果，也能直接 diff/回滚配置。部署命令永远是 `bash scripts/deploy.sh`
+  既能反复重部署得到一致结果，也能直接 diff/回滚配置。部署命令永远是 `bash server/deploy.sh`
   （`deploy.sh` 自动加载同目录 `.env`）。
 - `.env` 只接受 `EASYNET_[A-Z0-9_]+`（见 `core/env_file.sh`）；权限保持 600（含订阅路径密钥）。
   模板：测试 `.env.test-vps`、正式 `.env.prod-vps`（存于本地验收目录，不入库）。
@@ -164,7 +164,7 @@ New protocols must declare `MODULE_CONFIG_DIR` in their manifest so the hub inde
 - **State dirs**: `/var/lib/easynet/` for metadata + edge state. Protocol configs in `/etc/<name>/`.
 - **Test pattern**: Tests run actual `export.sh` scripts with fixture configs, validate metadata schema, then run subscription generation pipeline. Fixture tests do not need root; network/client-tagged suites can require network or binaries. A lint test (`test_lint_unbound_vars.bats`) verifies that all `set -u` scripts use `${VAR:-}` for env var references.
 - **伪装站必须自洽（域名 / 证书 / 内容三者一致）**：Edge 根路径默认返回按域名生成的
-  自托管静态站（`scripts/exposure/edge/render_site.sh`，`EASYNET_EDGE_SITE_DIR` 可放自有内容）。
+  自托管静态站（`server/exposure/edge/render_site.sh`，`EASYNET_EDGE_SITE_DIR` 可放自有内容）。
   **不得**再引入「反代第三方大站」的默认值 —— 透明镜像会在响应里自曝（`canonical` 指向第三方、
   `Set-Cookie: domain=.第三方`、base64 `origin` 字段、镜像对方 `robots.txt`、任意 Host 返回对方首页），
   这是比 TLS 指纹更容易被自动化识别的内容层特征。回归守卫：`tests/test_camouflage_site.bats`。
@@ -173,21 +173,21 @@ New protocols must declare `MODULE_CONFIG_DIR` in their manifest so the hub inde
 - **No `curl | bash`**: All external downloads go through `download.sh`'s `run_downloaded_script()` which writes to temp file, optionally verifies SHA256, then executes. Downstream installers (get.hy2.sh, Xray-install, acme.sh) are treated the same way.
 - **本地≠CI（macOS 盲区）**：CI 的 shellcheck/lint 用 GNU grep；macOS BSD grep 不支持 `--include`/`-P`，
   导致 `tests/test_lint_unbound_vars.bats` 的「`$VAR` 后紧跟多字节字符」检查在本地**静默通过**、只有 CI 拦得到。
-  提交前手动跑：`LC_ALL=C grep -rnE '\$[A-Za-z_][A-Za-z0-9_]*[^ -~]' scripts/`。
+  提交前手动跑：`LC_ALL=C grep -rnE '\$[A-Za-z_][A-Za-z0-9_]*[^ -~]' server/`。
   同理，`set -o pipefail` 下禁用 `cmd | grep -q`（grep 提前退出 → 上游 SIGPIPE → 管道判非零），
-  改成「先捕获到变量再 `grep <<< "$var"`」（参见 `scripts/audit_runtime.sh`）。
+  改成「先捕获到变量再 `grep <<< "$var"`」（参见 `server/audit_runtime.sh`）。
 - **客户端配置字段必须用真二进制校验（硬规则）**：生成的 Clash/sing-box 订阅里，字段名、类型、
   单位都是**按客户端方言**区分的（例：端口跳跃间隔——sing-box 要 `hop_interval: "30s"`，mihomo 要整数秒
   `hop-interval: 30`，见 `docs/clients.md` 方言表）。字符串断言只能防回归，无法判定正确性。
-  改动任何客户端渲染字段后，必须跑 `scripts/client_check.sh check-clash|check-singbox <生成物>`；
+  改动任何客户端渲染字段后，必须跑 `server/client_check.sh check-clash|check-singbox <生成物>`；
   CI 的 `client-config-validation` job 是 release 的硬前置（真客户端拒收则发不出 release）。
   历史事故：0.0.13 之前把 `"30s"` 写给 mihomo，报 `invalid range: 30s` 并**拒绝整份订阅**。
 - **分流规则集保持手动（决策，勿自动加 timer）**：`easynet rules` 是有意的手动步骤。生成需从上游下载约 90MB 数据，放进部署会拖慢主流程并增加失败面；周期 timer 会让每台机器每周固定产生大流量下载。未发布时订阅自动省去 `rule_set`（客户端仍可正常代理），`deploy.sh` 打 WARN、`easynet status` 显示状态 —— 可观测性已足够。
 - **客户端二进制镜像（设备自愈）**：部署时会把 pinned 的 sing-box 发布到 `$WEB_ROOT/bin/`（`easynet clients` / `easynet clients status`），设备端安装器与每日更新按"订阅站优先、GitHub 兜底"取包，两个来源都必须过 `pins.sh` 的同一 SHA256。动因：国内设备直连 GitHub release 会卡死，代理失效后无法自救。服务端侧 best-effort（失败只 WARN），开关 `EASYNET_PUBLISH_CLIENT_BINARIES=false`。
 - **升级路径**：release 安装（生产唯一推荐）用 `easynet upgrade [<tag>]` 或
-  `EASYNET_VERSION=<tag> bash scripts/install.sh`（保留 `.env`）；`easynet update` 仅对 git 安装有效。
+  `EASYNET_VERSION=<tag> bash server/install.sh`（保留 `.env`）；`easynet update` 仅对 git 安装有效。
   `deploy.sh` **不安装 git**，仓库里的 `git clone` 文档仅面向贡献者。
   **生产变更与收敛**：优先走 release；未发版的紧急热修可 scp 工作树到 `/opt/easynet`，
   但**发版后必须 `easynet upgrade <tag>` 收敛**（避免生产长期领先于 release），收敛后验证
-  `VERSION`、服务 active、订阅前缀不变。发布流程见 `CONTRIBUTING.md`，运行时体检见 `scripts/audit_runtime.sh`。
+  `VERSION`、服务 active、订阅前缀不变。发布流程见 `CONTRIBUTING.md`，运行时体检见 `server/audit_runtime.sh`。
 - **协议排序规则 — 按抗 DPI 能力从高到低 (中心化函数)**：`MODULE_SECURITY_RANK` 值越低抗 DPI 越强。所有用户可见的协议排序必须调用 `discovery_list_modules_by_security()`（定义在 `core/discovery.sh`），不得自行实现排序逻辑。当前顺序：Xray+Reality(10) → Hysteria2(20) → Shadowsocks(40) → AmneziaWG(50)。`deploy.sh` 菜单、`profiles.sh`、`generate_subscription.sh` 均已使用。新增协议时填入对应的 rank 值使其自动插入正确位置。

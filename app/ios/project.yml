@@ -19,11 +19,11 @@ targets:
       - path: nsh
         type: folder
         buildPhase: resources
-      - path: ../../scripts
+      - path: ../../server
         type: folder
         buildPhase: resources
     dependencies:
-      - framework: ../../spike/nsh-embed/.vendor/ios/nsh-embed-ios/NativeShell.xcframework
+      - framework: ../../tools/spikes/nsh-embed/.vendor/ios/nsh-embed-ios/NativeShell.xcframework
         embed: false
       - framework: vendor/EasyNetCore.xcframework
         embed: false
@@ -39,7 +39,7 @@ targets:
         CODE_SIGN_ENTITLEMENTS: EasyNetHost/EasyNetHost.entitlements
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_OBJC_BRIDGING_HEADER: EasyNetHost/EasyNetHost-Bridging-Header.h
-        HEADER_SEARCH_PATHS: "$(SRCROOT)/../../controller-rs/ios-ffi/include"
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/../../core/ios-ffi/include"
         OTHER_LDFLAGS: "-lz"
   VPNExtension:
     type: app-extension
@@ -48,7 +48,7 @@ targets:
       - VPNExtension
       - Shared
     dependencies:
-      - framework: ../../spike/nsh-embed/.vendor/ios/Libbox.xcframework
+      - framework: ../../tools/spikes/nsh-embed/.vendor/ios/Libbox.xcframework
         embed: false
       - sdk: Network.framework
       - sdk: NetworkExtension.framework

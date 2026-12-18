@@ -34,7 +34,7 @@
 在 VPS 上运行：
 
 ```bash
-bash scripts/diagnose_reachability.sh
+bash server/diagnose_reachability.sh
 ```
 
 脚本会自动检查本机服务/监听端口，并通过 check-host.net 从多地探测公网可达性。
@@ -42,7 +42,7 @@ bash scripts/diagnose_reachability.sh
 若要**确诊回程丢包**，先在客户端拿到公网 IP（浏览器搜索“我的 IP”或在服务器 `who` 里看 SSH 来源），然后：
 
 ```bash
-EASYNET_DIAG_CLIENT_IP=<客户端公网IP> bash scripts/diagnose_reachability.sh
+EASYNET_DIAG_CLIENT_IP=<客户端公网IP> bash server/diagnose_reachability.sh
 # 脚本会开一个抓包窗口（默认 60s）：请在窗口内从客户端尝试连接 TCP 443/8443 或打开订阅链接
 ```
 
@@ -92,7 +92,7 @@ EASYNET_DIAG_CLIENT_IP=<客户端公网IP> bash scripts/diagnose_reachability.sh
 - Edge 证书刚续期，Hysteria2 开始异常
 
 处理：
-- 手动执行续期 hook：`./scripts/exposure/edge/cert_renew_hook.sh`
+- 手动执行续期 hook：`./server/exposure/edge/cert_renew_hook.sh`
 - 检查证书到期时间：`openssl x509 -in /etc/ssl/easynet-edge/fullchain.crt -noout -enddate`
 - 检查证书权限：`ls -l /etc/ssl/easynet-edge`
 - 查看日志：`journalctl -u hysteria-server.service -n 100 --no-pager -l`
@@ -104,7 +104,7 @@ EASYNET_DIAG_CLIENT_IP=<客户端公网IP> bash scripts/diagnose_reachability.sh
 - Edge Gateway 还没有成功写入订阅入口状态
 
 处理：
-- 使用 `./scripts/show_subscription.sh` 重新显示订阅链接和二维码
+- 使用 `./server/show_subscription.sh` 重新显示订阅链接和二维码
 - 检查 `/var/lib/easynet/exposure/edge/subscription_path_prefix.txt`
 - Clash Verge Rev 使用 `clash` 订阅，Shadowrocket / v2rayN / v2rayNG 使用 `sub` 订阅
 - Raspberry Pi / 卡片机上的 sing-box 使用 `singbox` 配置

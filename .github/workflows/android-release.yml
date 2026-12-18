@@ -119,7 +119,7 @@ jobs:
             mkdir -p "$HOME/.cache/easynet"
             SING_BOX_SRC="$RUNNER_TEMP/sing-box" \
               LIBBOX_AAR="$HOME/.cache/easynet/libbox.aar" \
-              bash spike/nsh-embed/android/build-libbox.sh
+              bash tools/spikes/nsh-embed/android/build-libbox.sh
           fi
           unzip -t "$HOME/.cache/easynet/libbox.aar" >/dev/null
           unzip -l "$HOME/.cache/easynet/libbox.aar" | grep -q 'jni/arm64-v8a/libbox.so'
