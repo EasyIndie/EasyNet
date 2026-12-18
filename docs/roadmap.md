@@ -225,7 +225,7 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 core/（已迁移；现有 Go v0.
   `Android release` CI 同时产出签名 APK/AAB，支持配置 Play 服务账号后自动上传 internal track。
 - 真机验收（iPhone SE3，干净新 bundle id 首次授权后）：共享 UI `bridge.ready`，Vultr
   `cloud.status/auth/plans/instances/managed`、Cloudflare `dns.auth/status/records/set`
-  （测试主机 A 记录保持 `203.0.113.10` DNS-only、无 AAAA、生产记录未动）、`cost.add/list/remove`、
+  （测试主机 A 记录保持指向临时测试实例、DNS-only、无 AAAA、生产记录未动）、`cost.add/list/remove`、
   SSH 密钥导入/主机信任/profile 拉取、`backup.create/list`、真实 Packet Tunnel 连接（出口切换为
   `TestVPN-BYOC` 地址）与断开恢复均通过；测试后重装干净应用并删除本地临时 Cloudflare Token。
 - Android 模拟器：签名 AAB 生成 universal APK 安装启动，完成 Vultr cloud auth/plans/instances、
