@@ -129,11 +129,37 @@ const backups = signal<BackupItem[]>([]);
 const backupSource = signal("");
 const backupArchive = signal("latest");
 const backupPending = signal(false);
-const onboardingDismissed = signal(false);
+const advancedOpen = signal(false);
+const wizardStep = signal<"idle" | "created" | "done">("idle");
+const wizardPlan = signal<CloudPlan | null>(null);
+const wizardRegion = signal("");
+const wizardServerId = signal("");
+const wizardHost = signal("");
+const wizardDomain = signal("");
 
 function errorText(error: unknown): string {
   if (error instanceof Error) return error.message;
   return String(error);
+}
+
+function busyText(key: string): string {
+  const labels: Record<string, string> = {
+    "wizard-price": "查询推荐套餐",
+    "wizard-create": "创建 Vultr 服务器",
+    "wizard-deploy": "部署并连接",
+    "cloud-price": "查询套餐价格",
+    "cloud-create": "创建 Vultr 服务器",
+    "cloud-key": "保存 Vultr API Key",
+    "deploy": "部署服务器",
+    "fetch": "获取客户端配置",
+    "connect": "连接",
+    "disconnect": "断开连接",
+    "ssh": "保存 SSH 密钥",
+    "backup-create": "创建备份",
+    "backup-restore": "恢复备份",
+    "cost-add": "添加成本记录",
+  };
+  return labels[key] ?? key;
 }
 
 function applyServers(result: ServersResult) {
@@ -650,6 +676,100 @@ function App() {
       message.set(result.message ?? "恢复完成");
     });
 
+  const prepareWizard = () =>
+    run("wizard-price", async () => {
+      let list = cloudPlans();
+      if (list.length === 0) {
+        const result = await host.call<CloudPlansResult>(
+          "cloud.plans",
+          { provider: "vultr", ipv4: true, limit: 100 },
+          { timeout: 30000 },
+        );
+        list = result.plans ?? [];
+        cloudPlans.set(list);
+      }
+      const plan = list.find((item) => item.id === "vc2-1c-0.5gb") ?? list[0];
+      if (!plan) throw new Error("Vultr 暂无可用的 IPv4 套餐，请检查 API Key 或账户");
+      const region =
+        ["sgp", "nrt", "lax", "ewr"].find((item) => plan.locations.includes(item)) ??
+        plan.locations[0];
+      if (!region) throw new Error("该套餐没有可用地区");
+      wizardPlan.set(plan);
+      wizardRegion.set(region);
+      message.set(`推荐套餐 ${plan.id} · ${region} · $${plan.monthly_usd.toFixed(2)}/月，确认后才会创建`);
+    });
+
+  const createWizard = () =>
+    run("wizard-create", async () => {
+      const plan = wizardPlan();
+      if (!plan) throw new Error("请先查询推荐套餐与价格");
+      if (!cloudConfigured()) {
+        if (!cloudKey().trim()) throw new Error("请输入 Vultr API Key");
+        await host.call<SshResult>(
+          "cloud.auth",
+          { provider: "vultr", key: cloudKey().trim() },
+          { timeout: 15000 },
+        );
+        cloudKey.set("");
+        await refreshCloud();
+      }
+      const ssh = await host.call<SshStatus>("ssh.status", null, { timeout: 15000 });
+      if (!ssh.configured) {
+        await host.call<SshResult>("ssh.generate_key", null, { timeout: 15000 });
+        await refreshSsh();
+      }
+      const id = `vps-${Date.now().toString(36).slice(-5)}`;
+      const result = await host.call<CloudResult>(
+        "cloud.create",
+        {
+          id,
+          provider: "vultr",
+          plan: plan.id,
+          region: wizardRegion(),
+          os_name: cloudOs().trim() || "Debian 13 x64 (trixie)",
+          label: `EasyNet-${id}`,
+          confirmed: true,
+          source: sourcePath(),
+        },
+        { timeout: 0 },
+      );
+      applyServers(result);
+      selected.set(id);
+      if (result.log) appendLog(result.log);
+      wizardServerId.set(id);
+      wizardHost.set(result.ip ?? "");
+      wizardPlan.set(null);
+      wizardStep.set("created");
+      message.set(result.message ?? "服务器已创建，请配置域名解析");
+      await refreshCloud();
+    });
+
+  const deployWizard = () =>
+    run("wizard-deploy", async () => {
+      const id = wizardServerId();
+      if (!id) throw new Error("缺少服务器信息，请打开高级设置继续");
+      const domain = wizardDomain().trim();
+      if (!domain) throw new Error("请输入已解析到服务器的域名");
+      message.set("正在部署服务器，请保持应用在前台和网络连接…");
+      const result = await host.call<CloudResult>(
+        "deploy.quick",
+        { id, domain, profile: "balanced", source: sourcePath() },
+        { timeout: 0 },
+      );
+      applyServers(result);
+      selected.set(id);
+      appendLog(result.log ?? "");
+      message.set("服务器已部署，正在连接…");
+      const payload = await host.call<VPN>("vpn.connect", { id }, { timeout: 0 });
+      vpn.set(payload);
+      if (payload.status === "connected") {
+        wizardStep.set("done");
+        message.set("已连接，网络已就绪");
+      } else {
+        message.set(payload.detail ?? "服务器已部署，请点击顶部 Connect 连接");
+      }
+    });
+
   return (
     <View
       class="flex-1 bg-background"
@@ -672,7 +792,8 @@ function App() {
               {hostName()} · {hostMode()} · {vpn().status}
             </Text>
           </View>
-          <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+          <View style={{ flexDirection: "row", gap: 6, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
+            <PrimaryButton testID="advanced-toggle" label={advancedOpen() ? "完成" : "高级"} onPress={() => advancedOpen.set(!advancedOpen())} disabled={currentBusy()} />
             <PrimaryButton
               testID="vpn-toggle"
               label={currentBusy() ? "Working..." : connected() ? "Disconnect" : "Connect"}
@@ -687,7 +808,7 @@ function App() {
           <Text class="text-muted-foreground" style={{ fontSize: 11 }}>{vpn().detail}</Text>
         ) : null}
         {busy() ? (
-          <Text class="text-muted-foreground" style={{ fontSize: 12 }}>正在执行：{busy()}…</Text>
+          <Text class="text-muted-foreground" style={{ fontSize: 12 }}>正在执行：{busyText(busy())}…</Text>
         ) : null}
         {message() ? (
           <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{message()}</Text>
@@ -696,24 +817,94 @@ function App() {
 
       <Scroll class="flex-1" contentClass="p-5">
         <View style={{ gap: 12 }}>
-          {servers().length === 0 && !onboardingDismissed() ? (
-            <Section title="快速开始">
-              <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                EasyNet 使用你自己的 VPS，不需要 EasyNet 账号；SSH 私钥、配置和备份只保存在本机。
-                准备一台 Ubuntu/Debian VPS 和 SSH 访问权限，按下面步骤开始。
-              </Text>
-              <Row label="1. 导入 SSH 私钥" value={sshConfigured() ? "已完成" : "待完成（下方 SSH 凭据）"} />
-              <Row label="2. 添加服务器" value={servers().length > 0 ? "已完成" : "待完成"} />
-              <Row label="3. 探测并信任主机指纹" value={servers().some((server) => server.profile_fetched) ? "已完成" : "在 Server 区域操作"} />
-              <Row label="4. 获取客户端配置" value={servers().some((server) => server.profile_fetched) ? "已完成" : "待完成"} />
-              <Row label="5. 连接 VPN" value={connected() ? "已连接" : "待连接"} />
-              <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
-                如果使用 EasyNet 的 BYOC/DNS 功能，可在完成 SSH 配置后继续填写 Vultr/Cloudflare 凭据；
-                这些步骤都是可选的，不影响连接自己的已有服务器。
-              </Text>
-              <PrimaryButton testID="onboarding-dismiss" label="知道了，开始添加" tone="primary" onPress={() => onboardingDismissed.set(true)} />
-            </Section>
-          ) : null}
+          {!advancedOpen() ? (
+            <View style={{ gap: 12 }}>
+              {wizardStep() === "idle" && servers().length === 0 ? (
+                <Section title="开始使用">
+                  <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                    用自己的 VPS 连上网。不需要学习 SSH，按步骤完成即可；所有密钥、配置和备份只保存在本机。
+                  </Text>
+                  <Row label="1. 创建服务器" value="待完成" />
+                  <Row label="2. 域名解析" value="待完成" />
+                  <Row label="3. 部署并连接" value="待完成" />
+                  {!cloudConfigured() ? (
+                    <View style={{ gap: 4 }}>
+                      <Field testID="cloud-key" label="VULTR API KEY" value={cloudKey()} onChange={cloudKey.set} placeholder="仅保存在本机 mode 600" />
+                      <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                        在 Vultr 控制台创建 API Key 后粘贴到这里；只保存在本机，不会上传到 EasyNet。
+                      </Text>
+                    </View>
+                  ) : (
+                    <Row label="Vultr API Key" value="已配置" />
+                  )}
+                  <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                    推荐套餐约 $3.50/月，默认关闭 Vultr 自动备份；查询价格并确认后才会创建。
+                  </Text>
+                  <PrimaryButton
+                    testID="wizard-price"
+                    label="查询推荐套餐与价格"
+                    tone="primary"
+                    onPress={prepareWizard}
+                    disabled={currentBusy() || (!cloudConfigured() && !cloudKey().trim())}
+                  />
+                  {wizardPlan() ? (
+                    <View style={{ gap: 6 }}>
+                      <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                        套餐 {wizardPlan()!.id} · 地区 {wizardRegion()} · ${wizardPlan()!.monthly_usd.toFixed(2)}/月（${wizardPlan()!.hourly_usd.toFixed(3)}/小时）· backups disabled
+                      </Text>
+                      <PrimaryButton
+                        testID="wizard-create"
+                        label={`确认创建 $${wizardPlan()!.monthly_usd.toFixed(2)}/月`}
+                        tone="primary"
+                        onPress={createWizard}
+                        disabled={currentBusy()}
+                      />
+                    </View>
+                  ) : null}
+                  <PrimaryButton testID="open-advanced-existing" label="我已有 VPS / 高级设置" onPress={() => advancedOpen.set(true)} disabled={currentBusy()} />
+                </Section>
+              ) : null}
+              {wizardStep() === "created" ? (
+                <Section title="配置域名并连接">
+                  <Row label="服务器 IP" value={wizardHost()} />
+                  <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                    请在域名服务商处添加 A 记录，把域名指向上面的服务器 IP。首次连接时系统会请求 VPN 权限；中国区首次联网会请求无线数据权限，请选择允许。
+                  </Text>
+                  <Field testID="wizard-domain" label="你的域名（例如 vpn.example.com）" value={wizardDomain()} onChange={wizardDomain.set} placeholder="vpn.example.com" />
+                  <PrimaryButton
+                    testID="wizard-deploy"
+                    label="域名已解析，部署并连接"
+                    tone="primary"
+                    onPress={deployWizard}
+                    disabled={currentBusy() || !wizardDomain().trim()}
+                  />
+                  <PrimaryButton testID="open-advanced-created" label="稍后在高级设置继续" onPress={() => advancedOpen.set(true)} disabled={currentBusy()} />
+                </Section>
+              ) : null}
+              {wizardStep() === "done" ? (
+                <Section title="连接已就绪">
+                  <Text class="text-foreground" style={{ fontSize: 13 }}>
+                    服务器 {wizardServerId()} 已部署并连接。可以用顶部按钮断开或重新连接；更多管理功能在“高级”。
+                  </Text>
+                </Section>
+              ) : null}
+              {wizardStep() === "idle" && servers().length > 0 ? (
+                <Section title="我的服务器">
+                  <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                    已添加 {servers().length} 台服务器；点击顶部 Connect 连接。部署、备份、DNS、成本等管理在高级设置。
+                  </Text>
+                  {servers().map((server) => (
+                    <Row
+                      label={`${server.id} · ${server.profile_fetched ? "已获取配置" : "未获取配置"}`}
+                      value={`${server.user}@${server.host}:${server.port}`}
+                    />
+                  ))}
+                  <PrimaryButton testID="open-advanced-manage" label="打开高级设置" onPress={() => advancedOpen.set(true)} disabled={currentBusy()} />
+                </Section>
+              ) : null}
+            </View>
+          ) : (
+            <View style={{ gap: 12 }}>
           <Section title="Servers">
             {servers().length === 0 ? (
               <View style={{ gap: 4 }}>
@@ -1024,6 +1215,8 @@ function App() {
               />
             </View>
           </Section>
+            </View>
+          )}
         </View>
       </Scroll>
     </View>

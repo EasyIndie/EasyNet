@@ -222,6 +222,28 @@ pub fn parse_env(data: &[u8]) -> Env {
     Env { lines, vals }
 }
 
+/// Builds the minimal environment used by guided/quick deployments.
+pub fn quick_env(domain: &str, profile: &str) -> Result<Env, DeployError> {
+    let domain = domain.trim();
+    if domain.is_empty()
+        || !domain
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+        || domain.starts_with('.')
+    {
+        return Err(DeployError::new(
+            "请输入有效的服务器域名（例如 vpn.example.com）",
+        ));
+    }
+    if !valid_profile(profile) {
+        return Err(DeployError::new(
+            "profile must be compat, balanced or strict",
+        ));
+    }
+    let text = format!("EASYNET_DOMAIN={domain}\nEASYNET_PROFILE={profile}\n");
+    Ok(parse_env(text.as_bytes()))
+}
+
 /// Loads an .env file. It must not be readable by group/others.
 pub fn read_env(path: &Path) -> Result<Env, DeployError> {
     let metadata = fs::metadata(path)?;
@@ -609,5 +631,15 @@ mod tests {
             let name = entry.unwrap().file_name().to_string_lossy().into_owned();
             assert!(!name.starts_with(".upload"), "upload temp left behind");
         }
+    }
+
+    #[test]
+    fn quick_env_validates_domain_and_profile() {
+        let env = quick_env("vpn.example.com", "balanced").unwrap();
+        assert_eq!(env.get("EASYNET_DOMAIN"), "vpn.example.com");
+        assert_eq!(env.get("EASYNET_PROFILE"), "balanced");
+        assert!(quick_env("", "balanced").is_err());
+        assert!(quick_env("bad domain", "balanced").is_err());
+        assert!(quick_env("vpn.example.com", "nope").is_err());
     }
 }

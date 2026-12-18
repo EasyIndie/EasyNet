@@ -22,6 +22,8 @@
       "ssh.status",
       "ssh.import_key",
       "ssh.remove_key",
+      "ssh.generate_key",
+      "deploy.quick",
       "bridge.ready",
       "bridge.event",
       "cloud.status",

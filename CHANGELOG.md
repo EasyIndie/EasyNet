@@ -8,8 +8,15 @@
 ## [Unreleased]
 
 ### 变更
-- 共享 UI 首次启动增加「快速开始」步骤引导（SSH 私钥 → 添加服务器 → 主机指纹 → 获取配置 → 连接），
-  空状态补充 SSH 前置提示；执行耗时操作时在顶部显示当前动作；为 v0.9 Beta 体验打磨打基础。
+- **新手快速搭建向导（v0.9 Beta，iOS 优先）**：
+  - 核心新增本机 Ed25519 SSH 密钥生成（`ssh.generate_key`）和无需 `.env` 文件路径的快速部署
+    （`deploy.quick`，默认 `balanced`，域名校验）；Vultr BYOC 创建自动使用应用本机生成的公钥。
+  - 共享 UI 默认界面改为简洁的新手流程：Vultr 一键创建（查询推荐套餐并确认价格）→ 展示
+    服务器 IP 与域名 A 记录引导 → 部署并自动连接；SSH 私钥、域名/主机、高级部署参数等
+    收纳到“高级”视图，原有服务器/云厂商/DNS/成本/备份/日志能力完整保留。
+  - 顶部耗时操作显示用户可读的执行状态；首次引导会提示 iOS 无线数据/VPN 权限确认。
+  - 验证：`nsh check`/`nsh test`（3 个测试）、Rust core workspace 测试、iOS 真机目标构建、
+    Android release 构建及 identifier guard 通过。
 
 ### 文档
 - 确认并说明 HTTP/3 / QUIC 代理能力：EasyNet 四个协议（Xray+Reality、Hysteria2、

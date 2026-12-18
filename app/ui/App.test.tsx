@@ -110,6 +110,9 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
     },
   });
   expect(app.texts()).toContain("EasyNet");
+  await app.waitFor("我的服务器");
+  await app.press("id:advanced-toggle");
+  await app.waitFor("Servers");
   expect(app.texts()).toContain("alpha");
   expect(app.texts()).toContain("root@vps.example.com:22");
   expect(app.host.posts().some((post) => post.name === "bridge.ready")).toBe(true);
@@ -223,6 +226,8 @@ test("cloud key, cost and backup actions flow through the new ops bridge", async
   const app = await open("./App.tsx", {
     host: { params: { host: "macos-rust", mode: "tun", source_dir: "/repo" }, handlers },
   });
+  await app.waitFor("我的服务器");
+  await app.press("id:advanced-toggle");
   await app.waitFor("云厂商 / BYOC（Vultr）");
   await app.type("id:cloud-key", "test-key");
   await app.press("id:cloud-key-save");
@@ -246,25 +251,87 @@ test("cloud key, cost and backup actions flow through the new ops bridge", async
 });
 
 
-test("empty state shows quick start onboarding and requires SSH key guidance", async () => {
+
+test("first-run Vultr wizard generates SSH key, creates server and quick-deploys", async () => {
+  let cloudConfigured = false;
+  let sshConfigured = false;
+  let created = false;
   const calls: { name: string; data: unknown }[] = [];
-  const app = await open("./App.tsx", {
-    host: {
-      params: { host: "ios-swift", mode: "tun", source_dir: "/repo" },
-      handlers: {
-        "servers.list": () => ({ servers: [], vpn: { status: "disconnected", mode: "tun", server: null } }),
-        "ssh.status": () => ({ configured: false, detail: "未配置 SSH 私钥" }),
-        "cloud.status": () => ({ provider: "vultr", configured: false }),
-        "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-        "cost.list": () => ({ entries: [], totals: [] }),
-        "bridge.ready": null,
-      },
+  const handlers = {
+    "servers.list": () => ({
+      servers: created ? [{ id: "vps-abc", host: "203.0.113.10", port: 22, user: "root", profile_fetched: false }] : [],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: sshConfigured, detail: sshConfigured ? "应用私钥：id_ed25519" : "未配置" }),
+    "ssh.generate_key": () => {
+      calls.push({ name: "ssh.generate_key", data: null });
+      sshConfigured = true;
+      return { configured: true, generated: true, public_key: "ssh-ed25519 AAAATEST" };
     },
+    "cloud.status": () => ({ provider: "vultr", configured: cloudConfigured }),
+    "cloud.auth": (data: unknown) => {
+      calls.push({ name: "cloud.auth", data });
+      cloudConfigured = true;
+      return { configured: true, message: "API key saved" };
+    },
+    "cloud.managed": () => ({ instances: [] }),
+    "cloud.plans": () => ({
+      plans: [{
+        id: "vc2-1c-0.5gb", kind: "vc2", vcpu_count: 1, ram_mb: 512, disk_gb: 10,
+        monthly_usd: 3.5, hourly_usd: 0.005, locations: ["sgp", "ewr"], bandwidth_gb: 500, supports_ipv4: true,
+      }],
+    }),
+    "cloud.create": (data: unknown) => {
+      calls.push({ name: "cloud.create", data });
+      created = true;
+      return {
+        servers: [{ id: "vps-abc", host: "203.0.113.10", port: 22, user: "root", profile_fetched: false }],
+        vpn: { status: "disconnected", mode: "tun", server: null },
+        ip: "203.0.113.10",
+        message: "instance created",
+      };
+    },
+    "deploy.quick": (data: unknown) => {
+      calls.push({ name: "deploy.quick", data });
+      return {
+        servers: [{ id: "vps-abc", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true }],
+        vpn: { status: "disconnected", mode: "tun", server: null },
+        message: "deployed",
+      };
+    },
+    "vpn.connect": (data: unknown) => {
+      calls.push({ name: "vpn.connect", data });
+      return { status: "connected", mode: "tun", server: "vps-abc", detail: "connected" };
+    },
+    "vpn.disconnect": () => ({ status: "disconnected", mode: "tun", server: null }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
   });
-  expect(app.texts()).toContain("快速开始");
-  expect(app.texts()).toContain("还没有服务器");
-  expect(app.texts().some((text) => text.includes("当前尚未配置 SSH 私钥"))).toBe(true);
-  await app.press("id:onboarding-dismiss");
-  await app.waitFor("还没有服务器");
-  expect(app.texts().includes("快速开始")).toBe(false);
+  await app.waitFor("开始使用");
+  await app.type("id:cloud-key", "vultr-test-key");
+  await app.press("id:wizard-price");
+  await app.waitFor("确认创建 $3.50/月");
+  await app.press("id:wizard-create");
+  await app.waitFor("配置域名并连接");
+  const cloudCreate = calls.find((call) => call.name === "cloud.create");
+  expect(cloudCreate?.data).toMatchObject({ plan: "vc2-1c-0.5gb", region: "sgp", confirmed: true });
+  const createdId = (cloudCreate?.data as { id?: string })?.id ?? "";
+  expect(createdId).toMatch(/^vps-/);
+  expect((cloudCreate?.data as { public_key?: string })?.public_key).toBeUndefined();
+  expect(calls.some((call) => call.name === "ssh.generate_key")).toBe(true);
+  expect(app.texts()).toContain("203.0.113.10");
+
+  await app.type("id:wizard-domain", "vpn.example.com");
+  await app.press("id:wizard-deploy");
+  await app.waitFor("连接已就绪");
+  expect(calls.find((call) => call.name === "deploy.quick")?.data).toMatchObject({
+    domain: "vpn.example.com",
+    profile: "balanced",
+  });
+  expect(calls.find((call) => call.name === "vpn.connect")?.data).toEqual({ id: createdId });
+  expect(app.texts().some((text) => text.includes("已连接"))).toBe(true);
 });

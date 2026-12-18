@@ -47,6 +47,7 @@ fn handle_call(method: &str, args: &str, state_dir: &str) -> Result<Value, Strin
             Ok(value)
         }
         "deploy.start" => deploy_server(&dirs, &data),
+        "deploy.quick" => deploy_quick(&dirs, &data),
         "vpn.prepare" => prepare_vpn(&dirs, &data),
         "ssh.status" => {
             let ssh_dir = dirs.root.join("ssh");
@@ -84,12 +85,41 @@ fn handle_call(method: &str, args: &str, state_dir: &str) -> Result<Value, Strin
         "ssh.remove_key" => {
             let ssh_dir = dirs.root.join("ssh");
             let mut removed = 0usize;
-            for name in ["id_ed25519", "id_ecdsa", "id_rsa"] {
+            for name in ["id_ed25519", "id_ecdsa", "id_rsa", "id_ed25519.pub"] {
                 if fs::remove_file(ssh_dir.join(name)).is_ok() {
                     removed += 1;
                 }
             }
-            Ok(json!({"message": format!("已删除 {removed} 个应用 SSH 私钥文件")}))
+            Ok(json!({"message": format!("已删除 {removed} 个应用 SSH 密钥文件")}))
+        }
+        "ssh.generate_key" => {
+            let ssh_dir = dirs.root.join("ssh");
+            let private_path = ssh_dir.join("id_ed25519");
+            let public_path = ssh_dir.join("id_ed25519.pub");
+            if private_path.is_file() {
+                if let Ok(public) = fs::read_to_string(&public_path) {
+                    let public = public.trim().to_string();
+                    if !public.is_empty() {
+                        return Ok(json!({
+                            "configured": true,
+                            "generated": false,
+                            "public_key": public,
+                            "message": "SSH 密钥已存在（仅本机保存）"
+                        }));
+                    }
+                }
+                return Err(
+                    "已配置自定义 SSH 私钥但没有对应公钥文件；请在高级设置填写 SSH 公钥或重新导入密钥"
+                        .into(),
+                );
+            }
+            let public = easynet_core::sshkey::generate_ed25519(&dirs.root)?;
+            Ok(json!({
+                "configured": true,
+                "generated": true,
+                "public_key": public,
+                "message": "已生成 SSH 密钥（仅本机保存，mode 600）"
+            }))
         }
         "cloud.status" => cloud_status(&dirs, &data),
         "cloud.auth" => cloud_auth(&dirs, &data),
@@ -522,8 +552,22 @@ impl std::io::Write for SinkWriter<'_> {
 }
 
 fn deploy_server(dirs: &Dirs, data: &Value) -> Result<Value, String> {
-    let id = string_field(data, "id")?;
     let env_path = string_field(data, "env_path")?;
+    let env = deploy::read_env(Path::new(&env_path)).map_err(|e| e.to_string())?;
+    deploy_with_env(dirs, data, env)
+}
+
+fn deploy_quick(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let domain = string_field(data, "domain")?;
+    let profile_name = optional_string(data, "profile").unwrap_or_else(|| "balanced".into());
+    let env = deploy::quick_env(&domain, &profile_name).map_err(|e| e.to_string())?;
+    let mut data = data.clone();
+    data["profile"] = json!(profile_name);
+    deploy_with_env(dirs, &data, env)
+}
+
+fn deploy_with_env(dirs: &Dirs, data: &Value, env: deploy::Env) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
     let profile_name = data
         .get("profile")
         .and_then(Value::as_str)
@@ -533,7 +577,6 @@ fn deploy_server(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         return Err("profile must be compat, balanced or strict".into());
     }
     let target = target(dirs, &id)?;
-    let env = deploy::read_env(Path::new(&env_path)).map_err(|e| e.to_string())?;
     let root = match data
         .get("source")
         .and_then(Value::as_str)
@@ -888,9 +931,14 @@ fn cloud_create(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let public_key = match optional_string(data, "public_key") {
         Some(key) => key,
         None => {
-            let home = std::env::var("HOME").map_err(|_| "missing public_key".to_string())?;
-            cloud::local_public_key(Path::new(&home).join(".ssh/id_ed25519.pub").as_path())
-                .map_err(|e| e.to_string())?
+            let app_public = dirs.root.join("ssh").join("id_ed25519.pub");
+            if app_public.is_file() {
+                cloud::local_public_key(&app_public).map_err(|e| e.to_string())?
+            } else {
+                let home = std::env::var("HOME").map_err(|_| "missing public_key".to_string())?;
+                cloud::local_public_key(Path::new(&home).join(".ssh/id_ed25519.pub").as_path())
+                    .map_err(|e| e.to_string())?
+            }
         }
     };
     if public_key.contains('\n') || public_key.trim().is_empty() {
@@ -1294,6 +1342,40 @@ mod tests {
             assert_eq!(value["ok"], true, "{method}: {out}");
             assert!(value["result"].get(needle).is_some(), "{method}: {out}");
         }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn generate_key_and_quick_deploy_validation() {
+        let dir =
+            std::env::temp_dir().join(format!("easynet-mobile-keygen-{}", std::process::id()));
+        let path = dir.to_string_lossy().to_string();
+        let out = call_json("ssh.generate_key", "{}", &path);
+        let value: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(value["ok"], true, "{out}");
+        assert!(
+            value["result"]["public_key"]
+                .as_str()
+                .unwrap()
+                .starts_with("ssh-ed25519 ")
+        );
+        let stored = fs::read_to_string(dir.join("ssh").join("id_ed25519")).unwrap();
+        assert!(stored.contains("BEGIN OPENSSH PRIVATE KEY"));
+        let out = call_json("ssh.status", "{}", &path);
+        let status: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(status["result"]["configured"], true);
+
+        let out = call_json(
+            "deploy.quick",
+            r#"{"id":"alpha","domain":"bad domain"}"#,
+            &path,
+        );
+        let failed: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(failed["ok"], false);
+
+        let out = call_json("ssh.remove_key", "{}", &path);
+        let removed: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(removed["ok"], true);
         let _ = fs::remove_dir_all(&dir);
     }
 
