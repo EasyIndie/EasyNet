@@ -62,7 +62,7 @@ jobs:
           const body = {
             data: {
               type: 'appAvailabilities',
-              attributes: { isAvailableInNewTerritories: true },
+              attributes: { availableInNewTerritories: true },
               relationships: {
                 app: { data: { type: 'apps', id: process.env.APP_ID } },
                 territoryAvailabilities: { data: local.map((id) => ({ type: 'territoryAvailabilities', id })) },
@@ -71,7 +71,7 @@ jobs:
             included: ids.map((tid, i) => ({
               type: 'territoryAvailabilities',
               id: local[i],
-              attributes: { isAvailable: tid !== 'CHN' },
+              attributes: { available: tid !== 'CHN' },
               relationships: { territory: { data: { type: 'territories', id: tid } } },
             })),
           };
