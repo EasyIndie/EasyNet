@@ -34,6 +34,7 @@ struct HeldState {
 fn supported() -> bool {
     cfg!(any(
         target_os = "macos",
+        target_os = "linux",
         target_os = "android",
         target_os = "ios"
     )) && unsafe { libc::getuid() > 0 && libc::getuid() == libc::geteuid() }
