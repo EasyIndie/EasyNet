@@ -249,5 +249,7 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 core/（已迁移；现有 Go v0.
 - 真实验收：iOS 模拟器使用 Vultr 单台临时测试实例完成应用内生成密钥 → 自动公钥创建 →
   Cloudflare MCP 免费 DNS 记录确认 → `deploy.quick` 部署/profile 拉取 → `vpn.prepare`；
   测试约 3 分钟结束即销毁实例、删除测试 DNS/本地 Key/测试 App，生产实例未受影响。
-- 仍需：TestFlight 新 Beta Build 真机 UI 走查（首次无线数据/VPN 权限）、Android/macOS 复用
-  验证、Beta 用户反馈迭代。
+- TestFlight：0.9.0 (8) 已上传并处理为 VALID，内部测试员已加入“内测”组，写入中文/英文 What to Test；
+  仓库已转为公开（新公开仓库历史已清理敏感运行标识/个人邮箱，旧私有仓库仅作为本地备份保留）。
+- 仍需：TestFlight Build 8 真机 UI 走查（首次无线数据/VPN 权限）、Android/macOS 复用验证、
+  Beta 用户反馈迭代。

@@ -1,6 +1,6 @@
 # App Store Connect 上架资料（v0.8 / EasyNet Connect）
 
-> 仓库保持 Private；公开页面使用以下 Gist：
+> 仓库已公开（运行标识与凭据已从历史和当前树清理）；公开页面使用以下 Gist：
 > - 隐私政策：https://gist.github.com/wangzhizhou/231506f066f463d098b0b86bf63fc372
 > - 支持页面：https://gist.github.com/wangzhizhou/2c7c9c4242d5f694127753aeb49067be
 
@@ -53,13 +53,13 @@
    - 使用 `NEPacketTunnelProvider` 仅连接用户自己的服务器
    - 提交审核前准备临时测试 VPS 和专用 SSH Key（不要使用生产 VPS），审核完成后撤销
    - 测试步骤：导入 SSH Key → 添加服务器 → Probe/Trust host key → Fetch profile → Connect → Disconnect
-8. **TestFlight**：0.8.0 (6) 已上传成功，等待 App Store Connect 处理完成后添加内部测试员。
+8. **TestFlight**：0.9.0 (8) 已上传并处理完成（VALID），已添加内部测试员到“内测”组，并写入中英文 What to Test 说明（内部测试无需手动关联构建）。
 
 ## 当前状态
-- TestFlight 构建：0.8.0 (6)，Delivery UUID `7d0ea643-44b1-4dcf-8acf-4bb254d9f38d`
+- TestFlight 构建：0.9.0 (8)，Build ID `b17455e0-6e27-490b-91ce-f3bd058e7c14`（VALID）；上一版 0.8.0 (6) / 0.9.0 (7) 也在 TestFlight 中
 - 已通过 asc-cli 写入 App Store Connect（App ID `6849073043`）：
   - 名称 `EasyNet Connect`，副标题 `Manage your own VPS`
   - 主分类 `UTILITIES`，年龄分级 `4+`
   - 隐私政策 URL、版本描述、Keywords、Promotional Text、Support URL
   - 销售范围：174 个地区可用，中国大陆 `CHN` 已关闭，`USA` 可用，后续新增地区自动可用
-- 仍待处理：商店截图、App Store 版本字符串（当前 ASC 为 `1.0`，TestFlight 构建为 `0.8.0 (6)`，尚未关联构建）、价格设置、App Privacy 问卷、审核测试服务器与提交 App Review。
+- 仍待处理：商店截图、App Store 版本字符串（当前 ASC 为 `1.0`，TestFlight 构建为 `0.9.0`，尚未关联构建）、价格设置、App Privacy 问卷、审核测试服务器与提交 App Review。

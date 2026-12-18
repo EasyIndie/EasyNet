@@ -137,7 +137,7 @@ New protocols must declare `MODULE_CONFIG_DIR` in their manifest so the hub inde
   因此采取「公开仓库 + 不写运行标识」的组合。
 - **真实域名、IP、订阅路径前缀等运行标识一律不得写入仓库**（含文档、注释、测试、提交信息）。
   仓库内示例统一用保留域名 `example.com`；各环境的真实值只放在那台机器上的 `.env`（600）或本地验收目录。
-  `tests/test_no_private_identifiers.bats` 会在 CI 里拦截已知标识的回归（含哨兵断言，防止检查本身失效）。
+  `tests/test_no_private_identifiers.bats` 会在 CI 里做通用检查（凭据/私钥形态、非文档网段公网 IPv4、部署示例保留域名，含哨兵断言），公开历史已在转为公开前清理运行标识与个人邮箱。
 - **VPS 上一律用 `.env` 文件驱动部署**，不要在命令行内联环境变量：`.env` 是唯一配置来源，
   既能反复重部署得到一致结果，也能直接 diff/回滚配置。部署命令永远是 `bash server/deploy.sh`
   （`deploy.sh` 自动加载同目录 `.env`）。
