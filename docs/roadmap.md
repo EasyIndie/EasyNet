@@ -172,7 +172,7 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
   部署，以及 Network Extension + libbox 真机验收。
 
 
-## v0.6 BYOC（进行中，先支持 Vultr）
+## v0.6 BYOC（Vultr 验收通过）
 
 - 设计：`controller-rs/src/cloud/` 提供 `Provider` 抽象与注册表（后续可扩展
   DigitalOcean/Hetzner 等 provider），provider 凭据保存于本机
@@ -182,6 +182,11 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 controller-rs/（已迁移；现�
   metadata + 加入 inventory + 等待 SSH/信任主机密钥，可选 `--env/--profile` 部署或
   `--restore-backup SOURCE` 恢复旧备份，`--record-cost` 记成本）、`cloud destroy`
   （只允许删除有 EasyNet 元数据且实例 ID/label 匹配的实例，拒绝删除已有/生产实例）。
-- 验证：Vultr 测试 Key 的只读查询已验证（当前账户现有 ProxyVPN/TestVPN 未被修改）；
-  provider 解析/开机参数/备份禁用有单元测试。测试实例创建需用户确认价格后执行。
-- 后续：按需扩展更多 provider；客户端 UI 的云厂商/成本/备份入口后置。
+- 验收：最终备份完成后删除旧 TestVPN；用 `cloud create` 创建 `TestVPN-BYOC`
+  （`vc2-1c-0.5gb` + `ewr`，$3.50/月，backups disabled，Debian 13；Ubuntu 24/26 需要
+  1000MB 被 Vultr 拒绝）；`backup restore byoc latest --backup-server test` 恢复部署成功，
+  全部服务 active、profile 重新拉取、订阅 HTTPS 200、真实代理出口为新 VPS；Cloudflare
+  `test-world.example.com` A 记录指向新 IP 且无 AAAA，ProxyVPN 未触碰。云厂商销毁安全
+  保护（仅本地 cloud metadata 匹配的实例可删）也已实测；期间修复 Debian 13 AmneziaWG
+  安装与恢复后 Shadowsocks 配置组权限两处 Bash 问题（已合入 main）。
+- 后续：按需扩展更多 provider；BYOC 的实际账单成本录入与客户端 UI 入口后置。

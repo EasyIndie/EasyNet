@@ -5,7 +5,7 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，
 本项目遵循 [语义化版本](https://semver.org/spec/v2.0.0.html)。
 
-## [未发布]
+## [0.6.0] - 2026-12-18
 
 ### 新增
 - **BYOC 云厂商开机（Vultr 首个 provider，开发中）**：新增 `cloud` 模块与可扩展
@@ -15,6 +15,14 @@
   （只允许删除由 EasyNet 创建并带本地元数据的实例，拒绝触碰已有/生产实例），并预留
   与 `cost add` / `backup restore --backup-server` 的联动。API Key 仅存本地
   `<state>/providers/vultr.key`（mode 600）或 `$EASYNET_VULTR_API_KEY`，不写入仓库。
+- **BYOC Vultr 验收通过**：删除已备份的 TestVPN 后，以 `vc2-1c-0.5gb` + `ewr`
+  （$3.50/月，$0.005/小时，backups 关闭）创建 `TestVPN-BYOC`（Debian 13，Vultr 512MB
+  方案不支持 Ubuntu 24/26 的 1000MB 最低要求）；通过 `backup restore --backup-server test`
+  把旧备份恢复到新 VPS，xray/hysteria2/shadowsocks/AmneziaWG/nginx/fail2ban 全部 active，
+  订阅 HTTPS 200，真实代理出口为新 VPS 地址；ProxyVPN 未触碰。修复 Debian 13 无
+  `software-properties-common` 的 AmneziaWG PPA 安装（签名 keyring + focal PPA）及恢复后
+  Shadowsocks 配置组权限（部署时重新应用 `root:nogroup 640`）。Cloudflare
+  `test-world.example.com` A 记录已指向新 IP（无 AAAA，DNS-only，未改动其他记录）。
 
 ## [0.5.0] - 2026-12-17
 
