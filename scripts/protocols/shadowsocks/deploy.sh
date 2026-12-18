@@ -107,6 +107,10 @@ configure_shadowsocks() {
         log_info "Shadowsocks 2022 配置已写入（640 root:nogroup，密钥仅存于配置文件）"
     else
         rm -f "$config_file.tmp"
+        # Restored backups may keep the mode but lose group ownership (tar
+        # --no-same-owner); always re-apply the runtime service permissions.
+        chown root:nogroup "$config_file" 2>/dev/null || true
+        chmod 640 "$config_file"
         log_info "Shadowsocks 配置未变化。"
     fi
 }
