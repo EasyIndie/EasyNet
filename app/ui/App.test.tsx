@@ -244,3 +244,27 @@ test("cloud key, cost and backup actions flow through the new ops bridge", async
   await app.press("id:backup-create");
   expect(calls.some((call) => call.name === "backup.create")).toBe(true);
 });
+
+
+test("empty state shows quick start onboarding and requires SSH key guidance", async () => {
+  const calls: { name: string; data: unknown }[] = [];
+  const app = await open("./App.tsx", {
+    host: {
+      params: { host: "ios-swift", mode: "tun", source_dir: "/repo" },
+      handlers: {
+        "servers.list": () => ({ servers: [], vpn: { status: "disconnected", mode: "tun", server: null } }),
+        "ssh.status": () => ({ configured: false, detail: "未配置 SSH 私钥" }),
+        "cloud.status": () => ({ provider: "vultr", configured: false }),
+        "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+        "cost.list": () => ({ entries: [], totals: [] }),
+        "bridge.ready": null,
+      },
+    },
+  });
+  expect(app.texts()).toContain("快速开始");
+  expect(app.texts()).toContain("还没有服务器");
+  expect(app.texts().some((text) => text.includes("当前尚未配置 SSH 私钥"))).toBe(true);
+  await app.press("id:onboarding-dismiss");
+  await app.waitFor("还没有服务器");
+  expect(app.texts().includes("快速开始")).toBe(false);
+});

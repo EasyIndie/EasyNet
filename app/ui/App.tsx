@@ -129,6 +129,7 @@ const backups = signal<BackupItem[]>([]);
 const backupSource = signal("");
 const backupArchive = signal("latest");
 const backupPending = signal(false);
+const onboardingDismissed = signal(false);
 
 function errorText(error: unknown): string {
   if (error instanceof Error) return error.message;
@@ -685,6 +686,9 @@ function App() {
         {vpn().detail ? (
           <Text class="text-muted-foreground" style={{ fontSize: 11 }}>{vpn().detail}</Text>
         ) : null}
+        {busy() ? (
+          <Text class="text-muted-foreground" style={{ fontSize: 12 }}>正在执行：{busy()}…</Text>
+        ) : null}
         {message() ? (
           <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{message()}</Text>
         ) : null}
@@ -692,11 +696,39 @@ function App() {
 
       <Scroll class="flex-1" contentClass="p-5">
         <View style={{ gap: 12 }}>
+          {servers().length === 0 && !onboardingDismissed() ? (
+            <Section title="快速开始">
+              <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                EasyNet 使用你自己的 VPS，不需要 EasyNet 账号；SSH 私钥、配置和备份只保存在本机。
+                准备一台 Ubuntu/Debian VPS 和 SSH 访问权限，按下面步骤开始。
+              </Text>
+              <Row label="1. 导入 SSH 私钥" value={sshConfigured() ? "已完成" : "待完成（下方 SSH 凭据）"} />
+              <Row label="2. 添加服务器" value={servers().length > 0 ? "已完成" : "待完成"} />
+              <Row label="3. 探测并信任主机指纹" value={servers().some((server) => server.profile_fetched) ? "已完成" : "在 Server 区域操作"} />
+              <Row label="4. 获取客户端配置" value={servers().some((server) => server.profile_fetched) ? "已完成" : "待完成"} />
+              <Row label="5. 连接 VPN" value={connected() ? "已连接" : "待连接"} />
+              <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                如果使用 EasyNet 的 BYOC/DNS 功能，可在完成 SSH 配置后继续填写 Vultr/Cloudflare 凭据；
+                这些步骤都是可选的，不影响连接自己的已有服务器。
+              </Text>
+              <PrimaryButton testID="onboarding-dismiss" label="知道了，开始添加" tone="primary" onPress={() => onboardingDismissed.set(true)} />
+            </Section>
+          ) : null}
           <Section title="Servers">
             {servers().length === 0 ? (
-              <Text class="text-muted-foreground" style={{ fontSize: 13 }}>
-                No servers yet. Add your VPS below.
-              </Text>
+              <View style={{ gap: 4 }}>
+                <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "500" }}>
+                  还没有服务器
+                </Text>
+                <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                  请先在下方“SSH 凭据”保存私钥，然后填写 VPS 名称、地址和 SSH 用户。
+                </Text>
+                {!sshConfigured() ? (
+                  <Text class="text-destructive" style={{ fontSize: 11 }}>
+                    当前尚未配置 SSH 私钥；保存后即可探测主机指纹并部署。
+                  </Text>
+                ) : null}
+              </View>
             ) : (
               servers().map((server) => (
                 <View

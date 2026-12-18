@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+### 变更
+- 共享 UI 首次启动增加「快速开始」步骤引导（SSH 私钥 → 添加服务器 → 主机指纹 → 获取配置 → 连接），
+  空状态补充 SSH 前置提示；执行耗时操作时在顶部显示当前动作；为 v0.9 Beta 体验打磨打基础。
+
 ### 文档
 - 确认并说明 HTTP/3 / QUIC 代理能力：EasyNet 四个协议（Xray+Reality、Hysteria2、
   Shadowsocks 2022、AmneziaWG）均支持 UDP 转发，Clash/sing-box 订阅均启用 UDP 且无 QUIC
