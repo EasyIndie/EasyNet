@@ -6,8 +6,11 @@ set -euo pipefail
 # aarch64-apple-ios/aarch64-apple-ios-sim targets, and the NSH/Libbox iOS vendor
 # artifacts under tools/spikes/nsh-embed/.vendor/ios (or env overrides).
 #
-# Usage: build-ios.sh [--device|--simulator] [--debug]
+# Usage: build-ios.sh [--device|--simulator|--archive] [--debug]
 # Default: --simulator release Rust staticlib.
+#   --archive  build a Release .xcarchive for App Store/TestFlight export
+#              (env: VERSION_NAME, BUILD_NUMBER, TEAM_ID, ARCHIVE_PATH,
+#              SKIP_XCODEGEN=1, and optional ASC_API_KEY_PATH/ID/ISSUER_ID).
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$ROOT/../.." && pwd)"
@@ -15,6 +18,10 @@ NSH="${NSH:-/opt/homebrew/bin/nsh}"
 XCODEGEN="${XCODEGEN:-/opt/homebrew/bin/xcodegen}"
 TARGET="simulator"
 CONFIG="Release"
+ARCHIVE=0
+VERSION_NAME="${VERSION_NAME:-}"
+BUILD_NUMBER="${BUILD_NUMBER:-}"
+TEAM_ID="${TEAM_ID:-2N62934Y28}"
 RUST_TARGETS="$REPO_ROOT/core/target"
 VENDOR_NSH="${NSH_EMBED_IOS_DIR:-$REPO_ROOT/tools/spikes/nsh-embed/.vendor/ios/nsh-embed-ios}"
 VENDOR_LIBBOX="${LIBBOX_XCFRAMEWORK:-$REPO_ROOT/tools/spikes/nsh-embed/.vendor/ios/Libbox.xcframework}"
@@ -23,6 +30,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --device) TARGET="device" ;;
     --simulator) TARGET="simulator" ;;
+    --archive) TARGET="device"; ARCHIVE=1; CONFIG="Release" ;;
     --debug) CONFIG="Debug" ;;
     -h|--help)
       sed -n '1,14p' "$0" | sed 's/^# \{0,1\}//'
@@ -72,10 +80,37 @@ xcodebuild -create-xcframework \
   -output "$ROOT/vendor/EasyNetCore.xcframework" >/dev/null
 
 echo "==> 3/4 generate Xcode project"
-(cd "$ROOT" && "$XCODEGEN" generate)
+if [[ "${SKIP_XCODEGEN:-0}" != "1" ]]; then
+  (cd "$ROOT" && "$XCODEGEN" generate)
+fi
 
 echo "==> 4/4 build EasyNet.app ($TARGET, $CONFIG)"
-if [[ "$TARGET" == "simulator" ]]; then
+if [[ "$ARCHIVE" == 1 ]]; then
+  ARCHIVE_PATH="${ARCHIVE_PATH:-$ROOT/build-release/EasyNet.xcarchive}"
+  DERIVED="${DERIVED_DATA:-$ROOT/build-release/DerivedData}"
+  mkdir -p "$(dirname "$ARCHIVE_PATH")"
+  rm -rf "$ARCHIVE_PATH"
+  AUTH_ARGS=()
+  if [[ -n "${ASC_API_KEY_PATH:-}" && -n "${ASC_API_KEY_ID:-}" && -n "${ASC_ISSUER_ID:-}" ]]; then
+    AUTH_ARGS=(
+      -authenticationKeyPath "$ASC_API_KEY_PATH"
+      -authenticationKeyID "$ASC_API_KEY_ID"
+      -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+    )
+  fi
+  VERSION_ARGS=()
+  [[ -n "$VERSION_NAME" ]] && VERSION_ARGS+=(MARKETING_VERSION="$VERSION_NAME")
+  [[ -n "$BUILD_NUMBER" ]] && VERSION_ARGS+=(CURRENT_PROJECT_VERSION="$BUILD_NUMBER")
+  xcodebuild -project "$ROOT/EasyNet.xcodeproj" -scheme EasyNet \
+    -configuration Release -sdk iphoneos \
+    -destination "generic/platform=iOS" \
+    -archivePath "$ARCHIVE_PATH" \
+    -derivedDataPath "$DERIVED" \
+    DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
+    "${VERSION_ARGS[@]}" \
+    -allowProvisioningUpdates "${AUTH_ARGS[@]}" archive
+  echo "archived $ARCHIVE_PATH"
+elif [[ "$TARGET" == "simulator" ]]; then
   DERIVED="${DERIVED_DATA:-$ROOT/build}"
   xcodebuild -project "$ROOT/EasyNet.xcodeproj" -scheme EasyNet \
     -configuration "$CONFIG" -sdk iphonesimulator \

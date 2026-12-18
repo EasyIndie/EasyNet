@@ -1,0 +1,223 @@
+name: iOS release
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch or commit to build"
+        type: string
+        default: main
+      version:
+        description: "Version name for non-tag builds"
+        type: string
+        default: "0.8.0"
+      build_number:
+        description: "Build number (defaults to workflow run number)"
+        type: string
+        default: ""
+      upload_testflight:
+        description: "Upload exported IPA to App Store Connect / TestFlight"
+        type: boolean
+        default: false
+      release_tag:
+        description: "Existing GitHub Release tag to attach the IPA to (optional)"
+        type: string
+        default: ""
+  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: write
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  ios:
+    name: Build signed iOS archive and IPA
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+
+      - name: Set up Rust iOS target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Set up Go for libbox
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.10'
+
+      - name: Install XcodeGen and NSH
+        run: |
+          brew install xcodegen
+          brew install longbridge/tap/nsh
+
+      - name: Cache Libbox.xcframework
+        id: cache-libbox
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/easynet/Libbox.xcframework
+          key: libbox-ios-singbox-v1.14.2-gomobile-v0.1.12
+
+      - name: Prepare iOS vendor artifacts
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          VENDOR="$GITHUB_WORKSPACE/tools/spikes/nsh-embed/.vendor/ios"
+          mkdir -p "$VENDOR"
+          curl -fsSL --retry 3 \
+            https://github.com/longbridge/nsh/releases/download/v0.10.0/nsh-embed-ios.zip \
+            -o "$RUNNER_TEMP/nsh-embed-ios.zip"
+          printf '%s  %s\n' \
+            c28876a0d99f7387cf5bbe9baaabc5879d39aa6a7f75b6affff727d2e5b04416 \
+            "$RUNNER_TEMP/nsh-embed-ios.zip" | shasum -a 256 -c --strict
+          unzip -q "$RUNNER_TEMP/nsh-embed-ios.zip" -d "$VENDOR"
+          test -d "$VENDOR/nsh-embed-ios/NativeShell.xcframework"
+
+          if [[ ! -d "$HOME/.cache/easynet/Libbox.xcframework" ]]; then
+            mkdir -p "$HOME/.cache/easynet"
+            export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home -v 17 2>/dev/null || true)}"
+            SING_BOX_SRC="$RUNNER_TEMP/sing-box" \
+              LIBBOX_XCFRAMEWORK="$HOME/.cache/easynet/Libbox.xcframework" \
+              bash tools/spikes/nsh-embed/ios/build-libbox.sh
+          fi
+          rm -rf "$VENDOR/Libbox.xcframework"
+          cp -R "$HOME/.cache/easynet/Libbox.xcframework" "$VENDOR/Libbox.xcframework"
+          test -d "$VENDOR/Libbox.xcframework"
+
+      - name: Build signed archive and export IPA
+        id: build
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+          GITHUB_REF_TYPE: ${{ github.ref_type }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          INPUTS_VERSION: ${{ inputs.version }}
+          INPUTS_BUILD_NUMBER: ${{ inputs.build_number }}
+          APPLE_DIST_P12_BASE64: ${{ secrets.APPLE_DISTRIBUTION_P12_BASE64 }}
+          APPLE_DIST_P12_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_P12_PASSWORD }}
+          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          APPLE_CERTIFICATE_P12_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_P12_PASSWORD }}
+          APPLE_ASC_API_KEY: ${{ secrets.APPLE_ASC_API_KEY }}
+          APPLE_ASC_API_KEY_ID: ${{ secrets.APPLE_ASC_API_KEY_ID }}
+          APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
+            VERSION_NAME="${GITHUB_REF_NAME#v}"
+          else
+            VERSION_NAME="${INPUTS_VERSION:-0.8.0}"
+          fi
+          BUILD_NUMBER="${INPUTS_BUILD_NUMBER:-${GITHUB_RUN_NUMBER:-1}}"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "build_number=$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
+
+          CERT_B64="${APPLE_DIST_P12_BASE64:-${APPLE_CERTIFICATE_P12_BASE64:-}}"
+          CERT_PASSWORD="${APPLE_DIST_P12_PASSWORD:-${APPLE_CERTIFICATE_P12_PASSWORD:-}}"
+          if [[ -z "$CERT_B64" || -z "$CERT_PASSWORD" ]]; then
+            echo "missing Apple distribution signing certificate secrets" >&2
+            exit 1
+          fi
+          umask 077
+          KEYCHAIN="$RUNNER_TEMP/easynet-ios-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security default-keychain -d user -s "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          printf '%s' "$CERT_B64" | base64 -D > "$RUNNER_TEMP/signing.p12"
+          security import "$RUNNER_TEMP/signing.p12" -k "$KEYCHAIN" \
+            -P "$CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple: -s \
+            -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          rm -f "$RUNNER_TEMP/signing.p12"
+          if ! security find-identity -v -p codesigning "$KEYCHAIN" | grep -q 'Apple Distribution'; then
+            echo "Apple Distribution identity not found in imported certificate" >&2
+            security find-identity -v -p codesigning "$KEYCHAIN" >&2 || true
+            exit 1
+          fi
+
+          KEY_DIR="$RUNNER_TEMP/asc"
+          mkdir -p "$KEY_DIR"
+          if [[ "$APPLE_ASC_API_KEY" == *"BEGIN PRIVATE KEY"* ]]; then
+            printf '%s\n' "$APPLE_ASC_API_KEY" > "$KEY_DIR/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"
+          else
+            printf '%s' "$APPLE_ASC_API_KEY" | base64 -D > "$KEY_DIR/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"
+          fi
+          chmod 600 "$KEY_DIR/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"
+
+          export VERSION_NAME BUILD_NUMBER
+          export TEAM_ID="${APPLE_TEAM_ID:-2N62934Y28}"
+          export ASC_API_KEY_PATH="$KEY_DIR/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"
+          export ASC_API_KEY_ID="$APPLE_ASC_API_KEY_ID"
+          export ASC_ISSUER_ID="$APPLE_ASC_ISSUER_ID"
+          app/ios/release-ios.sh --build
+
+          mkdir -p dist
+          cp app/ios/build-release/export/EasyNet.ipa "dist/EasyNet-${VERSION_NAME}.ipa"
+          (cd dist && shasum -a 256 "EasyNet-${VERSION_NAME}.ipa" > "EasyNet-${VERSION_NAME}.ipa.sha256")
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: easynet-ios-release
+          path: |
+            dist/EasyNet-${{ steps.build.outputs.version_name }}.ipa
+            dist/EasyNet-${{ steps.build.outputs.version_name }}.ipa.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload to TestFlight (optional)
+        if: ${{ inputs.upload_testflight == true }}
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+          APPLE_ASC_API_KEY: ${{ secrets.APPLE_ASC_API_KEY }}
+          APPLE_ASC_API_KEY_ID: ${{ secrets.APPLE_ASC_API_KEY_ID }}
+          APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+          VERSION_NAME: ${{ steps.build.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          umask 077
+          KEY_DIR="$RUNNER_TEMP/asc"
+          mkdir -p "$KEY_DIR"
+          if [[ "$APPLE_ASC_API_KEY" == *"BEGIN PRIVATE KEY"* ]]; then
+            printf '%s\n' "$APPLE_ASC_API_KEY" > "$KEY_DIR/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"
+          else
+            printf '%s' "$APPLE_ASC_API_KEY" | base64 -D > "$KEY_DIR/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"
+          fi
+          chmod 600 "$KEY_DIR/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"
+          ASC_API_KEY_PATH="$KEY_DIR/AuthKey_${APPLE_ASC_API_KEY_ID}.p8" \
+            ASC_API_KEY_ID="$APPLE_ASC_API_KEY_ID" \
+            ASC_ISSUER_ID="$APPLE_ASC_ISSUER_ID" \
+            app/ios/release-ios.sh --upload
+
+      - name: Attach IPA to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/') || inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_NAME: ${{ steps.build.outputs.version_name }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 60); do
+            if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              break
+            fi
+            sleep 10
+          done
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+          gh release upload "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            "dist/EasyNet-${VERSION_NAME}.ipa" \
+            "dist/EasyNet-${VERSION_NAME}.ipa.sha256" \
+            --clobber

@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::cloud::http::{CurlHttp, Http};
+use crate::cloud::http::{Http, NativeHttp};
 use crate::state::{self, Dirs, StateError};
 
 const CF_BASE: &str = "https://api.cloudflare.com/client/v4";
@@ -146,7 +146,7 @@ fn valid_zone_domain(domain: &str) -> bool {
 }
 
 fn cf_request(
-    http: &CurlHttp,
+    http: &NativeHttp,
     method: &str,
     path: &str,
     body: Option<&Value>,
@@ -174,7 +174,7 @@ fn cf_request(
 }
 
 fn parse_zone_id(domain: &str, token: &str) -> Result<String, DnsError> {
-    let http = CurlHttp::new(token.to_string(), cf_base());
+    let http = NativeHttp::new(token.to_string(), cf_base());
     let query = format!("/zones?name={}", domain.replace(' ', "%20"));
     let result = cf_request(&http, "GET", &query, None)?;
     let zones = result.as_array().cloned().unwrap_or_default();
@@ -273,7 +273,7 @@ fn parse_records(result: &Value, host: &str) -> Vec<DnsRecord> {
     records
 }
 
-fn cf_http(dirs: &Dirs, host: &str) -> Result<(CurlHttp, ZoneConfig), DnsError> {
+fn cf_http(dirs: &Dirs, host: &str) -> Result<(NativeHttp, ZoneConfig), DnsError> {
     let Some(config) = load_config(dirs)? else {
         return Err(message(
             "Cloudflare DNS is not configured; run `dns auth cloudflare` first",
@@ -286,7 +286,7 @@ fn cf_http(dirs: &Dirs, host: &str) -> Result<(CurlHttp, ZoneConfig), DnsError> 
     let zone = find_zone(&config, &host)
         .cloned()
         .ok_or_else(|| message(format!("hostname {host:?} is not under a configured zone")))?;
-    Ok((CurlHttp::new(config.token, cf_base()), zone))
+    Ok((NativeHttp::new(config.token, cf_base()), zone))
 }
 
 pub fn records(dirs: &Dirs, host: &str) -> Result<Vec<DnsRecord>, DnsError> {

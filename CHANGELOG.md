@@ -1,3 +1,18 @@
+## [未发布]
+
+### 新增
+- **移动端正式发布准备（v0.8 进行中）**：
+  - 修复 iOS/Android 宿主未注册 `cloud.*`/`cost.*`/`backup.*`/`dns.*` bridge 方法的问题，
+    共享 UI 的运维入口现在可在手机端真实调用核心。
+  - iOS 增加 App Store 图标（无 alpha 1024 图标）、`PrivacyInfo.xcprivacy`、版本变量与
+    出口合规声明；新增 `app/ios/release-ios.sh`（archive/export/TestFlight upload）与
+    `iOS release` workflow，支持 Apple Distribution 自动签名、IPA 导出和可选 TestFlight 上传。
+  - Android 增加 launcher 图标；`build-android.sh --release --aab` 支持生成并校验签名的
+    Android App Bundle（bundletool 1.18.3）供 Google Play 使用；`Android release` workflow
+    同时产出 APK/AAB 并支持可选 Play internal track 上传。
+  - 新增 `PRIVACY.md` 与 `docs/mobile-release.md`，记录商店前置条件、secrets 与发布检查清单。
+- 修复 `Core` CI 在 Ubuntu 上的 inventory 平台支持与 macOS ACL 测试条件化。
+
 # 变更日志
 
 项目所有重要变更都将记录在此文件中。

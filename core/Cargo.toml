@@ -16,6 +16,8 @@ serde_json = { version = "1", features = ["arbitrary_precision"] }
 sha2 = "0.10"
 ssh2 = { version = "0.9", features = ["vendored-openssl"] }
 tar = "0.4"
+ureq = { version = "2.12", default-features = false, features = ["native-tls"] }
+native-tls = { version = "0.2", features = ["vendored"] }
 
 [dev-dependencies]
 tempfile = "3"

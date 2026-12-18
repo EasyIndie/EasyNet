@@ -7,8 +7,10 @@ vpn-helper.log
 android/build/
 android/*.apk
 android/*.idsig
+android/*.aab
 ios/build/
 ios/build-device/
+ios/build-release/
 ios/nsh/
 ios/vendor/
 ios/EasyNet.xcodeproj/

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Base64
 import android.util.Log
 import android.view.ViewGroup
 import com.longbridge.nsh.NshHostReply
@@ -160,6 +161,11 @@ class MainActivity : Activity() {
             "servers.list", "server.add", "server.remove", "server.probe",
             "server.trust", "server.check", "server.status", "server.logs", "profile.fetch",
             "ssh.status", "ssh.import_key", "ssh.remove_key",
+            "cloud.status", "cloud.auth", "cloud.plans", "cloud.regions",
+            "cloud.os", "cloud.instances", "cloud.managed", "cloud.create",
+            "cloud.destroy", "cost.list", "cost.add", "cost.remove",
+            "backup.list", "backup.create", "backup.restore",
+            "dns.status", "dns.auth", "dns.records", "dns.set",
         )) {
             nsh.handle(method) { data, reply -> handleCore(method, data, reply) }
         }
@@ -218,6 +224,20 @@ class MainActivity : Activity() {
         Thread({
             try {
                 Log.i(TAG, "EASYNET_AUTOTEST start server=$server host=$host env=$envPath")
+                val opsTest = intent?.getBooleanExtra("easynet_ops_autotest", false) == true
+                if (opsTest) {
+                    try {
+                        runOpsAutotest()
+                    } catch (error: Throwable) {
+                        Log.e(TAG, "EASYNET_OPS error=${error.message}")
+                    }
+                }
+                val sshKeyBase64 = intent?.getStringExtra("easynet_ssh_key_base64")
+                if (!sshKeyBase64.isNullOrEmpty()) {
+                    val key = String(Base64.decode(sshKeyBase64, Base64.DEFAULT), Charsets.UTF_8)
+                    CoreBridge.call("ssh.import_key", mapOf("key" to key), stateDir)
+                    Log.i(TAG, "EASYNET_AUTOTEST ssh key imported")
+                }
                 val listed = CoreBridge.call("servers.list", emptyMap<String, Any>(), stateDir)
                 val servers = listed.optJSONArray("servers")
                 var exists = false
@@ -261,6 +281,24 @@ class MainActivity : Activity() {
                     Log.i(TAG, "EASYNET_AUTOTEST deploy=${deployed.optString("message")}")
                 } else {
                     CoreBridge.call("profile.fetch", mapOf("id" to server), stateDir)
+                }
+                if (opsTest) {
+                    try {
+                        val before = CoreBridge.call("backup.list", mapOf("id" to server), stateDir)
+                        val beforeCount = before.optJSONArray("backups")?.length() ?: 0
+                        Log.i(TAG, "EASYNET_OPS backup.list.before=$beforeCount")
+                        val created = CoreBridge.call("backup.create", mapOf("id" to server), stateDir)
+                        Log.i(TAG, "EASYNET_OPS backup.create=${created.optString("message")}")
+                        val after = CoreBridge.call("backup.list", mapOf("id" to server), stateDir)
+                        val afterCount = after.optJSONArray("backups")?.length() ?: 0
+                        Log.i(TAG, "EASYNET_OPS backup.list.after=$afterCount")
+                    } catch (error: Throwable) {
+                        Log.e(TAG, "EASYNET_OPS backup_error=${error.message}")
+                    }
+                }
+                if (intent?.getBooleanExtra("easynet_skip_vpn", false) == true) {
+                    Log.i(TAG, "EASYNET_AUTOTEST done skip_vpn")
+                    return@Thread
                 }
                 val prepared = CoreBridge.call("vpn.prepare", mapOf("id" to server), stateDir)
                 val config = prepared.getString("config")
@@ -311,6 +349,48 @@ class MainActivity : Activity() {
                 Log.i(TAG, "EASYNET_AUTOTEST status=${controller.status} detail=${controller.detail}")
                 Log.i(TAG, "EASYNET_AUTOTEST done")
             }, 1500)
+        }
+    }
+
+
+    private fun runOpsAutotest() {
+        val status = CoreBridge.call("cloud.status", emptyMap<String, Any>(), stateDir)
+        Log.i(TAG, "EASYNET_OPS cloud.status configured=${status.optBoolean("configured")}")
+        val keyBase64 = intent?.getStringExtra("easynet_vultr_key_base64")
+        if (!keyBase64.isNullOrEmpty()) {
+            val key = String(Base64.decode(keyBase64, Base64.DEFAULT), Charsets.UTF_8).trim()
+            val auth = CoreBridge.call(
+                "cloud.auth",
+                mapOf("provider" to "vultr", "key" to key),
+                stateDir,
+            )
+            Log.i(TAG, "EASYNET_OPS cloud.auth=${auth.optString("message")}")
+            val after = CoreBridge.call("cloud.status", emptyMap<String, Any>(), stateDir)
+            Log.i(TAG, "EASYNET_OPS cloud.status.after_auth configured=${after.optBoolean("configured")}")
+            val plans = CoreBridge.call("cloud.plans", mapOf("limit" to 5), stateDir)
+            Log.i(TAG, "EASYNET_OPS cloud.plans count=${plans.optJSONArray("plans")?.length() ?: 0}")
+            val instances = CoreBridge.call("cloud.instances", emptyMap<String, Any>(), stateDir)
+            Log.i(TAG, "EASYNET_OPS cloud.instances count=${instances.optJSONArray("instances")?.length() ?: 0}")
+            val managed = CoreBridge.call("cloud.managed", emptyMap<String, Any>(), stateDir)
+            Log.i(TAG, "EASYNET_OPS cloud.managed count=${managed.optJSONArray("instances")?.length() ?: 0}")
+        }
+        val added = CoreBridge.call(
+            "cost.add",
+            mapOf(
+                "server" to "ops-smoke",
+                "amount" to "3.50",
+                "currency" to "USD",
+                "note" to "device ops autotest",
+            ),
+            stateDir,
+        )
+        val costId = added.optJSONObject("entry")?.optLong("id") ?: 0L
+        val listed = CoreBridge.call("cost.list", mapOf("server" to "ops-smoke"), stateDir)
+        val entries = listed.optJSONArray("entries")?.length() ?: 0
+        Log.i(TAG, "EASYNET_OPS cost.add id=$costId list_count=$entries totals=${listed.optJSONArray("totals")}")
+        if (costId > 0) {
+            val removed = CoreBridge.call("cost.remove", mapOf("id" to costId), stateDir)
+            Log.i(TAG, "EASYNET_OPS cost.remove=${removed.optString("message")}")
         }
     }
 

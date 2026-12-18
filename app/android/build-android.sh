@@ -9,28 +9,34 @@ set -euo pipefail
 # JDK 17, rust target aarch64-linux-android, and the NSH/libbox/Kotlin vendor
 # artifacts (defaults to the spike vendor directory or env overrides).
 #
-# Usage: build-android.sh [--release]
+# Usage: build-android.sh [--release] [--aab]
 #   --release  build non-debuggable APK signed with ANDROID_KEYSTORE,
 #              ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD.
 #              Defaults to EasyNetAndroid-${VERSION_NAME}.apk.
+#   --aab      also build a signed Android App Bundle (.aab) for Google Play;
+#              requires --release and BUNDLETOOL_JAR (bundletool-all jar).
 #   (no flag)  debug-signed APK using ~/.android/debug.keystore.
-# VERSION_NAME / VERSION_CODE / APK_OUT override the defaults.
+# VERSION_NAME / VERSION_CODE / APK_OUT / AAB_OUT override the defaults.
 
 RELEASE=false
-case "${1:-}" in
-  "") ;;
-  --release) RELEASE=true ;;
-  -h|--help)
-    sed -n '1,24p' "$0" | sed 's/^# \{0,1\}//'
-    exit 0
-    ;;
-  *)
-    echo "unknown argument: $1 (expected --release or no arguments)" >&2
-    exit 2
-    ;;
-esac
-if [[ $# -gt 1 ]]; then
-  echo "unexpected extra arguments" >&2
+BUILD_AAB=false
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --release) RELEASE=true ;;
+    --aab) BUILD_AAB=true ;;
+    -h|--help)
+      sed -n '1,27p' "$0" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    *)
+      echo "unknown argument: $1 (expected --release and/or --aab)" >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+if [[ "$BUILD_AAB" == true && "$RELEASE" != true ]]; then
+  echo "--aab requires --release" >&2
   exit 2
 fi
 
@@ -48,10 +54,12 @@ NDK="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/28.1.13356709}"
 BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
 ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
 OUT="$ROOT/build"
-VERSION_NAME="${VERSION_NAME:-0.4.0}"
-VERSION_CODE="${VERSION_CODE:-400}"
+VERSION_NAME="${VERSION_NAME:-0.8.0}"
+VERSION_CODE="${VERSION_CODE:-800}"
+BUNDLETOOL_JAR="${BUNDLETOOL_JAR:-$HOME/.easynet/bundletool-all-1.18.3.jar}"
 if [[ "$RELEASE" == true ]]; then
   APK_OUT="${APK_OUT:-$ROOT/EasyNetAndroid-${VERSION_NAME}.apk}"
+  AAB_OUT="${AAB_OUT:-$ROOT/EasyNetAndroid-${VERSION_NAME}.aab}"
 else
   APK_OUT="${APK_OUT:-$ROOT/EasyNetAndroid.apk}"
 fi
@@ -84,6 +92,10 @@ export PATH="$JAVA_HOME/bin:/opt/homebrew/bin:$PATH"
 [[ -f "$LIBBOX_AAR" ]] || { echo "missing $LIBBOX_AAR"; exit 1; }
 [[ -x "$KOTLINC" ]] || { echo "missing kotlinc at $KOTLINC"; exit 1; }
 [[ -f "$KOTLIN_STDLIB" ]] || { echo "missing kotlin-stdlib at $KOTLIN_STDLIB"; exit 1; }
+if [[ "$BUILD_AAB" == true ]]; then
+  [[ -f "$BUNDLETOOL_JAR" ]] || { echo "missing bundletool jar at $BUNDLETOOL_JAR (set BUNDLETOOL_JAR)"; exit 1; }
+  command -v "$JAVA_HOME/bin/java" >/dev/null || { echo "missing java at $JAVA_HOME/bin/java"; exit 1; }
+fi
 
 echo "==> 1/8 build shared NSH bundle + Rust Android JNI"
 rm -rf "$OUT"
@@ -119,7 +131,8 @@ echo "==> 2/8 extract NSH + libbox AARs"
 NSH_CLASSES_JAR="$OUT/aar/classes.jar"
 LIBBOX_CLASSES_JAR="$OUT/aar-libbox/classes.jar"
 
-echo "==> 3/8 link manifest + assets"
+echo "==> 3/8 compile resources + link manifest + assets"
+"$BUILD_TOOLS/aapt2" compile --dir "$ROOT/res" -o "$OUT/resources.zip"
 MANIFEST="$ROOT/AndroidManifest.xml"
 if [[ "$RELEASE" == true ]]; then
   MANIFEST="$OUT/AndroidManifest.xml"
@@ -132,6 +145,7 @@ fi
 "$BUILD_TOOLS/aapt2" link \
   -o "$OUT/base.apk" \
   -I "$ANDROID_JAR" \
+  -R "$OUT/resources.zip" \
   --manifest "$MANIFEST" \
   -A "$OUT/assets" \
   --min-sdk-version 26 \
@@ -192,7 +206,46 @@ else
     --out "$APK_OUT" "$OUT/aligned.apk"
 fi
 
-echo "==> 8/8 verify APK"
+if [[ "$BUILD_AAB" == true ]]; then
+  echo "==> 8/9 build signed Android App Bundle"
+  "$BUILD_TOOLS/aapt2" link \
+    --proto-format \
+    -o "$OUT/proto.apk" \
+    -I "$ANDROID_JAR" \
+    -R "$OUT/resources.zip" \
+    --manifest "$MANIFEST" \
+    -A "$OUT/assets" \
+    --min-sdk-version 26 \
+    --target-sdk-version 35 \
+    --version-code "$VERSION_CODE" \
+    --version-name "$VERSION_NAME"
+  rm -rf "$OUT/module" "$OUT/proto"
+  mkdir -p "$OUT/module/manifest" "$OUT/module/dex" "$OUT/module/lib" "$OUT/proto"
+  (cd "$OUT/proto" && unzip -q -o "$OUT/proto.apk")
+  cp "$OUT/proto/AndroidManifest.xml" "$OUT/module/manifest/AndroidManifest.xml"
+  cp "$OUT/proto/resources.pb" "$OUT/module/resources.pb"
+  if [[ -d "$OUT/proto/res" ]]; then cp -R "$OUT/proto/res" "$OUT/module/res"; fi
+  cp -R "$OUT/assets" "$OUT/module/assets"
+  cp "$OUT/dex/classes.dex" "$OUT/module/dex/classes.dex"
+  cp "$OUT/stage/lib/arm64-v8a/"*.so "$OUT/module/lib/"
+  # bundletool expects native libraries under lib/<abi>/
+  mkdir -p "$OUT/module/lib/arm64-v8a"
+  mv "$OUT/module/lib/"*.so "$OUT/module/lib/arm64-v8a/"
+  (cd "$OUT/module" && zip -q -r "$OUT/base.zip" .)
+  "$JAVA_HOME/bin/java" -jar "$BUNDLETOOL_JAR" build-bundle \
+    --modules="$OUT/base.zip" \
+    --output="$OUT/unsigned.aab"
+  "$JAVA_HOME/bin/jarsigner" -sigalg SHA256withRSA -digestalg SHA-256 \
+    -keystore "$ANDROID_KEYSTORE" \
+    -storepass:env ANDROID_KEYSTORE_PASSWORD \
+    -keypass:env ANDROID_KEY_PASSWORD \
+    -signedjar "$AAB_OUT" "$OUT/unsigned.aab" "$ANDROID_KEY_ALIAS"
+  "$JAVA_HOME/bin/jarsigner" -verify "$AAB_OUT"
+  "$JAVA_HOME/bin/java" -jar "$BUNDLETOOL_JAR" validate --bundle="$AAB_OUT"
+  echo "built $AAB_OUT"
+fi
+
+echo "==> 9/9 verify APK"
 "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK_OUT"
 if [[ "$RELEASE" == true ]]; then
   if "$BUILD_TOOLS/aapt2" dump badging "$APK_OUT" | grep -q '^application-debuggable'; then

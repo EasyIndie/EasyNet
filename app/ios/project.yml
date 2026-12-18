@@ -9,6 +9,8 @@ settings:
     IPHONEOS_DEPLOYMENT_TARGET: "15.0"
     DEVELOPMENT_TEAM: "2N62934Y28"
     CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "0.8.0"
+    CURRENT_PROJECT_VERSION: "1"
 targets:
   EasyNet:
     type: application
@@ -38,6 +40,7 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: EasyNetHost/EasyNetHost.entitlements
         TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_OBJC_BRIDGING_HEADER: EasyNetHost/EasyNetHost-Bridging-Header.h
         HEADER_SEARCH_PATHS: "$(SRCROOT)/../../core/ios-ffi/include"
         OTHER_LDFLAGS: "-lz"

@@ -40,6 +40,7 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 core/（已迁移；现有 Go v0.
 | **v0.5 iOS**（验收通过） | Swift 宿主 + `NshAppView` + Network Extension + libbox；共享 NSH UI/Rust 移动桥 | iPhone SE3 真机安装、连接、断开与真实流量 |
 | **v0.6 BYOC**（Vultr 验收通过） | 可扩展 Provider + Vultr 开机/销毁 + 备份恢复/成本联动 | 创建、恢复、DNS、真实代理验收 |
 | **v0.7 共享 UI / DNS**（验收通过） | 共享 UI 云厂商/成本/备份/DNS 入口 + Cloudflare DNS 自动化 | `nsh test` + macOS 打包启动 + iOS 真机 bridge 冒烟 + Android 模拟器面板 + Cloudflare 实测 |
+| **v0.8 移动端发布**（进行中） | iOS TestFlight/App Store 打包、Android AAB/Play 打包、真机完整运维流程验收 | 本地 Distribution IPA/AAB 构建 + CI release 产物 + 真机完整 cloud/cost/backup/DNS 流程 |
 
 每个里程碑验收通过后合并到 `main`。
 

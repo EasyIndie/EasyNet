@@ -1,0 +1,122 @@
+# 移动端打包、TestFlight 与 Google Play 发布
+
+本文记录 iOS / Android 正式发布所需的构建命令、CI workflow、签名材料和商店前置条件。
+凭据只通过本地环境变量或 GitHub Secrets 提供，禁止写入仓库或提交到 git。
+
+## 版本与构建号
+
+- iOS：`VERSION_NAME`（`MARKETING_VERSION`）与 `BUILD_NUMBER`（`CURRENT_PROJECT_VERSION`）
+  通过环境变量传给 `app/ios/build-ios.sh` / `release-ios.sh`；同一版本每次上传 TestFlight
+  必须使用递增的 build number。当前默认版本 `0.8.0`。
+- Android：`VERSION_NAME` 与 `VERSION_CODE` 控制 APK/AAB manifest；默认版本 `0.8.0`，
+  versionCode `8000` 规则由 workflow 按 `major*10000 + minor*100 + patch` 计算。
+- tag 触发时使用 tag 名（去掉前导 `v`）作为版本名。
+
+## iOS：archive → IPA → TestFlight
+
+### 本地构建
+
+要求：macOS + Xcode、`xcodegen`、NSH `0.10.0` CLI、Rust `aarch64-apple-ios` target、
+Go `1.26.10`（首次构建 libbox 时使用）；vendor 目录可复用已有
+`tools/spikes/nsh-embed/.vendor/ios/`（NSH embed 与 `Libbox.xcframework`）。
+
+```sh
+# 生成 EasyNet.xcarchive 并导出 Distribution 签名 IPA
+VERSION_NAME=0.8.0 BUILD_NUMBER=1 app/ios/release-ios.sh --build
+
+# 只重新导出已有 archive
+app/ios/release-ios.sh --export
+
+# 使用 App Store Connect API Key 上传 TestFlight
+ASC_API_KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8" \
+ASC_API_KEY_ID="<KEY_ID>" \
+ASC_ISSUER_ID="<ISSUER_ID>" \
+app/ios/release-ios.sh --upload
+```
+
+产物：
+
+- `app/ios/build-release/EasyNet.xcarchive`
+- `app/ios/build-release/export/EasyNet.ipa`（Apple Distribution 签名，含 VPN Extension）
+
+说明：
+- `release-ios.sh --export` 会把 `PATH` 限制为系统工具，避免 Xcode 27 的 openrsync
+  与 Homebrew rsync 冲突导致 `Copy failed`。
+- App 图标来自 `app/macos/AppIcon.icns` 生成的 1024 无 alpha PNG；主 app 与 VPN Extension
+  都包含 `PrivacyInfo.xcprivacy`；`Info.plist` 使用版本变量并按标准加密声明
+  `ITSAppUsesNonExemptEncryption=false`（分发前请按适用地区法规确认出口合规）。
+
+### GitHub Actions：`iOS release`
+
+workflow：`.github/workflows/ios-release.yml`
+
+- `workflow_dispatch` 输入：`ref`、`version`、`build_number`、`upload_testflight`、`release_tag`
+- 推送版本 tag（如 `0.8.0`）时自动构建 IPA 并附加到 GitHub Release，默认不上传 TestFlight
+- 构建过程会下载并校验 NSH embed iOS zip，必要时从 sing-box `v1.14.2` 构建并缓存
+  `Libbox.xcframework`；导入 Apple Distribution 证书并自动签名/导出。
+
+需要的仓库 Secrets（已复用的 Apple secrets 可直接使用）：
+
+| Secret | 用途 |
+|---|---|
+| `APPLE_CERTIFICATE_P12_BASE64` / `APPLE_CERTIFICATE_P12_PASSWORD` | 已有 Apple 签名证书（需包含 `Apple Distribution` 身份） |
+| `APPLE_DISTRIBUTION_P12_BASE64` / `APPLE_DISTRIBUTION_P12_PASSWORD` | 可选；单独提供 Distribution 证书时优先使用 |
+| `APPLE_ASC_API_KEY` / `APPLE_ASC_API_KEY_ID` / `APPLE_ASC_ISSUER_ID` | App Store Connect API Key（自动签名和 TestFlight 上传） |
+| `APPLE_TEAM_ID` | 可选，默认 `2N62934Y28` |
+
+### App Store Connect 前置条件
+
+1. 在 App Store Connect 创建 app 记录：bundle id `com.joker.easynet.host`（VPN Extension 为
+   `com.joker.easynet.host.tunnel` 已包含在 IPA 中）。
+2. 同意协议、填写税务/银行信息（如需上架销售或 TestFlight 外部测试）。
+3. 在 App Store Connect → TestFlight 填写测试信息、出口合规；内部测试员可先安装构建。
+4. 准备 App 图标（已内置）及 iPhone 截图、隐私政策 URL（可发布 `PRIVACY.md`）。
+5. 上传后等待 App Store Connect 处理完成，再添加测试员/提交审核。
+
+## Android：APK / AAB → Google Play
+
+### 本地构建
+
+要求：Android SDK platform 35、build-tools 36.0.0、NDK `28.1.13356709`、JDK 17、Rust
+`aarch64-linux-android`；`--aab` 还需要 bundletool 1.18.3 jar（默认
+`$HOME/.easynet/bundletool-all-1.18.3.jar`，可用 `BUNDLETOOL_JAR` 覆盖）。
+
+```sh
+set -a
+source "$HOME/.easynet/android-release/credentials.env"
+set +a
+BUNDLETOOL_JAR=/path/to/bundletool-all-1.18.3.jar \
+  VERSION_NAME=0.8.0 VERSION_CODE=8000 \
+  app/android/build-android.sh --release --aab
+```
+
+产物：
+
+- `app/android/EasyNetAndroid-<VERSION_NAME>.apk`
+- `app/android/EasyNetAndroid-<VERSION_NAME>.aab`（jarsigner 上传密钥签名，bundletool validate 通过）
+
+### GitHub Actions：`Android release`
+
+workflow：`.github/workflows/android-release.yml`
+
+- 构建并上传签名 APK + AAB + SHA-256；tag 构建自动附加到 GitHub Release。
+- 若配置了 `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` secret，会使用 fastlane supply 上传 AAB
+  到 Google Play `internal` track，并创建 draft release（不自动提交审核）。
+- Play Console 前置：创建应用（包名 `com.easynet.android`）、启用 Play App Signing、
+  创建服务账号并授予该应用 Release 权限，将 JSON Key 保存到 GitHub secret。
+- 商店资料：512×512 高分辨率图标、1024×500 Feature Graphic、手机截图、Data safety、
+  隐私政策 URL（可发布 `PRIVACY.md`）。
+- **务必离线备份上传 keystore**：`~/.easynet/android-release/release.keystore` 与
+  `credentials.env`；丢失后将无法对已安装的 Play 版本做原地升级（除非启用/使用 Play
+  App Signing 的上传密钥轮换流程）。
+
+## 发布前检查清单
+
+- [ ] 本地 `nsh check` / `nsh test` 通过
+- [ ] `cd core && cargo test --workspace` 通过
+- [ ] `bash tests/run_all_tests.bash` 通过
+- [ ] iOS 真机/模拟器安装、启动、VPN 连接与断开正常
+- [ ] Android 真机/模拟器安装、启动、VPN 连接与断开正常
+- [ ] iOS/Android 新 UI 运维入口（云厂商、DNS、成本、备份）在设备上完整走通
+- [ ] 版本号/build number 递增，签名证书/keystore 已备份
+- [ ] 隐私政策 URL、商店截图/文案、出口合规与 Data safety 已填写

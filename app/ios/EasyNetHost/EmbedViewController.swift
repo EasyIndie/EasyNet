@@ -108,6 +108,11 @@ final class EmbedViewController: UIViewController {
             "servers.list", "server.add", "server.remove", "server.probe",
             "server.trust", "server.check", "server.status", "server.logs",
             "profile.fetch", "ssh.status", "ssh.import_key", "ssh.remove_key",
+            "cloud.status", "cloud.auth", "cloud.plans", "cloud.regions",
+            "cloud.os", "cloud.instances", "cloud.managed", "cloud.create",
+            "cloud.destroy", "cost.list", "cost.add", "cost.remove",
+            "backup.list", "backup.create", "backup.restore",
+            "dns.status", "dns.auth", "dns.records", "dns.set",
         ]
         for method in coreMethods {
             appView.handle(method) { [weak self] data in
@@ -180,6 +185,8 @@ final class EmbedViewController: UIViewController {
         let server = launchArgument("--easynet-server") ?? "test"
         let host = launchArgument("--easynet-host")
         let keyBase64 = launchArgument("--easynet-key-base64")
+        let opsTest = ProcessInfo.processInfo.arguments.contains("--easynet-ops-autotest")
+        let vultrKeyBase64 = launchArgument("--easynet-vultr-key-base64")
         Task { @MainActor in
             NSLog("EASYNET_AUTOTEST start server=\(server)")
             do {
@@ -189,6 +196,13 @@ final class EmbedViewController: UIViewController {
                         NSLog("EASYNET_AUTOTEST \(method)=\(result)")
                     } catch {
                         NSLog("EASYNET_AUTOTEST \(method)_error=\(error.localizedDescription)")
+                    }
+                }
+                if opsTest {
+                    do {
+                        try await runOpsAutotest(vultrKeyBase64: vultrKeyBase64)
+                    } catch {
+                        NSLog("EASYNET_OPS error=\(error.localizedDescription)")
                     }
                 }
                 if let url = URL(string: "https://api.ipify.org") {
@@ -234,6 +248,23 @@ final class EmbedViewController: UIViewController {
                 }
                 let fetched = try await core.callAsync("profile.fetch", ["id": server])
                 NSLog("EASYNET_AUTOTEST profile=\(fetched["message"] as? String ?? "")")
+                if opsTest {
+                    do {
+                        let before = try await core.callAsync("backup.list", ["id": server])
+                        let beforeCount = (before["backups"] as? [[String: Any]])?.count ?? 0
+                        NSLog("EASYNET_OPS backup.list.before=\(beforeCount)")
+                        let created = try await core.callAsync("backup.create", ["id": server])
+                        NSLog("EASYNET_OPS backup.create=\(created["message"] as? String ?? "")")
+                        let after = try await core.callAsync("backup.list", ["id": server])
+                        let afterCount = (after["backups"] as? [[String: Any]])?.count ?? 0
+                        NSLog("EASYNET_OPS backup.list.after=\(afterCount)")
+                        let dns = try await core.callAsync("dns.status")
+                        let zones = (dns["zones"] as? [[String: Any]])?.count ?? 0
+                        NSLog("EASYNET_OPS dns.status configured=\(dns["configured"] ?? "") zones=\(zones)")
+                    } catch {
+                        NSLog("EASYNET_OPS backup_dns_error=\(error.localizedDescription)")
+                    }
+                }
                 let prepared = try await core.callAsync("vpn.prepare", ["id": server])
                 guard let config = prepared["config"] as? String, !config.isEmpty else {
                     throw NSError(domain: "EasyNet", code: 32, userInfo: [
@@ -277,6 +308,40 @@ final class EmbedViewController: UIViewController {
                 _ = await vpn.stop()
             }
             NSLog("EASYNET_AUTOTEST done")
+        }
+    }
+
+    private func runOpsAutotest(vultrKeyBase64: String?) async throws {
+        let initial = try await core.callAsync("cloud.status")
+        NSLog("EASYNET_OPS cloud.status configured=\(initial["configured"] ?? "unknown")")
+        if let vultrKeyBase64,
+           let keyData = Data(base64Encoded: vultrKeyBase64),
+           let key = String(data: keyData, encoding: .utf8)?
+               .trimmingCharacters(in: .whitespacesAndNewlines),
+           !key.isEmpty
+        {
+            let auth = try await core.callAsync("cloud.auth", ["provider": "vultr", "key": key])
+            NSLog("EASYNET_OPS cloud.auth=\(auth["message"] as? String ?? "ok")")
+            let status = try await core.callAsync("cloud.status")
+            NSLog("EASYNET_OPS cloud.status.after_auth configured=\(status["configured"] ?? "unknown")")
+            let plans = try await core.callAsync("cloud.plans", ["limit": 5])
+            NSLog("EASYNET_OPS cloud.plans count=\((plans["plans"] as? [[String: Any]])?.count ?? 0)")
+            let instances = try await core.callAsync("cloud.instances")
+            NSLog("EASYNET_OPS cloud.instances count=\((instances["instances"] as? [[String: Any]])?.count ?? 0)")
+            let managed = try await core.callAsync("cloud.managed")
+            NSLog("EASYNET_OPS cloud.managed count=\((managed["instances"] as? [[String: Any]])?.count ?? 0)")
+        }
+        let added = try await core.callAsync("cost.add", [
+            "server": "ops-smoke", "amount": "3.50", "currency": "USD", "note": "device ops autotest",
+        ])
+        let entry = added["entry"] as? [String: Any]
+        let costId = entry?["id"] as? Int ?? 0
+        let listed = try await core.callAsync("cost.list", ["server": "ops-smoke"])
+        let entries = listed["entries"] as? [[String: Any]] ?? []
+        NSLog("EASYNET_OPS cost.add id=\(costId) list_count=\(entries.count) totals=\(listed["totals"] ?? [])")
+        if costId > 0 {
+            let removed = try await core.callAsync("cost.remove", ["id": costId])
+            NSLog("EASYNET_OPS cost.remove=\(removed["message"] as? String ?? "ok")")
         }
     }
 }

@@ -10,7 +10,7 @@ on:
       version:
         description: "Version name for non-tag builds"
         type: string
-        default: "0.4.0"
+        default: "0.8.0"
       release_tag:
         description: "Existing GitHub Release tag to attach the APK to (optional)"
         type: string
@@ -125,7 +125,14 @@ jobs:
           unzip -l "$HOME/.cache/easynet/libbox.aar" | grep -q 'jni/arm64-v8a/libbox.so'
           cp "$HOME/.cache/easynet/libbox.aar" "$VENDOR/android/libbox.aar"
 
-      - name: Build and sign release APK
+          curl -fsSL --retry 3 \
+            https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar \
+            -o "$VENDOR/bundletool-all-1.18.3.jar"
+          printf '%s  %s\n' \
+            a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29 \
+            "$VENDOR/bundletool-all-1.18.3.jar" | sha256sum --check --strict
+
+      - name: Build and sign release APK + AAB
         id: build
         env:
           RUNNER_TEMP: ${{ runner.temp }}
@@ -144,7 +151,7 @@ jobs:
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             VERSION_NAME="${GITHUB_REF_NAME#v}"
           else
-            VERSION_NAME="${INPUTS_VERSION:-0.4.0}"
+            VERSION_NAME="${INPUTS_VERSION:-0.8.0}"
           fi
           IFS=. read -r major minor patch <<< "$VERSION_NAME"
           VERSION_CODE=$((10#${major} * 10000 + 10#${minor} * 100 + 10#${patch}))
@@ -169,11 +176,16 @@ jobs:
           export KOTLINC="$VENDOR/kotlin/kotlinc/bin/kotlinc"
           export KOTLIN_STDLIB="$VENDOR/kotlin/kotlinc/lib/kotlin-stdlib.jar"
           export APK_OUT="$RUNNER_TEMP/EasyNetAndroid-${VERSION_NAME}.apk"
-          app/android/build-android.sh --release
+          export AAB_OUT="$RUNNER_TEMP/EasyNetAndroid-${VERSION_NAME}.aab"
+          export BUNDLETOOL_JAR="$VENDOR/bundletool-all-1.18.3.jar"
+          app/android/build-android.sh --release --aab
 
           mkdir -p dist
           cp "$APK_OUT" "dist/EasyNetAndroid-${VERSION_NAME}.apk"
-          (cd dist && sha256sum "EasyNetAndroid-${VERSION_NAME}.apk" > "EasyNetAndroid-${VERSION_NAME}.apk.sha256")
+          cp "$AAB_OUT" "dist/EasyNetAndroid-${VERSION_NAME}.aab"
+          (cd dist && \
+            sha256sum "EasyNetAndroid-${VERSION_NAME}.apk" > "EasyNetAndroid-${VERSION_NAME}.apk.sha256" && \
+            sha256sum "EasyNetAndroid-${VERSION_NAME}.aab" > "EasyNetAndroid-${VERSION_NAME}.aab.sha256")
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v7
@@ -182,6 +194,8 @@ jobs:
           path: |
             dist/EasyNetAndroid-${{ steps.build.outputs.version_name }}.apk
             dist/EasyNetAndroid-${{ steps.build.outputs.version_name }}.apk.sha256
+            dist/EasyNetAndroid-${{ steps.build.outputs.version_name }}.aab
+            dist/EasyNetAndroid-${{ steps.build.outputs.version_name }}.aab.sha256
           if-no-files-found: error
           retention-days: 14
 
@@ -204,4 +218,31 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             "dist/EasyNetAndroid-${VERSION_NAME}.apk" \
             "dist/EasyNetAndroid-${VERSION_NAME}.apk.sha256" \
+            "dist/EasyNetAndroid-${VERSION_NAME}.aab" \
+            "dist/EasyNetAndroid-${VERSION_NAME}.aab.sha256" \
             --clobber
+
+      - name: Upload AAB to Google Play internal track (optional)
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          VERSION_NAME: ${{ steps.build.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${GOOGLE_PLAY_SERVICE_ACCOUNT_JSON:-}" ]]; then
+            echo "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON not configured; skipping Google Play upload"
+            exit 0
+          fi
+          umask 077
+          PLAY_JSON="$RUNNER_TEMP/play-service-account.json"
+          printf '%s' "$GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" > "$PLAY_JSON"
+          trap 'rm -f "$PLAY_JSON"' EXIT
+          sudo gem install fastlane --no-document
+          fastlane supply \
+            --aab "dist/EasyNetAndroid-${VERSION_NAME}.aab" \
+            --json_key "$PLAY_JSON" \
+            --package_name com.easynet.android \
+            --track internal \
+            --release_status draft \
+            --skip_upload_metadata \
+            --skip_upload_images \
+            --skip_upload_screenshots

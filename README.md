@@ -189,6 +189,8 @@ EASYNET_UNINSTALL_MODULE=edge ./server/uninstall.sh
 ## 文档
 
 - [架构与模块边界](./docs/architecture.md) — 目录分层、依赖规则与扩展方式
+- [移动端发布](./docs/mobile-release.md) — iOS TestFlight / Android Play 打包与发布检查清单
+- [隐私说明](./PRIVACY.md) — 本地优先、不收集用户数据
 - [路线图](./docs/roadmap.md) — 本地管理应用（Rust 核心 + 客户端）路线与里程碑；技术决策见 [docs/adr](./docs/adr/)
 
 - [部署说明](./docs/deployment.md) — 部署、协议选择、订阅承载、完整配置项清单

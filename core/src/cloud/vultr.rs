@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use super::http::{CurlHttp, Http};
+use super::http::{Http, NativeHttp};
 use super::{CloudError, CloudInstance, CreateRequest, OsImage, Plan, Provider, Region, message};
 
 const BASE: &str = "https://api.vultr.com/v2";
@@ -16,7 +16,7 @@ pub struct Vultr {
 impl Vultr {
     pub fn new(api_key: String) -> Self {
         Self {
-            http: Arc::new(CurlHttp::new(api_key, BASE)),
+            http: Arc::new(NativeHttp::new(api_key, BASE)),
         }
     }
 
