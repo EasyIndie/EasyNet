@@ -5,6 +5,16 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，
 本项目遵循 [语义化版本](https://semver.org/spec/v2.0.0.html)。
 
+## [Unreleased]
+
+### 文档
+- 确认并说明 HTTP/3 / QUIC 代理能力：EasyNet 四个协议（Xray+Reality、Hysteria2、
+  Shadowsocks 2022、AmneziaWG）均支持 UDP 转发，Clash/sing-box 订阅均启用 UDP 且无 QUIC
+  拦截规则；新增 FAQ/故障排查说明「开代理后访问 cloudflare-quic.com 走 HTTP/2」的客户端侧原因，
+  并澄清 Xray XHTTP 传输伪装（默认 `stream-one` 为 TCP HTTP/2）不等于转发目标 HTTP/3 流量。
+- 新增回归测试校验服务端 Shadowsocks `tcp_and_udp`、Xray `freedom` 出站、Clash/sing-box
+  渲染的 UDP 能力且不拦截 QUIC。
+
 ## [0.7.0] - 2026-12-18
 
 ### 变更

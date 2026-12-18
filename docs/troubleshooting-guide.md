@@ -214,6 +214,21 @@ EASYNET_DIAG_CLIENT_IP=<客户端公网IP> bash server/diagnose_reachability.sh
 - 检查 Xray 配置中 xhttpSettings：`jq '.inbounds[0].streamSettings.xhttpSettings' /usr/local/etc/xray/config.json`
 - 如客户端版本不兼容，切回 TCP：取消设置 `EASYNET_REALITY_TRANSPORT` 重新部署
 
+### 开启代理后 HTTP/3 / QUIC 站点只走 HTTP/2
+
+现象：
+- 断开代理访问 `https://cloudflare-quic.com` 显示 HTTP/3，开启代理后显示 HTTP/2（网页仍能打开）
+
+原因：
+- HTTP/3 走 UDP/443；服务端 EasyNet 协议支持 UDP 转发，但客户端可能没有转发 UDP/443、在规则里 `REJECT` 了 QUIC，或使用了不承载 QUIC 的 HTTP 代理
+
+处理：
+- 先换用 **EasyNet-Hysteria2** 或 **EasyNet-WG** 节点重试，排除单个协议/客户端对 VLESS UDP 的处理差异
+- Shadowrocket：检查节点 UDP 转发与是否开启阻断 QUIC，刷新页面/重开浏览器后再测
+- Clash/Mihomo 与 sing-box 的订阅配置本身已启用 UDP 且无 QUIC 拦截规则；如仍失败，检查客户端是否使用了 HTTP 代理（需 TUN 或支持 UDP 的 SOCKS5）
+- Xray 的 `xhttp` 是代理传输伪装（默认 `stream-one` 为 TCP 上的 HTTP/2），不影响代理转发目标的 HTTP/3；详见 [客户端说明](./clients.md) 的《开着代理访问 HTTPS 站点变成 HTTP/2》
+- 详见 [客户端说明](./clients.md#开着代理访问-https-站点变成-http2http3--quic-不生效)
+
 ## 快速判断是否是客户端问题
 
 - 换一个客户端重新导入订阅（如 Clash Verge Rev 不行可换 Mihomo）

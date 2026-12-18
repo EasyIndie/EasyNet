@@ -207,6 +207,51 @@ sudo bash easynet-singbox-client.sh doctor
    - 经代理访问国内站点，出口应等于本机直连出口；
    - 经代理访问国外站点，出口应等于代理服务器 IP。
 
+### 开着代理访问 HTTPS 站点变成 HTTP/2（HTTP/3 / QUIC 不生效）
+
+HTTP/3 跑在 **UDP/443** 上，所以「能不能走 HTTP/3」取决于代理链路是否转发 UDP，而不是把代理传输层换成 QUIC。
+
+EasyNet 服务端四个协议都支持转发 UDP：
+
+| 协议 | 代理传输 | 代理内的 UDP/QUIC 流量 |
+|------|----------|------------------------|
+| Xray+Reality | TCP/8443（`tcp` 或 `xhttp`） | VLESS 载荷内转发 UDP，服务端 `freedom` 出站直接发出，**不需要额外放行 UDP/443 入站** |
+| Hysteria2 | UDP/443（QUIC） | 原生 UDP 转发 |
+| Shadowsocks 2022 | TCP+UDP/8388（`mode: tcp_and_udp`） | 原生 UDP 转发 |
+| AmneziaWG | UDP/51820 | 整机 IP 隧道，天然转发 UDP |
+
+`clash` 订阅里的 VLESS / SS / WireGuard 节点都带 `udp: true`，Hysteria2 本身是 UDP 协议；
+`singbox` 订阅的 `vless` / `hysteria2` / `shadowsocks` 出站也都保留 UDP，路由规则中**没有**拒绝 UDP/443（QUIC）的条目。
+`Xray` 的 `EASYNET_REALITY_TRANSPORT=xhttp` 是代理传输层的伪装形态（`stream-one` 默认是 TCP 上的 HTTP/2），
+与「转发到目标网站的 HTTP/3 流量」是两件事，不影响上面的 UDP 转发。
+
+因此，「开代理后 `https://cloudflare-quic.com` 显示 HTTP/2」通常是客户端侧把 QUIC 丢掉或降级了：
+
+- **Shadowrocket**：确认当前节点的 UDP 转发可用，且没有在规则里拒绝 UDP/443 或开启阻断 QUIC 的选项；
+  不同版本开关名称可能不同。可以换到 `EasyNet-Hysteria2` 或 `EasyNet-WG` 节点再试（Hysteria2/AmneziaWG 对 UDP 最直接），
+  并刷新页面或重开浏览器标签（浏览器首次往往先用 HTTP/2，看到 `Alt-Svc` 后才升级到 HTTP/3）。
+- **HTTP 代理 / system proxy**：`http://127.0.0.1:7890` 这类 HTTP 代理本身不承载 QUIC；需要客户端开 TUN/透明代理
+  （Clash TUN、sing-box TUN、EasyNet app 的 TUN 模式），或使用支持 UDP associate 的 SOCKS5。
+- **云端/本机防火墙**：客户端到 VPS 只需放行代理协议自己的端口（Reality TCP 端口、Hysteria2 UDP 端口等）；
+  VPS 出站 UDP 默认放行。不要把「放行 VPS 入站 UDP/443」误当成 HTTP/3 生效的前提（例外是 Hysteria2 恰好用 443/udp）。
+- **浏览器缓存**：换网络或换节点后，先刷新页面（必要时清站点缓存/重连 VPN），避免旧的 HTTP/2 连接一直复用。
+
+确认服务端配置未被误改（在 VPS 上执行）：
+
+```bash
+# Shadowsocks 必须同时监听 TCP+UDP
+jq -r '.servers[0].mode' /etc/shadowsocks-rust/config.json          # 期望 tcp_and_udp
+
+# Xray 的 freedom 出站负责把代理内的 TCP/UDP 发往目标
+jq -e '.outbounds[] | select(.protocol == "freedom")' /usr/local/etc/xray/config.json
+
+# 查看实际监听的 TCP/UDP 端口
+ss -ltnup | grep -E ':(443|8443|8388|51820)\b'
+```
+
+> 如果换客户端（Clash Verge Rev / sing-box TUN）后仍是 HTTP/2，再按[故障排查指南](./troubleshooting-guide.md)
+> 检查客户端 DNS/规则与节点选择。
+
 ## 客户端配置的发布前校验（真二进制）
 
 我们生成的订阅是**文本**，字段名/类型/单位写错时字符串断言看不出来 —— 必须由真实客户端判定。
