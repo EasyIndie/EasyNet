@@ -39,13 +39,17 @@ install_wireguard() {
         return 0
     fi
 
-    if ! command -v add-apt-repository >/dev/null 2>&1 || [ ! -f /etc/debian_version ]; then
+    if [ ! -f /etc/debian_version ]; then
         log_error "AmneziaWG 目前仅支持 Debian/Ubuntu（通过 ppa:amnezia/ppa 安装）。"
         exit 1
     fi
 
     apt update
     apt install -y software-properties-common python3-launchpadlib gnupg2 "linux-headers-$(uname -r)" qrencode
+    if ! command -v add-apt-repository >/dev/null 2>&1; then
+        log_error "AmneziaWG 安装失败：缺少 add-apt-repository（software-properties-common）"
+        exit 1
+    fi
     add-apt-repository -y ppa:amnezia/ppa
     apt update
     apt install -y amneziawg
