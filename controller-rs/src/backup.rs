@@ -97,6 +97,17 @@ pub fn verify_backup(
     server: &str,
     archive: &Path,
 ) -> Result<Option<BackupManifest>, BackupError> {
+    verify_backup_for(dirs, server, archive)
+}
+
+/// Verifies an archive against the server/backup owner recorded in its
+/// manifest. Used when restoring a backup onto a newly provisioned server with
+/// a different local name.
+pub fn verify_backup_for(
+    _dirs: &Dirs,
+    backup_server: &str,
+    archive: &Path,
+) -> Result<Option<BackupManifest>, BackupError> {
     if fs::metadata(archive)
         .map_err(|e| BackupError(e.to_string()))?
         .len()
@@ -116,9 +127,9 @@ pub fn verify_backup(
         let data = fs::read(path).map_err(|e| BackupError(e.to_string()))?;
         let manifest: BackupManifest = serde_json::from_slice(&data)
             .map_err(|e| BackupError(format!("invalid manifest: {e}")))?;
-        if manifest.server != server {
+        if manifest.server != backup_server {
             return Err(BackupError(format!(
-                "backup belongs to server {}, not {server}",
+                "backup belongs to server {}, not {backup_server}",
                 manifest.server
             )));
         }
@@ -321,7 +332,31 @@ pub fn restore(
     stdout: &mut (dyn Write + Send),
     stderr: &mut (dyn Write + Send),
 ) -> Result<(), BackupError> {
-    verify_backup(dirs, server, archive)?;
+    restore_from(
+        client,
+        dirs,
+        server,
+        archive,
+        source_root,
+        sudo,
+        stdout,
+        stderr,
+    )
+}
+
+/// Restores a backup whose manifest belongs to `backup_server` onto the target
+/// server already selected by the caller's SSH client.
+pub fn restore_from(
+    client: &Client,
+    dirs: &Dirs,
+    backup_server: &str,
+    archive: &Path,
+    source_root: &Path,
+    sudo: bool,
+    stdout: &mut (dyn Write + Send),
+    stderr: &mut (dyn Write + Send),
+) -> Result<(), BackupError> {
+    verify_backup_for(dirs, backup_server, archive)?;
     if fs::metadata(source_root.join("scripts").join("deploy.sh")).is_err() {
         return Err(BackupError(format!(
             "{} does not contain scripts/deploy.sh",

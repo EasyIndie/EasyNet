@@ -8,9 +8,10 @@ use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use easynet_core::backup::{self, BackupError};
+use easynet_core::cloud::{self, CloudError, CloudMeta, CreateRequest, Provider};
 use easynet_core::costs::{self, CostError};
 use easynet_core::deploy::{self, DeployError};
 use easynet_core::engine::{self, Mode, Options, Profile};
@@ -44,6 +45,18 @@ Operations (v0.4)
   cost add --server NAME --amount N --currency USD [--date YYYY-MM-DD] [--note TEXT]
   cost list [--server NAME]
   cost remove ID
+
+Cloud / BYOC (v0.6)
+  cloud auth vultr --key-file FILE | --key-stdin
+  cloud plans [--provider vultr] [--region ID] [--ipv4] [--min-memory MB] [--limit N]
+  cloud regions [--provider vultr]
+  cloud os [--provider vultr] [--family NAME]
+  cloud instances [--provider vultr]
+  cloud create NAME --plan PLAN --region REGION [--os-id ID|--os-name NAME]
+      [--label LABEL] [--hostname HOST] [--ssh-key-file FILE]
+      [--env FILE --profile compat|balanced|strict] [--source DIR]
+      [--restore-backup SERVER[:ARCHIVE]] [--record-cost] [--yes]
+  cloud destroy NAME [--yes]
 
 State defaults to ~/Library/Application Support/EasyNet (override: $EASYNET_HOME).
 ";
@@ -88,6 +101,12 @@ impl From<DeployError> for AppError {
 
 impl From<BackupError> for AppError {
     fn from(error: BackupError) -> Self {
+        Self::Message(error.to_string())
+    }
+}
+
+impl From<CloudError> for AppError {
+    fn from(error: CloudError) -> Self {
         Self::Message(error.to_string())
     }
 }
@@ -733,11 +752,15 @@ impl App {
         let name = leading_name(args, "backup restore")?;
         let mut archive_arg: Option<String> = None;
         let mut source: Option<String> = None;
+        let mut backup_server = name.clone();
         let mut yes = false;
         let mut index = 1;
         while index < args.len() {
             match args[index].as_str() {
                 "--source" => source = Some(next_value(args, &mut index, "--source")?),
+                "--backup-server" => {
+                    backup_server = next_value(args, &mut index, "--backup-server")?
+                }
                 "--yes" => yes = true,
                 other if other.starts_with('-') => {
                     return Err(usage(format!("backup restore: unknown argument {other}")));
@@ -753,13 +776,13 @@ impl App {
             }
             index += 1;
         }
-        let backup_dir = self.dirs.root.join("backups").join(&name);
+        let backup_dir = self.dirs.root.join("backups").join(&backup_server);
         let archive_path = match archive_arg.as_deref() {
             None | Some("latest") => {
-                let manifests = backup::backup_list(&self.dirs, &name)?;
+                let manifests = backup::backup_list(&self.dirs, &backup_server)?;
                 let Some((_, latest)) = manifests.last() else {
                     return Err(AppError::message(format!(
-                        "no backups for {name}; run backup create {name}"
+                        "no backups for {backup_server}; run backup create {backup_server}"
                     )));
                 };
                 backup_dir.join(&latest.archive)
@@ -778,7 +801,7 @@ impl App {
             }
         };
         let target = self.server(&name)?;
-        let manifest = backup::verify_backup(&self.dirs, &name, &archive_path)?;
+        let manifest = backup::verify_backup_for(&self.dirs, &backup_server, &archive_path)?;
         let root = if let Some(source) = source {
             PathBuf::from(source)
         } else {
@@ -792,11 +815,13 @@ impl App {
         }
         println!(
             "restore plan for {name} ({}):
+  backup: {}
   archive: {}
   sha256: {}
   source: {}
   this overwrites /opt/easynet/.env, /var/lib/easynet, /etc/ssl/easynet-edge and /root/.acme.sh on the server, then runs deploy",
             endpoint(&target).addr(),
+            backup_server,
             archive_path.display(),
             manifest.as_ref().map(|m| m.sha256.as_str()).unwrap_or("(unverified archive)"),
             root.display()
@@ -810,10 +835,10 @@ impl App {
         let sudo = target.privilege.mode == "sudo";
         let mut stdout = io::stdout();
         let mut stderr = io::stderr();
-        let result = backup::restore(
+        let result = backup::restore_from(
             &client,
             &self.dirs,
-            &name,
+            &backup_server,
             &archive_path,
             &root,
             sudo,
@@ -908,6 +933,608 @@ impl App {
         Ok(())
     }
 
+    fn cloud_provider(&self, name: &str) -> Result<Box<dyn Provider>, AppError> {
+        cloud::provider(&self.dirs, name).map_err(AppError::from)
+    }
+
+    fn cloud_auth(&self, args: &[String]) -> Result<(), AppError> {
+        let provider = leading_name(args, "cloud auth")?;
+        let mut key_file = None;
+        let mut key_stdin = false;
+        let mut index = 1;
+        while index < args.len() {
+            match args[index].as_str() {
+                "--key-file" => key_file = Some(next_value(args, &mut index, "--key-file")?),
+                "--key-stdin" => key_stdin = true,
+                other => return Err(usage(format!("cloud auth: unknown argument {other}"))),
+            }
+            index += 1;
+        }
+        let key = match (key_file, key_stdin) {
+            (Some(path), false) => fs::read_to_string(expand_path(&path))?,
+            (None, true) => {
+                let mut text = String::new();
+                io::stdin().read_to_string(&mut text)?;
+                text
+            }
+            _ => {
+                return Err(usage("cloud auth PROVIDER --key-file FILE | --key-stdin"));
+            }
+        };
+        let path = cloud::store_key(&self.dirs, &provider, &key)?;
+        println!("saved {provider} API key to {} (mode 600)", path.display());
+        Ok(())
+    }
+
+    fn cloud_plans(&self, args: &[String]) -> Result<(), AppError> {
+        let mut provider_name = String::from("vultr");
+        let mut region = None;
+        let mut ipv4 = false;
+        let mut min_memory: u64 = 0;
+        let mut limit: usize = 50;
+        let mut index = 0;
+        while index < args.len() {
+            match args[index].as_str() {
+                "--provider" => provider_name = next_value(args, &mut index, "--provider")?,
+                "--region" => region = Some(next_value(args, &mut index, "--region")?),
+                "--ipv4" => ipv4 = true,
+                "--min-memory" => {
+                    min_memory = next_value(args, &mut index, "--min-memory")?
+                        .parse()
+                        .map_err(|_| usage("cloud plans: invalid --min-memory"))?;
+                }
+                "--limit" => {
+                    limit = next_value(args, &mut index, "--limit")?
+                        .parse()
+                        .map_err(|_| usage("cloud plans: invalid --limit"))?;
+                }
+                other => return Err(usage(format!("cloud plans: unknown argument {other}"))),
+            }
+            index += 1;
+        }
+        let provider = self.cloud_provider(&provider_name)?;
+        let mut plans = provider.plans()?;
+        plans.retain(|plan| {
+            (!ipv4 || plan.supports_ipv4)
+                && plan.ram_mb >= min_memory
+                && region
+                    .as_ref()
+                    .is_none_or(|want| plan.locations.iter().any(|location| location == want))
+        });
+        plans.sort_by(|a, b| {
+            a.monthly_usd
+                .partial_cmp(&b.monthly_usd)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        println!("ID\tTYPE\tVCPU\tRAM_MB\tDISK_GB\tUSD_MONTH\tUSD_HOUR\tIPV4\tLOCATIONS");
+        for plan in plans.iter().take(limit) {
+            println!(
+                "{}\t{}\t{}\t{}\t{}\t{:.2}\t{:.3}\t{}\t{}",
+                plan.id,
+                plan.kind,
+                plan.vcpu_count,
+                plan.ram_mb,
+                plan.disk_gb,
+                plan.monthly_usd,
+                plan.hourly_usd,
+                if plan.supports_ipv4 { "yes" } else { "no" },
+                plan.locations.join(",")
+            );
+        }
+        Ok(())
+    }
+
+    fn cloud_regions(&self, args: &[String]) -> Result<(), AppError> {
+        let mut provider_name = String::from("vultr");
+        let mut index = 0;
+        while index < args.len() {
+            match args[index].as_str() {
+                "--provider" => provider_name = next_value(args, &mut index, "--provider")?,
+                other => return Err(usage(format!("cloud regions: unknown argument {other}"))),
+            }
+            index += 1;
+        }
+        let provider = self.cloud_provider(&provider_name)?;
+        let mut regions = provider.regions()?;
+        regions.sort_by(|a, b| a.id.cmp(&b.id));
+        println!("ID\tCITY\tCOUNTRY\tCONTINENT");
+        for region in regions {
+            println!(
+                "{}\t{}\t{}\t{}",
+                region.id, region.city, region.country, region.continent
+            );
+        }
+        Ok(())
+    }
+
+    fn cloud_os(&self, args: &[String]) -> Result<(), AppError> {
+        let mut provider_name = String::from("vultr");
+        let mut family = None;
+        let mut index = 0;
+        while index < args.len() {
+            match args[index].as_str() {
+                "--provider" => provider_name = next_value(args, &mut index, "--provider")?,
+                "--family" => family = Some(next_value(args, &mut index, "--family")?),
+                other => return Err(usage(format!("cloud os: unknown argument {other}"))),
+            }
+            index += 1;
+        }
+        let provider = self.cloud_provider(&provider_name)?;
+        let mut images = provider.os_images()?;
+        images.retain(|image| {
+            family.as_ref().is_none_or(|want| {
+                image.family.eq_ignore_ascii_case(want)
+                    || image
+                        .name
+                        .to_ascii_lowercase()
+                        .contains(&want.to_ascii_lowercase())
+            })
+        });
+        images.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+        println!("ID\tNAME\tFAMILY\tARCH");
+        for image in images {
+            println!(
+                "{}\t{}\t{}\t{}",
+                image.id, image.name, image.family, image.arch
+            );
+        }
+        Ok(())
+    }
+
+    fn cloud_instances(&self, args: &[String]) -> Result<(), AppError> {
+        let mut provider_name = String::from("vultr");
+        let mut index = 0;
+        while index < args.len() {
+            match args[index].as_str() {
+                "--provider" => provider_name = next_value(args, &mut index, "--provider")?,
+                other => return Err(usage(format!("cloud instances: unknown argument {other}"))),
+            }
+            index += 1;
+        }
+        let provider = self.cloud_provider(&provider_name)?;
+        let mut instances = provider.instances()?;
+        instances.sort_by(|a, b| a.label.cmp(&b.label).then_with(|| a.id.cmp(&b.id)));
+        println!("ID\tLABEL\tREGION\tPLAN\tSTATUS\tPOWER\tIP\tOS");
+        for instance in instances {
+            println!(
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                instance.id,
+                instance.label,
+                instance.region,
+                instance.plan,
+                instance.status,
+                instance.power_status,
+                instance.main_ip,
+                instance.os
+            );
+        }
+        Ok(())
+    }
+
+    fn cloud_create(&self, args: &[String]) -> Result<(), AppError> {
+        let name = leading_name(args, "cloud create")?;
+        let mut provider_name = String::from("vultr");
+        let mut plan_id = None;
+        let mut region_id = None;
+        let mut os_id = None;
+        let mut os_name = None;
+        let mut label = name.clone();
+        let mut hostname = None;
+        let mut ssh_key_file = None;
+        let mut ssh_key_name = format!(
+            "easynet-{}",
+            env::var("USER").unwrap_or_else(|_| "local".to_string())
+        );
+        let mut env_path = None;
+        let mut profile_name = None;
+        let mut source = None;
+        let mut restore_backup = None;
+        let mut record_cost = false;
+        let mut yes = false;
+        let mut wait_seconds: u64 = 600;
+        let mut index = 1;
+        while index < args.len() {
+            match args[index].as_str() {
+                "--provider" => provider_name = next_value(args, &mut index, "--provider")?,
+                "--plan" => plan_id = Some(next_value(args, &mut index, "--plan")?),
+                "--region" => region_id = Some(next_value(args, &mut index, "--region")?),
+                "--os-id" => {
+                    let value = next_value(args, &mut index, "--os-id")?;
+                    os_id = Some(
+                        value
+                            .parse::<u32>()
+                            .map_err(|_| usage("cloud create: invalid --os-id"))?,
+                    );
+                }
+                "--os-name" => os_name = Some(next_value(args, &mut index, "--os-name")?),
+                "--label" => label = next_value(args, &mut index, "--label")?,
+                "--hostname" => hostname = Some(next_value(args, &mut index, "--hostname")?),
+                "--ssh-key-file" => {
+                    ssh_key_file = Some(next_value(args, &mut index, "--ssh-key-file")?)
+                }
+                "--ssh-key-name" => ssh_key_name = next_value(args, &mut index, "--ssh-key-name")?,
+                "--env" => env_path = Some(next_value(args, &mut index, "--env")?),
+                "--profile" => profile_name = Some(next_value(args, &mut index, "--profile")?),
+                "--source" => source = Some(next_value(args, &mut index, "--source")?),
+                "--restore-backup" => {
+                    restore_backup = Some(next_value(args, &mut index, "--restore-backup")?)
+                }
+                "--record-cost" => record_cost = true,
+                "--yes" => yes = true,
+                "--wait-seconds" => {
+                    wait_seconds = next_value(args, &mut index, "--wait-seconds")?
+                        .parse()
+                        .map_err(|_| usage("cloud create: invalid --wait-seconds"))?;
+                }
+                other => return Err(usage(format!("cloud create: unknown argument {other}"))),
+            }
+            index += 1;
+        }
+        let (Some(plan_id), Some(region_id)) = (plan_id, region_id) else {
+            return Err(usage(
+                "cloud create NAME --plan PLAN --region REGION [--os-id ID|--os-name NAME] ...",
+            ));
+        };
+        if os_id.is_none() && os_name.is_none() {
+            return Err(usage("cloud create: specify --os-id ID or --os-name NAME"));
+        }
+        if env_path.is_some() != profile_name.is_some() {
+            return Err(usage(
+                "cloud create: --env and --profile must be used together",
+            ));
+        }
+        if let Some(profile) = profile_name.as_deref()
+            && !deploy::valid_profile(profile)
+        {
+            return Err(usage(
+                "cloud create: profile must be compat, balanced or strict",
+            ));
+        }
+        if restore_backup.is_some() && env_path.is_some() {
+            return Err(usage(
+                "cloud create: --restore-backup and --env/--profile are mutually exclusive",
+            ));
+        }
+        if self
+            .snapshot()?
+            .targets
+            .iter()
+            .any(|target| target.id == name)
+        {
+            return Err(AppError::message(format!(
+                "server {name} is already in the inventory; choose another NAME"
+            )));
+        }
+        if cloud::load_meta(&self.dirs, &name)?.is_some() {
+            return Err(AppError::message(format!(
+                "cloud metadata for {name} already exists; choose another NAME"
+            )));
+        }
+
+        let provider = self.cloud_provider(&provider_name)?;
+        let plans = provider.plans()?;
+        let plan = plans
+            .iter()
+            .find(|plan| plan.id == plan_id)
+            .cloned()
+            .ok_or_else(|| AppError::message(format!("unknown plan {plan_id:?}")))?;
+        if !plan.supports_ipv4 {
+            return Err(AppError::message(format!(
+                "plan {} is IPv6-only; EasyNet BYOC requires an IPv4 plan",
+                plan.id
+            )));
+        }
+        let regions = provider.regions()?;
+        if !regions.iter().any(|region| region.id == region_id) {
+            return Err(AppError::message(format!("unknown region {region_id:?}")));
+        }
+        if !plan.locations.iter().any(|location| location == &region_id) {
+            return Err(AppError::message(format!(
+                "plan {} is not available in {} (available: {})",
+                plan.id,
+                region_id,
+                plan.locations.join(", ")
+            )));
+        }
+        let images = provider.os_images()?;
+        let image = if let Some(id) = os_id {
+            images
+                .iter()
+                .find(|image| image.id == id)
+                .cloned()
+                .ok_or_else(|| AppError::message(format!("unknown OS id {id}")))?
+        } else {
+            let wanted = os_name.as_deref().unwrap_or_default();
+            images
+                .iter()
+                .find(|image| image.name.eq_ignore_ascii_case(wanted))
+                .cloned()
+                .ok_or_else(|| AppError::message(format!("unknown OS name {wanted:?}")))?
+        };
+        let label_for_check = label.clone();
+        if let Some(existing) = provider
+            .instances()?
+            .into_iter()
+            .find(|instance| instance.label.eq_ignore_ascii_case(&label_for_check))
+        {
+            return Err(AppError::message(format!(
+                "an instance with label {:?} already exists (id {}); refusing to create or modify it",
+                label, existing.id
+            )));
+        }
+        let hostname = hostname.unwrap_or_else(|| {
+            let lower: String = label
+                .to_ascii_lowercase()
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || c == '-' {
+                        c
+                    } else {
+                        '-'
+                    }
+                })
+                .collect();
+            lower.trim_matches('-').to_string()
+        });
+        if hostname.is_empty() || hostname.len() > 63 {
+            return Err(AppError::message("invalid hostname (use 1-63 characters)"));
+        }
+        let ssh_key_file = ssh_key_file.unwrap_or_else(|| {
+            let home = env::var("HOME").unwrap_or_else(|_| ".".to_string());
+            format!("{home}/.ssh/id_ed25519.pub")
+        });
+        let public_key = cloud::local_public_key(&expand_path(&ssh_key_file))?;
+
+        println!(
+            "Provision plan for {name} on {}:
+  plan        {} ({} vCPU, {} MB RAM, {} GB disk)
+  price       ${:.2}/month (${:.3}/hour)
+  region      {}
+  os          {} (id {})
+  label       {}
+  backups     disabled
+  hostname    {}
+  note        billable from creation; confirm before continuing",
+            provider.name(),
+            plan.id,
+            plan.vcpu_count,
+            plan.ram_mb,
+            plan.disk_gb,
+            plan.monthly_usd,
+            plan.hourly_usd,
+            region_id,
+            image.name,
+            image.id,
+            label,
+            hostname
+        );
+        if !yes && !confirm("Create this billable instance?") {
+            return Err(AppError::message("cancelled; nothing was created"));
+        }
+        let key_id = provider.ensure_ssh_key(&ssh_key_name, &public_key)?;
+        println!("ssh key ready (id {key_id})");
+        let created = provider.create_instance(&CreateRequest {
+            label: label.clone(),
+            hostname: hostname.clone(),
+            region: region_id.clone(),
+            plan: plan.id.clone(),
+            os_id: image.id,
+            ssh_key_ids: vec![key_id],
+            backups: false,
+        })?;
+        let mut meta = CloudMeta {
+            version: 1,
+            provider: provider.name().to_string(),
+            server: name.clone(),
+            instance_id: created.id.clone(),
+            label: label.clone(),
+            host: created.main_ip.clone(),
+            region: region_id.clone(),
+            plan: plan.id.clone(),
+            os_id: image.id,
+            monthly_usd: plan.monthly_usd,
+            hourly_usd: plan.hourly_usd,
+            created_unix: cloud::now_unix(),
+        };
+        cloud::save_meta(&self.dirs, &meta)?;
+        println!("instance created: id={} label={label}", created.id);
+        let deadline = Instant::now() + Duration::from_secs(wait_seconds);
+        let active = loop {
+            let current = provider.get_instance(&created.id)?;
+            match current {
+                Some(instance)
+                    if instance.status == "active"
+                        && !instance.main_ip.is_empty()
+                        && instance.main_ip != "0.0.0.0" =>
+                {
+                    break instance;
+                }
+                Some(instance) => {
+                    if Instant::now() >= deadline {
+                        return Err(AppError::message(format!(
+                            "timed out waiting for instance {} to become active (last status={}, ip={}); metadata saved for cloud destroy",
+                            created.id, instance.status, instance.main_ip
+                        )));
+                    }
+                }
+                None => {
+                    return Err(AppError::message(format!(
+                        "instance {} disappeared from provider after creation",
+                        created.id
+                    )));
+                }
+            }
+            thread::sleep(Duration::from_secs(5));
+        };
+        meta.host = active.main_ip.clone();
+        cloud::save_meta(&self.dirs, &meta)?;
+        println!(
+            "instance ready: {}@{} (status={}, ip={})",
+            "root", active.main_ip, active.status, active.main_ip
+        );
+
+        let target = Target {
+            id: name.clone(),
+            kind: "ExistingServer".into(),
+            ssh: Ssh {
+                host: active.main_ip.clone(),
+                port: 22,
+                user: "root".into(),
+            },
+            credential_ref: "cred_agent".into(),
+            privilege: Privilege {
+                mode: "effective-root".into(),
+                sudo_policy: String::new(),
+            },
+        };
+        target
+            .validate()
+            .map_err(|_| AppError::message("provider returned an invalid instance IP"))?;
+        let snapshot = self.snapshot()?;
+        if snapshot.targets.iter().any(|item| item.id == name) {
+            return Err(AppError::message(format!(
+                "server {name} appeared in inventory concurrently"
+            )));
+        }
+        inventory::mutate(
+            &self.dirs.inventory(),
+            "add",
+            &name,
+            target,
+            snapshot.generation,
+        )?;
+        println!("added {name} to inventory ({})", active.main_ip);
+        loop {
+            match self.server_trust(&[name.clone(), "--yes".into()]) {
+                Ok(()) => break,
+                Err(error) => {
+                    let message = error.to_string();
+                    if Instant::now() >= deadline {
+                        return Err(AppError::message(format!(
+                            "instance {} created and added to inventory, but SSH trust failed: {message}",
+                            active.id
+                        )));
+                    }
+                    thread::sleep(Duration::from_secs(5));
+                }
+            }
+        }
+        if record_cost {
+            let entry = costs::add(
+                &self.dirs.root,
+                &name,
+                &format!("{:.2}", plan.monthly_usd),
+                "USD",
+                &today(),
+                &format!(
+                    "Vultr {} {} monthly list price (provisioned)",
+                    plan.id, region_id
+                ),
+            )?;
+            println!(
+                "cost #{} recorded: {} {} USD",
+                entry.id, entry.amount, entry.currency
+            );
+        }
+        if let Some(restore_spec) = restore_backup {
+            let (backup_server, archive_arg) = match restore_spec.split_once(':') {
+                Some((server, archive)) => (server.to_string(), archive.to_string()),
+                None => (restore_spec.clone(), "latest".to_string()),
+            };
+            let mut restore_args = vec![
+                name.clone(),
+                archive_arg,
+                "--backup-server".into(),
+                backup_server,
+                "--yes".into(),
+            ];
+            if let Some(source) = source.clone() {
+                restore_args.push("--source".into());
+                restore_args.push(source);
+            }
+            self.backup_restore(&restore_args)?;
+        } else if let (Some(env_path), Some(profile_name)) = (env_path, profile_name) {
+            let mut deploy_args = vec![
+                name.clone(),
+                "--env".into(),
+                env_path,
+                "--profile".into(),
+                profile_name,
+                "--yes".into(),
+            ];
+            if let Some(source) = source {
+                deploy_args.push("--source".into());
+                deploy_args.push(source);
+            }
+            self.deploy(&deploy_args)?;
+        } else {
+            println!(
+                "next: easynet-controller server check {name}\n      easynet-controller deploy {name} --env FILE --profile compat --yes\n      easynet-controller backup restore {name} latest --backup-server SOURCE --yes"
+            );
+        }
+        Ok(())
+    }
+
+    fn cloud_destroy(&self, args: &[String]) -> Result<(), AppError> {
+        let name = leading_name(args, "cloud destroy")?;
+        let mut yes = false;
+        let mut index = 1;
+        while index < args.len() {
+            match args[index].as_str() {
+                "--yes" => yes = true,
+                other => return Err(usage(format!("cloud destroy: unknown argument {other}"))),
+            }
+            index += 1;
+        }
+        let Some(meta) = cloud::load_meta(&self.dirs, &name)? else {
+            return Err(AppError::message(format!(
+                "refusing to destroy {name}: no EasyNet cloud metadata exists for it (pre-existing/production instances are never deleted)"
+            )));
+        };
+        let provider = self.cloud_provider(&meta.provider)?;
+        let Some(instance) = provider.get_instance(&meta.instance_id)? else {
+            println!(
+                "instance {} ({}) already absent; removing local cloud metadata",
+                meta.instance_id, meta.label
+            );
+            cloud::remove_meta(&self.dirs, &name)?;
+            return Ok(());
+        };
+        if instance.id != meta.instance_id || instance.label != meta.label {
+            return Err(AppError::message(format!(
+                "provider instance mismatch for {name}: metadata id={} label={}, provider id={} label={}; refusing",
+                meta.instance_id, meta.label, instance.id, instance.label
+            )));
+        }
+        println!(
+            "Destroy plan for {name}:
+  provider    {}
+  instance    {} (label {})
+  region      {}
+  plan        {} (${:.2}/month list)
+  ip          {}
+  inventory   left in place; remove with: easynet-controller server remove {name}",
+            meta.provider,
+            meta.instance_id,
+            meta.label,
+            meta.region,
+            meta.plan,
+            meta.monthly_usd,
+            instance.main_ip
+        );
+        if !yes && !confirm("Destroy this billable instance?") {
+            return Err(AppError::message("cancelled; nothing was destroyed"));
+        }
+        provider.delete_instance(&meta.instance_id)?;
+        cloud::remove_meta(&self.dirs, &name)?;
+        println!(
+            "destroy requested for {} ({})",
+            meta.instance_id, meta.label
+        );
+        Ok(())
+    }
+
     fn ops(&self, cmd: &str, args: &[String]) -> Result<(), AppError> {
         let name = leading_name(args, cmd)?;
         let extra = &args[1..];
@@ -945,6 +1572,15 @@ impl App {
         }
         Ok(())
     }
+}
+
+fn expand_path(path: &str) -> PathBuf {
+    if let Some(rest) = path.strip_prefix("~/")
+        && let Ok(home) = env::var("HOME")
+    {
+        return PathBuf::from(home).join(rest);
+    }
+    PathBuf::from(path)
 }
 
 fn today() -> String {
@@ -1041,12 +1677,15 @@ fn run(args: Vec<String>) -> Result<(), AppError> {
     let app = App { dirs };
     let cmd = args[0].clone();
     let rest = &args[1..];
-    let (sub, rest) =
-        if matches!(cmd.as_str(), "server" | "profile" | "backup" | "cost") && !rest.is_empty() {
-            (rest[0].clone(), &rest[1..])
-        } else {
-            (String::new(), rest)
-        };
+    let (sub, rest) = if matches!(
+        cmd.as_str(),
+        "server" | "profile" | "backup" | "cost" | "cloud"
+    ) && !rest.is_empty()
+    {
+        (rest[0].clone(), &rest[1..])
+    } else {
+        (String::new(), rest)
+    };
     match (cmd.as_str(), sub.as_str()) {
         ("server", "add") => app.server_add(rest),
         ("server", "list") => app.server_list(rest),
@@ -1065,6 +1704,13 @@ fn run(args: Vec<String>) -> Result<(), AppError> {
         ("cost", "add") => app.cost_add(rest),
         ("cost", "list") => app.cost_list(rest),
         ("cost", "remove") => app.cost_remove(rest),
+        ("cloud", "auth") => app.cloud_auth(rest),
+        ("cloud", "plans") => app.cloud_plans(rest),
+        ("cloud", "regions") => app.cloud_regions(rest),
+        ("cloud", "os") => app.cloud_os(rest),
+        ("cloud", "instances") => app.cloud_instances(rest),
+        ("cloud", "create") => app.cloud_create(rest),
+        ("cloud", "destroy") => app.cloud_destroy(rest),
         _ => Err(usage(format!(
             "unknown command: {}",
             format!("{cmd} {sub}").trim()

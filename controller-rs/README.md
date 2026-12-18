@@ -130,3 +130,38 @@ The iOS host in `app/ios` links `libeasynet_core_ios.a` through this bridge;
 the real-device acceptance (iPhone SE3, shared NSH UI, SSH profile fetch,
 `NETunnelProviderManager` + libbox connect/egress/disconnect) is recorded in
 `docs/roadmap.md` and `app/README.md`.
+
+
+## Cloud / BYOC (Vultr first, v0.6 in progress)
+
+`src/cloud/` defines a `Provider` trait and registry (Vultr is the first
+implementation; future providers only implement the trait). Provider API keys
+live in `<state>/providers/<provider>.key` (mode 600) or
+`$EASYNET_VULTR_API_KEY`, never in the repository.
+
+```sh
+# store key without putting it in shell history
+easynet-controller --state-dir STATE cloud auth vultr --key-file /path/to/key
+
+# read-only discovery
+easynet-controller --state-dir STATE cloud plans --ipv4 --limit 10
+easynet-controller --state-dir STATE cloud regions
+easynet-controller --state-dir STATE cloud os --family ubuntu
+easynet-controller --state-dir STATE cloud instances
+
+# provision after reviewing the printed monthly/hourly price (requires --yes or prompt)
+easynet-controller --state-dir STATE cloud create NAME \
+  --plan PLAN --region REGION --os-name "Ubuntu 26.04 LTS x64" \
+  --ssh-key-file ~/.ssh/id_ed25519.pub [--env FILE --profile compat --source DIR] \
+  [--restore-backup SOURCE[:ARCHIVE]] [--record-cost] [--yes]
+
+# only deletes instances with matching EasyNet metadata; pre-existing instances are refused
+easynet-controller --state-dir STATE cloud destroy NAME [--yes]
+```
+
+Safety: `cloud create` refuses duplicate labels and creates with provider backups
+disabled; `cloud destroy` refuses any instance without local `<state>/cloud/NAME.json`
+metadata and matching provider id/label, so existing/production VPS instances can
+never be deleted by it. `cloud create --restore-backup SOURCE` works with
+`backup restore --backup-server SOURCE` to restore an archived deployment onto a
+freshly provisioned VPS and fetch fresh client profiles.

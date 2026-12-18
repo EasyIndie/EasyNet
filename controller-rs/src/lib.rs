@@ -5,6 +5,7 @@
 //! format written by the Go implementation.
 
 pub mod backup;
+pub mod cloud;
 pub mod costs;
 pub mod deploy;
 pub mod engine;

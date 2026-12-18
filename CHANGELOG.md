@@ -5,6 +5,17 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，
 本项目遵循 [语义化版本](https://semver.org/spec/v2.0.0.html)。
 
+## [未发布]
+
+### 新增
+- **BYOC 云厂商开机（Vultr 首个 provider，开发中）**：新增 `cloud` 模块与可扩展
+  `Provider` trait / provider 注册表；实现 Vultr API v2 的只读查询（`cloud plans` /
+  `regions` / `os` / `instances`）及带价格确认的开机命令 `cloud create`（默认关闭
+  provider backups、要求显式确认、保存本地 0600 元数据）、安全销毁 `cloud destroy`
+  （只允许删除由 EasyNet 创建并带本地元数据的实例，拒绝触碰已有/生产实例），并预留
+  与 `cost add` / `backup restore --backup-server` 的联动。API Key 仅存本地
+  `<state>/providers/vultr.key`（mode 600）或 `$EASYNET_VULTR_API_KEY`，不写入仓库。
+
 ## [0.5.0] - 2026-12-17
 
 ### 新增

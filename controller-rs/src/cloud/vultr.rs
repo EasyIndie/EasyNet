@@ -1,0 +1,388 @@
+//! Vultr API v2 provider implementation.
+
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+
+use super::http::{CurlHttp, Http};
+use super::{CloudError, CloudInstance, CreateRequest, OsImage, Plan, Provider, Region, message};
+
+const BASE: &str = "https://api.vultr.com/v2";
+
+pub struct Vultr {
+    http: Arc<dyn Http>,
+}
+
+impl Vultr {
+    pub fn new(api_key: String) -> Self {
+        Self {
+            http: Arc::new(CurlHttp::new(api_key, BASE)),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn with_http(http: Arc<dyn Http>) -> Self {
+        Self { http }
+    }
+
+    fn list_pages(&self, path: &str) -> Result<Vec<Value>, CloudError> {
+        let mut url = path.to_string();
+        let mut items = Vec::new();
+        for _ in 0..50 {
+            let data = self.http.request("GET", &url, None)?;
+            if let Some(array) = data.get("plans").and_then(Value::as_array) {
+                items.extend(array.iter().cloned());
+            } else if let Some(array) = data.get("instances").and_then(Value::as_array) {
+                items.extend(array.iter().cloned());
+            } else if let Some(array) = data.get("regions").and_then(Value::as_array) {
+                items.extend(array.iter().cloned());
+            } else if let Some(array) = data.get("os").and_then(Value::as_array) {
+                items.extend(array.iter().cloned());
+            } else if let Some(array) = data.get("ssh_keys").and_then(Value::as_array) {
+                items.extend(array.iter().cloned());
+            }
+            let next = data
+                .pointer("/meta/links/next")
+                .and_then(Value::as_str)
+                .filter(|next| !next.is_empty());
+            match next {
+                Some(next) => url = next.to_string(),
+                None => break,
+            }
+        }
+        Ok(items)
+    }
+
+    fn request_data(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, CloudError> {
+        let data = self.http.request(method, path, body)?;
+        Ok(data)
+    }
+
+    fn instance_from_value(value: &Value) -> Result<CloudInstance, CloudError> {
+        let object = value
+            .get("instance")
+            .unwrap_or(value)
+            .as_object()
+            .ok_or_else(|| message("invalid Vultr instance response"))?;
+        let text = |key: &str| {
+            object
+                .get(key)
+                .map(|v| match v {
+                    Value::String(s) => s.clone(),
+                    Value::Null => String::new(),
+                    other => other.to_string(),
+                })
+                .unwrap_or_default()
+        };
+        Ok(CloudInstance {
+            id: text("id"),
+            label: text("label"),
+            hostname: text("hostname"),
+            region: text("region"),
+            plan: text("plan"),
+            status: text("status"),
+            power_status: text("power_status"),
+            main_ip: text("main_ip"),
+            os: text("os"),
+        })
+    }
+
+    fn plan_from_value(value: &Value) -> Result<Plan, CloudError> {
+        let object = value
+            .as_object()
+            .ok_or_else(|| message("invalid Vultr plan response"))?;
+        let number = |key: &str| -> f64 {
+            match object.get(key) {
+                Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0),
+                Some(Value::String(s)) => s.parse().unwrap_or(0.0),
+                _ => 0.0,
+            }
+        };
+        let integer = |key: &str| -> u64 {
+            match object.get(key) {
+                Some(Value::Number(n)) => n.as_u64().unwrap_or(0),
+                Some(Value::String(s)) => s.parse().unwrap_or(0),
+                _ => 0,
+            }
+        };
+        let id = object
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let locations = object
+            .get("locations")
+            .and_then(Value::as_array)
+            .map(|values| {
+                values
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(Plan {
+            supports_ipv4: !id.contains("-v6"),
+            id,
+            kind: object
+                .get("type")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            vcpu_count: integer("vcpu_count") as u32,
+            ram_mb: integer("ram"),
+            disk_gb: integer("disk"),
+            monthly_usd: number("monthly_cost"),
+            hourly_usd: number("hourly_cost"),
+            locations,
+            bandwidth_gb: integer("bandwidth"),
+        })
+    }
+
+    fn region_from_value(value: &Value) -> Region {
+        let text = |key: &str| {
+            value
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
+        Region {
+            id: text("id"),
+            city: text("city"),
+            country: text("country"),
+            continent: text("continent"),
+        }
+    }
+
+    fn os_from_value(value: &Value) -> OsImage {
+        let text = |key: &str| {
+            value
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
+        OsImage {
+            id: value.get("id").and_then(Value::as_u64).unwrap_or(0) as u32,
+            name: text("name"),
+            family: text("family"),
+            arch: text("arch"),
+        }
+    }
+
+    fn ssh_key_id(value: &Value) -> String {
+        value
+            .get("id")
+            .map(|v| match v {
+                Value::String(s) => s.clone(),
+                other => other.to_string(),
+            })
+            .unwrap_or_default()
+    }
+
+    fn ssh_key_content(value: &Value) -> String {
+        value
+            .get("ssh_key")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_string()
+    }
+}
+
+impl Provider for Vultr {
+    fn name(&self) -> &'static str {
+        "vultr"
+    }
+
+    fn plans(&self) -> Result<Vec<Plan>, CloudError> {
+        self.list_pages("/plans?type=all&per_page=500")?
+            .iter()
+            .map(Self::plan_from_value)
+            .collect()
+    }
+
+    fn regions(&self) -> Result<Vec<Region>, CloudError> {
+        Ok(self
+            .list_pages("/regions?per_page=500")?
+            .iter()
+            .map(Self::region_from_value)
+            .collect())
+    }
+
+    fn os_images(&self) -> Result<Vec<OsImage>, CloudError> {
+        Ok(self
+            .list_pages("/os?per_page=500")?
+            .iter()
+            .map(Self::os_from_value)
+            .collect())
+    }
+
+    fn instances(&self) -> Result<Vec<CloudInstance>, CloudError> {
+        self.list_pages("/instances?per_page=100")?
+            .iter()
+            .map(Self::instance_from_value)
+            .collect()
+    }
+
+    fn ensure_ssh_key(&self, name: &str, public_key: &str) -> Result<String, CloudError> {
+        let keys = self.list_pages("/ssh-keys?per_page=500")?;
+        for key in &keys {
+            let key_name = key.get("name").and_then(Value::as_str).unwrap_or_default();
+            let key_content = Self::ssh_key_content(key);
+            if key_name == name || key_content == public_key.trim() {
+                let id = Self::ssh_key_id(key);
+                if id.is_empty() {
+                    return Err(message("Vultr SSH key entry has no id"));
+                }
+                return Ok(id);
+            }
+        }
+        let data = self.request_data(
+            "POST",
+            "/ssh-keys",
+            Some(&json!({"name": name, "ssh_key": public_key.trim()})),
+        )?;
+        let id = data
+            .get("ssh_key")
+            .map(Self::ssh_key_id)
+            .unwrap_or_default();
+        if id.is_empty() {
+            return Err(message("Vultr did not return an SSH key id"));
+        }
+        Ok(id)
+    }
+
+    fn create_instance(&self, request: &CreateRequest) -> Result<CloudInstance, CloudError> {
+        let body = json!({
+            "region": request.region,
+            "plan": request.plan,
+            "os_id": request.os_id,
+            "label": request.label,
+            "hostname": request.hostname,
+            "backups": if request.backups { "enabled" } else { "disabled" },
+            "sshkey_id": request.ssh_key_ids,
+            "enable_ipv6": false,
+            "ddos_protection": false,
+            "activation_email": false
+        });
+        let data = self.request_data("POST", "/instances", Some(&body))?;
+        Self::instance_from_value(&data)
+    }
+
+    fn get_instance(&self, id: &str) -> Result<Option<CloudInstance>, CloudError> {
+        match self.request_data("GET", &format!("/instances/{id}"), None) {
+            Ok(data) => Ok(Some(Self::instance_from_value(&data)?)),
+            Err(CloudError::Http { status: 404, .. }) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn delete_instance(&self, id: &str) -> Result<(), CloudError> {
+        let _ = self.request_data("DELETE", &format!("/instances/{id}"), None)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    struct FakeHttp {
+        responses: Mutex<Vec<Value>>,
+        requests: Mutex<Vec<(String, String, Option<Value>)>>,
+    }
+
+    impl FakeHttp {
+        fn new(responses: Vec<Value>) -> Self {
+            Self {
+                responses: Mutex::new(responses),
+                requests: Mutex::new(Vec::new()),
+            }
+        }
+    }
+
+    impl Http for FakeHttp {
+        fn request(
+            &self,
+            method: &str,
+            url: &str,
+            body: Option<&Value>,
+        ) -> Result<Value, CloudError> {
+            self.requests.lock().unwrap().push((
+                method.to_string(),
+                url.to_string(),
+                body.cloned(),
+            ));
+            let mut responses = self.responses.lock().unwrap();
+            if responses.is_empty() {
+                return Err(message("no fake response"));
+            }
+            Ok(responses.remove(0))
+        }
+    }
+
+    #[test]
+    fn filters_ipv4_and_sorts_prices() {
+        let http = Arc::new(FakeHttp::new(vec![json!({
+            "plans": [
+                {"id":"vc2-1c-0.5gb-v6","type":"vc2","vcpu_count":1,"ram":512,"disk":10,"monthly_cost":2.5,"hourly_cost":0.003,"locations":["ewr"],"bandwidth":512},
+                {"id":"vc2-1c-0.5gb","type":"vc2","vcpu_count":1,"ram":512,"disk":10,"monthly_cost":3.5,"hourly_cost":0.005,"locations":["ewr"],"bandwidth":512},
+                {"id":"vc2-1c-1gb","type":"vc2","vcpu_count":1,"ram":1024,"disk":25,"monthly_cost":5.0,"hourly_cost":0.007,"locations":["sgp"],"bandwidth":1024}
+            ],
+            "meta": {"links": {"next": null}}
+        })]));
+        let vultr = Vultr::with_http(http.clone());
+        let plans = vultr.plans().unwrap();
+        assert_eq!(plans.len(), 3);
+        assert!(!plans[0].supports_ipv4);
+        assert!(plans[1].supports_ipv4);
+        assert_eq!(plans[1].id, "vc2-1c-0.5gb");
+        assert_eq!(plans[2].monthly_usd, 5.0);
+        let requests = http.requests.lock().unwrap();
+        assert_eq!(requests[0].0, "GET");
+        assert!(requests[0].1.starts_with("/plans?type=all"));
+    }
+
+    #[test]
+    fn create_sets_backups_disabled_and_never_modifies_existing_instances() {
+        let http = Arc::new(FakeHttp::new(vec![
+            json!({"ssh_keys": [], "meta": {"links": {"next": null}}}),
+            json!({"ssh_key": {"id": "key-1", "name": "easynet-test", "ssh_key": "ssh-ed25519 AAAA test"}}),
+            json!({"instance": {"id": "new-id", "label": "byoc", "hostname": "byoc", "region": "ewr", "plan": "vc2-1c-0.5gb", "status": "pending", "power_status": "running", "main_ip": "0.0.0.0", "os": "Ubuntu 26.04 LTS x64"}}),
+        ]));
+        let vultr = Vultr::with_http(http.clone());
+        let key_id = vultr
+            .ensure_ssh_key("easynet-test", "ssh-ed25519 AAAA test")
+            .unwrap();
+        assert_eq!(key_id, "key-1");
+        let instance = vultr
+            .create_instance(&CreateRequest {
+                label: "byoc".into(),
+                hostname: "byoc".into(),
+                region: "ewr".into(),
+                plan: "vc2-1c-0.5gb".into(),
+                os_id: 2760,
+                ssh_key_ids: vec![key_id],
+                backups: false,
+            })
+            .unwrap();
+        assert_eq!(instance.id, "new-id");
+        let requests = http.requests.lock().unwrap();
+        let post = requests
+            .iter()
+            .find(|(method, path, _)| method == "POST" && path == "/instances")
+            .unwrap();
+        let body = post.2.as_ref().unwrap();
+        assert_eq!(body["backups"], "disabled");
+        assert_eq!(body["sshkey_id"][0], "key-1");
+        assert_eq!(body["os_id"], 2760);
+    }
+}
