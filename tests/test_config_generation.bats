@@ -222,6 +222,12 @@ source_protocol() {
     # Verify xhttpSettings not present in tcp mode
     run jq '.inbounds[0].streamSettings.xhttpSettings // empty' "$config"
     [ -z "$output" ]
+
+    # Freedom outbound forwards both TCP and UDP payloads (HTTP/3/QUIC relay).
+    run jq -e '.outbounds[] | select(.protocol == "freedom")' "$config"
+    [ "$status" -eq 0 ]
+    run jq -e '.outbounds[] | select(.protocol == "blackhole")' "$config"
+    [ "$status" -eq 0 ]
 }
 
 @test "Xray: public.key and shortId are generated" {
@@ -515,6 +521,9 @@ source_protocol() {
     [ -n "$output" ]
     run jq -r '.servers[0].server' "$config"
     [ "$output" = "0.0.0.0" ]
+    # UDP relay must stay on so QUIC/HTTP/3 works through Shadowsocks.
+    run jq -r '.servers[0].mode' "$config"
+    [ "$output" = "tcp_and_udp" ]
 }
 
 # -------------------------------------------------------------------------

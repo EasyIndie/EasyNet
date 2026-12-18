@@ -105,9 +105,11 @@ EASYNET_DOMAIN=world.example.com EASYNET_MODULE=hysteria2 ./server/deploy.sh
 |------|:---:|:---:|:---:|:---:|
 | TLS 指纹模仿 (REALITY) | ✅ | — | — | — |
 | REALITY 自偷（抗 SNI→DNS 检查） | ✅ | — | — | — |
-| HTTP/3 伪装 (XHTTP) | ✅ | ✅ (QUIC) | — | — |
+| HTTP/3 伪装 (XHTTP)¹ | ✅ | ✅ (QUIC) | — | — |
 | XMUX 多路复用 | ✅ | — | — | — |
 | QUIC 混淆 (Salamander) | — | ✅ | — | — |
+
+> ¹ Xray 的 XHTTP 默认 `stream-one` 是 TCP 上的 HTTP/2（伪装形态）；这里说的是代理传输伪装，不是「转发到目标网站的 HTTP/3/QUIC」。代理转发 UDP/QUIC 流量由各协议的 UDP 转发能力决定，见 [客户端说明](./clients.md) 的《开着代理访问 HTTPS 站点变成 HTTP/2》。
 | 端口跳变 (Port Hopping) | — | ✅ | — | — |
 | AmneziaWG 混淆 (Jc/Jmin/Jmax/S1/S2/H1-H4) | — | — | — | ✅ |
 | 2022 Edition 板载加密 | — | — | ✅ | — |
@@ -596,7 +598,7 @@ openssl x509 -in /etc/ssl/easynet-edge/fullchain.crt -noout -enddate
 | `EASYNET_REALITY_MODE` | 伪装模式：`auto` / `self`（自偷）/ `borrow`（借用外部站点） | `auto` |
 | `EASYNET_REALITY_DEST` | REALITY 目标/伪装服务器地址（仅 `borrow` 模式，**必填**） | 无默认值 |
 | `EASYNET_REALITY_SERVER_NAME` | 逗号分隔的 SNI 名称列表（仅 `borrow` 模式，**必填**） | 无默认值 |
-| `EASYNET_REALITY_TRANSPORT` | 传输层协议：`tcp` 或 `xhttp`（HTTP/3 伪装，仅 Xray 客户端） | `tcp` |
+| `EASYNET_REALITY_TRANSPORT` | 传输层协议：`tcp` 或 `xhttp`（HTTP/3 伪装形态，仅 Xray 客户端；默认 `stream-one` 为 TCP 上的 HTTP/2） | `tcp` |
 | `EASYNET_REALITY_XHTTP_MODE` | XHTTP 多路复用模式：`stream-one` / `auto` / `stream-up` / `packet-up` | `stream-one` |
 | `EASYNET_REALITY_XMUX_CONCURRENCY` | XMUX 多路复用并发数（`0` = 禁用） | `0` |
 | `EASYNET_REALITY_XMUX_CONN_IDLE` | XMUX 空闲连接超时（秒） | `60` |

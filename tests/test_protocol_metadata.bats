@@ -274,3 +274,39 @@ JSON
     rg -q "EasyNet-WG" "$clash_file"
     rg -q "EasyNet-Hysteria2" "$clash_file"
 }
+
+# --- UDP / QUIC relay capability (HTTP/3) ---
+
+@test "Clash metadata enables UDP relay for vless/ss/wireguard and uses UDP hysteria2" {
+    [ "$(jq -r '.client.clash.udp' "$STATE_DIR/modules/xray-reality/metadata.json")" = "true" ]
+    [ "$(jq -r '.client.clash.udp' "$STATE_DIR/modules/shadowsocks/metadata.json")" = "true" ]
+    [ "$(jq -r '.client.clash.udp' "$STATE_DIR/modules/wireguard/metadata.json")" = "true" ]
+    # Hysteria2 is QUIC/UDP-native and has no separate udp toggle.
+    [ "$(jq -r '.client.clash.type' "$STATE_DIR/modules/hysteria2/metadata.json")" = "hysteria2" ]
+}
+
+@test "Shadowsocks metadata declares tcp+udp transport and UDP firewall rule" {
+    [ "$(jq -r '.transport' "$STATE_DIR/modules/shadowsocks/metadata.json")" = "tcp+udp" ]
+    jq -e '.firewall[] | select(.port == 8388 and .proto == "udp")' \
+        "$STATE_DIR/modules/shadowsocks/metadata.json" >/dev/null
+}
+
+@test "Clash subscription does not block QUIC and sets udp: true on TCP-capable proxies" {
+    clash_file="$WEB_ROOT/clash"
+    # No REJECT / QUIC-blocking rule: UDP/443 must reach the proxy just like TCP.
+    ! rg -q "NETWORK,UDP|DST-PORT,443|REJECT" "$clash_file"
+    [ "$(rg -c '^    udp: true$' "$clash_file")" -ge 3 ]
+}
+
+@test "sing-box subscription keeps UDP-capable outbounds and does not reject QUIC" {
+    sb_file="$WEB_ROOT/singbox"
+    jq -e '.inbounds[] | select(.type == "mixed")' "$sb_file" >/dev/null
+    jq -e '.outbounds[] | select(.type == "vless")' "$sb_file" >/dev/null
+    jq -e '.outbounds[] | select(.type == "shadowsocks")' "$sb_file" >/dev/null
+    jq -e '.outbounds[] | select(.type == "hysteria2")' "$sb_file" >/dev/null
+    jq -e '.outbounds[] | select(.tag == "DIRECT") | .udp_fragment == true' "$sb_file" >/dev/null
+    # No rule may drop UDP or UDP/443 (QUIC); final route remains the proxy.
+    jq -e '[.route.rules[] | select((.network // "") == "udp")] | length == 0' "$sb_file" >/dev/null
+    jq -e '[.route.rules[] | select((.action // "") == "reject" or (.outbound // "") == "REJECT")] | length == 0' "$sb_file" >/dev/null
+    jq -e '.route.final == "Proxy"' "$sb_file" >/dev/null
+}
