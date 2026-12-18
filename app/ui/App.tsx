@@ -175,6 +175,9 @@ function friendlyError(error: unknown): string {
   if (/already exists|already in inventory/i.test(raw)) {
     return "已有同名服务器或实例，请不要重复创建；可在“高级”中查看和管理已有实例。";
   }
+  if (/Dns Failed|failed to lookup|nodename nor servname|HTTP transport error|Network is unreachable|No route to host|Connection refused|TLS handshake|SSL handshake/i.test(raw)) {
+    return "网络连接失败。请确认手机已允许 EasyNet 使用无线数据/蜂窝网络，并检查网络后重试。";
+  }
   return raw;
 }
 
@@ -974,6 +977,7 @@ function App() {
                   )}
                   <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
                     推荐套餐约 $3.50/月，默认关闭 Vultr 自动备份；查询价格并确认后才会创建。
+                    首次联网若出现“允许 EasyNet 使用无线数据”，请选择“无线局域网与蜂窝网络”。
                   </Text>
                   <PrimaryButton
                     testID="wizard-price"

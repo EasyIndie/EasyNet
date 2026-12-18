@@ -414,3 +414,39 @@ test("wizard resumes an unfetched server, retries deploy errors and connect with
   expect(connectAttempts).toBe(2);
   expect(calls.filter((call) => call.name === "deploy.quick")).toHaveLength(2);
 });
+
+test("wizard explains network permission errors and allows retry", async () => {
+  let failPlans = true;
+  const handlers = {
+    "servers.list": () => ({
+      servers: [],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: false, detail: "未配置" }),
+    "cloud.status": () => ({ provider: "vultr", configured: true }),
+    "cloud.managed": () => ({ instances: [] }),
+    "cloud.plans": () => {
+      if (failPlans) {
+        throw new Error("HTTP transport error: https://api.vultr.com/v2/plans: Dns Failed: nodename nor servname provided");
+      }
+      return {
+        plans: [{
+          id: "vc2-1c-0.5gb", kind: "vc2", vcpu_count: 1, ram_mb: 512, disk_gb: 10,
+          monthly_usd: 3.5, hourly_usd: 0.005, locations: ["ewr"], bandwidth_gb: 500, supports_ipv4: true,
+        }],
+      };
+    },
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("查询推荐套餐与价格");
+  await app.press("id:wizard-price");
+  await app.waitFor("网络连接失败。请确认手机已允许 EasyNet 使用无线数据/蜂窝网络，并检查网络后重试。");
+  failPlans = false;
+  await app.press("id:wizard-price");
+  await app.waitFor("确认创建 $3.50/月");
+});

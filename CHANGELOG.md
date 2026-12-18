@@ -24,8 +24,10 @@
     DNS-only A 记录 → `deploy.quick`（balanced）成功并拉取 profile → `vpn.prepare` 生成配置；
     测试窗口约 3 分钟后通过应用 `cloud.destroy` 销毁实例并移除 inventory，确认生产实例未受影响，
     删除测试 DNS 记录并清理本地测试 Key/测试 App。
-  - 验证：`nsh check`/`nsh test`（4 个测试）、Rust core workspace 测试、iOS 真机目标与模拟器
-    构建、Android release 构建及 identifier guard 通过。
+  - 首次联网若被 iOS 无线数据权限拦截，向导会给出中文网络权限提示并可重试；macOS host 同步
+    注册 `ssh.generate_key`/`deploy.quick` 并清理生成公钥。
+  - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
+    iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 
 ### 文档
 - 确认并说明 HTTP/3 / QUIC 代理能力：EasyNet 四个协议（Xray+Reality、Hysteria2、

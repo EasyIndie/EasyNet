@@ -393,13 +393,13 @@ impl CoreState {
     fn ssh_remove_key(&self) -> Result<Value, String> {
         let ssh_dir = self.dirs.root.join("ssh");
         let mut removed = 0usize;
-        for name in ["id_ed25519", "id_ecdsa", "id_rsa"] {
+        for name in ["id_ed25519", "id_ecdsa", "id_rsa", "id_ed25519.pub"] {
             let path = ssh_dir.join(name);
             if fs::remove_file(&path).is_ok() {
                 removed += 1;
             }
         }
-        Ok(json!({"message": format!("已删除 {removed} 个应用 SSH 私钥文件")}))
+        Ok(json!({"message": format!("已删除 {removed} 个应用 SSH 密钥文件")}))
     }
 
     fn vpn_payload_locked(&self, helper: &Helper) -> Value {
@@ -1290,6 +1290,8 @@ fn main() -> ExitCode {
         "dns.auth",
         "dns.records",
         "dns.set",
+        "ssh.generate_key",
+        "deploy.quick",
     ] {
         let state = Arc::clone(&state);
         host.handle(method, move |call| {
