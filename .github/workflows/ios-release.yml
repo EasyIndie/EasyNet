@@ -116,6 +116,8 @@ jobs:
           APPLE_DIST_P12_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_P12_PASSWORD }}
           APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
           APPLE_CERTIFICATE_P12_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_P12_PASSWORD }}
+          APPLE_PROFILE_APP_BASE64: ${{ secrets.APPLE_PROFILE_APP_BASE64 }}
+          APPLE_PROFILE_TUNNEL_BASE64: ${{ secrets.APPLE_PROFILE_TUNNEL_BASE64 }}
           APPLE_ASC_API_KEY: ${{ secrets.APPLE_ASC_API_KEY }}
           APPLE_ASC_API_KEY_ID: ${{ secrets.APPLE_ASC_API_KEY_ID }}
           APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
@@ -165,6 +167,29 @@ jobs:
             printf '%s' "$APPLE_ASC_API_KEY" | base64 -D > "$KEY_DIR/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"
           fi
           chmod 600 "$KEY_DIR/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"
+
+          PROFILE_DIRS=(
+            "$HOME/Library/MobileDevice/Provisioning Profiles"
+            "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          )
+          for dir in "${PROFILE_DIRS[@]}"; do mkdir -p "$dir"; done
+          install_profile() {
+            local b64="$1" label="$2"
+            if [[ -z "$b64" ]]; then
+              echo "missing $label provisioning profile secret" >&2
+              exit 1
+            fi
+            local tmp="$RUNNER_TEMP/$label.mobileprovision"
+            printf '%s' "$b64" | base64 -D > "$tmp"
+            local uuid
+            uuid="$(security cms -D -i "$tmp" 2>/dev/null | plutil -extract UUID raw -)"
+            for dir in "${PROFILE_DIRS[@]}"; do
+              cp "$tmp" "$dir/$uuid.mobileprovision"
+            done
+            rm -f "$tmp"
+          }
+          install_profile "$APPLE_PROFILE_APP_BASE64" app
+          install_profile "$APPLE_PROFILE_TUNNEL_BASE64" tunnel
 
           export VERSION_NAME BUILD_NUMBER
           export TEAM_ID="${APPLE_TEAM_ID:-2N62934Y28}"
