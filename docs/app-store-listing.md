@@ -57,4 +57,9 @@
 
 ## 当前状态
 - TestFlight 构建：0.8.0 (6)，Delivery UUID `7d0ea643-44b1-4dcf-8acf-4bb254d9f38d`
-- 尚未提交 App Review；待商店截图、价格、审核测试服务器与最终提交。
+- 已通过 asc-cli 写入 App Store Connect（App ID `6849073043`）：
+  - 名称 `EasyNet Connect`，副标题 `Manage your own VPS`
+  - 主分类 `UTILITIES`，年龄分级 `4+`
+  - 隐私政策 URL、版本描述、Keywords、Promotional Text、Support URL
+  - 销售范围：174 个地区可用，中国大陆 `CHN` 已关闭，`USA` 可用，后续新增地区自动可用
+- 仍待处理：商店截图、App Store 版本字符串（当前 ASC 为 `1.0`，TestFlight 构建为 `0.8.0 (6)`，尚未关联构建）、价格设置、App Privacy 问卷、审核测试服务器与提交 App Review。
