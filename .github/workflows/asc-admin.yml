@@ -19,12 +19,11 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install asc CLI
         run: brew install asccli
-      - name: Authenticate and inspect App Store Connect
+      - name: Authenticate and apply App Store Connect metadata
         env:
           APPLE_ASC_API_KEY_ID: ${{ secrets.APPLE_ASC_API_KEY_ID }}
           APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
           APPLE_ASC_API_KEY: ${{ secrets.APPLE_ASC_API_KEY }}
-          ACTION: ${{ inputs.action }}
         run: |
           set -euo pipefail
           umask 077
@@ -38,34 +37,53 @@ jobs:
           asc auth login --key-id "$APPLE_ASC_API_KEY_ID" --issuer-id "$APPLE_ASC_ISSUER_ID" --private-key-path "$KEY" --name ci >/dev/null
           rm -f "$KEY"
 
-          echo '=== apps ==='
-          asc apps list --pretty
-          APP_ID="$(asc apps list | jq -r '.data[] | select((.attributes.bundleId // .bundleId) == "com.easynet.ios") | .id' | head -1)"
-          echo "APP_ID=$APP_ID"
+          APP_ID="$(asc apps list | jq -r '.data[] | select(.bundleId == "com.easynet.ios") | .id' | head -1)"
           test -n "$APP_ID"
-
-          echo '=== app-infos ==='
-          asc app-infos list --app-id "$APP_ID" --pretty
           APP_INFO_ID="$(asc app-infos list --app-id "$APP_ID" | jq -r '.data[0].id')"
-          echo "APP_INFO_ID=$APP_INFO_ID"
+          APP_LOC_ID="$(asc app-info-localizations list --app-info-id "$APP_INFO_ID" | jq -r '.data[] | select(.locale == "en-US") | .id' | head -1)"
+          VERSION_ID="$(asc versions list --app-id "$APP_ID" | jq -r '.data[] | select(.platform == "IOS") | .id' | head -1)"
+          VERSION_LOC_ID="$(asc version-localizations list --version-id "$VERSION_ID" | jq -r '.data[] | select(.locale == "en-US") | .id' | head -1)"
+          echo "APP_ID=$APP_ID APP_INFO_ID=$APP_INFO_ID APP_LOC_ID=$APP_LOC_ID VERSION_ID=$VERSION_ID VERSION_LOC_ID=$VERSION_LOC_ID"
 
-          echo '=== app-info-localizations ==='
+          PRIVACY_URL="https://gist.github.com/wangzhizhou/231506f066f463d098b0b86bf63fc372"
+          SUPPORT_URL="https://gist.github.com/wangzhizhou/2c7c9c4242d5f694127753aeb49067be"
+          PROMO="Local-first manager for your own VPS: deploy, connect, manage backups, cloud instances and DNS without a central account."
+          KEYWORDS="VPS,SSH,server,self-hosted,deploy,backup,DNS,cloud,manager,ops"
+          DESCRIPTION=$(cat <<'EOF'
+EasyNet Connect is a local-first manager for your own VPS and self-hosted server.
+
+Features:
+- Add your own server with SSH key authentication and host-key verification
+- Check server readiness, deploy the EasyNet server, view status and logs
+- Fetch client profiles and connect to your server using sing-box
+- Create, restore and manage server backups
+- Track cloud costs
+- Provision and manage a Vultr instance (BYOC) and automate Cloudflare DNS records
+- Keep credentials, profiles, backups and cost data on your device with no EasyNet account
+
+Requirements:
+- A VPS or server that you control and run the EasyNet server on
+- SSH access to that server
+- Optional cloud/DNS features require your own Vultr/Cloudflare API credentials
+
+EasyNet Connect does not provide hosted servers, network nodes or a managed proxy service. It does not collect analytics, advertising data or account information.
+EOF
+)
+          echo '=== update app info localization ==='
+          asc app-info-localizations update --localization-id "$APP_LOC_ID" \
+            --name "EasyNet Connect" --subtitle "Manage your own VPS" \
+            --privacy-policy-url "$PRIVACY_URL" --pretty
+          echo '=== update version localization ==='
+          asc version-localizations update --localization-id "$VERSION_LOC_ID" \
+            --description "$DESCRIPTION" --keywords "$KEYWORDS" \
+            --promotional-text "$PROMO" --support-url "$SUPPORT_URL" --pretty
+          echo '=== app info localizations after ==='
           asc app-info-localizations list --app-info-id "$APP_INFO_ID" --pretty
-
-          echo '=== versions ==='
-          asc versions list --app-id "$APP_ID" --pretty
-          VERSION_ID="$(asc versions list --app-id "$APP_ID" | jq -r '.data[] | select((.attributes.platform // .platform) == "IOS") | .id' | head -1)"
-          echo "VERSION_ID=$VERSION_ID"
-          if [[ -n "$VERSION_ID" ]]; then
-            echo '=== version-localizations ==='
-            asc version-localizations list --version-id "$VERSION_ID" --pretty
-          fi
-
+          echo '=== version localizations after ==='
+          asc version-localizations list --version-id "$VERSION_ID" --pretty
+          echo '=== builds ==='
+          asc builds list --app-id "$APP_ID" --pretty || true
+          echo '=== readiness ==='
+          asc versions check-readiness --version-id "$VERSION_ID" --pretty || true
           echo '=== availability ==='
           asc app-availability get --app-id "$APP_ID" --pretty || true
-
-          echo '=== categories ==='
-          asc app-categories list --platform IOS --pretty | head -80
-
-          echo '=== territories sample ==='
-          asc territories list --pretty | head -80
