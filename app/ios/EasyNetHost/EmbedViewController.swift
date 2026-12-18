@@ -183,6 +183,14 @@ final class EmbedViewController: UIViewController {
         Task { @MainActor in
             NSLog("EASYNET_AUTOTEST start server=\(server)")
             do {
+                for method in ["cloud.status", "cloud.managed", "cost.list", "dns.status"] {
+                    do {
+                        let result = try await core.callAsync(method)
+                        NSLog("EASYNET_AUTOTEST \(method)=\(result)")
+                    } catch {
+                        NSLog("EASYNET_AUTOTEST \(method)_error=\(error.localizedDescription)")
+                    }
+                }
                 if let url = URL(string: "https://api.ipify.org") {
                     let started = Date()
                     do {

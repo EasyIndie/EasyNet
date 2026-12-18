@@ -1648,7 +1648,13 @@ impl App {
     }
 
     fn dns_set(&self, args: &[String]) -> Result<(), AppError> {
-        let host = leading_name(args, "dns set")?;
+        let Some(host) = args
+            .first()
+            .filter(|value| !value.starts_with('-'))
+            .cloned()
+        else {
+            return Err(usage("dns set HOST --ip IP [--yes]"));
+        };
         let mut ip = None;
         let mut yes = false;
         let mut index = 1;
@@ -1822,7 +1828,7 @@ fn run(args: Vec<String>) -> Result<(), AppError> {
     let rest = &args[1..];
     let (sub, rest) = if matches!(
         cmd.as_str(),
-        "server" | "profile" | "backup" | "cost" | "cloud"
+        "server" | "profile" | "backup" | "cost" | "cloud" | "dns"
     ) && !rest.is_empty()
     {
         (rest[0].clone(), &rest[1..])

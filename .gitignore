@@ -41,3 +41,5 @@ ehthumbs.db
 
 # Rust build output
 /core/target/
+app/dist/
+tools/spikes/**/.vendor/

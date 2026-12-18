@@ -17,6 +17,10 @@ use crate::state::{self, Dirs, StateError};
 const CF_BASE: &str = "https://api.cloudflare.com/client/v4";
 const CONFIG_FILE: &str = "cloudflare.json";
 
+fn cf_base() -> String {
+    std::env::var("EASYNET_CLOUDFLARE_API_BASE").unwrap_or_else(|_| CF_BASE.to_string())
+}
+
 #[derive(Debug)]
 pub struct DnsError(pub String);
 
@@ -170,7 +174,7 @@ fn cf_request(
 }
 
 fn parse_zone_id(domain: &str, token: &str) -> Result<String, DnsError> {
-    let http = CurlHttp::new(token.to_string(), CF_BASE);
+    let http = CurlHttp::new(token.to_string(), cf_base());
     let query = format!("/zones?name={}", domain.replace(' ', "%20"));
     let result = cf_request(&http, "GET", &query, None)?;
     let zones = result.as_array().cloned().unwrap_or_default();
@@ -282,7 +286,7 @@ fn cf_http(dirs: &Dirs, host: &str) -> Result<(CurlHttp, ZoneConfig), DnsError> 
     let zone = find_zone(&config, &host)
         .cloned()
         .ok_or_else(|| message(format!("hostname {host:?} is not under a configured zone")))?;
-    Ok((CurlHttp::new(config.token, CF_BASE), zone))
+    Ok((CurlHttp::new(config.token, cf_base()), zone))
 }
 
 pub fn records(dirs: &Dirs, host: &str) -> Result<Vec<DnsRecord>, DnsError> {
