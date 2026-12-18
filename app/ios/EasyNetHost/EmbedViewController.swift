@@ -187,6 +187,10 @@ final class EmbedViewController: UIViewController {
         let keyBase64 = launchArgument("--easynet-key-base64")
         let opsTest = ProcessInfo.processInfo.arguments.contains("--easynet-ops-autotest")
         let vultrKeyBase64 = launchArgument("--easynet-vultr-key-base64")
+        let dnsTokenBase64 = launchArgument("--easynet-cloudflare-token-base64")
+        let dnsDomain = launchArgument("--easynet-dns-domain")
+        let dnsHost = launchArgument("--easynet-dns-host")
+        let dnsIp = launchArgument("--easynet-dns-ip")
         Task { @MainActor in
             NSLog("EASYNET_AUTOTEST start server=\(server)")
             do {
@@ -200,7 +204,13 @@ final class EmbedViewController: UIViewController {
                 }
                 if opsTest {
                     do {
-                        try await runOpsAutotest(vultrKeyBase64: vultrKeyBase64)
+                        try await runOpsAutotest(
+                            vultrKeyBase64: vultrKeyBase64,
+                            dnsTokenBase64: dnsTokenBase64,
+                            dnsDomain: dnsDomain,
+                            dnsHost: dnsHost,
+                            dnsIp: dnsIp
+                        )
                     } catch {
                         NSLog("EASYNET_OPS error=\(error.localizedDescription)")
                     }
@@ -311,7 +321,13 @@ final class EmbedViewController: UIViewController {
         }
     }
 
-    private func runOpsAutotest(vultrKeyBase64: String?) async throws {
+    private func runOpsAutotest(
+        vultrKeyBase64: String?,
+        dnsTokenBase64: String?,
+        dnsDomain: String?,
+        dnsHost: String?,
+        dnsIp: String?
+    ) async throws {
         let initial = try await core.callAsync("cloud.status")
         NSLog("EASYNET_OPS cloud.status configured=\(initial["configured"] ?? "unknown")")
         if let vultrKeyBase64,
@@ -330,6 +346,30 @@ final class EmbedViewController: UIViewController {
             NSLog("EASYNET_OPS cloud.instances count=\((instances["instances"] as? [[String: Any]])?.count ?? 0)")
             let managed = try await core.callAsync("cloud.managed")
             NSLog("EASYNET_OPS cloud.managed count=\((managed["instances"] as? [[String: Any]])?.count ?? 0)")
+        }
+        if let dnsTokenBase64,
+           let tokenData = Data(base64Encoded: dnsTokenBase64),
+           let token = String(data: tokenData, encoding: .utf8)?
+               .trimmingCharacters(in: .whitespacesAndNewlines),
+           !token.isEmpty,
+           let dnsDomain, !dnsDomain.isEmpty,
+           let dnsHost, !dnsHost.isEmpty,
+           let dnsIp, !dnsIp.isEmpty
+        {
+            let auth = try await core.callAsync("dns.auth", [
+                "provider": "cloudflare", "domain": dnsDomain, "token": token,
+            ])
+            NSLog("EASYNET_OPS dns.auth=\(auth["message"] as? String ?? "ok")")
+            let status = try await core.callAsync("dns.status")
+            let zones = (status["zones"] as? [[String: Any]])?.count ?? 0
+            NSLog("EASYNET_OPS dns.status configured=\(status["configured"] ?? "unknown") zones=\(zones)")
+            let records = try await core.callAsync("dns.records", ["host": dnsHost])
+            let recs = records["records"] as? [[String: Any]] ?? []
+            NSLog("EASYNET_OPS dns.records host=\(dnsHost) count=\(recs.count)")
+            let applied = try await core.callAsync("dns.set", [
+                "host": dnsHost, "ip": dnsIp, "confirmed": true,
+            ])
+            NSLog("EASYNET_OPS dns.set=\(applied["message"] as? String ?? "ok")")
         }
         let added = try await core.callAsync("cost.add", [
             "server": "ops-smoke", "amount": "3.50", "currency": "USD", "note": "device ops autotest",

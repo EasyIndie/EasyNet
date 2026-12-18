@@ -8,7 +8,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider,
     LibboxPlatformInterfaceProtocol,
     LibboxCommandServerHandlerProtocol
 {
-    private let log = Logger(subsystem: "com.joker.easynet.host.tunnel", category: "tunnel")
+    private let log = Logger(subsystem: "com.easynet.ios.tunnel", category: "tunnel")
     private var commandServer: LibboxCommandServer?
     private var networkSettings: NEPacketTunnelNetworkSettings?
     private var pathMonitor: NWPathMonitor?

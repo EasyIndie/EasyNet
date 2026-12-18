@@ -7,7 +7,7 @@ set -euo pipefail
 #
 # Launch with auto-test after install:
 #   xcrun devicectl device process launch --device "$DEVICE_ID" --console \
-#     --terminate-existing com.joker.easynet.host -- --easynet-autotest
+#     --terminate-existing com.easynet.ios -- --easynet-autotest
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 EMBED_ROOT="$(cd "$ROOT/.." && pwd)"

@@ -151,7 +151,7 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 core/（已迁移；现有 Go v0.
 - 共享 `app/ui` bundle 和内嵌 `server/` 随 app 打包；状态/源码目录在应用沙箱
   `Application Support/EasyNet/`，保持 0700。
 - `build-ios.sh` 生成 Rust iOS XCFramework、Xcode 工程并构建/安装；已在 iPhone SE3 完成
-  Release 自动签名安装（`com.joker.easynet.host`，`VPNExtension.appex` 已嵌入），
+  Release 自动签名安装（`com.easynet.ios`，`VPNExtension.appex` 已嵌入），
   模拟器产物构建成功。
 - iPhone SE3 真机验收通过：生产 app 加载共享 NSH UI（`bridge.ready from ios-swift`），
   导入 SSH 私钥、信任主机密钥、拉取 `singbox`/`clash`/`sub` profile，经

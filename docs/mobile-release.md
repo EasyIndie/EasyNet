@@ -45,6 +45,9 @@ app/ios/release-ios.sh --upload
 - App 图标来自 `app/macos/AppIcon.icns` 生成的 1024 无 alpha PNG；主 app 与 VPN Extension
   都包含 `PrivacyInfo.xcprivacy`；`Info.plist` 使用版本变量并按标准加密声明
   `ITSAppUsesNonExemptEncryption=false`（分发前请按适用地区法规确认出口合规）。
+- 中国大陆 iOS 设备首次安装新 bundle id 并访问网络时，系统会弹出「允许 EasyNet 使用无线数据？」
+  权限框；需要选择「无线局域网与蜂窝网络」（否则应用网络请求会显示离线/无路由）。切换 bundle id
+  后首次真机验收需手动确认一次。
 
 ### GitHub Actions：`iOS release`
 

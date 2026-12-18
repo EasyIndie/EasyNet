@@ -28,7 +28,7 @@ targets:
         embed: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.joker.easynet.host
+        PRODUCT_BUNDLE_IDENTIFIER: com.easynet.ios
         INFOPLIST_FILE: EasyNetHost/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: EasyNetHost/EasyNetHost.entitlements
@@ -47,7 +47,7 @@ targets:
       - sdk: UIKit.framework
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.joker.easynet.host.tunnel
+        PRODUCT_BUNDLE_IDENTIFIER: com.easynet.ios.tunnel
         INFOPLIST_FILE: VPNExtension/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: VPNExtension/VPNExtension.entitlements

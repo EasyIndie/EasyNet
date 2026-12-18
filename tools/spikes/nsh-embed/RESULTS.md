@@ -152,8 +152,8 @@ adb shell am start -n com.example.easynet.host/.MainActivity
 - `ios/build-libbox.sh`：从 sing-box `v1.14.2` 构建 `Libbox.xcframework`（`go run ./cmd/internal/build_libbox
   -target apple -platform ios,iossimulator`，Go 1.26.10，gomobile v0.1.12）；产物放
   `.vendor/ios/Libbox.xcframework`（gitignored）。
-- `ios/project.yml`：使用团队 `2N62934Y28`，Bundle ID 改为 `com.joker.easynet.host` /
-  `com.joker.easynet.host.tunnel`，主 App 与扩展都声明 `com.apple.developer.networking.networkextension`
+- `ios/project.yml`：使用团队 `2N62934Y28`，Bundle ID 改为 `com.easynet.ios` /
+  `com.easynet.ios.tunnel`，主 App 与扩展都声明 `com.apple.developer.networking.networkextension`
   (`packet-tunnel-provider`)；Xcode Automatic Signing + `-allowProvisioningUpdates` 自动创建了带
   Network Extension 权限的 App ID 与开发描述文件。
 - 主机 `EasyNetHost`：`SystemVPNController` 用 `NETunnelProviderManager` 保存/启动 Packet Tunnel，

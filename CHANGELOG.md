@@ -1,7 +1,7 @@
 ## [未发布]
 
 ### 新增
-- **统一应用标识**：各端使用 `com.easynet.<platform>` 命名：macOS `com.easynet.macos`、iOS `com.easynet.ios`（VPN Extension `com.easynet.ios.tunnel`）、Android `com.easynet.android`；共享 NSH UI id 统一为 `com.easynet.app`。iOS 旧标识 `com.joker.easynet.host` 尚未在 App Store 发布，切换后需在 App Store Connect 使用新 bundle id 创建记录。
+- **统一应用标识**：各端使用 `com.easynet.<platform>` 命名：macOS `com.easynet.macos`、iOS `com.easynet.ios`（VPN Extension `com.easynet.ios.tunnel`）、Android `com.easynet.android`；共享 NSH UI id 统一为 `com.easynet.app`。iOS 原 bundle id 已停止使用（尚未在 App Store 发布），App Store Connect 需使用新 bundle id `com.easynet.ios` 创建记录。
 - **移动端正式发布准备（v0.8 进行中）**：
   - 修复 iOS/Android 宿主未注册 `cloud.*`/`cost.*`/`backup.*`/`dns.*` bridge 方法的问题，
     共享 UI 的运维入口现在可在手机端真实调用核心。
@@ -86,7 +86,7 @@
   （Packet Tunnel + libbox，沿用已验证的 spike 实现）；应用沙箱复制 bundled `scripts`，
   状态目录 0700。`app/ios/build-ios.sh` 可构建 NSH bundle、Rust iOS 静态库 XCFramework、
   `EasyNet.app` 与 `VPNExtension`；Release 构建已通过自动签名、安装到 iPhone SE3
-  （`com.joker.easynet.host`），模拟器产物也构建成功。真机验收：iPhone SE3 上生产 app 加载 NSH UI（`bridge.ready from ios-swift`），导入
+  （`com.easynet.ios`），模拟器产物也构建成功。真机验收：iPhone SE3 上生产 app 加载 NSH UI（`bridge.ready from ios-swift`），导入
 SSH 私钥、信任主机密钥、拉取 profile，通过 `NETunnelProviderManager` + Packet Tunnel +
 libbox 建立连接，HTTPS 出口切换为测试 VPS 地址，断开后恢复 `disconnected`；本地
 `--easynet-autotest` 驱动完整流程。
