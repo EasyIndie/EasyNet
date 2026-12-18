@@ -225,12 +225,19 @@ pub fn parse_env(data: &[u8]) -> Env {
 /// Builds the minimal environment used by guided/quick deployments.
 pub fn quick_env(domain: &str, profile: &str) -> Result<Env, DeployError> {
     let domain = domain.trim();
-    if domain.is_empty()
-        || !domain
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
-        || domain.starts_with('.')
-    {
+    let valid_domain = !domain.is_empty()
+        && domain.len() <= 253
+        && domain.contains('.')
+        && domain.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        });
+    if !valid_domain {
         return Err(DeployError::new(
             "请输入有效的服务器域名（例如 vpn.example.com）",
         ));
@@ -640,6 +647,10 @@ mod tests {
         assert_eq!(env.get("EASYNET_PROFILE"), "balanced");
         assert!(quick_env("", "balanced").is_err());
         assert!(quick_env("bad domain", "balanced").is_err());
+        assert!(quick_env("vpn", "balanced").is_err());
+        assert!(quick_env("-bad.example.com", "balanced").is_err());
+        assert!(quick_env("bad..example.com", "balanced").is_err());
+        assert!(quick_env("vpn.example.com.", "balanced").is_err());
         assert!(quick_env("vpn.example.com", "nope").is_err());
     }
 }

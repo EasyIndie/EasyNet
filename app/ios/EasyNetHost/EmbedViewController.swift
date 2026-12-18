@@ -182,7 +182,8 @@ final class EmbedViewController: UIViewController {
     }
 
     private func runAutotestIfNeeded() {
-        guard ProcessInfo.processInfo.arguments.contains("--easynet-autotest") else { return }
+        let wizardMode = launchArgument("--easynet-wizard-mode")
+        guard ProcessInfo.processInfo.arguments.contains("--easynet-autotest") || wizardMode != nil else { return }
         let server = launchArgument("--easynet-server") ?? "test"
         let host = launchArgument("--easynet-host")
         let keyBase64 = launchArgument("--easynet-key-base64")
@@ -193,6 +194,23 @@ final class EmbedViewController: UIViewController {
         let dnsHost = launchArgument("--easynet-dns-host")
         let dnsIp = launchArgument("--easynet-dns-ip")
         Task { @MainActor in
+            if let wizardMode {
+                do {
+                    try await self.runWizardAutotest(
+                        mode: wizardMode,
+                        server: launchArgument("--easynet-wizard-server") ?? "beta",
+                        domain: launchArgument("--easynet-wizard-domain"),
+                        vultrKeyBase64: vultrKeyBase64,
+                        plan: launchArgument("--easynet-wizard-plan") ?? "vc2-1c-0.5gb",
+                        region: launchArgument("--easynet-wizard-region") ?? "ewr",
+                        osName: launchArgument("--easynet-wizard-os") ?? "Debian 13 x64 (trixie)"
+                    )
+                } catch {
+                    NSLog("EASYNET_WIZARD error=\(error.localizedDescription)")
+                }
+                NSLog("EASYNET_WIZARD done")
+                return
+            }
             NSLog("EASYNET_AUTOTEST start server=\(server)")
             do {
                 for method in ["cloud.status", "cloud.managed", "cost.list", "dns.status"] {
@@ -319,6 +337,83 @@ final class EmbedViewController: UIViewController {
                 _ = await vpn.stop()
             }
             NSLog("EASYNET_AUTOTEST done")
+        }
+    }
+
+    private static var coreSourceDirForAutotest: String { CoreBridge.shared.sourceDir }
+
+    private func runWizardAutotest(
+        mode: String,
+        server: String,
+        domain: String?,
+        vultrKeyBase64: String?,
+        plan: String,
+        region: String,
+        osName: String
+    ) async throws {
+        switch mode {
+        case "create":
+            let ssh = try await core.callAsync("ssh.status")
+            if !(ssh["configured"] as? Bool ?? false) {
+                let key = try await core.callAsync("ssh.generate_key")
+                NSLog("EASYNET_WIZARD ssh.generate_key configured=\(key["configured"] ?? "") generated=\(key["generated"] ?? "")")
+            } else {
+                NSLog("EASYNET_WIZARD ssh already configured")
+            }
+            if let vultrKeyBase64,
+               let keyData = Data(base64Encoded: vultrKeyBase64),
+               let key = String(data: keyData, encoding: .utf8)?
+                   .trimmingCharacters(in: .whitespacesAndNewlines),
+               !key.isEmpty
+            {
+                let auth = try await core.callAsync("cloud.auth", ["provider": "vultr", "key": key])
+                NSLog("EASYNET_WIZARD cloud.auth=\(auth["message"] as? String ?? "ok")")
+            }
+            let status = try await core.callAsync("cloud.status", ["provider": "vultr"])
+            NSLog("EASYNET_WIZARD cloud.status configured=\(status["configured"] ?? "")")
+            let result = try await core.callAsync("cloud.create", [
+                "id": server,
+                "provider": "vultr",
+                "plan": plan,
+                "region": region,
+                "os_name": osName,
+                "label": "EasyNet-\(server)",
+                "confirmed": true,
+            ])
+            let ip = result["ip"] as? String ?? ""
+            let instance = result["instance_id"] as? String ?? ""
+            let count = (result["servers"] as? [[String: Any]])?.count ?? 0
+            NSLog("EASYNET_WIZARD create server=\(server) ip=\(ip) instance=\(instance) servers=\(count) message=\(result["message"] as? String ?? "")")
+        case "deploy":
+            guard let domain, !domain.isEmpty else {
+                throw NSError(domain: "EasyNet", code: 40, userInfo: [
+                    NSLocalizedDescriptionKey: "missing --easynet-wizard-domain",
+                ])
+            }
+            let result = try await core.callAsync("deploy.quick", [
+                "id": server, "domain": domain, "profile": "balanced",
+                "source": Self.coreSourceDirForAutotest,
+            ])
+            let servers = result["servers"] as? [[String: Any]] ?? []
+            let fetched = servers.first(where: { ($0["id"] as? String) == server })?["profile_fetched"] as? Bool ?? false
+            NSLog("EASYNET_WIZARD deploy server=\(server) domain=\(domain) profile_fetched=\(fetched) message=\(result["message"] as? String ?? "")")
+            let prepared = try await core.callAsync("vpn.prepare", ["id": server])
+            let config = prepared["config"] as? String ?? ""
+            NSLog("EASYNET_WIZARD vpn.prepare server=\(server) config_bytes=\(config.utf8.count)")
+        case "destroy":
+            let result = try await core.callAsync("cloud.destroy", ["id": server, "confirmed": true])
+            NSLog("EASYNET_WIZARD destroy server=\(server) message=\(result["message"] as? String ?? "")")
+            do {
+                let removed = try await core.callAsync("server.remove", ["id": server])
+                let remaining = (removed["servers"] as? [[String: Any]])?.count ?? 0
+                NSLog("EASYNET_WIZARD server.remove remaining=\(remaining)")
+            } catch {
+                NSLog("EASYNET_WIZARD server.remove error=\(error.localizedDescription)")
+            }
+        default:
+            throw NSError(domain: "EasyNet", code: 41, userInfo: [
+                NSLocalizedDescriptionKey: "unknown --easynet-wizard-mode \(mode)",
+            ])
         }
     }
 

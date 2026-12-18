@@ -110,7 +110,7 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
     },
   });
   expect(app.texts()).toContain("EasyNet");
-  await app.waitFor("我的服务器");
+  await app.waitFor("配置域名并连接");
   await app.press("id:advanced-toggle");
   await app.waitFor("Servers");
   expect(app.texts()).toContain("alpha");
@@ -154,12 +154,12 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
 
   // VPN connect/disconnect toggles through the top button.
   await app.press("id:vpn-toggle");
-  await app.waitFor("connected via tun for alpha");
-  expect(app.texts()).toContain("Disconnect");
+  await app.waitFor("已连接到 alpha（tun）");
+  expect(app.texts()).toContain("断开");
   expect(state.calls.find((call) => call.name === "vpn.connect")?.data).toEqual({ id: "alpha" });
   await app.press("id:vpn-toggle");
-  await app.waitFor("disconnected");
-  expect(app.texts()).toContain("Connect");
+  await app.waitFor("已断开连接");
+  expect(app.texts()).toContain("连接");
   expect(state.calls.some((call) => call.name === "vpn.disconnect")).toBe(true);
 
   // SSH key management through the bridge.
@@ -226,7 +226,7 @@ test("cloud key, cost and backup actions flow through the new ops bridge", async
   const app = await open("./App.tsx", {
     host: { params: { host: "macos-rust", mode: "tun", source_dir: "/repo" }, handlers },
   });
-  await app.waitFor("我的服务器");
+  await app.waitFor("配置域名并连接");
   await app.press("id:advanced-toggle");
   await app.waitFor("云厂商 / BYOC（Vultr）");
   await app.type("id:cloud-key", "test-key");
@@ -284,17 +284,27 @@ test("first-run Vultr wizard generates SSH key, creates server and quick-deploys
     "cloud.create": (data: unknown) => {
       calls.push({ name: "cloud.create", data });
       created = true;
+      const id = (data as { id: string }).id;
       return {
-        servers: [{ id: "vps-abc", host: "203.0.113.10", port: 22, user: "root", profile_fetched: false }],
+        servers: [{ id, host: "203.0.113.10", port: 22, user: "root", profile_fetched: false }],
         vpn: { status: "disconnected", mode: "tun", server: null },
         ip: "203.0.113.10",
         message: "instance created",
       };
     },
+    "server.probe": (data: unknown) => {
+      calls.push({ name: "server.probe", data });
+      return {
+        id: (data as { id: string }).id, address: "203.0.113.10:22", algorithm: "ssh-ed25519",
+        fingerprint: "SHA256:test", trust: "trusted", user_known_hosts: "",
+      };
+    },
+    "server.trust": () => ({ message: "trusted" }),
     "deploy.quick": (data: unknown) => {
       calls.push({ name: "deploy.quick", data });
+      const id = (data as { id: string }).id;
       return {
-        servers: [{ id: "vps-abc", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true }],
+        servers: [{ id, host: "203.0.113.10", port: 22, user: "root", profile_fetched: true }],
         vpn: { status: "disconnected", mode: "tun", server: null },
         message: "deployed",
       };
@@ -317,6 +327,9 @@ test("first-run Vultr wizard generates SSH key, creates server and quick-deploys
   await app.waitFor("确认创建 $3.50/月");
   await app.press("id:wizard-create");
   await app.waitFor("配置域名并连接");
+  const cloudAuth = calls.find((call) => call.name === "cloud.auth");
+  expect(cloudAuth?.data).toMatchObject({ provider: "vultr", key: "vultr-test-key" });
+  expect(calls.filter((call) => call.name === "cloud.auth")).toHaveLength(1);
   const cloudCreate = calls.find((call) => call.name === "cloud.create");
   expect(cloudCreate?.data).toMatchObject({ plan: "vc2-1c-0.5gb", region: "sgp", confirmed: true });
   const createdId = (cloudCreate?.data as { id?: string })?.id ?? "";
@@ -334,4 +347,70 @@ test("first-run Vultr wizard generates SSH key, creates server and quick-deploys
   });
   expect(calls.find((call) => call.name === "vpn.connect")?.data).toEqual({ id: createdId });
   expect(app.texts().some((text) => text.includes("已连接"))).toBe(true);
+});
+
+test("wizard resumes an unfetched server, retries deploy errors and connect without redeploying", async () => {
+  let deployAttempts = 0;
+  let connectAttempts = 0;
+  const calls: { name: string; data: unknown }[] = [];
+  const server: Server = {
+    id: "beta", host: "203.0.113.20", port: 22, user: "root", profile_fetched: false,
+  };
+  const handlers = {
+    "servers.list": () => ({
+      servers: [{ ...server }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: true, detail: "应用私钥：id_ed25519" }),
+    "server.probe": (data: unknown) => {
+      calls.push({ name: "server.probe", data });
+      return {
+        id: "beta", address: "203.0.113.20:22", algorithm: "ssh-ed25519",
+        fingerprint: "SHA256:test", trust: "trusted", user_known_hosts: "",
+      };
+    },
+    "server.trust": () => ({ message: "trusted" }),
+    "deploy.quick": (data: unknown) => {
+      calls.push({ name: "deploy.quick", data });
+      deployAttempts += 1;
+      if (deployAttempts === 1) throw new Error("deploy.sh exited with 1");
+      server.profile_fetched = true;
+      return {
+        servers: [{ ...server }],
+        vpn: { status: "disconnected", mode: "tun", server: null },
+        message: "deployed",
+      };
+    },
+    "vpn.connect": (data: unknown) => {
+      calls.push({ name: "vpn.connect", data });
+      connectAttempts += 1;
+      if (connectAttempts === 1) throw new Error("timed out waiting for instance vps-1");
+      return { status: "connected", mode: "tun", server: "beta", detail: "connected" };
+    },
+    "vpn.disconnect": () => ({ status: "disconnected", mode: "tun", server: null }),
+    "cloud.status": () => ({ provider: "vultr", configured: true }),
+    "cloud.managed": () => ({ instances: [] }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("配置域名并连接");
+  expect(app.texts()).toContain("203.0.113.20");
+  await app.type("id:wizard-domain", "vpn.example.com");
+  await app.press("id:wizard-deploy");
+  await app.waitFor("服务器部署失败。请确认域名已解析到上面的服务器 IP、服务器网络正常，然后重试。");
+  expect(app.texts()).toContain("配置域名并连接");
+
+  await app.press("id:wizard-deploy");
+  await app.waitFor("服务器已部署");
+  expect(app.texts().some((text) => text.includes("服务器仍在启动"))).toBe(true);
+
+  await app.press("id:wizard-connect");
+  await app.waitFor("连接已就绪");
+  expect(deployAttempts).toBe(2);
+  expect(connectAttempts).toBe(2);
+  expect(calls.filter((call) => call.name === "deploy.quick")).toHaveLength(2);
 });

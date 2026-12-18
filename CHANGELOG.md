@@ -15,8 +15,17 @@
     服务器 IP 与域名 A 记录引导 → 部署并自动连接；SSH 私钥、域名/主机、高级部署参数等
     收纳到“高级”视图，原有服务器/云厂商/DNS/成本/备份/日志能力完整保留。
   - 顶部耗时操作显示用户可读的执行状态；首次引导会提示 iOS 无线数据/VPN 权限确认。
-  - 验证：`nsh check`/`nsh test`（3 个测试）、Rust core workspace 测试、iOS 真机目标构建、
-    Android release 构建及 identifier guard 通过。
+  - 体验补充：首次查询套餐前先保存 Vultr API Key（修复新用户首次查询失败）；创建失败重试复用
+    同一服务器 ID，避免重复创建付费实例；应用重启后自动恢复未完成的“配置域名并连接”步骤；
+    部署失败给出中文可操作提示并可重试，部署成功但连接失败时可单独重试连接；部署前自动确认
+    主机指纹；严格校验 FQDN 域名；顶部连接/断开/刷新/状态文案中文化。
+  - 真实验收（iOS 模拟器 + Vultr 单台临时测试实例）：应用内生成 SSH 密钥 → `cloud.create`
+    自动使用应用公钥（backups disabled，最低配套餐）→ Cloudflare MCP（免费 DNS 功能）确认
+    DNS-only A 记录 → `deploy.quick`（balanced）成功并拉取 profile → `vpn.prepare` 生成配置；
+    测试窗口约 3 分钟后通过应用 `cloud.destroy` 销毁实例并移除 inventory，确认生产实例未受影响，
+    删除测试 DNS 记录并清理本地测试 Key/测试 App。
+  - 验证：`nsh check`/`nsh test`（4 个测试）、Rust core workspace 测试、iOS 真机目标与模拟器
+    构建、Android release 构建及 identifier guard 通过。
 
 ### 文档
 - 确认并说明 HTTP/3 / QUIC 代理能力：EasyNet 四个协议（Xray+Reality、Hysteria2、

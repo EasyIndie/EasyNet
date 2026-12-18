@@ -234,3 +234,20 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 core/（已迁移；现有 Go v0.
   `nsh check`/`nsh test`、ShellCheck 与 identifier guard 通过；iOS/Android release CI 均成功。
 - 后续：用户准备 App Store Connect / Play Console 账号后创建应用记录并执行 TestFlight/Play
   上传与商店资料提交。
+
+
+## v0.9 Beta UX（iOS 优先，进行中）
+
+- 目标：让没有 SSH/服务器经验的用户也能用 Vultr 一键创建 → 域名解析 → 部署并连接，默认界面
+  只保留 3 步向导，原有高级功能收纳在“高级”视图中。
+- 核心：新增应用内本地 Ed25519 SSH 密钥生成（`ssh.generate_key`）和无需 `.env`/源码目录输入的
+  `deploy.quick`（默认 `balanced`，严格 FQDN 域名校验）；Vultr 创建在未提供公钥时自动使用
+  应用本机公钥，仍保持 backups disabled 与价格确认。
+- 向导稳健性：首次查询套餐先保存 API Key；创建失败重试复用同一服务器 ID 避免重复创建；
+  应用重启后可恢复未完成的域名解析/部署步骤；部署与连接失败分级重试，不重复部署；
+  部署前自动确认主机指纹；中文错误提示和顶部状态/按钮统一中文。
+- 真实验收：iOS 模拟器使用 Vultr 单台临时测试实例完成应用内生成密钥 → 自动公钥创建 →
+  Cloudflare MCP 免费 DNS 记录确认 → `deploy.quick` 部署/profile 拉取 → `vpn.prepare`；
+  测试约 3 分钟结束即销毁实例、删除测试 DNS/本地 Key/测试 App，生产实例未受影响。
+- 仍需：TestFlight 新 Beta Build 真机 UI 走查（首次无线数据/VPN 权限）、Android/macOS 复用
+  验证、Beta 用户反馈迭代。

@@ -84,6 +84,7 @@ const selected = signal("");
 const vpn = signal<VPN>({ status: "disconnected" });
 const busy = signal("");
 const message = signal("");
+const error = signal("");
 const log = signal("");
 const probe = signal<ProbeResult | null>(null);
 const findings = signal<Finding[]>([]);
@@ -130,7 +131,7 @@ const backupSource = signal("");
 const backupArchive = signal("latest");
 const backupPending = signal(false);
 const advancedOpen = signal(false);
-const wizardStep = signal<"idle" | "created" | "done">("idle");
+const wizardStep = signal<"idle" | "created" | "deployed" | "done">("idle");
 const wizardPlan = signal<CloudPlan | null>(null);
 const wizardRegion = signal("");
 const wizardServerId = signal("");
@@ -140,6 +141,41 @@ const wizardDomain = signal("");
 function errorText(error: unknown): string {
   if (error instanceof Error) return error.message;
   return String(error);
+}
+
+function friendlyError(error: unknown): string {
+  const raw = errorText(error);
+  if (/\b(401|403)\b|unauthorized|forbidden|invalid api|invalid key|api key.*invalid/i.test(raw)) {
+    return "Vultr API Key 无效或权限不足，请检查 Key 后重试。";
+  }
+  if (/timed out waiting for instance|is not active|not ready/i.test(raw)) {
+    return "服务器仍在启动或暂时无法连接，请等待 1–2 分钟后重试；如果已创建成功，可在“高级”中查看实例。";
+  }
+  if (/created, but SSH trust failed/i.test(raw)) {
+    return "服务器已创建，但 SSH 连接尚未就绪。请稍后重试，不要重复创建实例。";
+  }
+  if (/preflight failed/i.test(raw)) {
+    return "服务器预检未通过，尚未修改服务器。请确认系统版本和资源符合要求后重试。";
+  }
+  if (/deploy\.sh exited/i.test(raw)) {
+    return "服务器部署失败。请确认域名已解析到上面的服务器 IP、服务器网络正常，然后重试。";
+  }
+  if (/does not contain server\/deploy\.sh|source.*not found/i.test(raw)) {
+    return "应用内缺少部署源码，请使用最新版本，或到“高级”设置源码目录。";
+  }
+  if (/HOST KEY CHANGED|fingerprint|untrusted/i.test(raw)) {
+    return "服务器主机指纹尚未信任或发生变化，请到“高级”中检查主机指纹后重试。";
+  }
+  if (/public_key|OpenSSH public key/i.test(raw)) {
+    return "SSH 密钥生成失败，请重试，或到“高级”中导入 SSH 私钥。";
+  }
+  if (/unknown plan|unknown region|not available in/i.test(raw)) {
+    return "所选套餐在目标地区不可用，请重新查询推荐套餐。";
+  }
+  if (/already exists|already in inventory/i.test(raw)) {
+    return "已有同名服务器或实例，请不要重复创建；可在“高级”中查看和管理已有实例。";
+  }
+  return raw;
 }
 
 function busyText(key: string): string {
@@ -250,23 +286,25 @@ async function refreshBackups(serverId = "") {
 }
 
 async function refresh() {
+  error.set("");
   try {
     const result = await host.call<ServersResult>("servers.list", null, { timeout: 15000 });
     applyServers(result);
     message.set("");
     await Promise.all([refreshSsh(), refreshCloud(), refreshDns(), refreshCosts()]);
-  } catch (error) {
-    message.set(errorText(error));
+  } catch (err) {
+    error.set(friendlyError(err));
   }
 }
 
 async function run(label: string, action: () => Promise<void>) {
   busy.set(label);
   message.set("");
+  error.set("");
   try {
     await action();
-  } catch (error) {
-    message.set(errorText(error));
+  } catch (err) {
+    error.set(friendlyError(err));
   } finally {
     busy.set("");
   }
@@ -339,6 +377,26 @@ const current = computed(() => selectedServer());
 const probeValue = computed(() => probe());
 const connected = computed(() => vpn().status === "connected");
 const currentBusy = computed(() => busy() !== "");
+const vpnStatusText = computed(() => {
+  const status = vpn().status;
+  if (status === "connected") return "已连接";
+  if (status === "connecting") return "正在连接";
+  if (status === "disconnected") return "未连接";
+  return status;
+});
+const simpleResumable = computed(() => {
+  if (wizardStep() !== "idle" && wizardStep() !== "created") return undefined;
+  const id = wizardServerId();
+  const list = servers();
+  const byId = list.find((server) => server.id === id && !server.profile_fetched);
+  if (byId) return byId;
+  return list.length === 1 && !list[0].profile_fetched ? list[0] : undefined;
+});
+const simpleReadyServer = computed(() => {
+  if (servers().length !== 1) return undefined;
+  const server = servers()[0];
+  return server.profile_fetched ? server : undefined;
+});
 
 function App() {
   const addServer = () =>
@@ -446,7 +504,7 @@ function App() {
       vpn.set(payload);
       message.set(
         payload.status === "connected"
-          ? `connected via ${payload.mode ?? hostMode()} for ${payload.server ?? id}`
+          ? `已连接到 ${payload.server ?? id}（${payload.mode ?? hostMode()}）`
           : payload.detail ?? `VPN status: ${payload.status}`,
       );
     });
@@ -455,7 +513,7 @@ function App() {
     run("disconnect", async () => {
       const payload = await host.call<VPN>("vpn.disconnect", null, { timeout: 15000 });
       vpn.set(payload);
-      message.set("disconnected");
+      message.set("已断开连接");
     });
 
   const toggleVpn = () => {
@@ -678,6 +736,16 @@ function App() {
 
   const prepareWizard = () =>
     run("wizard-price", async () => {
+      if (!cloudConfigured()) {
+        if (!cloudKey().trim()) throw new Error("请输入 Vultr API Key");
+        await host.call<SshResult>(
+          "cloud.auth",
+          { provider: "vultr", key: cloudKey().trim() },
+          { timeout: 15000 },
+        );
+        cloudKey.set("");
+        await refreshCloud();
+      }
       let list = cloudPlans();
       if (list.length === 0) {
         const result = await host.call<CloudPlansResult>(
@@ -718,26 +786,58 @@ function App() {
         await host.call<SshResult>("ssh.generate_key", null, { timeout: 15000 });
         await refreshSsh();
       }
-      const id = `vps-${Date.now().toString(36).slice(-5)}`;
-      const result = await host.call<CloudResult>(
-        "cloud.create",
-        {
-          id,
-          provider: "vultr",
-          plan: plan.id,
-          region: wizardRegion(),
-          os_name: cloudOs().trim() || "Debian 13 x64 (trixie)",
-          label: `EasyNet-${id}`,
-          confirmed: true,
-          source: sourcePath(),
-        },
-        { timeout: 0 },
-      );
+      const id = wizardServerId() || `vps-${Date.now().toString(36).slice(-6)}`;
+      wizardServerId.set(id);
+      let result: CloudResult;
+      try {
+        result = await host.call<CloudResult>(
+          "cloud.create",
+          {
+            id,
+            provider: "vultr",
+            plan: plan.id,
+            region: wizardRegion(),
+            os_name: cloudOs().trim() || "Debian 13 x64 (trixie)",
+            label: `EasyNet-${id}`,
+            confirmed: true,
+            source: sourcePath(),
+          },
+          { timeout: 0 },
+        );
+      } catch (err) {
+        await refreshCloud();
+        const listed = await host.call<ServersResult>("servers.list", null, { timeout: 15000 }).catch(() => null);
+        if (listed) applyServers(listed);
+        const managed = cloudManaged().find((item) => item.server === id);
+        let server = servers().find((item) => item.id === id);
+        if (managed && !server && managed.host && managed.host !== "0.0.0.0") {
+          try {
+            const added = await host.call<ServersResult>(
+              "server.add",
+              { id, host: managed.host, port: 22, user: "root" },
+              { timeout: 15000 },
+            );
+            applyServers(added);
+            server = { id, host: managed.host, port: 22, user: "root", profile_fetched: false };
+          } catch {
+            // Keep the error below; the instance metadata is still visible in advanced.
+          }
+        }
+        if (server || managed) {
+          wizardHost.set(server?.host || managed?.host || "");
+          selected.set(id);
+          if (server) wizardStep.set("created");
+          throw new Error(
+            `服务器已创建${wizardHost() ? `（${wizardHost()}）` : ""}，但初始化尚未完成或暂时无法连接。请等待 1–2 分钟后重试，不要重复创建。`,
+          );
+        }
+        throw err;
+      }
       applyServers(result);
       selected.set(id);
       if (result.log) appendLog(result.log);
       wizardServerId.set(id);
-      wizardHost.set(result.ip ?? "");
+      wizardHost.set(result.ip ?? result.servers?.find((item) => item.id === id)?.host ?? "");
       wizardPlan.set(null);
       wizardStep.set("created");
       message.set(result.message ?? "服务器已创建，请配置域名解析");
@@ -746,19 +846,35 @@ function App() {
 
   const deployWizard = () =>
     run("wizard-deploy", async () => {
-      const id = wizardServerId();
+      const id = wizardServerId() || simpleResumable()?.id || "";
       if (!id) throw new Error("缺少服务器信息，请打开高级设置继续");
+      wizardServerId.set(id);
       const domain = wizardDomain().trim();
       if (!domain) throw new Error("请输入已解析到服务器的域名");
-      message.set("正在部署服务器，请保持应用在前台和网络连接…");
-      const result = await host.call<CloudResult>(
-        "deploy.quick",
-        { id, domain, profile: "balanced", source: sourcePath() },
-        { timeout: 0 },
-      );
-      applyServers(result);
-      selected.set(id);
-      appendLog(result.log ?? "");
+      const server = servers().find((item) => item.id === id);
+      if (!server) throw new Error("找不到新服务器，请在高级设置中检查后重试");
+      if (!wizardHost()) wizardHost.set(server.host);
+      if (!server.profile_fetched) {
+        message.set("正在确认服务器连接…");
+        const probe = await host.call<ProbeResult>("server.probe", { id }, { timeout: 30000 });
+        if (probe.trust !== "trusted") {
+          await host.call<SshResult>(
+            "server.trust",
+            { id, fingerprint: probe.fingerprint },
+            { timeout: 15000 },
+          );
+        }
+        message.set("正在部署服务器，请保持应用在前台和网络连接…");
+        const result = await host.call<CloudResult>(
+          "deploy.quick",
+          { id, domain, profile: "balanced", source: sourcePath() },
+          { timeout: 0 },
+        );
+        applyServers(result);
+        selected.set(id);
+        appendLog(result.log ?? "");
+        wizardStep.set("deployed");
+      }
       message.set("服务器已部署，正在连接…");
       const payload = await host.call<VPN>("vpn.connect", { id }, { timeout: 0 });
       vpn.set(payload);
@@ -766,7 +882,23 @@ function App() {
         wizardStep.set("done");
         message.set("已连接，网络已就绪");
       } else {
-        message.set(payload.detail ?? "服务器已部署，请点击顶部 Connect 连接");
+        wizardStep.set("deployed");
+        message.set(payload.detail ?? "服务器已部署，请点击“连接 VPN”");
+      }
+    });
+
+  const connectWizard = () =>
+    run("connect", async () => {
+      const id = wizardServerId() || simpleReadyServer()?.id || "";
+      if (!id) throw new Error("缺少服务器信息，请打开高级设置");
+      wizardServerId.set(id);
+      const payload = await host.call<VPN>("vpn.connect", { id }, { timeout: 0 });
+      vpn.set(payload);
+      if (payload.status === "connected") {
+        wizardStep.set("done");
+        message.set("已连接，网络已就绪");
+      } else {
+        message.set(payload.detail ?? "请点击“连接 VPN”重试");
       }
     });
 
@@ -789,19 +921,19 @@ function App() {
           <View style={{ gap: 2 }}>
             <Text class="text-foreground" style={{ fontSize: 22, fontWeight: "700" }}>EasyNet</Text>
             <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-              {hostName()} · {hostMode()} · {vpn().status}
+              {advancedOpen() ? `${hostName()} · ${hostMode()} · ${vpn().status}` : `本机 · ${vpnStatusText()}`}
             </Text>
           </View>
           <View style={{ flexDirection: "row", gap: 6, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
             <PrimaryButton testID="advanced-toggle" label={advancedOpen() ? "完成" : "高级"} onPress={() => advancedOpen.set(!advancedOpen())} disabled={currentBusy()} />
             <PrimaryButton
               testID="vpn-toggle"
-              label={currentBusy() ? "Working..." : connected() ? "Disconnect" : "Connect"}
+              label={currentBusy() ? "处理中…" : connected() ? "断开" : "连接"}
               tone={connected() ? "danger" : "primary"}
               disabled={currentBusy() || (!connected() && !current())}
               onPress={toggleVpn}
             />
-            <PrimaryButton testID="refresh" label="Refresh" disabled={currentBusy()} onPress={() => refresh()} />
+            <PrimaryButton testID="refresh" label="刷新" disabled={currentBusy()} onPress={() => refresh()} />
           </View>
         </View>
         {vpn().detail ? (
@@ -813,13 +945,16 @@ function App() {
         {message() ? (
           <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{message()}</Text>
         ) : null}
+        {error() ? (
+          <Text testID="error-banner" class="text-destructive" style={{ fontSize: 12 }}>{error()}</Text>
+        ) : null}
       </View>
 
       <Scroll class="flex-1" contentClass="p-5">
         <View style={{ gap: 12 }}>
           {!advancedOpen() ? (
             <View style={{ gap: 12 }}>
-              {wizardStep() === "idle" && servers().length === 0 ? (
+              {wizardStep() === "idle" && servers().length === 0 && !simpleResumable() ? (
                 <Section title="开始使用">
                   <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
                     用自己的 VPS 连上网。不需要学习 SSH，按步骤完成即可；所有密钥、配置和备份只保存在本机。
@@ -864,9 +999,9 @@ function App() {
                   <PrimaryButton testID="open-advanced-existing" label="我已有 VPS / 高级设置" onPress={() => advancedOpen.set(true)} disabled={currentBusy()} />
                 </Section>
               ) : null}
-              {wizardStep() === "created" ? (
+              {wizardStep() === "created" || (wizardStep() === "idle" && simpleResumable()) ? (
                 <Section title="配置域名并连接">
-                  <Row label="服务器 IP" value={wizardHost()} />
+                  <Row label="服务器 IP" value={wizardHost() || simpleResumable()?.host || ""} />
                   <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
                     请在域名服务商处添加 A 记录，把域名指向上面的服务器 IP。首次连接时系统会请求 VPN 权限；中国区首次联网会请求无线数据权限，请选择允许。
                   </Text>
@@ -881,17 +1016,48 @@ function App() {
                   <PrimaryButton testID="open-advanced-created" label="稍后在高级设置继续" onPress={() => advancedOpen.set(true)} disabled={currentBusy()} />
                 </Section>
               ) : null}
+              {wizardStep() === "deployed" ? (
+                <Section title="服务器已部署">
+                  <Row label="服务器" value={wizardServerId()} />
+                  <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                    部署完成，但 VPN 尚未连接。点击下方按钮重试连接；首次连接需要在系统弹窗中允许 VPN 配置。
+                  </Text>
+                  <PrimaryButton
+                    testID="wizard-connect"
+                    label="连接 VPN"
+                    tone="primary"
+                    onPress={connectWizard}
+                    disabled={currentBusy()}
+                  />
+                  <PrimaryButton testID="open-advanced-deployed" label="打开高级设置" onPress={() => advancedOpen.set(true)} disabled={currentBusy()} />
+                </Section>
+              ) : null}
+              {wizardStep() === "idle" && simpleReadyServer() ? (
+                <Section title="服务器已就绪">
+                  <Row label="服务器" value={`${simpleReadyServer()!.id} · ${simpleReadyServer()!.host}`} />
+                  <Row label="VPN" value={connected() ? "已连接" : "未连接"} />
+                  <PrimaryButton
+                    testID="wizard-connect"
+                    label={connected() ? "断开连接" : "连接 VPN"}
+                    tone={connected() ? "danger" : "primary"}
+                    onPress={toggleVpn}
+                    disabled={currentBusy()}
+                  />
+                  <PrimaryButton testID="open-advanced-manage" label="打开高级设置" onPress={() => advancedOpen.set(true)} disabled={currentBusy()} />
+                </Section>
+              ) : null}
               {wizardStep() === "done" ? (
                 <Section title="连接已就绪">
                   <Text class="text-foreground" style={{ fontSize: 13 }}>
                     服务器 {wizardServerId()} 已部署并连接。可以用顶部按钮断开或重新连接；更多管理功能在“高级”。
                   </Text>
+                  <PrimaryButton testID="open-advanced-done" label="打开高级设置" onPress={() => advancedOpen.set(true)} disabled={currentBusy()} />
                 </Section>
               ) : null}
-              {wizardStep() === "idle" && servers().length > 0 ? (
+              {wizardStep() === "idle" && servers().length > 0 && !simpleResumable() && !simpleReadyServer() ? (
                 <Section title="我的服务器">
                   <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                    已添加 {servers().length} 台服务器；点击顶部 Connect 连接。部署、备份、DNS、成本等管理在高级设置。
+                    已添加 {servers().length} 台服务器；点击顶部“连接”即可。部署、备份、DNS、成本等管理在高级设置。
                   </Text>
                   {servers().map((server) => (
                     <Row
