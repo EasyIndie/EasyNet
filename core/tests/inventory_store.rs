@@ -3,6 +3,7 @@ use std::fs;
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
 use std::process::Command;
 
 use easynet_core::inventory::{
@@ -318,10 +319,12 @@ fn physical_schema_and_blob_refusal() {
     }
 }
 
+#[cfg(target_os = "macos")]
 struct AclGuard {
     path: PathBuf,
 }
 
+#[cfg(target_os = "macos")]
 impl AclGuard {
     fn add(path: &Path, entry: &str) -> Self {
         let output = Command::new("/bin/chmod")
@@ -337,6 +340,7 @@ impl AclGuard {
     }
 }
 
+#[cfg(target_os = "macos")]
 impl Drop for AclGuard {
     fn drop(&mut self) {
         let output = Command::new("/bin/chmod")
@@ -352,6 +356,7 @@ impl Drop for AclGuard {
     }
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn acl_refusal_and_deny_acceptance() {
     for object in ["", "inventory.db", "inventory.lock"] {
