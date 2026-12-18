@@ -39,7 +39,7 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 core/（已迁移；现有 Go v0.
 | v0.4 运维 | 配置备份/恢复到另一台 VPS、手工成本记录 | 第二台 VPS 恢复演练 |
 | **v0.5 iOS**（验收通过） | Swift 宿主 + `NshAppView` + Network Extension + libbox；共享 NSH UI/Rust 移动桥 | iPhone SE3 真机安装、连接、断开与真实流量 |
 | **v0.6 BYOC**（Vultr 验收通过） | 可扩展 Provider + Vultr 开机/销毁 + 备份恢复/成本联动 | 创建、恢复、DNS、真实代理验收 |
-| **v0.7 共享 UI / DNS**（进行中） | 共享 UI 云厂商/成本/备份/DNS 入口 + Cloudflare DNS 自动化 | `nsh test` + macOS 实机验收 + 手机 UI 冒烟 |
+| **v0.7 共享 UI / DNS**（验收通过） | 共享 UI 云厂商/成本/备份/DNS 入口 + Cloudflare DNS 自动化 | `nsh test` + macOS 打包启动 + iOS 真机 bridge 冒烟 + Android 模拟器面板 + Cloudflare 实测 |
 
 每个里程碑验收通过后合并到 `main`。
 
@@ -194,7 +194,7 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 core/（已迁移；现有 Go v0.
 - 后续：按需扩展更多 provider；BYOC 的实际账单成本录入与客户端 UI 入口后置。
 
 
-## v0.7 共享 UI 运维入口与 DNS 自动化（进行中）
+## v0.7 共享 UI 运维入口与 DNS 自动化（验收通过）
 
 - 结构：`server/`（服务端 Bash 数据面，`scripts -> server` 兼容）、`core/`（Rust 核心 +
   CLI + mobile-bridge/JNI/iOS FFI + cloud/dns）、`app/`（共享 UI + 三平台宿主）、
@@ -204,4 +204,9 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 core/（已迁移；现有 Go v0.
   清理；CLI `dns auth/status/records/set` 与 `cloud create --dns-host`。
 - UI：共享 `app/ui` 新增 BYOC（API Key、套餐、价格确认、创建、安全销毁）、成本、备份/
   恢复、Cloudflare DNS 配置与更新（均带确认步骤）；`nsh check` 与 `nsh test` 通过。
-- 待完成：iOS/Android 真机 UI 冒烟、Cloudflare DNS 实测、macOS 打包/实机回归与 v0.7 验收。
+- 验收：macOS `package.sh` 生成 `EasyNet.app` 并成功启动渲染，Resources 包含 `server/` 与新
+  capabilities；iPhone SE3 真机加载共享 UI 并验证 cloud/cost/dns/backup bridge 空状态；
+  Android arm64 模拟器安装 release APK、`bridge.ready` 且新成本/备份等面板渲染正常；
+  Cloudflare 真实 API 使用临时最小权限 Token 完成 `dns auth/records/set` 实测（精确主机
+  A 记录不变确认、无 AAAA、其他主机未改动、公共 DNS 与 HTTPS 200），测试后删除本地 Token。
+- 后续：iOS/Android 正式 TestFlight/商店打包、云厂商第二 provider、Windows/Linux 桌面端。

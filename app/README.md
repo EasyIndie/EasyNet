@@ -261,7 +261,7 @@ Verified so far:
   same bridge methods and the in-app SSH import field.
 
 
-## Shared operations UI (v0.7 in progress)
+## Shared operations UI (v0.7, accepted)
 
 The shared `app/ui` now exposes the v0.4/v0.6 operations through the bridge in
 addition to servers/deploy/VPN/SSH:

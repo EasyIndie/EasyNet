@@ -5,7 +5,7 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，
 本项目遵循 [语义化版本](https://semver.org/spec/v2.0.0.html)。
 
-## [未发布]
+## [0.7.0] - 2026-12-18
 
 ### 变更
 - **仓库结构整理与旧 Go 实现清理**：删除已完成迁移的 `controller/` Go v0.1 代码与
@@ -22,6 +22,10 @@
     可在开机后自动指向新 IP。
   - 共享 `app/ui` 增加云厂商 API Key/套餐/受管实例创建/销毁、成本记录、备份创建/恢复与
     Cloudflare DNS 配置/更新入口（创建/销毁/DNS 更新均二次确认），更新 bridge 能力清单。
+  - 验收：macOS 打包 `EasyNet.app` 启动渲染与资源/capabilities 校验通过；iPhone SE3
+    真机运行新 bridge 方法（cloud/cost/dns/backup）冒烟通过；Android 模拟器新 UI 面板
+    渲染与 `bridge.ready` 通过；Cloudflare DNS 真实 API 实测通过（精确主机 A 记录核查/
+    无变化确认、无 AAAA、其他记录未改动，公共 DNS 与 HTTPS 200）。
 
 ## [0.6.0] - 2026-12-18
 
