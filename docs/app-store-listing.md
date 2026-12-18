@@ -1,0 +1,60 @@
+# App Store Connect 上架资料（v0.8 / EasyNet Connect）
+
+> 仓库保持 Private；公开页面使用以下 Gist：
+> - 隐私政策：https://gist.github.com/wangzhizhou/231506f066f463d098b0b86bf63fc372
+> - 支持页面：https://gist.github.com/wangzhizhou/2c7c9c4242d5f694127753aeb49067be
+
+## 应用标识与名称
+- App Store 名称：`EasyNet Connect`
+- Bundle ID：`com.easynet.ios`
+- VPN Extension：`com.easynet.ios.tunnel`
+- 桌面显示名：`EasyNet`（保持 `CFBundleDisplayName` 不变）
+- 主分类：Utilities
+- 副分类：Productivity（可选）
+- 版权：`2026 EasyIndie`
+
+## 商店文案（英文，主语言）
+- **Subtitle**：`Manage your own VPS`
+- **Promotional Text**：
+  `Local-first manager for your own VPS: deploy, connect, manage backups, cloud instances and DNS without a central account.`
+- **Keywords**：
+  `VPS,SSH,server,self-hosted,deploy,backup,DNS,cloud,manager,ops`
+- **Description**：
+  ```text
+  EasyNet Connect is a local-first manager for your own VPS and self-hosted server.
+
+  Features:
+  - Add your own server with SSH key authentication and host-key verification
+  - Check server readiness, deploy the EasyNet server, view status and logs
+  - Fetch client profiles and connect to your server using sing-box
+  - Create, restore and manage server backups
+  - Track cloud costs
+  - Provision and manage a Vultr instance (BYOC) and automate Cloudflare DNS records
+  - Keep credentials, profiles, backups and cost data on your device with no EasyNet account
+
+  Requirements:
+  - A VPS or server that you control and run the EasyNet server on
+  - SSH access to that server
+  - Optional cloud/DNS features require your own Vultr/Cloudflare API credentials
+
+  EasyNet Connect does not provide hosted servers, network nodes or a managed proxy service. It does not collect analytics, advertising data or account information.
+  ```
+- 避免使用：`VPN`、`proxy`、`free VPN`、`unblock`、`bypass`、`翻墙`、`科学上网`、`节点`、`机场` 等敏感或无依据的承诺性词汇。
+
+## App Store Connect 设置
+1. **App Information**：名称改为 `EasyNet Connect`，副标题 `Manage your own VPS`，主分类 Utilities。
+2. **Availability（价格与销售范围）**：取消勾选中国大陆；其他地区按目标市场和法律要求选择。中国大陆区需要相应资质，单靠改名不能规避。
+3. **Price**：按最终商业模式设置（付费下载或免费；当前 0.8.0 无内购代码）。
+4. **App Privacy**：Data Not Collected；不跟踪；无第三方广告/分析 SDK；隐私政策 URL 使用上方 Gist 链接。
+5. **Age Rating**：按问卷如实填写（无赌博/成人/医疗/暴力内容，通常 4+；不是浏览器，Unrestricted Web Access 按实际问卷回答）。
+6. **DSA Trader**：因可能收费，选 Trader，并填写可公开验证的联系信息（与 Google Play 保持一致）。
+7. **App Review Information**：
+   - 应用无账号系统、本地优先；用户需要自己的 VPS 和 SSH Key
+   - 使用 `NEPacketTunnelProvider` 仅连接用户自己的服务器
+   - 提交审核前准备临时测试 VPS 和专用 SSH Key（不要使用生产 VPS），审核完成后撤销
+   - 测试步骤：导入 SSH Key → 添加服务器 → Probe/Trust host key → Fetch profile → Connect → Disconnect
+8. **TestFlight**：0.8.0 (6) 已上传成功，等待 App Store Connect 处理完成后添加内部测试员。
+
+## 当前状态
+- TestFlight 构建：0.8.0 (6)，Delivery UUID `7d0ea643-44b1-4dcf-8acf-4bb254d9f38d`
+- 尚未提交 App Review；待商店截图、价格、审核测试服务器与最终提交。

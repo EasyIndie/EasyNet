@@ -1,8 +1,8 @@
-# EasyNet 隐私说明
+# EasyNet Connect 隐私说明
 
 Effective date: 2026-12-18
 
-EasyNet 是本地优先的自托管 VPN 管理工具，没有 EasyNet 中央服务。
+EasyNet Connect 是本地优先的自托管服务器与连接管理工具，没有 EasyNet 中央服务。
 
 ## 我们不收集数据
 
@@ -42,4 +42,4 @@ EasyNet 服务。卸载应用或清除应用数据会删除该设备上的本地
 
 ## 联系我们
 
-如有隐私问题，请在 <https://github.com/EasyIndie/EasyNet/issues> 提交 issue。
+如有隐私问题，请通过 GitHub 联系维护者：<https://github.com/wangzhizhou>
