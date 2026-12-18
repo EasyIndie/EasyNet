@@ -1,0 +1,168 @@
+name: ASC TestFlight admin (temporary)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Marketing version"
+        default: "0.9.0"
+      build_number:
+        description: "Build number"
+        default: "8"
+
+permissions:
+  contents: read
+
+jobs:
+  asc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Configure TestFlight build, group, tester and notes
+        env:
+          APPLE_ASC_API_KEY_ID: ${{ secrets.APPLE_ASC_API_KEY_ID }}
+          APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+          APPLE_ASC_API_KEY: ${{ secrets.APPLE_ASC_API_KEY }}
+          TESTER_EMAIL: ${{ secrets.ASC_TESTER_EMAIL }}
+          TESTER_FIRST: ${{ secrets.ASC_TESTER_FIRST }}
+          TESTER_LAST: ${{ secrets.ASC_TESTER_LAST }}
+          TARGET_VERSION: ${{ inputs.version }}
+          TARGET_BUILD: ${{ inputs.build_number }}
+        run: |
+          set -euo pipefail
+          touch "$RUNNER_TEMP/asc_key.p8"
+          chmod 600 "$RUNNER_TEMP/asc_key.p8"
+          if [[ "$APPLE_ASC_API_KEY" == *"BEGIN PRIVATE KEY"* ]]; then
+            printf '%s\n' "$APPLE_ASC_API_KEY" > "$RUNNER_TEMP/asc_key.p8"
+          else
+            printf '%s' "$APPLE_ASC_API_KEY" | base64 -d > "$RUNNER_TEMP/asc_key.p8"
+          fi
+          export ASC_KEY_PATH="$RUNNER_TEMP/asc_key.p8"
+          node <<'NODE'
+          const crypto = require('crypto');
+          const fs = require('fs');
+          const key = fs.readFileSync(process.env.ASC_KEY_PATH, 'utf8');
+          const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+          function token() {
+            const now = Math.floor(Date.now() / 1000);
+            const unsigned = b64({ alg: 'ES256', kid: process.env.APPLE_ASC_API_KEY_ID, typ: 'JWT' }) + '.' +
+              b64({ iss: process.env.APPLE_ASC_ISSUER_ID, iat: now, exp: now + 600, aud: 'appstoreconnect-v1' });
+            const sig = crypto.sign('sha256', Buffer.from(unsigned), { key, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+            return unsigned + '.' + sig;
+          }
+          async function api(method, path, body) {
+            const res = await fetch('https://api.appstoreconnect.apple.com' + path, {
+              method,
+              headers: { Authorization: 'Bearer ' + token(), 'Content-Type': 'application/json' },
+              body: body === undefined ? undefined : JSON.stringify(body),
+            });
+            const text = await res.text();
+            let data;
+            try { data = JSON.parse(text); } catch { data = text; }
+            console.log(method, path, '=>', res.status);
+            if (!res.ok) console.log(JSON.stringify(data).slice(0, 1200));
+            return { ok: res.ok, status: res.status, data };
+          }
+          const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+          (async () => {
+            const apps = await api('GET', '/v1/apps?filter[bundleId]=com.easynet.ios');
+            const app = (apps.data.data || [])[0];
+            if (!app) throw new Error('app not found');
+            const appId = app.id;
+            console.log('app', appId);
+
+            let build = null;
+            for (let i = 0; i < 30; i++) {
+              const list = await api('GET', `/v1/builds?filter[app]=${appId}&include=preReleaseVersion&limit=50&sort=-uploadedDate`);
+              if (list.ok) {
+                const pre = {};
+                for (const item of list.data.included || []) {
+                  if (item.type === 'preReleaseVersions') pre[item.id] = item.attributes.version;
+                }
+                for (const b of list.data.data || []) {
+                  const preId = b.relationships?.preReleaseVersion?.data?.id;
+                  const ver = pre[preId] || '';
+                  if (ver === process.env.TARGET_VERSION && String(b.attributes.version) === String(process.env.TARGET_BUILD)) {
+                    build = b;
+                    break;
+                  }
+                }
+                if (build) {
+                  console.log('target build', build.id, 'processingState=' + build.attributes.processingState, 'expired=' + build.attributes.expired, 'uploaded=' + build.attributes.uploadedDate);
+                  if (build.attributes.processingState === 'VALID' || build.attributes.processingState === 'INVALID') break;
+                } else {
+                  console.log('target build not listed yet, attempt', i + 1);
+                }
+              }
+              await sleep(20000);
+            }
+            if (!build) throw new Error('target build never appeared');
+            if (build.attributes.processingState !== 'VALID') throw new Error('build state is ' + build.attributes.processingState);
+
+            const enc = await api('PATCH', `/v1/builds/${build.id}`, {
+              data: { type: 'builds', id: build.id, attributes: { usesNonExemptEncryption: false } },
+            });
+            console.log('encryption_compliance', enc.ok);
+
+            const groups = await api('GET', `/v1/betaGroups?filter[app]=${appId}&limit=50`);
+            const group = (groups.data.data || []).find((g) => g.attributes.isInternalGroup) || (groups.data.data || [])[0];
+            if (!group) throw new Error('no beta group');
+            console.log('beta_group', group.id, group.attributes.name, 'internal=' + group.attributes.isInternalGroup);
+
+            const testers = await api('GET', `/v1/betaGroups/${group.id}/betaTesters?limit=50`);
+            const email = (process.env.TESTER_EMAIL || '').trim();
+            const existing = (testers.data.data || []).find((t) => (t.attributes.email || '').toLowerCase() === email.toLowerCase());
+            if (!email) {
+              console.log('tester_email_secret_missing');
+            } else if (existing) {
+              console.log('tester already in group', existing.id);
+            } else {
+              const created = await api('POST', '/v1/betaTesters', {
+                data: {
+                  type: 'betaTesters',
+                  attributes: {
+                    email,
+                    firstName: process.env.TESTER_FIRST || '',
+                    lastName: process.env.TESTER_LAST || '',
+                  },
+                  relationships: { betaGroups: { data: [{ type: 'betaGroups', id: group.id }] } },
+                },
+              });
+              console.log('tester_create_ok', created.ok, created.ok ? (created.data.data?.id || '') : '');
+            }
+
+            const add = await api('POST', `/v1/betaGroups/${group.id}/relationships/builds`, {
+              data: [{ type: 'builds', id: build.id }],
+            });
+            console.log('add_build_to_group_ok', add.ok);
+
+            const notes = {
+              'zh-Hans': 'v0.9 Beta 新手向导：支持应用内生成 SSH 密钥、Vultr 一键创建（关闭自动备份）、域名解析引导、自动部署并连接；首次联网请允许“无线数据”，首次连接请允许 VPN 配置。',
+              'en-US': 'v0.9 Beta setup wizard: in-app SSH key generation, one-tap Vultr create (backups off), DNS guidance, automatic deploy and connect. Allow wireless data and VPN configuration when prompted.',
+            };
+            for (const locale of Object.keys(notes)) {
+              const locs = await api('GET', `/v1/builds/${build.id}/betaBuildLocalizations?limit=20`);
+              const match = (locs.ok ? locs.data.data || [] : []).find((l) => l.attributes.locale === locale);
+              if (match) {
+                await api('PATCH', `/v1/betaBuildLocalizations/${match.id}`, {
+                  data: { type: 'betaBuildLocalizations', id: match.id, attributes: { whatsNew: notes[locale] } },
+                });
+              } else {
+                await api('POST', '/v1/betaBuildLocalizations', {
+                  data: {
+                    type: 'betaBuildLocalizations',
+                    attributes: { locale, whatsNew: notes[locale] },
+                    relationships: { build: { data: { type: 'builds', id: build.id } } },
+                  },
+                });
+              }
+            }
+
+            const finalBuilds = await api('GET', `/v1/builds?filter[app]=${appId}&include=preReleaseVersion&limit=10&sort=-uploadedDate`);
+            console.log('final_builds_summary', JSON.stringify((finalBuilds.ok ? finalBuilds.data.data : []).map((b) => ({
+              id: b.id, version: b.attributes.version, state: b.attributes.processingState,
+            }))));
+            console.log('DONE');
+          })().catch((error) => { console.error(error); process.exit(1); });
+          NODE
+          rm -f "$RUNNER_TEMP/asc_key.p8"
