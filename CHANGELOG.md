@@ -12,6 +12,11 @@
     同时产出 APK/AAB 并支持可选 Play internal track 上传。
   - 新增 `PRIVACY.md` 与 `docs/mobile-release.md`，记录商店前置条件、secrets 与发布检查清单。
 - 修复 `Core` CI 在 Ubuntu 上的 inventory 平台支持与 macOS ACL 测试条件化。
+- 修复移动端云端/DNS 操作失败：`core` 的 HTTP 传输从外部 `curl` 子进程改为原生
+  Rust HTTP（ureq + native-tls，Apple 用 Security framework，Android/Linux 用 vendored
+  OpenSSL），无需系统 curl；Android 模拟器（由签名 AAB 生成的 universal APK）与 iOS
+  模拟器均已通过 cloud.auth/plans/instances、cost.add/list/remove、SSH profile 拉取与
+  backup.create/list 端到端流程，Cloudflare DNS mock 回归通过。
 
 # 变更日志
 

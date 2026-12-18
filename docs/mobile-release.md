@@ -59,10 +59,19 @@ workflow：`.github/workflows/ios-release.yml`
 
 | Secret | 用途 |
 |---|---|
-| `APPLE_CERTIFICATE_P12_BASE64` / `APPLE_CERTIFICATE_P12_PASSWORD` | 已有 Apple 签名证书（需包含 `Apple Distribution` 身份） |
-| `APPLE_DISTRIBUTION_P12_BASE64` / `APPLE_DISTRIBUTION_P12_PASSWORD` | 可选；单独提供 Distribution 证书时优先使用 |
+| `APPLE_CERTIFICATE_P12_BASE64` / `APPLE_CERTIFICATE_P12_PASSWORD` | 已有 Apple 签名证书（当前仓库该证书为 Developer ID Application，**不包含** iOS 分发身份） |
+| `APPLE_DISTRIBUTION_P12_BASE64` / `APPLE_DISTRIBUTION_P12_PASSWORD` | **iOS workflow 需要**：从 Keychain Access 导出 `Apple Distribution: ... (2N62934Y28)` 证书及私钥的 p12（base64）和密码 |
 | `APPLE_ASC_API_KEY` / `APPLE_ASC_API_KEY_ID` / `APPLE_ASC_ISSUER_ID` | App Store Connect API Key（自动签名和 TestFlight 上传） |
 | `APPLE_TEAM_ID` | 可选，默认 `2N62934Y28` |
+
+导出 Apple Distribution 证书并写入仓库 Secrets：
+
+```sh
+base64 < AppleDistribution.p12 | gh secret set APPLE_DISTRIBUTION_P12_BASE64 --repo EasyIndie/EasyNet
+gh secret set APPLE_DISTRIBUTION_P12_PASSWORD --repo EasyIndie/EasyNet
+```
+
+（密码由 `gh` 交互读取，不要写入 shell 历史或仓库。）
 
 ### App Store Connect 前置条件
 
