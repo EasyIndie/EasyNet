@@ -2,11 +2,6 @@ name: ASC admin (temporary)
 
 on:
   workflow_dispatch:
-    inputs:
-      action:
-        description: "Action"
-        type: string
-        default: "inspect"
 
 permissions:
   contents: read
@@ -50,25 +45,25 @@ jobs:
           PROMO="Local-first manager for your own VPS: deploy, connect, manage backups, cloud instances and DNS without a central account."
           KEYWORDS="VPS,SSH,server,self-hosted,deploy,backup,DNS,cloud,manager,ops"
           DESCRIPTION=$(cat <<'EOF'
-EasyNet Connect is a local-first manager for your own VPS and self-hosted server.
+          EasyNet Connect is a local-first manager for your own VPS and self-hosted server.
 
-Features:
-- Add your own server with SSH key authentication and host-key verification
-- Check server readiness, deploy the EasyNet server, view status and logs
-- Fetch client profiles and connect to your server using sing-box
-- Create, restore and manage server backups
-- Track cloud costs
-- Provision and manage a Vultr instance (BYOC) and automate Cloudflare DNS records
-- Keep credentials, profiles, backups and cost data on your device with no EasyNet account
+          Features:
+          - Add your own server with SSH key authentication and host-key verification
+          - Check server readiness, deploy the EasyNet server, view status and logs
+          - Fetch client profiles and connect to your server using sing-box
+          - Create, restore and manage server backups
+          - Track cloud costs
+          - Provision and manage a Vultr instance (BYOC) and automate Cloudflare DNS records
+          - Keep credentials, profiles, backups and cost data on your device with no EasyNet account
 
-Requirements:
-- A VPS or server that you control and run the EasyNet server on
-- SSH access to that server
-- Optional cloud/DNS features require your own Vultr/Cloudflare API credentials
+          Requirements:
+          - A VPS or server that you control and run the EasyNet server on
+          - SSH access to that server
+          - Optional cloud/DNS features require your own Vultr/Cloudflare API credentials
 
-EasyNet Connect does not provide hosted servers, network nodes or a managed proxy service. It does not collect analytics, advertising data or account information.
-EOF
-)
+          EasyNet Connect does not provide hosted servers, network nodes or a managed proxy service. It does not collect analytics, advertising data or account information.
+          EOF
+          )
           echo '=== update app info localization ==='
           asc app-info-localizations update --localization-id "$APP_LOC_ID" \
             --name "EasyNet Connect" --subtitle "Manage your own VPS" \
