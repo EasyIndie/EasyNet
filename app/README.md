@@ -226,7 +226,7 @@ Requirements: macOS + Xcode, `xcodegen`, NSH 0.10.0, Rust targets
 `aarch64-apple-ios` / `aarch64-apple-ios-sim`, and the vendor artifacts under
 `tools/spikes/nsh-embed/.vendor/ios` (`NativeShell.xcframework`,
 `Libbox.xcframework`). Signing uses team `2N62934Y28` and bundle IDs
-`com.joker.easynet.host` / `com.joker.easynet.host.tunnel` (same IDs as the
+`com.easynet.ios` / `com.easynet.ios.tunnel` (same IDs as the
 verified device spike).
 
 ```sh
@@ -253,7 +253,7 @@ Verified so far:
   `disconnected`. This was driven by launch arguments:
   ```sh
   xcrun devicectl device process launch --device <UDID> --console \
-    --terminate-existing com.joker.easynet.host -- \
+    --terminate-existing com.easynet.ios -- \
     --easynet-autotest --easynet-server test --easynet-host <host> \
     --easynet-key-base64 <base64-of-unencrypted-ssh-key>
   ```

@@ -75,8 +75,8 @@ gh secret set APPLE_DISTRIBUTION_P12_PASSWORD --repo EasyIndie/EasyNet
 
 ### App Store Connect 前置条件
 
-1. 在 App Store Connect 创建 app 记录：bundle id `com.joker.easynet.host`（VPN Extension 为
-   `com.joker.easynet.host.tunnel` 已包含在 IPA 中）。
+1. 在 App Store Connect 创建 app 记录：bundle id `com.easynet.ios`（VPN Extension 为
+   `com.easynet.ios.tunnel` 已包含在 IPA 中）。
 2. 同意协议、填写税务/银行信息（如需上架销售或 TestFlight 外部测试）。
 3. 在 App Store Connect → TestFlight 填写测试信息、出口合规；内部测试员可先安装构建。
 4. 准备 App 图标（已内置）及 iPhone 截图、隐私政策 URL（可发布 `PRIVACY.md`）。

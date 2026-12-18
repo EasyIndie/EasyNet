@@ -1,6 +1,7 @@
 ## [未发布]
 
 ### 新增
+- **统一应用标识**：各端使用 `com.easynet.<platform>` 命名：macOS `com.easynet.macos`、iOS `com.easynet.ios`（VPN Extension `com.easynet.ios.tunnel`）、Android `com.easynet.android`；共享 NSH UI id 统一为 `com.easynet.app`。iOS 旧标识 `com.joker.easynet.host` 尚未在 App Store 发布，切换后需在 App Store Connect 使用新 bundle id 创建记录。
 - **移动端正式发布准备（v0.8 进行中）**：
   - 修复 iOS/Android 宿主未注册 `cloud.*`/`cost.*`/`backup.*`/`dns.*` bridge 方法的问题，
     共享 UI 的运维入口现在可在手机端真实调用核心。

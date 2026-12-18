@@ -39,3 +39,24 @@ setup_file() {
     "$REPO_ROOT/app/ios/release-ios.sh" \
     "$REPO_ROOT/app/android/build-android.sh"
 }
+
+@test "app identifiers stay unified across platforms" {
+  grep -q 'PRODUCT_BUNDLE_IDENTIFIER: com.easynet.ios$' "$REPO_ROOT/app/ios/project.yml"
+  grep -q 'PRODUCT_BUNDLE_IDENTIFIER: com.easynet.ios.tunnel$' "$REPO_ROOT/app/ios/project.yml"
+  grep -q 'providerBundleID = "com.easynet.ios.tunnel"' "$REPO_ROOT/app/ios/Shared/VPNTunnelContract.swift"
+  grep -q 'com.easynet.ios.tunnel' "$REPO_ROOT/app/ios/VPNExtension/PacketTunnelProvider.swift"
+  grep -q 'package="com.easynet.android"' "$REPO_ROOT/app/android/AndroidManifest.xml"
+  grep -q '<string>com.easynet.macos</string>' "$REPO_ROOT/app/macos/package.sh"
+  grep -q '"id": "com.easynet.app"' "$REPO_ROOT/app/ui/nsh.json"
+  local file
+  for file in \
+    app/ios/project.yml \
+    app/ios/Shared/VPNTunnelContract.swift \
+    app/ios/VPNExtension/PacketTunnelProvider.swift \
+    app/README.md \
+    docs/mobile-release.md \
+    app/ui/nsh.json
+  do
+    ! grep -q 'com.joker.easynet.host' "$REPO_ROOT/$file"
+  done
+}
