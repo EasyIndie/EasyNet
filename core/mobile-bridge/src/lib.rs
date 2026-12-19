@@ -395,21 +395,39 @@ fn mobile_auth(dirs: &Dirs) -> Auth {
 fn dial(dirs: &Dirs, target: &Target) -> Result<Client, String> {
     let auth = mobile_auth(dirs);
     let trust = Trust::new(dirs.known_hosts());
-    match remote::dial(&endpoint(target), &trust, &auth) {
-        Ok(client) => Ok(client),
-        Err(error) => {
-            if matches!(error, RemoteError::Untrusted | RemoteError::HostKeyChanged) {
-                Err(error.to_string())
-            } else if auth.methods.is_empty() {
-                Err(format!(
-                    "{error}; import an SSH private key into the app first"
-                ))
-            } else if !auth.hint.is_empty() {
-                Err(format!("{error} ({})", auth.hint))
-            } else {
-                Err(error.to_string())
+    let ep = endpoint(target);
+    let mut last_error: Option<RemoteError> = None;
+    for attempt in 0..3 {
+        match remote::dial(&ep, &trust, &auth) {
+            Ok(client) => return Ok(client),
+            Err(error) if matches!(error, RemoteError::Untrusted | RemoteError::HostKeyChanged) => {
+                return Err(error.to_string());
+            }
+            Err(error) => {
+                let text = error.to_string();
+                let lower = text.to_ascii_lowercase();
+                let retryable = !lower.contains("authentication failed")
+                    && !lower.contains("no ssh credentials")
+                    && !lower.contains("host key")
+                    && !lower.contains("not trusted");
+                if !retryable || attempt == 2 {
+                    last_error = Some(error);
+                    break;
+                }
+                last_error = Some(error);
+                std::thread::sleep(std::time::Duration::from_millis(700 * (attempt as u64 + 1)));
             }
         }
+    }
+    let error = last_error.unwrap_or_else(|| RemoteError::message("SSH connection failed"));
+    if auth.methods.is_empty() {
+        Err(format!(
+            "{error}; import an SSH private key into the app first"
+        ))
+    } else if !auth.hint.is_empty() {
+        Err(format!("{error} ({})", auth.hint))
+    } else {
+        Err(error.to_string())
     }
 }
 

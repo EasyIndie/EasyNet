@@ -1151,9 +1151,16 @@ test("DNS setup uses zone, hostname and server choices, then redeploys with the 
   await app.waitFor("确认更新 DNS");
   await app.waitFor("id:dns-feedback");
   expect(app.texts().some((text) => text.includes("请确认将 edge.alt.example.com 的 A 记录设为 203.0.113.20"))).toBe(true);
-  await app.press("id:dns-apply");
+  const applyPress = app.press("id:dns-apply");
+  await app.waitUntil(() => app.layout("id:top-status-banner") !== null);
+  expect(app.texts().some((text) => text.includes("更新 DNS 并重新部署") || text.includes("DNS 已更新"))).toBe(true);
+  await applyPress;
   await app.waitUntil(() => app.texts().some((text) => text.includes("VPS 当前仅使用该域名")));
   expect(app.layout("id:dns-feedback")).not.toBeNull();
+  expect(app.layout("id:top-status-banner")).not.toBeNull();
+  expect(app.layout("id:top-status-text")).not.toBeNull();
+  await app.press("id:dns-status-dismiss");
+  expect(app.layout("id:top-status-banner")).toBeNull();
   expect(calls.find((call) => call.name === "dns.set")?.data).toMatchObject({
     host: "edge.alt.example.com",
     ip: "203.0.113.20",
@@ -1206,6 +1213,7 @@ test("DNS redeploy failure can fall back to the temporary domain without keeping
   await app.waitFor("确认更新 DNS");
   await app.press("id:dns-apply");
   await app.waitUntil(() => app.texts().some((text) => text.includes("重新部署失败")));
+  expect(app.layout("id:top-status-banner")).not.toBeNull();
   expect(app.layout("id:dns-fallback-temp")).not.toBeNull();
   await app.press("id:dns-fallback-temp");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已回退到临时域名")));

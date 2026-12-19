@@ -275,9 +275,73 @@ impl SingBox {
                 "mtu": 1500
             }]),
         );
+        // Keep management traffic to the VPN server itself on the physical
+        // network; otherwise SSH/API calls from this app enter the TUN and
+        // fail with handshake errors while the VPN is connected.
+        let mut bypass_domains: Vec<String> = Vec::new();
+        let mut bypass_cidrs: Vec<String> = Vec::new();
+        let mut direct_tag = "DIRECT".to_string();
+        let mut has_direct = false;
+        if let Some(outbounds) = object.get("outbounds").and_then(|v| v.as_array()) {
+            for outbound in outbounds {
+                let kind = outbound.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                if kind == "direct" {
+                    has_direct = true;
+                    if let Some(tag) = outbound.get("tag").and_then(|v| v.as_str()) {
+                        direct_tag = tag.to_string();
+                    }
+                    continue;
+                }
+                let Some(server) = outbound.get("server").and_then(|v| v.as_str()) else {
+                    continue;
+                };
+                let server = server.trim();
+                if server.is_empty() {
+                    continue;
+                }
+                if let Ok(ip) = server.parse::<std::net::IpAddr>() {
+                    let cidr = match ip {
+                        std::net::IpAddr::V4(v4) => format!("{v4}/32"),
+                        std::net::IpAddr::V6(v6) => format!("{v6}/128"),
+                    };
+                    if !bypass_cidrs.contains(&cidr) {
+                        bypass_cidrs.push(cidr);
+                    }
+                } else if server.contains('.')
+                    && server
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+                    && !bypass_domains.iter().any(|item| item == server)
+                {
+                    bypass_domains.push(server.to_string());
+                }
+            }
+        }
+        if !has_direct {
+            if let Some(outbounds) = object.get_mut("outbounds").and_then(|v| v.as_array_mut()) {
+                outbounds.push(serde_json::json!({"type": "direct", "tag": direct_tag}));
+            }
+        }
+        let bypass_rule = if !bypass_domains.is_empty() || !bypass_cidrs.is_empty() {
+            let mut rule = serde_json::Map::new();
+            rule.insert("inbound".into(), serde_json::Value::String("tun-in".into()));
+            if !bypass_domains.is_empty() {
+                rule.insert("domain".into(), serde_json::json!(bypass_domains));
+            }
+            if !bypass_cidrs.is_empty() {
+                rule.insert("ip_cidr".into(), serde_json::json!(bypass_cidrs));
+            }
+            rule.insert(
+                "outbound".into(),
+                serde_json::Value::String(direct_tag.clone()),
+            );
+            Some(serde_json::Value::Object(rule))
+        } else {
+            None
+        };
         if let Some(route) = object.get_mut("route").and_then(|v| v.as_object_mut()) {
             if let Some(rules) = route.get_mut("rules").and_then(|v| v.as_array_mut()) {
-                for rule in rules {
+                for rule in rules.iter_mut() {
                     let Some(rule) = rule.as_object_mut() else {
                         continue;
                     };
@@ -299,6 +363,11 @@ impl SingBox {
                         _ => {}
                     }
                 }
+                if let Some(rule) = bypass_rule {
+                    rules.insert(0, rule);
+                }
+            } else if let Some(rule) = bypass_rule {
+                route.insert("rules".into(), serde_json::json!([rule]));
             }
             route.insert(
                 "auto_detect_interface".into(),
@@ -309,12 +378,16 @@ impl SingBox {
                 serde_json::Value::String("local".into()),
             );
         } else {
+            let rules = bypass_rule
+                .map(|rule| serde_json::json!([rule]))
+                .unwrap_or_else(|| serde_json::json!([]));
             object.insert(
                 "route".into(),
                 serde_json::json!({
                     "auto_detect_interface": true,
                     "default_domain_resolver": "local",
-                    "final": "Proxy"
+                    "final": "Proxy",
+                    "rules": rules
                 }),
             );
         }
@@ -521,6 +594,26 @@ mod tests {
         assert_eq!(config["route"]["auto_detect_interface"], true);
         assert_eq!(config["route"]["default_domain_resolver"], "local");
         assert_eq!(config["dns"]["final"], "remote");
+    }
+
+    #[test]
+    fn prepare_tun_bypasses_server_traffic_to_direct() {
+        let engine = get("sing-box").unwrap();
+        let out = engine
+            .prepare(
+                REALISTIC_CONFIG.as_bytes(),
+                Options {
+                    listen_port: 17890,
+                    mode: Mode::Tun,
+                },
+            )
+            .unwrap();
+        let config: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        let rule = &config["route"]["rules"][0];
+        assert_eq!(rule["inbound"], "tun-in");
+        assert_eq!(rule["outbound"], "DIRECT");
+        assert_eq!(rule["domain"], serde_json::json!(["edge.example.com"]));
+        assert_eq!(rule["ip_cidr"], serde_json::json!(["203.0.113.7/32"]));
     }
 
     const REALISTIC_CONFIG: &str = r#"{

@@ -291,6 +291,9 @@ function errorText(error: unknown): string {
 
 function friendlyError(error: unknown): string {
   const raw = errorText(error);
+  if (/Failed getting banner|handshake failed|Connection reset|Broken pipe|connection lost/i.test(raw)) {
+    return tr("连接服务器失败（SSH 握手超时或网络波动，应用已自动重试）。请确认网络后重试；如仍失败可稍后再试。", "Could not connect to the server (SSH handshake timed out or the network fluttered; the app retried automatically). Check your network and try again; if it still fails, try again later.");
+  }
   if (/SSH authentication failed|Username\/PublicKey combination invalid|publickey/i.test(raw)) {
     return tr("服务器拒绝了应用的 SSH 密钥（常见于旧版本创建的实例使用了同名旧密钥）。请点击下方“服务器连接异常？销毁并重新创建”，或到高级设置销毁后重新创建；新版本已修复该问题。", "The server rejected the app SSH key (usually an older instance reusing a stale key with the same name). Tap “Server connection issue? Destroy and recreate” below, or destroy and recreate it from Servers; newer app versions fix this.");
   }
@@ -565,6 +568,10 @@ async function run(label: string, action: () => Promise<void>) {
   busy.set(label);
   message.set("");
   error.set("");
+  if (label !== "dns-prepare" && label !== "dns-set" && label !== "dns-fallback-temp") {
+    dnsNotice.set("");
+    dnsNoticeError.set(false);
+  }
   if (LONG_BUSY_KEYS.has(label)) startProgressTimer();
   try {
     await action();
@@ -2343,6 +2350,11 @@ function App() {
       }
     });
 
+  const dismissTopNotice = () => {
+    dnsNotice.set("");
+    dnsNoticeError.set(false);
+  };
+
   return (
     <View
       class="flex-1 bg-background"
@@ -2356,6 +2368,89 @@ function App() {
         paddingRight: platform.desktop ? "env(safe-area-inset-right)" : 0,
       }}
     >
+      {!platform.desktop && (busy() !== "" && progressStart() > 0 || busy() === "" && dnsNotice() !== "") ? (
+        <View
+          testID="top-status-banner"
+          style={{
+            position: "fixed",
+            top: 0,
+            left: 0,
+            right: 0,
+            zIndex: 80,
+            pointerEvents: "box-none",
+            paddingTop: "env(safe-area-inset-top)",
+            paddingLeft: "env(safe-area-inset-left)",
+            paddingRight: "env(safe-area-inset-right)",
+          }}
+        >
+          <View
+            style={{
+              width: "100%",
+              alignItems: "center",
+              paddingLeft: 12,
+              paddingRight: 12,
+              paddingTop: topTabBar() ? 62 : 8,
+              pointerEvents: "box-none",
+            }}
+          >
+            <View
+              class={busy() !== "" ? "border border-primary/40 bg-background/95" : (dnsNoticeError() ? "border border-destructive/60 bg-background/95" : "border border-border bg-background/95")}
+              ios={{ backdropMaterial: "thick" }}
+              style={{
+                width: "100%",
+                maxWidth: 520,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 10,
+                paddingLeft: 12,
+                paddingRight: 6,
+                paddingTop: 8,
+                paddingBottom: 8,
+                borderRadius: 16,
+                backdropFilter: "blur(24px)",
+                boxShadow: "0 8px 28px rgba(0,0,0,0.22)",
+              }}
+            >
+              {busy() !== "" ? (
+                <>
+                  <View
+                    class="animate-spin rounded-full border-2 border-primary/30 border-t-primary"
+                    style={{ width: 16, height: 16, flexShrink: 0 }}
+                  />
+                  <View style={{ flex: 1, gap: 1, minWidth: 0 }}>
+                    <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600", lineHeight: 18 }}>
+                      {busyText(busy())}
+                    </Text>
+                    <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 15 }}>
+                      {waitPhase() || (english ? "Working…" : "正在执行…")}
+                    </Text>
+                  </View>
+                  {waitElapsed() > 0 ? (
+                    <Badge label={english ? `${waitElapsed()}s` : `${waitElapsed()} 秒`} tone="info" dot />
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  <View class={dnsNoticeError() ? "bg-destructive" : "bg-success"} style={{ width: 8, height: 8, borderRadius: 4, flexShrink: 0 }} />
+                  <Text testID="top-status-text" class={dnsNoticeError() ? "text-destructive" : "text-foreground"} style={{ flex: 1, fontSize: 13, lineHeight: 18 }}>
+                    {dnsNotice()}
+                  </Text>
+                  <View
+                    testID="dns-status-dismiss"
+                    role="button"
+                    accessibilityLabel={tr("关闭状态提示", "Dismiss status")}
+                    onPress={dismissTopNotice}
+                    android={{ ripple: { color: "rgba(0,0,0,0.12)", borderless: true } }}
+                    style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center", paddingLeft: 6, paddingRight: 6 }}
+                  >
+                    <Text class="text-primary" style={{ fontSize: 13, fontWeight: "600" }}>{tr("关闭", "Close")}</Text>
+                  </View>
+                </>
+              )}
+            </View>
+          </View>
+        </View>
+      ) : null}
       {platform.desktop ? <AppHeader layout="desktop" /> : topTabBar() ? <LandscapeBar /> : null}
 
       <Scroll

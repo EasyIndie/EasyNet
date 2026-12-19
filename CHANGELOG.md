@@ -196,6 +196,14 @@
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 
+  - 修复回退/重新部署时 SSH 握手失败（`Failed getting banner`）：
+    - TUN 配置新增服务器地址/域名直连旁路规则（`inbound: tun-in → direct`），VPN 已连接时应用自身
+      的 SSH/管理流量不再进入代理隧道造成握手循环；
+    - 移动桥 SSH 建连对临时网络/握手错误自动重试 3 次（700ms/1400ms 退避）；前端将此类错误映射为
+      可读中文提示；
+    - 域名更新/回退部署新增顶部固定状态条（`top-status-banner`）：长时间部署显示旋转指示、当前
+      阶段与已等待秒数，完成后显示成功/失败结果与关闭按钮，不再依赖滚动到页面顶部查看；
+      DNS 区域内同时保留就地进度/结果反馈。
   - DNS 更新自动切域与临时域名回退：
     - 「确认更新 DNS」成功后等待短暂解析传播并自动调用 `deploy.quick` 用新域名重新部署，成功后
       更新当前生效域名与客户端配置；DNS-only 的 `dns.set` 不再提前覆盖访问域名；
