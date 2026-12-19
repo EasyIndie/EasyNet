@@ -134,6 +134,8 @@
     Material 3 风格更大圆角（卡片 20pt/控件 14pt）、卡片 elevation、按钮/可展开行/标签 ripple、
     56pt 底部导航与胶囊选中态；桌面（macOS/Windows/Linux/Web）改为顶部三段式标签导航、居中
     760pt 内容宽度、更紧凑的 36pt 控件与 8/12pt 圆角；继续使用系统字体与语义主题令牌。
+  - 顶栏副标题统一：服务器/设置页不再显示 `ios-swift · tun` 之类宿主调试信息，所有标签页
+    统一显示“本机 / This device”。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 

@@ -1775,7 +1775,7 @@ function App() {
               />
             </View>
             <Text class="text-muted-foreground" style={{ fontSize: 13 }}>
-              {tab() === "connect" ? tr("本机", "This device") : `${compactMiddle(hostName(), 24)} · ${hostMode()}`}
+              {tr("本机", "This device")}
             </Text>
           </View>
           <PrimaryButton testID="refresh" label={tr("刷新", "Refresh")} disabled={currentBusy()} onPress={() => refresh()} />
