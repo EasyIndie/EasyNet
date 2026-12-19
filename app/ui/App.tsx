@@ -1358,37 +1358,25 @@ function App() {
       message.set(tr("已断开 Cloudflare 连接（仅移除本机配置，不删除 DNS 记录）", "Disconnected Cloudflare (local settings removed; DNS records unchanged)"));
     });
 
+  const selectCloudPlan = (plan: CloudPlan) => {
+    const locations = plan.locations ?? [];
+    const preferred = ["sgp", "nrt", "hnd", "syd", "lax", "ewr"].find((region) => locations.includes(region)) ?? locations[0] ?? "ewr";
+    cloudPlan.set(plan.id);
+    cloudRegion.set(preferred);
+    cloudPending.set(plan);
+  };
+
   const loadCloudPlans = () =>
     run("cloud-plans", async () => {
       const result = await host.call<CloudPlansResult>(
         "cloud.plans",
-        { provider: "vultr", ipv4: true, region: cloudRegion().trim() || undefined, limit: 20 },
+        { provider: "vultr", ipv4: true, limit: 20 },
         { timeout: 30000 },
       );
-      cloudPlans.set(result.plans ?? []);
-      message.set(english ? `Loaded ${result.plans?.length ?? 0} plans` : `已加载 ${result.plans?.length ?? 0} 个可用套餐`);
-    });
-
-  const prepareCloudCreate = async () => {
-    let list = cloudPlans();
-    if (list.length === 0) {
-      const result = await host.call<CloudPlansResult>(
-        "cloud.plans",
-        { provider: "vultr", ipv4: true, region: cloudRegion().trim() || undefined, limit: 50 },
-        { timeout: 30000 },
-      );
-      list = result.plans ?? [];
-      cloudPlans.set(list);
-    }
-    const plan = list.find((item) => item.id === cloudPlan().trim());
-    if (!plan) throw new Error(tr("未找到套餐，请先点击“加载套餐”并确认 plan/region", "No plan found. Load plans and confirm the plan and region first."));
-    cloudPending.set(plan);
-    message.set(english ? `Confirm: ${plan.id} in ${cloudRegion()} is about $${plan.monthly_usd.toFixed(2)}/month` : `请确认：${plan.id} 在 ${cloudRegion()} 约 $${plan.monthly_usd.toFixed(2)}/月`);
-  };
-
-  const prepareCloud = () =>
-    run("cloud-price", async () => {
-      await prepareCloudCreate();
+      const plans = result.plans ?? [];
+      cloudPlans.set(plans);
+      if (plans.length > 0) selectCloudPlan(plans[0]);
+      message.set(english ? `Loaded ${plans.length} plans` : `已加载 ${plans.length} 个可用套餐`);
     });
 
   const createCloud = () =>
@@ -2770,49 +2758,79 @@ function App() {
                 </View>
 
                 <DisclosureSection
-                  title={tr("高级：手动创建实例", "Advanced: create instance manually")}
-                  subtitle={tr("通常无需填写；推荐使用连接页向导自动选择套餐与系统。", "Usually unnecessary; use the Connect wizard to pick a plan and OS automatically.")}
+                  title={tr("选择套餐创建实例", "Create from a plan")}
+                  subtitle={tr("套餐、系统与 SSH 公钥自动处理；选择套餐后确认价格即可。", "Plan, OS and SSH key are handled automatically; choose a plan and confirm the price.")}
                   open={byocAdvancedOpen()}
-                  onToggle={() => byocAdvancedOpen.set(!byocAdvancedOpen())}
+                  onToggle={() => {
+                    const next = !byocAdvancedOpen();
+                    byocAdvancedOpen.set(next);
+                    if (next && cloudPlans().length === 0) void loadCloudPlans();
+                  }}
                   testID="byoc-advanced-toggle"
                 >
-                  <PrimaryButton testID="cloud-plans-load" label={tr("加载套餐", "Load plans")} onPress={loadCloudPlans} disabled={currentBusy()} />
-                  {cloudPlans().length > 0 ? (
-                    <View class="rounded-xl border border-border" style={{ padding: 10, gap: 3 }}>
-                      {cloudPlans().slice(0, 8).map((plan) => (
-                        <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
-                          {plan.id} · {plan.ram_mb}MB/{plan.disk_gb}GB · ${plan.monthly_usd.toFixed(2)}/mo · {plan.locations.join(",")}
-                        </Text>
-                      ))}
+                  {cloudPlans().length === 0 ? (
+                    <View style={{ gap: 8 }}>
+                      <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
+                        {tr("加载 Vultr 当前可用套餐；无需输入套餐 ID、地区或系统。", "Load available Vultr plans; no need to type plan IDs, regions or OS names.")}
+                      </Text>
+                      <PrimaryButton testID="cloud-plans-load" label={tr("加载套餐", "Load plans")} onPress={loadCloudPlans} disabled={currentBusy()} />
                     </View>
-                  ) : null}
-                  <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                    <Field testID="cloud-name" label={tr("名称", "NAME")} value={cloudName()} onChange={cloudName.set} placeholder="byoc" grow />
-                    <Field testID="cloud-plan" label={tr("套餐 ID", "PLAN")} value={cloudPlan()} onChange={cloudPlan.set} placeholder="vc2-1c-0.5gb" grow />
-                    <Field testID="cloud-region" label={tr("地区", "REGION")} value={cloudRegion()} onChange={cloudRegion.set} placeholder="ewr" grow />
-                  </View>
-                  <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                    <Field testID="cloud-os" label={tr("系统", "OS")} value={cloudOs()} onChange={cloudOs.set} placeholder="Debian 13 x64 (trixie)" grow />
-                    <Field testID="cloud-label" label={tr("实例标签", "LABEL")} value={cloudLabel()} onChange={cloudLabel.set} placeholder="EasyNet-BYOC" grow />
-                  </View>
-                  <Field testID="cloud-public-key" label={tr("SSH 公钥（留空自动使用应用密钥）", "SSH public key (empty uses app key)")} value={cloudPublicKey()} onChange={cloudPublicKey.set} placeholder="ssh-ed25519 AAAA..." />
-                  <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                    <PrimaryButton testID="cloud-price" label={tr("查询并确认价格", "Check & confirm price")} onPress={prepareCloud} disabled={currentBusy() || !cloudPlan().trim() || !cloudRegion().trim()} />
-                    {cloudPending() ? (
-                      <PrimaryButton
-                        testID="cloud-create"
-                        label={english ? `Create for $${cloudPending()!.monthly_usd.toFixed(2)}/month` : `确认创建 $${cloudPending()!.monthly_usd.toFixed(2)}/月`}
-                        tone="primary"
-                        onPress={createCloud}
-                        disabled={currentBusy() || !cloudName().trim()}
-                      />
-                    ) : null}
-                  </View>
-                  {cloudPending() ? (
-                    <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                      {tr("套餐", "Plan")} {cloudPending()!.id} · {cloudPending()!.vcpu_count} vCPU / {cloudPending()!.ram_mb}MB / {cloudPending()!.disk_gb}GB · ${cloudPending()!.monthly_usd.toFixed(2)}{tr("/月", "/month")} (${cloudPending()!.hourly_usd.toFixed(3)}{tr("/小时", "/hour")}) · backups disabled
-                    </Text>
-                  ) : null}
+                  ) : (
+                    <>
+                      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <Text class="text-muted-foreground" style={{ fontSize: 13 }}>
+                          {tr("选择一个套餐", "Choose a plan")}
+                        </Text>
+                        <PrimaryButton testID="cloud-plans-load" label={tr("刷新套餐", "Refresh plans")} onPress={loadCloudPlans} disabled={currentBusy()} />
+                      </View>
+                      <View style={{ gap: 8 }}>
+                        {cloudPlans().slice(0, 12).map((plan, index) => (
+                          <View
+                            testID={`cloud-plan-${plan.id}`}
+                            role="button"
+                            accessibilityState={{ selected: cloudPending()?.id === plan.id }}
+                            android={{ ripple: { color: "rgba(0,0,0,0.12)" } }}
+                            onPress={() => selectCloudPlan(plan)}
+                            class={cloudPending()?.id === plan.id ? "rounded-xl border border-primary bg-muted" : "rounded-xl border border-border"}
+                            style={{ padding: 12, gap: 5 }}
+                          >
+                            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1, flexWrap: "wrap" }}>
+                                <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600" }}>
+                                  {`${plan.vcpu_count} vCPU · ${plan.ram_mb} MB`}
+                                </Text>
+                                {index === 0 ? <Badge label={tr("推荐", "Recommended")} tone="info" /> : null}
+                              </View>
+                              <Text class="text-foreground" style={{ fontSize: 15, fontWeight: "700", flexShrink: 0 }}>
+                                {`$${plan.monthly_usd.toFixed(2)}${tr("/月", "/mo")}`}
+                              </Text>
+                            </View>
+                            <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                              {tr("硬盘", "Disk")} {plan.disk_gb} GB · {tr("流量", "Transfer")} {plan.bandwidth_gb} GB · ${plan.hourly_usd.toFixed(3)}{tr("/小时", "/hour")}
+                            </Text>
+                            <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                              {tr("可用地区", "Regions")}：{plan.locations.slice(0, 6).join(", ")}{plan.locations.length > 6 ? "…" : ""}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                      {cloudPending() ? (
+                        <View class="rounded-xl border border-border bg-muted" style={{ padding: 12, gap: 8 }}>
+                          <Row label={tr("已选套餐", "Selected plan")} value={`${cloudPending()!.vcpu_count} vCPU / ${cloudPending()!.ram_mb} MB / ${cloudPending()!.disk_gb} GB`} />
+                          <Row label={tr("地区", "Region")} value={cloudRegion().toUpperCase()} />
+                          <Row label={tr("系统", "OS")} value={cloudOs()} />
+                          <Row label={tr("自动备份", "Backups")} value={tr("已关闭", "Off")} />
+                          <PrimaryButton
+                            testID="cloud-create"
+                            label={english ? `Create for $${cloudPending()!.monthly_usd.toFixed(2)}/month` : `确认创建 $${cloudPending()!.monthly_usd.toFixed(2)}/月`}
+                            tone="primary"
+                            onPress={createCloud}
+                            disabled={currentBusy() || !cloudName().trim()}
+                          />
+                        </View>
+                      ) : null}
+                    </>
+                  )}
                 </DisclosureSection>
               </View>
             )}

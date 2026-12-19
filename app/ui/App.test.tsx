@@ -265,6 +265,13 @@ test("cloud key, provider billing and backup actions flow through the new ops br
         hourly_usd: 0.005,
       }],
     }),
+    "cloud.plans": () => ({
+      provider: "vultr",
+      plans: [
+        { id: "vc2-1c-0.5gb", kind: "vc2", vcpu_count: 1, ram_mb: 512, disk_gb: 10, monthly_usd: 3.5, hourly_usd: 0.005, locations: ["sgp", "ewr"], bandwidth_gb: 500, supports_ipv4: true },
+        { id: "vc2-1c-1gb", kind: "vc2", vcpu_count: 1, ram_mb: 1024, disk_gb: 25, monthly_usd: 5.0, hourly_usd: 0.007, locations: ["ewr"], bandwidth_gb: 1000, supports_ipv4: true },
+      ],
+    }),
     "billing.fetch": (data: unknown) => {
       calls.push({ name: "billing.fetch", data });
       return billing;
@@ -301,11 +308,16 @@ test("cloud key, provider billing and backup actions flow through the new ops br
   expect(app.texts()).toContain("EasyNet-alpha");
   expect(app.texts()).toContain("SGP");
   expect(app.texts()).toContain("$3.50/月");
-  expect(app.texts().some((text) => text.includes("套餐 ID"))).toBe(false);
   await app.press("id:byoc-advanced-toggle");
-  await app.waitFor("套餐 ID");
-  await app.press("id:byoc-advanced-toggle");
+  await app.waitFor("1 vCPU · 512 MB");
+  expect(app.texts()).toContain("$3.50/月");
+  expect(app.texts()).toContain("确认创建 $3.50/月");
   expect(app.texts().some((text) => text.includes("套餐 ID"))).toBe(false);
+  await app.press("id:cloud-plan-vc2-1c-1gb");
+  await app.waitFor("确认创建 $5.00/月");
+  expect(app.texts()).toContain("1 vCPU · 1024 MB");
+  await app.press("id:byoc-advanced-toggle");
+  expect(app.texts().some((text) => text.includes("1 vCPU · 1024 MB"))).toBe(false);
 
   await app.press("id:cost-toggle");
   await app.waitFor("待结算费用");
