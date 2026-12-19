@@ -45,6 +45,13 @@
     的主机密钥（非受管服务器仍严格拒绝），避免销毁重建后因旧指纹卡住。
   - 修复高级设置页面横向滚动：根视图/滚动内容/卡片宽度约束为 100%，Row 标签与长值可收缩
     换行，输入框与按钮限制最大宽度，日志内容宽度约束，长按钮文案缩短。
+  - 应用体积优化：Release 开启部署后处理/剥离符号（主程序 92M→64M，VPN 扩展在裁剪 Libbox
+    前 77M→64M），移除未使用的 `nsh/bundle.js.map`；Libbox 改用 EasyNet 实际所需的最小
+    sing-box tags，去掉 Tailscale/OpenVPN/OpenConnect/USBIP/NaiveProxy/Clash API 等未用功能，
+    iOS 扩展与整体包体进一步缩小，CI 使用新的 Libbox 缓存键重建。
+  - 开发热重载：iOS 宿主通过 `NshAppView.connectDevServer` 支持 `--easynet-dev-server`，
+    新增 `app/ios/dev-hot.sh`（`nsh dev --server-only` + 手机连接局域网 dev server），
+    仅修改 `app/ui/*.tsx` 时无需重新构建/安装 Rust 与 Swift 即可热更新。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 

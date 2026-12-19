@@ -60,14 +60,23 @@ final class EmbedViewController: UIViewController {
         }
         registerHandlers()
 
-        guard let url = Bundle.main.url(forResource: "bundle", withExtension: "nshc", subdirectory: "nsh") else {
+        if let devServer = launchArgument("--easynet-dev-server"),
+           let url = URL(string: devServer)
+        {
+            do {
+                try appView.connectDevServer(url)
+                NSLog("EasyNetNSH connected dev server: \(url.absoluteString)")
+            } catch {
+                NSLog("EasyNetNSH cannot connect dev server: \(error.localizedDescription)")
+            }
+        } else if let url = Bundle.main.url(forResource: "bundle", withExtension: "nshc", subdirectory: "nsh") {
+            do {
+                try appView.loadBundle(at: url)
+            } catch {
+                NSLog("EasyNetNSH cannot load bundle: \(error.localizedDescription)")
+            }
+        } else {
             NSLog("EasyNetNSH missing bundle.nshc in main bundle")
-            return
-        }
-        do {
-            try appView.loadBundle(at: url)
-        } catch {
-            NSLog("EasyNetNSH cannot load bundle: \(error.localizedDescription)")
         }
         runAutotestIfNeeded()
     }

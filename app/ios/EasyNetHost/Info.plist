@@ -24,6 +24,13 @@
   <true/>
   <key>ITSAppUsesNonExemptEncryption</key>
   <false/>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsLocalNetworking</key>
+    <true/>
+  </dict>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>仅用于本地开发时连接 NSH 热重载开发服务器。</string>
   <key>UILaunchScreen</key>
   <dict/>
   <key>UIApplicationSceneManifest</key>

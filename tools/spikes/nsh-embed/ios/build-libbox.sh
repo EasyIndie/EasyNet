@@ -23,11 +23,29 @@ if [[ ! -x "$HOME/go/bin/gomobile" || ! -x "$HOME/go/bin/gobind" ]]; then
   GOBIN="$HOME/go/bin" go install github.com/sagernet/gomobile/cmd/gomobile@v0.1.12
   GOBIN="$HOME/go/bin" go install github.com/sagernet/gomobile/cmd/gobind@v0.1.12
 fi
+
+# Only features EasyNet's sing-box client actually uses. Upstream's Apple
+# build also enables Tailscale, OpenVPN, OpenConnect, USB/IP, NaiveProxy and
+# Clash API, which adds tens of MiB to the Packet Tunnel extension. Keeping
+# these tags (plus low-memory mode) trims the framework substantially.
+LIBBOX_TAGS="with_gvisor,with_quic,with_utls,with_dhcp,grpcnotrace,badlinkname,tfogo_checklinkname0"
+LIBBOX_LDFLAGS="-X github.com/sagernet/sing-box/constant.Version=${SING_BOX_VERSION} -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0 -s -w -buildid="
+rm -rf "$OUT" "$SRC/Libbox.xcframework"
+mkdir -p "$(dirname "$OUT")"
 (
   cd "$SRC"
-  go run ./cmd/internal/build_libbox -target apple -platform ios,iossimulator
+  export PATH="$HOME/go/bin:$PATH"
+  export GOTOOLCHAIN="${GOTOOLCHAIN:-go1.26.10}"
+  gomobile bind -v \
+    -o "$SRC/Libbox.xcframework" \
+    -target ios,iossimulator \
+    -libname box \
+    -tags-not-macos=with_low_memory \
+    -iosversion=15.0 \
+    -tags "$LIBBOX_TAGS" \
+    -trimpath -buildvcs=false \
+    -ldflags "$LIBBOX_LDFLAGS" \
+    ./experimental/libbox
 )
-rm -rf "$OUT"
-mkdir -p "$(dirname "$OUT")"
 cp -R "$SRC/Libbox.xcframework" "$OUT"
 echo "built $OUT"

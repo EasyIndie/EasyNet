@@ -43,6 +43,7 @@ setup_file() {
 @test "mobile release scripts pass shell syntax checks" {
   bash -n "$REPO_ROOT/app/ios/build-ios.sh" \
     "$REPO_ROOT/app/ios/release-ios.sh" \
+    "$REPO_ROOT/app/ios/dev-hot.sh" \
     "$REPO_ROOT/app/android/build-android.sh"
 }
 

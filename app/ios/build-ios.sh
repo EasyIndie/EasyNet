@@ -18,6 +18,7 @@ NSH="${NSH:-/opt/homebrew/bin/nsh}"
 XCODEGEN="${XCODEGEN:-/opt/homebrew/bin/xcodegen}"
 TARGET="simulator"
 CONFIG="Release"
+NSH_FRAMEWORK_NAME="NativeShell.xcframework"
 ARCHIVE=0
 VERSION_NAME="${VERSION_NAME:-}"
 BUILD_NUMBER="${BUILD_NUMBER:-}"
@@ -30,6 +31,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --device) TARGET="device" ;;
     --simulator) TARGET="simulator" ;;
+    --dev) NSH_FRAMEWORK_NAME="NativeShellDev.xcframework" ;;
     --archive) TARGET="device"; ARCHIVE=1; CONFIG="Release" ;;
     --debug) CONFIG="Debug" ;;
     -h|--help)
@@ -55,6 +57,7 @@ fi
 
 echo "==> 1/4 build shared NSH UI bundle"
 (cd "$REPO_ROOT/app/ui" && "$NSH" build App.tsx --release --out "$ROOT/nsh")
+rm -f "$ROOT/nsh/bundle.js.map"
 
 echo "==> 2/4 build Rust iOS staticlibs + XCFramework"
 RUST_PROFILE="release"
@@ -80,6 +83,7 @@ xcodebuild -create-xcframework \
   -output "$ROOT/vendor/EasyNetCore.xcframework" >/dev/null
 
 echo "==> 3/4 generate Xcode project"
+export NSH_FRAMEWORK_NAME
 if [[ "${SKIP_XCODEGEN:-0}" != "1" ]]; then
   (cd "$ROOT" && "$XCODEGEN" generate)
 fi
