@@ -1442,11 +1442,15 @@ fn dns_auth(dirs: &Dirs, data: &Value) -> Result<Value, String> {
             "unknown DNS provider {provider:?} (available: cloudflare)"
         ));
     }
-    let domain = string_field(data, "domain")?;
     let token = string_field(data, "token")?;
-    let zone_id = optional_string(data, "zone_id");
-    let status = dns::auth_cloudflare(dirs, &domain, &token, zone_id.as_deref())
-        .map_err(|e| e.to_string())?;
+    let status = match optional_string(data, "domain").filter(|value| !value.trim().is_empty()) {
+        Some(domain) => {
+            let zone_id = optional_string(data, "zone_id");
+            dns::auth_cloudflare(dirs, &domain, &token, zone_id.as_deref())
+                .map_err(|e| e.to_string())?
+        }
+        None => dns::auth_cloudflare_token(dirs, &token).map_err(|e| e.to_string())?,
+    };
     let mut value = serde_json::to_value(status).map_err(|e| e.to_string())?;
     value["message"] = json!("Cloudflare DNS config saved (mode 600)");
     Ok(value)

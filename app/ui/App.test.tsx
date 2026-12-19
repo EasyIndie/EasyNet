@@ -1072,7 +1072,61 @@ test("provider accounts and domain connection can be signed out symmetrically", 
   await app.press("id:dns-logout");
   await app.waitFor("确认断开 Cloudflare");
   await app.press("id:dns-logout");
-  await app.waitFor("保存 DNS 配置");
+  await app.waitFor("连接 Cloudflare");
   expect(calls.some((call) => call.name === "dns.logout")).toBe(true);
   expect(dnsConfigured).toBe(false);
+});
+
+
+test("DNS setup uses zone, hostname and server choices instead of manual fields", async () => {
+  const calls: { name: string; data: unknown }[] = [];
+  const handlers = {
+    "servers.list": () => ({
+      servers: [
+        { id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true, domain: "edge.example.com" },
+        { id: "beta", host: "203.0.113.20", port: 22, user: "root", profile_fetched: true },
+      ],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({
+      configured: true,
+      provider: "cloudflare",
+      zones: [
+        { domain: "example.com", zone_id: "z1" },
+        { domain: "alt.example.com", zone_id: "z2" },
+      ],
+    }),
+    "dns.records": () => ({ host: "edge.alt.example.com", records: [] }),
+    "dns.set": (data: unknown) => {
+      calls.push({ name: "dns.set", data });
+      return { message: "updated", host: "edge.alt.example.com", ip: "203.0.113.10", action: "update", removed_aaaa: 0 };
+    },
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("服务器已就绪");
+  await app.press("id:tab-settings");
+  await app.press("id:dns-toggle");
+  await app.waitFor("选择域名（Cloudflare 区域）");
+  expect(app.texts().some((text) => text.includes("Cloudflare 根域名"))).toBe(false);
+  expect(app.texts().some((text) => text.includes("ZONE ID"))).toBe(false);
+  await app.press("id:dns-zone-alt.example.com");
+  await app.waitFor("edge.alt.example.com");
+  await app.press("id:dns-host-edge.alt.example.com");
+  await app.press("id:dns-target-beta");
+  expect(app.texts()).toContain("203.0.113.20");
+  await app.press("id:dns-prepare");
+  await app.waitFor("确认更新 DNS");
+  await app.press("id:dns-apply");
+  await app.waitFor("updated");
+  expect(calls.find((call) => call.name === "dns.set")?.data).toMatchObject({
+    host: "edge.alt.example.com",
+    ip: "203.0.113.20",
+    confirmed: true,
+  });
 });

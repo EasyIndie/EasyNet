@@ -261,6 +261,38 @@ pub fn auth_cloudflare(
     })
 }
 
+/// Connects a Cloudflare API token without asking the user to type a zone;
+/// all accessible zones are discovered automatically and stored locally.
+pub fn auth_cloudflare_token(dirs: &Dirs, token: &str) -> Result<DnsStatus, DnsError> {
+    let token = token.trim();
+    if token.is_empty() || token.chars().any(char::is_whitespace) {
+        return Err(message(
+            "Cloudflare API token must be a non-empty single line",
+        ));
+    }
+    let zones = list_zones(token)?;
+    if zones.is_empty() {
+        return Err(message(
+            "no Cloudflare zones found for this token (needs Zone:Read and DNS:Edit)",
+        ));
+    }
+    let config = StoredConfig {
+        version: 1,
+        token: token.to_string(),
+        refresh_token: None,
+        expires_at: None,
+        oauth_client_id: None,
+        zones,
+    };
+    save_config(dirs, &config)?;
+    Ok(DnsStatus {
+        configured: true,
+        provider: "cloudflare".into(),
+        oauth: false,
+        zones: config.zones,
+    })
+}
+
 /// Removes the locally stored Cloudflare connection (logout/disconnect).
 pub fn logout(dirs: &Dirs) -> Result<DnsStatus, DnsError> {
     match fs::remove_file(config_path(dirs)) {

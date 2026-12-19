@@ -150,6 +150,9 @@
     （vCPU/内存、硬盘/流量、月费/小时费、可用地区、推荐标记），点击套餐即选中并自动选择
     推荐地区；移除套餐 ID、地区、系统、名称、标签、SSH 公钥等手动输入，确认卡片只展示
     已选套餐/地区/系统/备份状态并提供带金额的创建按钮。
+  - 域名解析选择化：Cloudflare 连接只展示 OAuth 登录 / 备用 API Token，不再要求输入根域名或
+    Zone ID（API Token 自动拉取可用 zones）；已连接后通过卡片选择 zone、目标服务器和推荐主机名，
+    IP 自动取服务器地址，手动主机名/IPv4 收纳到高级折叠；API Token 保存与断开连接对称。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 
