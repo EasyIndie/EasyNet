@@ -1,5 +1,6 @@
 import { computed, host, mount, platform, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
+import { Haptics } from "nsh/mobile";
 
 type VPN = {
   status: string;
@@ -109,6 +110,11 @@ const params = host.params as Record<string, unknown>;
 const localeTag = String(params.locale ?? "zh-Hans").toLowerCase();
 const english = localeTag.startsWith("en");
 const tr = (zh: string, en: string) => (english ? en : zh);
+const isAndroid = platform.os === "android";
+const isAppleMobile = platform.os === "ios" && !platform.desktop;
+const cardRadius = isAndroid ? 20 : platform.desktop ? 12 : 16;
+const controlRadius = isAndroid ? 14 : platform.desktop ? 8 : 12;
+const androidCard = { elevation: 1 };
 function formatUsd(amount: string): string {
   const text = amount.trim();
   return text.startsWith("-") ? `-$${text.slice(1)}` : `$${text}`;
@@ -869,7 +875,8 @@ function Section(props: { title: string; accessory?: any; children?: any; promin
   return (
     <View
       class="rounded-2xl border border-border bg-card"
-      style={{ padding: props.prominent ? 18 : 16, gap: 12, width: "100%", maxWidth: "100%" }}
+      android={androidCard}
+      style={{ padding: props.prominent ? (platform.desktop ? 16 : 18) : (platform.desktop ? 14 : 16), gap: 12, width: "100%", maxWidth: "100%", borderRadius: cardRadius }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
         <Text class="text-foreground" style={{ fontSize: props.prominent ? 19 : 16, fontWeight: "700", flexShrink: 1, lineHeight: props.prominent ? 25 : 22 }}>{props.title}</Text>
@@ -904,11 +911,16 @@ function DisclosureSection(props: {
   children?: any;
 }) {
   return (
-    <View class="rounded-2xl border border-border bg-card" style={{ width: "100%", maxWidth: "100%", overflow: "hidden" }}>
+    <View
+      class="rounded-2xl border border-border bg-card"
+      android={androidCard}
+      style={{ width: "100%", maxWidth: "100%", overflow: "hidden", borderRadius: cardRadius }}
+    >
       <View
         testID={props.testID}
         role="button"
         accessibilityState={{ expanded: props.open }}
+        android={{ ripple: { color: "rgba(0,0,0,0.12)" } }}
         onPress={props.onToggle}
         style={{ minHeight: 52, paddingLeft: 16, paddingRight: 16, paddingTop: 12, paddingBottom: 12, gap: 4 }}
       >
@@ -944,19 +956,21 @@ function PrimaryButton(props: { label: string; onPress: () => void; disabled?: b
       disabled={props.disabled}
       onPress={props.onPress}
       class={`rounded-xl ${buttonBackground(props.tone ?? "secondary")}`}
+      android={{ ripple: { color: "rgba(0,0,0,0.16)" } }}
       style={{
         paddingLeft: props.large ? 18 : 14,
         paddingRight: props.large ? 18 : 14,
-        paddingTop: 8,
-        paddingBottom: 8,
-        minHeight: props.large ? 50 : 44,
+        paddingTop: platform.desktop ? 6 : 8,
+        paddingBottom: platform.desktop ? 6 : 8,
+        minHeight: platform.desktop ? (props.large ? 40 : 36) : (props.large ? 50 : 44),
         justifyContent: "center",
         opacity: props.disabled ? 0.5 : 1,
         maxWidth: "100%",
         flexShrink: 1,
+        borderRadius: controlRadius,
       }}
     >
-      <Text class={buttonText(props.tone ?? "secondary")} style={{ fontSize: props.large ? 16 : 15, fontWeight: props.tone === "primary" || props.tone === "danger" ? "600" : "500", flexShrink: 1, textAlign: "center", lineHeight: 21 }}>{props.label}</Text>
+      <Text class={buttonText(props.tone ?? "secondary")} style={{ fontSize: platform.desktop ? (props.large ? 15 : 14) : (props.large ? 16 : 15), fontWeight: props.tone === "primary" || props.tone === "danger" ? "600" : "500", flexShrink: 1, textAlign: "center", lineHeight: platform.desktop ? 19 : 21 }}>{props.label}</Text>
     </Button>
   );
 }
@@ -986,7 +1000,15 @@ function Field(props: {
         onSubmit={() => props.onSubmit?.()}
         onChange={(event) => props.onChange(event.value)}
         class="rounded-xl border border-input bg-background text-foreground"
-        style={{ height: 44, paddingLeft: 10, paddingRight: 10, fontSize: 15, minWidth: 0, maxWidth: "100%" }}
+        style={{
+          height: platform.desktop ? 36 : 44,
+          paddingLeft: 10,
+          paddingRight: 10,
+          fontSize: platform.desktop ? 14 : 15,
+          minWidth: 0,
+          maxWidth: "100%",
+          borderRadius: controlRadius,
+        }}
       />
     </View>
   );
@@ -1739,7 +1761,7 @@ function App() {
     >
       <View
         class="border-b border-border"
-        style={{ paddingLeft: 20, paddingRight: 20, paddingTop: 14, paddingBottom: 12, gap: 8 }}
+        style={{ paddingLeft: platform.desktop ? 28 : 20, paddingRight: platform.desktop ? 28 : 20, paddingTop: platform.desktop ? 12 : 14, paddingBottom: 12, gap: 8 }}
       >
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
           <View style={{ gap: 3, flexShrink: 1 }}>
@@ -1758,6 +1780,31 @@ function App() {
           </View>
           <PrimaryButton testID="refresh" label={tr("刷新", "Refresh")} disabled={currentBusy()} onPress={() => refresh()} />
         </View>
+        {platform.desktop ? (
+          <View class="rounded-xl border border-border bg-muted" style={{ flexDirection: "row", gap: 4, padding: 3 }}>
+            {([
+              ["connect", tr("连接", "Connect")],
+              ["servers", tr("服务器", "Servers")],
+              ["settings", tr("设置", "Settings")],
+            ] as const).map(([id, label]) => (
+              <View
+                testID={`tab-${id}`}
+                role="tab"
+                accessibilityState={{ selected: tab() === id }}
+                onPress={() => {
+                  Haptics.selection();
+                  tab.set(id);
+                }}
+                class={tab() === id ? "bg-primary/10" : ""}
+                style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingTop: 7, paddingBottom: 7, borderRadius: platform.desktop ? 8 : 12 }}
+              >
+                <Text class={tab() === id ? "text-primary" : "text-muted-foreground"} style={{ fontSize: 13, fontWeight: tab() === id ? "700" : "500" }}>
+                  {label}
+                </Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
         {vpn().status === "error" ? (
           <Text class="text-destructive" style={{ fontSize: 12, lineHeight: 17 }}>
             {tr("未能建立 VPN 隧道。请确认已允许 VPN 配置，并检查当前网络能否访问服务器。", "Couldn't establish the VPN tunnel. Make sure VPN configuration is allowed and the server is reachable on this network.")}
@@ -1781,8 +1828,20 @@ function App() {
         ) : null}
       </View>
 
-      <Scroll class="flex-1" style={{ flex: 1, width: "100%", maxWidth: "100%" }} contentStyle={{ width: "100%", maxWidth: "100%" }} contentClass="p-5">
-        <View style={{ gap: 12, width: "100%", maxWidth: "100%" }}>
+      <Scroll
+        class="flex-1"
+        style={{ flex: 1, width: "100%", maxWidth: "100%" }}
+        contentStyle={{ width: "100%", maxWidth: "100%" }}
+        contentClass={platform.desktop ? "px-7 py-4" : "p-5"}
+      >
+        <View
+          style={{
+            gap: platform.desktop ? 12 : 12,
+            width: "100%",
+            maxWidth: platform.desktop ? 760 : "100%",
+            alignSelf: "center",
+          }}
+        >
           {busy() && waitPhase() ? (
             <Section
               title={busyText(busy())}
@@ -2188,7 +2247,8 @@ function App() {
                       accessibilityState={{ selected: selected() === server.id }}
                       onPress={() => selectServer(server.id)}
                       class={selected() === server.id ? "rounded-xl border border-primary bg-muted" : "rounded-xl border border-border"}
-                      style={{ padding: 12, gap: 4 }}
+                      android={{ ripple: { color: "rgba(0,0,0,0.12)" }, elevation: 1 }}
+                      style={{ padding: platform.desktop ? 10 : 12, gap: 4, borderRadius: cardRadius }}
                     >
                       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                         <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600", flexShrink: 1 }}>
@@ -2815,26 +2875,50 @@ function App() {
 
         </View>
       </Scroll>
-      <View class="border-t border-border bg-background" style={{ flexDirection: "row", gap: 4, paddingTop: 6, paddingBottom: 6, paddingLeft: 12, paddingRight: 12 }}>
-        {([
-          ["connect", tr("连接", "Connect")],
-          ["servers", tr("服务器", "Servers")],
-          ["settings", tr("设置", "Settings")],
-        ] as const).map(([id, label]) => (
-          <View
-            testID={`tab-${id}`}
-            role="tab"
-            accessibilityState={{ selected: tab() === id }}
-            onPress={() => tab.set(id)}
-            class={tab() === id ? "rounded-xl bg-primary/10" : ""}
-            style={{ flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center", paddingTop: 8, paddingBottom: 8 }}
-          >
-            <Text class={tab() === id ? "text-primary" : "text-muted-foreground"} style={{ fontSize: 13, fontWeight: tab() === id ? "700" : "500" }}>
-              {label}
-            </Text>
-          </View>
-        ))}
-      </View>
+      {!platform.desktop ? (
+        <View
+          class="border-t border-border bg-background"
+          style={{
+            flexDirection: "row",
+            gap: isAndroid ? 8 : 4,
+            paddingTop: isAndroid ? 8 : 6,
+            paddingBottom: isAndroid ? 8 : 6,
+            paddingLeft: isAndroid ? 16 : 12,
+            paddingRight: isAndroid ? 16 : 12,
+          }}
+        >
+          {([
+            ["connect", tr("连接", "Connect")],
+            ["servers", tr("服务器", "Servers")],
+            ["settings", tr("设置", "Settings")],
+          ] as const).map(([id, label]) => (
+            <View
+              testID={`tab-${id}`}
+              role="tab"
+              accessibilityState={{ selected: tab() === id }}
+              android={{ ripple: { color: "rgba(0,0,0,0.12)", borderless: false } }}
+              onPress={() => {
+                Haptics.selection();
+                tab.set(id);
+              }}
+              class={tab() === id ? (isAndroid ? "bg-primary/15" : "bg-primary/10") : ""}
+              style={{
+                flex: 1,
+                minHeight: isAndroid ? 56 : 46,
+                alignItems: "center",
+                justifyContent: "center",
+                paddingTop: 8,
+                paddingBottom: 8,
+                borderRadius: isAndroid ? 999 : 12,
+              }}
+            >
+              <Text class={tab() === id ? "text-primary" : "text-muted-foreground"} style={{ fontSize: isAndroid ? 13 : 13, fontWeight: tab() === id ? "700" : "500" }}>
+                {label}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 }

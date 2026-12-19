@@ -130,6 +130,10 @@
   - 视觉精修：nsh.json 增加亮/暗语义主题色（蓝色主操作、绿色成功、橙色警告、红色错误），
     主操作按钮改为蓝色高对比填充；连接主按钮 50pt、就绪卡片标题 19pt 加粗；状态徽标增加
     状态圆点；底部选中标签使用强调色浅底；进度卡右侧显示已等待时间徽标；日志警告使用橙色。
+  - 多平台原生风格适配：iOS 保持 16pt 分组卡片与底部标签并加入选择触感反馈；Android 使用
+    Material 3 风格更大圆角（卡片 20pt/控件 14pt）、卡片 elevation、按钮/可展开行/标签 ripple、
+    56pt 底部导航与胶囊选中态；桌面（macOS/Windows/Linux/Web）改为顶部三段式标签导航、居中
+    760pt 内容宽度、更紧凑的 36pt 控件与 8/12pt 圆角；继续使用系统字体与语义主题令牌。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 
