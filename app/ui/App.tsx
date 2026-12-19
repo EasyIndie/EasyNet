@@ -218,8 +218,6 @@ const servers = signal<ServerInfo[]>([]);
 const selected = signal("");
 const vpn = signal<VPN>({ status: "disconnected" });
 const busy = signal("");
-const message = signal("");
-const error = signal("");
 const log = signal("");
 const probe = signal<ProbeResult | null>(null);
 const findings = signal<Finding[]>([]);
@@ -232,10 +230,24 @@ const logService = signal("");
 const sshConfigured = signal(false);
 const sshDetail = signal("");
 const sshPublicKey = signal("");
+const connectNotice = signal("");
+const connectNoticeError = signal(false);
+const serverNotice = signal("");
+const serverNoticeError = signal(false);
+const deployNotice = signal("");
+const deployNoticeError = signal(false);
+const backupNotice = signal("");
+const backupNoticeError = signal(false);
+const logsNotice = signal("");
+const logsNoticeError = signal(false);
+const sshNotice = signal("");
+const sshNoticeError = signal(false);
 const cloudConfigured = signal(false);
 const cloudNotice = signal("");
 const cloudNoticeError = signal(false);
 const cloudManagedNotice = signal("");
+const cloudAccountNotice = signal("");
+const cloudAccountNoticeError = signal(false);
 const cloudKey = signal("");
 const cloudPlans = signal<CloudPlan[]>([]);
 const cloudManaged = signal<CloudManaged[]>([]);
@@ -310,13 +322,27 @@ const tabOrder = ["connect", "servers", "settings"] as const;
 type TabId = (typeof tabOrder)[number];
 
 function clearContextStatus() {
-  message.set("");
-  error.set("");
-  dnsNotice.set("");
-  dnsNoticeError.set(false);
+  connectNotice.set("");
+  connectNoticeError.set(false);
+  serverNotice.set("");
+  serverNoticeError.set(false);
+  deployNotice.set("");
+  deployNoticeError.set(false);
+  backupNotice.set("");
+  backupNoticeError.set(false);
+  logsNotice.set("");
+  logsNoticeError.set(false);
+  diagnosticsNotice.set("");
+  diagnosticsNoticeError.set(false);
+  sshNotice.set("");
+  sshNoticeError.set(false);
   cloudNotice.set("");
   cloudNoticeError.set(false);
   cloudManagedNotice.set("");
+  cloudAccountNotice.set("");
+  cloudAccountNoticeError.set(false);
+  dnsNotice.set("");
+  dnsNoticeError.set(false);
 }
 
 function switchTab(next: TabId) {
@@ -487,18 +513,21 @@ host.on<VPN>("vpn.status", (payload) => {
   vpn.set(payload);
   if (payload.status === "connected" && previous !== "connected") {
     const id = payload.server ?? selected() ?? wizardServerId();
-    message.set(
+    connectNotice.set(
       id
         ? (english
             ? `Connected to ${id} (${payload.mode ?? hostMode()})`
             : `已连接到 ${id}（${payload.mode ?? hostMode()}）`)
         : tr("已连接，网络已就绪", "Connected. Your network is ready."),
     );
+    connectNoticeError.set(false);
     if (wizardStep() === "deployed") wizardStep.set("done");
   } else if (payload.status === "error" && previous !== "error") {
-    message.set(tr("VPN 连接失败，请检查 VPN 权限或网络后重试。", "VPN connection failed. Check VPN permission or network and try again."));
+    connectNotice.set(tr("VPN 连接失败，请检查 VPN 权限或网络后重试。", "VPN connection failed. Check VPN permission or network and try again."));
+    connectNoticeError.set(true);
   } else if (payload.status === "disconnected" && (previous === "connected" || previous === "disconnecting")) {
-    message.set(tr("已断开连接", "Disconnected"));
+    connectNotice.set(tr("已断开连接", "Disconnected"));
+    connectNoticeError.set(false);
   }
 });
 
@@ -592,23 +621,46 @@ async function refreshBackups(serverId = "") {
 }
 
 async function refresh() {
-  error.set("");
   try {
     const result = await host.call<ServersResult>("servers.list", null, { timeout: 15000 });
     applyServers(result);
-    message.set("");
     await Promise.all([refreshSsh(), refreshCloud(), refreshDns()]);
     await refreshBackups();
     await refreshBilling();
   } catch (err) {
-    error.set(friendlyError(err));
+    connectNotice.set(friendlyError(err));
+    connectNoticeError.set(true);
+  }
+}
+
+function actionErrorNotice(label: string, text: string) {
+  if (["dns-prepare", "dns-set", "dns-fallback-temp", "dns-auth", "dns-logout"].includes(label)) {
+    dnsNotice.set(text); dnsNoticeError.set(true);
+  } else if (label === "cloud-plans") {
+    cloudNotice.set(text); cloudNoticeError.set(true);
+  } else if (label === "cloud-managed") {
+    cloudManagedNotice.set(text);
+  } else if (label.startsWith("cloud-")) {
+    cloudAccountNotice.set(text); cloudAccountNoticeError.set(true);
+  } else if (label.startsWith("backup-")) {
+    backupNotice.set(text); backupNoticeError.set(true);
+  } else if (label === "deploy") {
+    deployNotice.set(text); deployNoticeError.set(true);
+  } else if (label.startsWith("ssh-")) {
+    sshNotice.set(text); sshNoticeError.set(true);
+  } else if (["probe", "trust", "check", "fetch", "status"].includes(label)) {
+    diagnosticsNotice.set(text); diagnosticsNoticeError.set(true);
+  } else if (label === "logs") {
+    logsNotice.set(text); logsNoticeError.set(true);
+  } else if (label === "add" || label === "remove") {
+    serverNotice.set(text); serverNoticeError.set(true);
+  } else {
+    connectNotice.set(text); connectNoticeError.set(true);
   }
 }
 
 async function run(label: string, action: () => Promise<void>, onError?: (message: string) => void) {
   busy.set(label);
-  message.set("");
-  error.set("");
   if (label !== "dns-prepare" && label !== "dns-set" && label !== "dns-fallback-temp") {
     dnsNotice.set("");
     dnsNoticeError.set(false);
@@ -619,7 +671,7 @@ async function run(label: string, action: () => Promise<void>, onError?: (messag
   } catch (err) {
     const text = friendlyError(err);
     if (onError) onError(text);
-    else error.set(text);
+    else actionErrorNotice(label, text);
   } finally {
     busy.set("");
     stopProgressTimer();
@@ -1443,6 +1495,24 @@ function floatingTabs(): boolean {
   return !platform.desktop && !topTabBar();
 }
 
+function InlineNotice(props: { text: string; error?: boolean; testID?: string }) {
+  return (
+    <>
+      {props.text ? (
+        <View
+          testID={props.testID}
+          class={props.error ? "rounded-xl border border-destructive/40 bg-destructive/5" : "rounded-xl border border-border bg-muted"}
+          style={{ padding: 10 }}
+        >
+          <Text class={props.error ? "text-destructive" : "text-foreground"} style={{ fontSize: 13, lineHeight: 19 }}>
+            {props.text}
+          </Text>
+        </View>
+      ) : null}
+    </>
+  );
+}
+
 function StatusBlock() {
   return (
     <>
@@ -1460,12 +1530,6 @@ function StatusBlock() {
             <Text class="text-muted-foreground" style={{ fontSize: 11 }}>{waitPhase()}</Text>
           ) : null}
         </View>
-      ) : null}
-      {message() ? (
-        <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{localizeMessage(message())}</Text>
-      ) : null}
-      {error() ? (
-        <Text testID="error-banner" class="text-destructive" style={{ fontSize: 12 }}>{error()}</Text>
       ) : null}
     </>
   );
@@ -1713,10 +1777,11 @@ function App() {
           generated = false;
         }
       }
-      message.set(
+      serverNoticeError.set(false);
+      serverNotice.set(
         generated
           ? tr("服务器已添加；已自动生成 SSH 密钥，将公钥加入 VPS 即可", "Server added; generated an SSH key — add its public key to the VPS")
-          : "server added",
+          : tr("服务器已添加", "Server added"),
       );
     });
 
@@ -1726,7 +1791,8 @@ function App() {
       applyServers(result);
       probe.set(null);
       findings.set([]);
-      message.set("server removed from inventory");
+      serverNoticeError.set(false);
+      serverNotice.set(tr("服务器已从本机列表移除", "Server removed from this device"));
     });
 
   const setDiagnosticsNotice = (text: string, isError = false) => {
@@ -1802,7 +1868,8 @@ function App() {
       );
       applyServers(result);
       appendLog(result.log ?? "");
-      message.set(result.message ?? "deployed");
+      deployNoticeError.set(false);
+      deployNotice.set(localizeMessage(result.message ?? "deployed"));
     });
 
   const statusServer = (id: string) =>
@@ -1825,17 +1892,20 @@ function App() {
 
   const connect = (id: string) =>
     run("connect", async () => {
-      message.set(tr("正在启动 VPN 隧道…", "Starting the VPN tunnel…"));
+      connectNoticeError.set(false);
+      connectNotice.set(tr("正在启动 VPN 隧道…", "Starting the VPN tunnel…"));
       const payload = await host.call<VPN>("vpn.connect", { id }, { timeout: 0 });
       applyConnectSnapshot(payload);
-      message.set(connectionProgressMessage(payload, id));
+      connectNoticeError.set(payload.status === "error");
+      connectNotice.set(connectionProgressMessage(payload, id));
     });
 
   const disconnect = () =>
     run("disconnect", async () => {
       const payload = await host.call<VPN>("vpn.disconnect", null, { timeout: 15000 });
       vpn.set(payload);
-      message.set(tr("已断开连接", "Disconnected"));
+      connectNoticeError.set(false);
+      connectNotice.set(tr("已断开连接", "Disconnected"));
     });
 
   const toggleVpn = () => {
@@ -1857,7 +1927,8 @@ function App() {
       );
       await refreshSsh();
       sshPublicKey.set(result.public_key ?? "");
-      message.set(result.message ?? tr("SSH 密钥已生成（仅本机保存，mode 600）", "SSH key generated (local only, mode 600)"));
+      sshNoticeError.set(false);
+      sshNotice.set(localizeMessage(result.message ?? tr("SSH 密钥已生成（仅本机保存，mode 600）", "SSH key generated (local only, mode 600)")));
     });
 
   const removeSshKey = () =>
@@ -1865,7 +1936,8 @@ function App() {
       const result = await host.call<SshResult>("ssh.remove_key", null, { timeout: 15000 });
       sshPublicKey.set("");
       await refreshSsh();
-      message.set(result.message ?? tr("SSH 私钥已删除", "SSH private key deleted"));
+      sshNoticeError.set(false);
+      sshNotice.set(localizeMessage(result.message ?? tr("SSH 私钥已删除", "SSH private key deleted")));
     });
 
   const saveCloudKey = () =>
@@ -1875,14 +1947,16 @@ function App() {
       cloudKey.set("");
       await refreshCloud();
       await refreshBilling();
-      message.set(result.message ?? tr("Vultr API Key 已保存", "Vultr API Key saved"));
+      cloudAccountNoticeError.set(false);
+      cloudAccountNotice.set(result.message ?? tr("Vultr API Key 已保存", "Vultr API Key saved"));
     });
 
   const logoutCloud = () =>
     run("cloud-logout", async () => {
       if (cloudLogoutConfirm() !== "vultr") {
         cloudLogoutConfirm.set("vultr");
-        message.set(tr(
+        cloudAccountNoticeError.set(false);
+        cloudAccountNotice.set(tr(
           "再次点击确认退出 Vultr 账户（仅移除本机 API Key，不删除云端实例）",
           "Tap again to sign out of Vultr (removes the local API key only; cloud instances are unchanged)",
         ));
@@ -1902,7 +1976,8 @@ function App() {
         billingError.set("");
         billingSyncedAt.set(0);
       }
-      message.set(
+      cloudAccountNoticeError.set(false);
+      cloudAccountNotice.set(
         stillConfigured
           ? tr("本机 Key 已移除，但环境变量中的 Vultr Key 仍生效", "Local key removed, but an environment Vultr key is still active")
           : tr("已退出 Vultr 账户（仅移除本机 Key，云端实例不受影响）", "Signed out of Vultr (local key removed; cloud instances are unchanged)"),
@@ -1913,7 +1988,8 @@ function App() {
     run("dns-logout", async () => {
       if (dnsLogoutConfirm() !== "cloudflare") {
         dnsLogoutConfirm.set("cloudflare");
-        message.set(tr(
+        dnsNoticeError.set(false);
+        dnsNotice.set(tr(
           "再次点击确认断开 Cloudflare（仅移除本机配置，不删除 DNS 记录）",
           "Tap again to disconnect Cloudflare (removes local settings only; DNS records are unchanged)",
         ));
@@ -1928,11 +2004,10 @@ function App() {
       dnsHost.set("");
       dnsIp.set("");
       dnsPending.set(null);
-      dnsNotice.set("");
-      dnsNoticeError.set(false);
       dnsLogoutConfirm.set("");
       dnsTokenFallback.set(false);
-      message.set(tr("已断开 Cloudflare 连接（仅移除本机配置，不删除 DNS 记录）", "Disconnected Cloudflare (local settings removed; DNS records unchanged)"));
+      dnsNoticeError.set(false);
+      dnsNotice.set(tr("已断开 Cloudflare 连接（仅移除本机配置，不删除 DNS 记录）", "Disconnected Cloudflare (local settings removed; DNS records unchanged)"));
     });
 
   const selectCloudPlan = (plan: CloudPlan) => {
@@ -1989,7 +2064,8 @@ function App() {
       applyServers(result);
       appendLog(result.log ?? "");
       cloudPending.set(null);
-      message.set(result.message ?? tr("BYOC 实例已创建", "BYOC instance created"));
+      cloudAccountNoticeError.set(false);
+      cloudAccountNotice.set(result.message ?? tr("BYOC 实例已创建", "BYOC instance created"));
       await refreshCloud();
     });
 
@@ -1997,13 +2073,15 @@ function App() {
     run("cloud-destroy", async () => {
       if (cloudDestroyConfirm() !== name) {
         cloudDestroyConfirm.set(name);
-        message.set(english ? `Tap again to confirm destroy ${name}` : `再次点击确认销毁 ${name}`);
+        cloudAccountNoticeError.set(false);
+        cloudAccountNotice.set(english ? `Tap again to confirm destroy ${name}` : `再次点击确认销毁 ${name}`);
         return;
       }
       cloudDestroyConfirm.set("");
       const result = await host.call<SshResult>("cloud.destroy", { id: name, confirmed: true }, { timeout: 60000 });
       await Promise.all([refreshCloud(), refresh()]);
-      message.set(result.message ?? tr("实例销毁请求已提交", "Instance destroy request submitted"));
+      cloudAccountNoticeError.set(false);
+      cloudAccountNotice.set(result.message ?? tr("实例销毁请求已提交", "Instance destroy request submitted"));
     });
 
   const saveDnsConfig = () =>
@@ -2017,7 +2095,8 @@ function App() {
       dnsToken.set("");
       dnsTokenFallback.set(false);
       await refreshDns();
-      message.set(result.message ?? tr("Cloudflare 已连接，域名已自动加载", "Cloudflare connected; zones loaded automatically"));
+      dnsNoticeError.set(false);
+      dnsNotice.set(result.message ?? tr("Cloudflare 已连接，域名已自动加载", "Cloudflare connected; zones loaded automatically"));
     });
 
   const prepareDns = () =>
@@ -2031,7 +2110,6 @@ function App() {
         dnsPending.set(false);
         dnsNotice.set(text);
         dnsNoticeError.set(true);
-        message.set(text);
         return;
       }
       const text = english
@@ -2040,7 +2118,6 @@ function App() {
       dnsPending.set(true);
       dnsNotice.set(text);
       dnsNoticeError.set(false);
-      message.set(text);
     });
 
   const applyDns = () =>
@@ -2072,7 +2149,6 @@ function App() {
       const deploying = tr(`DNS 已更新（${dnsText}），等待解析生效后自动使用 ${domain} 重新部署服务器…`, `${dnsText}; waiting for DNS propagation, then redeploying with ${domain}…`);
       dnsNotice.set(deploying);
       dnsNoticeError.set(false);
-      message.set(deploying);
       await delay(2500);
       try {
         const deployed = await host.call<ServersResult>(
@@ -2086,13 +2162,11 @@ function App() {
         const done = tr(`DNS 已更新，并已使用新域名 ${domain} 完成重新部署；VPS 当前仅使用该域名。`, `${dnsText}; redeployed with ${domain}. This is now the only active server domain.`) + dnsCleanupSuffix(deployed.dns_cleanup);
         dnsNotice.set(done);
         dnsNoticeError.set(false);
-        message.set(done);
       } catch (err) {
         const text = friendlyError(err);
         const failed = tr(`DNS 已更新，但使用新域名 ${domain} 重新部署失败：${text}。可重试，或回退到临时域名部署。`, `${dnsText}, but redeploying with ${domain} failed: ${text}. Retry, or fall back to the temporary domain.`);
         dnsNotice.set(failed);
         dnsNoticeError.set(true);
-        message.set(failed);
       }
     });
 
@@ -2112,14 +2186,12 @@ function App() {
         dnsPending.set(false);
         dnsNotice.set(text);
         dnsNoticeError.set(false);
-        message.set(text);
         return;
       }
       dnsPending.set(false);
       const starting = tr(`正在回退到临时域名 ${temp} 并重新部署服务器…`, `Falling back to temporary domain ${temp} and redeploying…`);
       dnsNotice.set(starting);
       dnsNoticeError.set(false);
-      message.set(starting);
       try {
         const deployed = await host.call<ServersResult>(
           "deploy.quick",
@@ -2132,20 +2204,19 @@ function App() {
         const done = tr(`已回退到临时域名 ${temp} 并完成部署；VPS 当前仅使用临时域名，自定义域名不再生效。`, `Fell back to temporary domain ${temp} and redeployed. Only the temporary domain is active on the server; the custom domain is no longer served.`) + dnsCleanupSuffix(deployed.dns_cleanup);
         dnsNotice.set(done);
         dnsNoticeError.set(false);
-        message.set(done);
       } catch (err) {
         const text = friendlyError(err);
         const failed = tr(`回退到临时域名部署失败：${text}`, `Fallback deployment with the temporary domain failed: ${text}`);
         dnsNotice.set(failed);
         dnsNoticeError.set(true);
-        message.set(failed);
       }
     });
 
   const loadBackups = () =>
     run("backup-list", async () => {
       await refreshBackups(selected());
-      message.set(english ? `Loaded ${backups().length} backups` : `已加载 ${backups().length} 个备份`);
+      backupNoticeError.set(false);
+      backupNotice.set(english ? `Loaded ${backups().length} backups` : `已加载 ${backups().length} 个备份`);
     });
 
   const createBackup = () =>
@@ -2154,7 +2225,8 @@ function App() {
       if (!id) throw new Error(tr("请选择服务器", "Select a server"));
       const result = await host.call<SshResult>("backup.create", { id }, { timeout: 0 });
       await refreshBackups(id);
-      message.set(result.message ?? tr("备份完成", "Backup completed"));
+      backupNoticeError.set(false);
+      backupNotice.set(result.message ?? tr("备份完成", "Backup completed"));
     });
 
   const restoreBackup = () =>
@@ -2165,7 +2237,8 @@ function App() {
       const archive = "latest";
       if (!backupPending()) {
         backupPending.set(true);
-        message.set(english ? `Tap again to restore ${id} from ${archive} on ${sourceServer} (overwrites the server and redeploys)` : `再次点击确认：用 ${sourceServer} 的 ${archive} 恢复 ${id}（会覆盖远端状态并重新部署）`);
+        backupNoticeError.set(false);
+        backupNotice.set(english ? `Tap again to restore ${id} from ${archive} on ${sourceServer} (overwrites the server and redeploys)` : `再次点击确认：用 ${sourceServer} 的 ${archive} 恢复 ${id}（会覆盖远端状态并重新部署）`);
         return;
       }
       backupPending.set(false);
@@ -2183,7 +2256,8 @@ function App() {
       applyServers(result);
       appendLog(result.log ?? "");
       await refreshBackups(id);
-      message.set(result.message ?? tr("恢复完成", "Restore completed"));
+      backupNoticeError.set(false);
+      backupNotice.set(result.message ?? tr("恢复完成", "Restore completed"));
     });
 
   const prepareWizard = () =>
@@ -2216,7 +2290,8 @@ function App() {
       if (!region) throw new Error(tr("该套餐没有可用地区", "This plan has no available regions"));
       wizardPlan.set(plan);
       wizardRegion.set(region);
-      message.set(english ? `Recommended: ${plan.id} · ${region} · $${plan.monthly_usd.toFixed(2)}/month. Nothing is created until you confirm.` : `推荐套餐 ${plan.id} · ${region} · $${plan.monthly_usd.toFixed(2)}/月，确认后才会创建`);
+      connectNoticeError.set(false);
+      connectNotice.set(english ? `Recommended: ${plan.id} · ${region} · $${plan.monthly_usd.toFixed(2)}/month. Nothing is created until you confirm.` : `推荐套餐 ${plan.id} · ${region} · $${plan.monthly_usd.toFixed(2)}/月，确认后才会创建`);
     });
 
   const createWizard = () =>
@@ -2295,7 +2370,8 @@ function App() {
       wizardPlan.set(null);
       wizardAdd.set(false);
       wizardStep.set("created");
-      message.set(result.message ?? tr("服务器已创建，请配置域名解析", "Server created. Configure DNS next"));
+      connectNoticeError.set(false);
+      connectNotice.set(result.message ?? tr("服务器已创建，请配置域名解析", "Server created. Configure DNS next"));
       await refreshCloud();
     });
 
@@ -2304,7 +2380,8 @@ function App() {
     if (!server) throw new Error(tr("找不到新服务器，请在高级设置中检查后重试", "Could not find the new server. Check Servers and try again."));
     if (!wizardHost()) wizardHost.set(server.host);
     if (!server.profile_fetched) {
-      message.set(tr("正在确认服务器连接…", "Confirming the server connection…"));
+      connectNoticeError.set(false);
+      connectNotice.set(tr("正在确认服务器连接…", "Confirming the server connection…"));
       const probe = await host.call<ProbeResult>("server.probe", { id }, { timeout: 30000 });
       if (probe.trust !== "trusted") {
         await host.call<SshResult>(
@@ -2313,7 +2390,7 @@ function App() {
           { timeout: 15000 },
         );
       }
-      message.set(tr("正在部署服务器，请保持应用在前台和网络连接…", "Deploying the server. Keep this app open and connected…"));
+      connectNotice.set(tr("正在部署服务器，请保持应用在前台和网络连接…", "Deploying the server. Keep this app open and connected…"));
       const result = await host.call<CloudResult>(
         "deploy.quick",
         { id, domain, profile: "balanced", source: sourcePath() },
@@ -2324,15 +2401,16 @@ function App() {
       appendLog(result.log ?? "");
       wizardStep.set("deployed");
     }
-    message.set(tr("服务器已部署，正在连接…", "Server deployed. Connecting…"));
+    connectNoticeError.set(false);
+    connectNotice.set(tr("服务器已部署，正在连接…", "Server deployed. Connecting…"));
     const payload = await host.call<VPN>("vpn.connect", { id }, { timeout: 0 });
     applyConnectSnapshot(payload);
     if (payload.status === "connected") {
       wizardStep.set("done");
-      message.set(tr("已连接，网络已就绪", "Connected. Your network is ready."));
+      connectNotice.set(tr("已连接，网络已就绪", "Connected. Your network is ready."));
     } else {
       wizardStep.set("deployed");
-      message.set(connectionProgressMessage(payload, id));
+      connectNotice.set(connectionProgressMessage(payload, id));
     }
   };
 
@@ -2356,7 +2434,8 @@ function App() {
       if (!host) throw new Error(tr("缺少服务器 IP，请刷新后重试", "Server IP is missing. Refresh and try again."));
       const domain = `${host.replace(/\./g, "-")}.sslip.io`;
       wizardDomain.set(domain);
-      message.set(english ? `Using free temporary domain ${domain}…` : `正在使用免费临时域名 ${domain}…`);
+      connectNoticeError.set(false);
+      connectNotice.set(english ? `Using free temporary domain ${domain}…` : `正在使用免费临时域名 ${domain}…`);
       await deployWizardAction(id, domain);
     });
 
@@ -2371,7 +2450,8 @@ function App() {
         } else if (zones.length === 1 && wizardZone().trim() === zones[0].domain && !wizardDomain().trim()) {
           wizardDomain.set(`edge.${zones[0].domain}`);
         }
-        message.set(status.message ?? tr("已通过 Cloudflare 登录，仅使用免费 DNS 权限", "Signed in with Cloudflare using free DNS permissions only"));
+        connectNoticeError.set(false);
+        connectNotice.set(status.message ?? tr("已通过 Cloudflare 登录，仅使用免费 DNS 权限", "Signed in with Cloudflare using free DNS permissions only"));
       } catch (err) {
         wizardOwnDomain.set(true);
         wizardTokenFallback.set(true);
@@ -2427,13 +2507,14 @@ function App() {
       }
       const ip = wizardHost() || server.host;
       if (!ip) throw new Error(tr("缺少服务器 IP，请刷新后重试", "Server IP is missing. Refresh and try again."));
-      message.set(tr("正在通过 Cloudflare 添加域名 A 记录…", "Adding the domain A record through Cloudflare…"));
+      connectNoticeError.set(false);
+      connectNotice.set(tr("正在通过 Cloudflare 添加域名 A 记录…", "Adding the domain A record through Cloudflare…"));
       const applied = await host.call<DnsResult>(
         "dns.set",
         { host: fqdn, ip, server: id, confirmed: true },
         { timeout: 30000 },
       );
-      message.set(english ? tr("DNS 已更新，等待解析生效后自动部署…", "DNS updated. Deployment will start automatically after propagation…") : applied.message ? `${applied.message}；等待解析生效后自动部署…` : tr("DNS 已更新，等待解析生效后自动部署…", "DNS updated. Deployment will start automatically after propagation…"));
+      connectNotice.set(english ? tr("DNS 已更新，等待解析生效后自动部署…", "DNS updated. Deployment will start automatically after propagation…") : applied.message ? `${applied.message}；等待解析生效后自动部署…` : tr("DNS 已更新，等待解析生效后自动部署…", "DNS updated. Deployment will start automatically after propagation…"));
       await delay(2500);
       await deployWizardAction(id, fqdn);
     });
@@ -2459,7 +2540,8 @@ function App() {
       if (!id) throw new Error(tr("当前服务器不是应用管理的 Vultr 实例，无法自动销毁；请到高级设置手动处理", "This server is not a Vultr instance managed by the app, so it cannot be destroyed automatically. Handle it manually in Servers."));
       if (!wizardRebuildConfirm()) {
         wizardRebuildConfirm.set(true);
-        message.set(tr("再次点击确认：销毁当前服务器实例并回到第 1 步重新创建（新实例会重新计费）", "Tap again to confirm: destroy this server instance and return to step 1 to recreate it (a new instance will be billed)."));
+        connectNoticeError.set(false);
+        connectNotice.set(tr("再次点击确认：销毁当前服务器实例并回到第 1 步重新创建（新实例会重新计费）", "Tap again to confirm: destroy this server instance and return to step 1 to recreate it (a new instance will be billed)."));
         return;
       }
       wizardRebuildConfirm.set(false);
@@ -2473,7 +2555,8 @@ function App() {
       wizardPlan.set(null);
       wizardOwnDomain.set(false);
       wizardStep.set("idle");
-      message.set(tr("旧服务器已销毁；请重新查询套餐并创建（API Key 已保存）", "Old server destroyed. Check plans and create a new one (API Key is saved)."));
+      connectNoticeError.set(false);
+      connectNotice.set(tr("旧服务器已销毁；请重新查询套餐并创建（API Key 已保存）", "Old server destroyed. Check plans and create a new one (API Key is saved)."));
     });
 
   const connectWizard = () =>
@@ -2485,17 +2568,14 @@ function App() {
       applyConnectSnapshot(payload);
       if (payload.status === "connected") {
         wizardStep.set("done");
-        message.set(tr("已连接，网络已就绪", "Connected. Your network is ready."));
+        connectNoticeError.set(false);
+        connectNotice.set(tr("已连接，网络已就绪", "Connected. Your network is ready."));
       } else {
         wizardStep.set("deployed");
-        message.set(connectionProgressMessage(payload, id));
+        connectNoticeError.set(payload.status === "error");
+        connectNotice.set(connectionProgressMessage(payload, id));
       }
     });
-
-  const dismissTopNotice = () => {
-    dnsNotice.set("");
-    dnsNoticeError.set(false);
-  };
 
   return (
     <View
@@ -2510,89 +2590,6 @@ function App() {
         paddingRight: platform.desktop ? "env(safe-area-inset-right)" : 0,
       }}
     >
-      {!platform.desktop && (busy() !== "" && progressStart() > 0 || busy() === "" && dnsNotice() !== "") ? (
-        <View
-          testID="top-status-banner"
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            zIndex: 80,
-            pointerEvents: "box-none",
-            paddingTop: "env(safe-area-inset-top)",
-            paddingLeft: "env(safe-area-inset-left)",
-            paddingRight: "env(safe-area-inset-right)",
-          }}
-        >
-          <View
-            style={{
-              width: "100%",
-              alignItems: "center",
-              paddingLeft: 12,
-              paddingRight: 12,
-              paddingTop: topTabBar() ? 62 : 8,
-              pointerEvents: "box-none",
-            }}
-          >
-            <View
-              class={busy() !== "" ? "border border-primary/40 bg-background/95" : (dnsNoticeError() ? "border border-destructive/60 bg-background/95" : "border border-border bg-background/95")}
-              ios={{ backdropMaterial: "thick" }}
-              style={{
-                width: "100%",
-                maxWidth: 520,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 10,
-                paddingLeft: 12,
-                paddingRight: 6,
-                paddingTop: 8,
-                paddingBottom: 8,
-                borderRadius: 16,
-                backdropFilter: "blur(24px)",
-                boxShadow: "0 8px 28px rgba(0,0,0,0.22)",
-              }}
-            >
-              {busy() !== "" ? (
-                <>
-                  <View
-                    class="animate-spin rounded-full border-2 border-primary/30 border-t-primary"
-                    style={{ width: 16, height: 16, flexShrink: 0 }}
-                  />
-                  <View style={{ flex: 1, gap: 1, minWidth: 0 }}>
-                    <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600", lineHeight: 18 }}>
-                      {busyText(busy())}
-                    </Text>
-                    <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 15 }}>
-                      {waitPhase() || (english ? "Working…" : "正在执行…")}
-                    </Text>
-                  </View>
-                  {waitElapsed() > 0 ? (
-                    <Badge label={english ? `${waitElapsed()}s` : `${waitElapsed()} 秒`} tone="info" dot />
-                  ) : null}
-                </>
-              ) : (
-                <>
-                  <View class={dnsNoticeError() ? "bg-destructive" : "bg-success"} style={{ width: 8, height: 8, borderRadius: 4, flexShrink: 0 }} />
-                  <Text testID="top-status-text" class={dnsNoticeError() ? "text-destructive" : "text-foreground"} style={{ flex: 1, fontSize: 13, lineHeight: 18 }}>
-                    {dnsNotice()}
-                  </Text>
-                  <View
-                    testID="dns-status-dismiss"
-                    role="button"
-                    accessibilityLabel={tr("关闭状态提示", "Dismiss status")}
-                    onPress={dismissTopNotice}
-                    android={{ ripple: { color: "rgba(0,0,0,0.12)", borderless: true } }}
-                    style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center", paddingLeft: 6, paddingRight: 6 }}
-                  >
-                    <Text class="text-primary" style={{ fontSize: 13, fontWeight: "600" }}>{tr("关闭", "Close")}</Text>
-                  </View>
-                </>
-              )}
-            </View>
-          </View>
-        </View>
-      ) : null}
       {platform.desktop ? <AppHeader layout="desktop" /> : topTabBar() ? <LandscapeBar /> : null}
 
       <Scroll
@@ -2683,6 +2680,7 @@ function App() {
                       {tr("不用学习 SSH 或域名解析，按 3 步完成即可；密钥、配置和备份只保存在这台设备。", "No SSH or DNS setup needed — just 3 steps. Keys, configs and backups stay on this device.")}
                     </Text>
                   </View>
+                  <InlineNotice testID="connect-feedback" text={connectNotice()} error={connectNoticeError()} />
                   <Row
                     label={tr("1. 创建服务器", "1. Create server")}
                     value={
@@ -2763,6 +2761,7 @@ function App() {
                 <Section icon={globeIcon} title={tr("配置域名并连接", "Configure domain & connect")} accessory={<Badge label={tr("待完成", "To do")} tone="muted" />}>
                   <Row label={tr("服务器 IP", "Server IP")} value={wizardHost() || simpleResumable()?.host || ""} />
                   <PermissionHint />
+                  <InlineNotice testID="connect-feedback" text={connectNotice()} error={connectNoticeError()} />
                   <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
                     {tr("没有域名也能继续：使用免费临时域名（基于服务器 IP 自动解析），无需注册或配置 DNS。", "No domain? Continue with a free temporary domain that resolves from the server IP automatically. No signup or DNS setup needed.")}
                   </Text>
@@ -2904,6 +2903,7 @@ function App() {
               {wizardStep() === "deployed" ? (
                 <Section icon={circleCheckIcon} title={tr("服务器已部署", "Server deployed")} accessory={<Badge label={tr("待连接", "Ready to connect")} tone="info" />}>
                   <Row label={tr("服务器", "Server")} value={wizardServerId()} />
+                  <InlineNotice testID="connect-feedback" text={connectNotice()} error={connectNoticeError()} />
                   <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
                     {tr("部署完成，但 VPN 尚未连接。点击下方按钮重试连接。", "Deployment is complete, but VPN is not connected. Tap below to connect.")}
                   </Text>
@@ -2935,6 +2935,7 @@ function App() {
                     <Row label={tr("访问域名", "Access domain")} value={simpleReadyServer()!.domain || wizardDomain()} />
                   ) : null}
                   <Row label={tr("服务器", "Server")} value={simpleReadyServer()!.host} />
+                  <InlineNotice testID="connect-feedback" text={connectNotice()} error={connectNoticeError()} />
                   <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
                     {connected()
                       ? tr("网络已就绪，可以正常使用；更多管理功能在服务器页。", "Connected. You are ready to go; more tools are on the Servers tab.")
@@ -2979,6 +2980,7 @@ function App() {
                       : tr("服务器已部署；点击下方按钮重新连接。", "Server deployed. Tap below to reconnect.")}
                   </Text>
                   {wizardDomain() ? <Row label={tr("访问域名", "Access domain")} value={wizardDomain()} /> : null}
+                  <InlineNotice testID="connect-feedback" text={connectNotice()} error={connectNoticeError()} />
                   {wizardDomain().endsWith(".sslip.io") ? (
                     <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
                       {tr("当前使用免费临时域名；长期使用可在“高级”设置中绑定自己的域名并重新部署。", "You are using a free temporary domain. For long-term use, bind your own domain in Servers and redeploy.")}
@@ -3003,6 +3005,7 @@ function App() {
               ) : null}
               {wizardStep() === "idle" && servers().length > 0 && !simpleResumable() && !simpleReadyServer() ? (
                 <Section icon={serversIcon} title={tr("我的服务器", "My servers")}>
+                  <InlineNotice testID="connect-feedback" text={connectNotice()} error={connectNoticeError()} />
                   <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
                     {english
                       ? `${servers().length} server(s) added. Use the Connect tab to connect; manage deployment, backups, DNS and costs in Servers and Settings.`
@@ -3023,6 +3026,7 @@ function App() {
             <View style={{ gap: 12 }}>
               <Section icon={serversIcon} title={tr("服务器", "Servers")}>
                 <PrimaryButton testID="add-vultr-server" label={tr("使用 Vultr 创建新服务器", "Create a new server with Vultr")} tone="primary" onPress={startAddWizard} disabled={currentBusy()} />
+                <InlineNotice testID="server-feedback" text={serverNotice()} error={serverNoticeError()} />
                 {servers().length === 0 ? (
                   <View class="rounded-lg border border-border bg-muted" style={{ padding: 14, gap: 6 }}>
                     <Text class="text-foreground" style={{ fontSize: 15, fontWeight: "600" }}>
@@ -3238,6 +3242,7 @@ function App() {
                   >
                     <View style={{ gap: 8 }}>
                       <Row label={tr("当前生效域名", "Active domain")} value={current()?.domain || tr("尚未配置", "Not configured")} />
+                      <InlineNotice testID="deploy-feedback" text={deployNotice()} error={deployNoticeError()} />
                       {!current()?.domain ? (
                         <Text testID="deploy-missing-domain" class="text-warning" style={{ fontSize: 12, lineHeight: 17 }}>
                           {tr("请先在连接页或设置 → 域名解析中配置并部署域名，再进行重新部署。", "Configure and deploy a domain from Connect or Settings → DNS before redeploying.")}
@@ -3315,6 +3320,7 @@ function App() {
                     disabled={currentBusy() || !current()}
                   />
                 </View>
+                <InlineNotice testID="logs-feedback" text={logsNotice()} error={logsNoticeError()} />
                 {log() ? (
                   <LogOutput text={log()} />
                 ) : (
@@ -3337,6 +3343,7 @@ function App() {
                   <PrimaryButton testID="backup-create" label={tr("创建备份", "Create backup")} tone="primary" onPress={createBackup} disabled={currentBusy() || !selected()}  busy={isBusyAction("backup-create")} />
                   <PrimaryButton testID="backup-load" label={tr("加载备份", "Load backups")} onPress={loadBackups} disabled={currentBusy()}  busy={isBusyAction("backup-list")} />
                 </View>
+                <InlineNotice testID="backup-feedback" text={backupNotice()} error={backupNoticeError()} />
                 {backups().length === 0 ? (
                   <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
                     {tr("还没有备份。点击“创建备份”即可自动生成。", "No backups yet. Tap Create backup to make one.")}
@@ -3385,6 +3392,7 @@ function App() {
             {sshDetail() ? (
               <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{localizeMessage(sshDetail())}</Text>
             ) : null}
+            <InlineNotice testID="ssh-feedback" text={sshNotice()} error={sshNoticeError()} />
             {!sshConfigured() ? (
               <>
                 <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
@@ -3435,6 +3443,7 @@ function App() {
             testID="cloud-toggle"
           >
             <Row label="Vultr API Key" value={cloudConfigured() ? tr("已配置", "Configured") : tr("未配置", "Not configured")} />
+            <InlineNotice testID="cloud-account-feedback" text={cloudAccountNotice()} error={cloudAccountNoticeError()} />
             {!cloudConfigured() ? (
               <View style={formRowStyle()}>
                 <Field testID="cloud-key" label="VULTR API KEY" value={cloudKey()} onChange={cloudKey.set} placeholder={tr("仅保存在本机 mode 600", "Stored only on this device, mode 600")} grow />

@@ -202,6 +202,13 @@
     支持可选 `icon` 并在标题左侧以语义色（primary / danger / muted）矢量显示；覆盖连接页状态与向导、
     服务器列表/详情/诊断/部署/移除/日志/备份、设置页 SSH/Vultr/套餐/DNS/手动 IP/账单/关于及
     DNS 目标服务器卡片标题。
+  - 全局顶部状态字段清理完成：
+    - 移除全局 `message` / `error` 信号及 `StatusBlock` 中 message/error 渲染；
+    - 移除移动端固定顶部进度浮层 `top-status-banner` 与关闭按钮；
+    - `run()` 错误按动作路由到版块内联 notice；新增连接/向导 `connect-feedback`、服务器
+      `server-feedback`、部署 `deploy-feedback`、日志 `logs-feedback`、备份 `backup-feedback`、
+      SSH `ssh-feedback`、Vultr 账户 `cloud-account-feedback` 等内联反馈；
+    - 更新 `docs/design/ux-ui/top-status-audit.md` 记录各版块 notice 与剩余 `busy`/`vpn` 全局状态。
   - 连接与检查版块内联反馈：探测主机密钥 / 信任密钥 / 预检查 / 获取配置 / 服务状态的结果与错误
     改为写入版块内 `diagnostics-feedback`，不再写顶部 message/error；`run()` 新增可选 `onError`
     回调支持局部错误；日志加载不再写顶部 "logs loaded"；新增 `docs/design/ux-ui/top-status-audit.md`
