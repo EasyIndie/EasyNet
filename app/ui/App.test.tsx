@@ -1197,7 +1197,12 @@ test("DNS redeploy failure can fall back to the temporary domain without keeping
       if (!input.domain.endsWith(".sslip.io")) throw new Error("certificate issuance failed for custom domain");
       state.activeDomain = input.domain;
       state.servers = state.servers.map((server) => server.id === input.id ? { ...server, domain: input.domain } : server);
-      return { servers: state.servers, message: "deployed", log: "fallback deploy" };
+      return {
+        servers: state.servers,
+        message: "deployed",
+        log: "fallback deploy",
+        dns_cleanup: input.domain.endsWith(".sslip.io") ? { host: "edge.alt.example.com", removed: 1, error: null } : null,
+      };
     },
     "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
@@ -1217,6 +1222,7 @@ test("DNS redeploy failure can fall back to the temporary domain without keeping
   expect(app.layout("id:dns-fallback-temp")).not.toBeNull();
   await app.press("id:dns-fallback-temp");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已回退到临时域名")));
+  expect(app.texts().some((text) => text.includes("已清理旧域名 edge.alt.example.com 的 1 条"))).toBe(true);
   const domains = calls.filter((call) => call.name === "deploy.quick").map((call) => (call.data as { domain: string }).domain);
   expect(domains).toEqual(["edge.alt.example.com", "203-0-113-20.sslip.io"]);
   expect(state.activeDomain).toBe("203-0-113-20.sslip.io");
