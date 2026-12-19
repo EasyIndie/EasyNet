@@ -906,6 +906,9 @@ test("terminal log output strips ANSI and control sequences and renders readable
   // QR present: whole log auto-fits to one uniform font size; touch UI hides font buttons.
   expect(qrStyle.fontSize).toBe(regularLine.fontSize);
   expect(qrStyle.fontSize).toBeLessThan(12);
+  expect(qrStyle.lineHeight).toBe(qrStyle.fontSize);
+  expect(qrStyle.color).toBe("#ffffffff");
+  expect(app.viewStyle("id:log-qr")?.backgroundColor).toBe("#000000ff");
   expect(app.texts().some((text) => text.includes("日志字号"))).toBe(false);
   expect(app.viewStyle("id:log-scroll")).not.toBeNull();
 });

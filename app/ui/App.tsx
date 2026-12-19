@@ -632,7 +632,7 @@ function qrFittedFontSize(raw: string, baseSize: number): number {
   const qrWidths = lines.filter(isQrLine).map((line) => logLineText(line).length);
   if (qrWidths.length === 0) return baseSize;
   const maxColumns = Math.max(...qrWidths, 1);
-  const fitted = Math.floor((230 / (maxColumns * 0.62)) * 10) / 10;
+  const fitted = Math.floor((200 / (maxColumns * 0.62)) * 10) / 10;
   return Math.max(4.5, Math.min(baseSize, fitted));
 }
 
@@ -660,15 +660,17 @@ function renderTerminalLog(raw: string, baseSize: number, autoFitQr: boolean) {
             </Text>
           ));
         }
+        const qrLineHeight = Math.round(fontSize * 10) / 10;
         return (
           <View
+            testID="log-qr"
             class="rounded-lg"
-            style={{ backgroundColor: "#FFFFFF", paddingLeft: 8, paddingRight: 8, paddingTop: 6, paddingBottom: 6, marginTop: 6, marginBottom: 6, alignSelf: "flex-start" }}
+            style={{ backgroundColor: "#000000", paddingLeft: 8, paddingRight: 8, paddingTop: 6, paddingBottom: 6, marginTop: 6, marginBottom: 6, alignSelf: "flex-start" }}
           >
             {group.lines.map((line) => (
               <Text
                 class="whitespace-nowrap"
-                style={{ color: "#000000", fontSize, lineHeight, fontFamily: "Menlo" }}
+                style={{ color: "#FFFFFF", fontSize, lineHeight: qrLineHeight, fontFamily: "Menlo" }}
               >
                 {logLineText(line)}
               </Text>
