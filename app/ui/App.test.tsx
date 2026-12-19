@@ -1567,8 +1567,8 @@ test("multiple cloud and DNS accounts stay selectable and scoped", async () => {
   await app.waitFor("当前云账户");
   expect(app.layout("id:cloud-account-select")).not.toBeNull();
   await app.press("id:cloud-account-select");
-  await app.waitFor("Vultr 2 · Vultr");
-  await app.press("text:Vultr 2 · Vultr");
+  await app.waitFor("Vultr 2");
+  await app.press("text:Vultr 2");
   await app.waitUntil(() => calls.some((call) => call.name === "cloud.managed" && (call.data as { account?: string })?.account === "vultr-2"));
   await app.press("id:cloud-logout");
   await app.waitFor("确认退出 Vultr 2 账户");

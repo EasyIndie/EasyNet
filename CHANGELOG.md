@@ -204,6 +204,9 @@
     DNS 目标服务器卡片标题。
   - 日志默认字号调整为 10pt（最小 5pt）；桌面 A−/A+ 仍可在 5–22 范围内调整，移动端保留双指缩放；
     含二维码日志仍按二维码宽度自动适配（不超过默认字号）。
+  - 账户选择项去重命名：新增 `accountOptionTitle`，默认账户显示为「Vultr · 默认 / Cloudflare · 默认」，
+    已包含厂商名的账户标签（如 Vultr 2）不再重复拼接厂商；自定义标签才追加 `· 厂商`；
+    云/DNS 账户选择器与触发器统一使用该显示名。
   - 多云账户 / 多 DNS 账户支持（相同或不同厂商）：
     - 云账户：新增 `cloud.accounts`；账户元数据与本机密钥按 `accounts/cloud/<id>/` 隔离（mode 700/600），
       兼容旧 `providers/vultr.key` 作为 legacy `vultr` 账户；`cloud.auth/logout/status/plans/managed/

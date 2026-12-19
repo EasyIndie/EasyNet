@@ -1628,6 +1628,17 @@ function dnsLogoutButtonLabel(): string {
   return confirming ? tr(`确认断开 ${label}`, `Confirm disconnect ${label}`) : tr(`断开 ${label} 连接`, `Disconnect ${label}`);
 }
 
+function accountOptionTitle(label: string, provider: string): string {
+  const providerName = providerLabel(provider);
+  const clean = (label ?? "").trim();
+  if (!clean) return providerName;
+  const lower = clean.toLowerCase();
+  const providerLower = providerName.toLowerCase();
+  if (lower === providerLower) return `${providerName} · ${tr("默认", "Default")}`;
+  if (lower.startsWith(providerLower)) return clean;
+  return `${clean} · ${providerName}`;
+}
+
 function nextAccountLabel(providerName: string, existing: { label: string }[]): string {
   const base = providerName === "vultr" ? "Vultr" : providerName === "cloudflare" ? "Cloudflare" : providerName;
   const used = new Set(existing.map((account) => account.label.trim().toLowerCase()));
@@ -2950,7 +2961,7 @@ function App() {
                       <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>{tr("云账户", "Cloud account")}</Text>
                       <Select
                         testID="wizard-cloud-account-select"
-                        items={cloudAccounts().map((account) => ({ value: account.id, title: `${account.label} · ${providerLabel(account.provider)}` }))}
+                        items={cloudAccounts().map((account) => ({ value: account.id, title: accountOptionTitle(account.label, account.provider) }))}
                         value={cloudAccountId() || null}
                         onChange={(event) => {
                           if (event.value) selectCloudAccount(event.value);
@@ -2965,7 +2976,7 @@ function App() {
                         itemStyle={{ fontSize: 15, minHeight: 48 }}
                         trigger={
                           <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                            <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{selectedCloudAccountLabel()}</Text>
+                            <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{accountOptionTitle(selectedCloudAccountLabel(), cloudProvider())}</Text>
                             <SelectChevron />
                           </View>
                         }
@@ -3052,7 +3063,7 @@ function App() {
                           <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>{tr("解析账户", "DNS account")}</Text>
                           <Select
                             testID="wizard-dns-account-select"
-                            items={dnsAccounts().map((account) => ({ value: account.id, title: `${account.label} · ${providerLabel(account.provider)}` }))}
+                            items={dnsAccounts().map((account) => ({ value: account.id, title: accountOptionTitle(account.label, account.provider) }))}
                             value={dnsAccountId() || null}
                             onChange={(event) => {
                               if (event.value) selectDnsAccount(event.value);
@@ -3067,7 +3078,7 @@ function App() {
                             itemStyle={{ fontSize: 15, minHeight: 48 }}
                             trigger={
                               <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                                <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{selectedDnsAccountLabel()}</Text>
+                                <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{accountOptionTitle(selectedDnsAccountLabel(), dnsProvider())}</Text>
                                 <SelectChevron />
                               </View>
                             }
@@ -3579,7 +3590,7 @@ function App() {
                         <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>{tr("解析账户", "DNS account")}</Text>
                         <Select
                           testID="server-dns-account-select"
-                          items={dnsAccounts().map((account) => ({ value: account.id, title: `${account.label} · ${providerLabel(account.provider)}` }))}
+                          items={dnsAccounts().map((account) => ({ value: account.id, title: accountOptionTitle(account.label, account.provider) }))}
                           value={dnsAccountId() || null}
                           onChange={(event) => {
                             if (event.value) selectDnsAccount(event.value);
@@ -3594,7 +3605,7 @@ function App() {
                           itemStyle={{ fontSize: 15, minHeight: 48 }}
                           trigger={
                             <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                              <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{selectedDnsAccountLabel()}</Text>
+                              <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{accountOptionTitle(selectedDnsAccountLabel(), dnsProvider())}</Text>
                               <SelectChevron />
                             </View>
                           }
@@ -4015,7 +4026,7 @@ function App() {
                 <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>{tr("当前云账户", "Current cloud account")}</Text>
                 <Select
                   testID="cloud-account-select"
-                  items={cloudAccounts().map((account) => ({ value: account.id, title: `${account.label} · ${providerLabel(account.provider)}` }))}
+                  items={cloudAccounts().map((account) => ({ value: account.id, title: accountOptionTitle(account.label, account.provider) }))}
                   value={cloudAccountId() || null}
                   onChange={(event) => {
                     if (event.value) selectCloudAccount(event.value);
@@ -4030,7 +4041,7 @@ function App() {
                   itemStyle={{ fontSize: 15, minHeight: 48 }}
                   trigger={
                     <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                      <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{selectedCloudAccountLabel()}</Text>
+                      <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{accountOptionTitle(selectedCloudAccountLabel(), cloudProvider())}</Text>
                       <SelectChevron />
                     </View>
                   }
@@ -4283,7 +4294,7 @@ function App() {
                 <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>{tr("当前解析账户", "Current DNS account")}</Text>
                 <Select
                   testID="dns-account-select"
-                  items={dnsAccounts().map((account) => ({ value: account.id, title: `${account.label} · ${providerLabel(account.provider)}` }))}
+                  items={dnsAccounts().map((account) => ({ value: account.id, title: accountOptionTitle(account.label, account.provider) }))}
                   value={dnsAccountId() || null}
                   onChange={(event) => {
                     if (event.value) selectDnsAccount(event.value);
@@ -4298,7 +4309,7 @@ function App() {
                   itemStyle={{ fontSize: 15, minHeight: 48 }}
                   trigger={
                     <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                      <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{selectedDnsAccountLabel()}</Text>
+                      <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{accountOptionTitle(selectedDnsAccountLabel(), dnsProvider())}</Text>
                       <SelectChevron />
                     </View>
                   }
