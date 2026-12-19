@@ -1,0 +1,570 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EasyNet Connect — 新手体验与界面设计稿</title>
+<style>
+:root {
+  --canvas:#F2F2F7; --surface:#FFFFFF; --raised:#FFFFFF; --text:#111318; --secondary:#5B6472;
+  --separator:#D0D5DD; --control-border:#7D8796; --accent:#0066CC; --on-accent:#FFFFFF;
+  --accent-soft:#E6F0FF; --on-accent-soft:#004A99; --success:#1B7F4B; --success-soft:#E7F5EC;
+  --warning:#8A5A00; --warning-soft:#FFF4D6; --error:#B42318; --error-soft:#FDECEA;
+  --brand-navy:#061426; --scrim:rgba(0,0,0,.35); --page-bg:#E8EDF4; --shadow:0 8px 30px rgba(15,23,42,.10);
+  --phone-radius:34px; --card-radius:16px; --control-radius:14px; --field-radius:12px;
+  --font:-apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Helvetica Neue", sans-serif;
+}
+body.dark {
+  --canvas:#000000; --surface:#1C1C1E; --raised:#2C2C2E; --text:#FFFFFF; --secondary:#B7BEC9;
+  --separator:#38383A; --control-border:#627083; --accent:#4DA3FF; --on-accent:#061426;
+  --accent-soft:#123B63; --on-accent-soft:#8FC7FF; --success:#5BD68A; --success-soft:#123B26;
+  --warning:#FFB84D; --warning-soft:#3A2B0C; --error:#FF7B72; --error-soft:#3A1717;
+  --page-bg:#111418; --shadow:0 8px 30px rgba(0,0,0,.35);
+}
+* { box-sizing:border-box; }
+body { margin:0; font-family:var(--font); background:var(--page-bg); color:var(--text); -webkit-font-smoothing:antialiased; }
+.spec-header { padding:30px 40px 12px; max-width:1400px; margin:0 auto; }
+.spec-header h1 { font-size:26px; margin:0 0 6px; letter-spacing:-.02em; }
+.spec-header p { margin:4px 0; color:var(--secondary); font-size:14px; line-height:1.55; }
+.spec-badge { display:inline-flex; align-items:center; gap:6px; padding:5px 10px; border-radius:99px; background:var(--accent-soft); color:var(--on-accent-soft); font-size:12px; font-weight:600; margin-bottom:10px; }
+.gallery { display:flex; flex-wrap:wrap; align-items:flex-start; gap:36px 28px; padding:18px 40px 60px; max-width:1400px; margin:0 auto; }
+.artboard { width:375px; }
+.artboard-title { display:flex; gap:10px; align-items:flex-start; margin-bottom:12px; min-height:54px; }
+.artboard-title .num { flex:0 0 auto; font-size:12px; font-weight:700; color:var(--on-accent-soft); background:var(--accent-soft); border-radius:8px; padding:4px 6px; }
+.artboard-title h2 { font-size:15px; margin:0 0 3px; }
+.artboard-title p { margin:0; font-size:12px; color:var(--secondary); line-height:1.35; }
+.artboard-note { margin:10px 0 0; font-size:12px; line-height:1.55; color:var(--secondary); }
+.phone { width:375px; height:812px; border-radius:var(--phone-radius); background:var(--canvas); overflow:hidden; position:relative; box-shadow:var(--shadow); display:flex; flex-direction:column; border:1px solid rgba(0,0,0,.06); }
+body.dark .phone { border-color:rgba(255,255,255,.08); }
+.phone .screen-body { padding:0 20px 18px; display:flex; flex-direction:column; gap:14px; flex:1; }
+.phone .screen-body.tight { gap:10px; }
+.phone .screen-body > .btn:last-child { margin-top:auto; }
+.app-header { display:flex; align-items:center; justify-content:space-between; padding:26px 20px 12px; min-height:76px; }
+.app-title-group { display:flex; align-items:center; gap:9px; }
+.logo-mini { width:28px; height:28px; border-radius:7px; }
+.app-header h1 { margin:0; font-size:28px; line-height:34px; letter-spacing:-.03em; }
+.text-action,.back-link,.text-link,.disclosure { font-family:var(--font); border:0; background:none; color:var(--accent); font-size:15px; padding:8px 0; display:inline-flex; align-items:center; gap:4px; font-weight:500; text-align:left; }
+.back-link { color:var(--secondary); justify-content:flex-start; }
+.text-link { align-self:center; }
+.disclosure { width:100%; justify-content:space-between; color:var(--text); min-height:56px; border:1px solid var(--separator); border-radius:var(--control-radius); background:var(--surface); padding:0 14px; gap:10px; }
+.disclosure > span:first-child { display:inline-flex; align-items:center; gap:8px; font-size:15px; font-weight:600; }
+.onboarding-top { padding:26px 20px 6px; display:flex; flex-direction:column; gap:10px; }
+.onboarding-top .step-copy { font-size:13px; color:var(--secondary); text-align:center; }
+.step-track { height:4px; background:var(--separator); border-radius:99px; overflow:hidden; }
+.step-fill { height:100%; background:var(--accent); border-radius:99px; }
+.title-block h1,.screen-body h1 { font-size:28px; line-height:34px; letter-spacing:-.025em; margin:0; }
+.title-block .lead { font-size:16px; line-height:1.5; color:var(--secondary); margin:8px 0 0; }
+.kicker { display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:600; color:var(--accent); margin-bottom:8px; }
+.kicker .ico { width:16px; height:16px; }
+.ico { width:20px; height:20px; flex:0 0 auto; }
+.ico.muted { color:var(--secondary); width:17px; height:17px; }
+.ico.danger { color:var(--error); }
+.hero { display:flex; justify-content:center; padding:50px 0 6px; }
+.hero-logo { width:148px; height:148px; border-radius:32px; box-shadow:0 12px 30px rgba(6,20,38,.18); }
+.center-copy { text-align:center; padding:0 8px; }
+.display { font-size:32px; line-height:1.15; letter-spacing:-.035em; margin:0 0 10px; }
+.lead { font-size:16px; line-height:1.55; color:var(--secondary); margin:0; }
+.card { background:var(--surface); border:1px solid var(--separator); border-radius:var(--card-radius); padding:16px; display:flex; flex-direction:column; gap:12px; }
+.card.soft { background:var(--raised); }
+.card.compact-card { padding:13px; gap:9px; }
+.card.highlight-card { border-color:var(--accent); box-shadow:0 0 0 2px var(--accent-soft); }
+.feature-list { gap:14px; }
+.feature { display:flex; gap:12px; align-items:flex-start; }
+.feature .ico { color:var(--accent); width:22px; height:22px; margin-top:1px; }
+.feature b { display:block; font-size:15px; line-height:1.3; }
+.feature span { display:block; font-size:13px; line-height:1.45; color:var(--secondary); margin-top:2px; }
+.fineprint { margin:0; font-size:12.5px; line-height:1.5; color:var(--secondary); }
+.stack { display:flex; flex-direction:column; gap:10px; }
+.btn { min-height:50px; border-radius:var(--control-radius); border:1px solid transparent; padding:0 18px; display:flex; align-items:center; justify-content:center; gap:8px; font-family:var(--font); font-size:17px; font-weight:600; line-height:1.2; width:100%; }
+.btn.small { min-height:44px; font-size:15px; }
+.btn .ico { width:19px; height:19px; }
+.btn.primary { background:var(--accent); color:var(--on-accent); }
+.btn.secondary { background:var(--surface); color:var(--text); border-color:var(--separator); }
+.btn.danger { background:var(--error); color:#FFFFFF; }
+body.dark .btn.danger { color:#2A0A08; }
+.btn.destructive-outline { background:var(--surface); color:var(--error); border-color:var(--error); }
+.btn.ghost { background:transparent; color:var(--accent); }
+.btn:disabled,.btn.disabled { opacity:.45; }
+.field { display:flex; flex-direction:column; gap:6px; }
+.field-label { font-size:12px; font-weight:600; letter-spacing:.03em; color:var(--secondary); }
+.field-input { min-height:50px; border:1px solid var(--control-border); border-radius:var(--field-radius); background:var(--surface); display:flex; align-items:center; justify-content:space-between; padding:0 13px; font-size:16px; color:var(--text); gap:10px; }
+.field-input.error { border-color:var(--error); box-shadow:0 0 0 1px var(--error); }
+.field-input span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.field-input .field-trailing { color:var(--accent); font-size:14px; font-weight:600; flex:0 0 auto; }
+.field-helper { font-size:12.5px; line-height:1.45; color:var(--secondary); }
+.field-error { display:flex; gap:6px; align-items:flex-start; color:var(--error); font-size:12.5px; line-height:1.4; }
+.field-error .ico { width:15px; height:15px; margin-top:1px; }
+.keyboard-hint { display:flex; align-items:center; gap:7px; font-size:12.5px; color:var(--secondary); }
+.keyboard-hint .ico { width:16px; height:16px; color:var(--accent); }
+.footer-note { padding:10px 20px 18px; text-align:center; font-size:12px; color:var(--secondary); }
+.row { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; min-height:24px; }
+.row-label { font-size:14px; color:var(--secondary); flex:0 0 auto; }
+.row-value { font-size:14px; font-weight:600; text-align:right; word-break:break-word; }
+.row-value.success { color:var(--success); } .row-value.warning { color:var(--warning); } .row-value.error { color:var(--error); }
+.divider { height:1px; background:var(--separator); width:100%; }
+.plan-card { gap:10px; }
+.plan-head { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
+.plan-head b { display:block; font-size:16px; }
+.plan-head span:not(.badge) { display:block; font-size:13px; color:var(--secondary); margin-top:2px; }
+.price-line { display:flex; align-items:baseline; gap:5px; }
+.price { font-size:32px; font-weight:700; letter-spacing:-.03em; }
+.unit { font-size:15px; color:var(--secondary); }
+.hourly { margin-left:auto; font-size:12.5px; color:var(--secondary); }
+.badge { display:inline-flex; align-items:center; padding:3px 8px; border-radius:99px; font-size:11px; font-weight:700; white-space:nowrap; }
+.badge.accent { background:var(--accent-soft); color:var(--on-accent-soft); }
+.badge.success { background:var(--success-soft); color:var(--success); }
+.badge.planning { background:var(--warning-soft); color:var(--warning); }
+.banner { display:flex; align-items:flex-start; gap:10px; padding:12px 13px; border-radius:13px; font-size:13px; line-height:1.45; }
+.banner .ico { width:19px; height:19px; margin-top:1px; }
+.banner b { display:block; font-size:13.5px; margin-bottom:2px; }
+.banner span { display:block; }
+.banner.info { background:var(--accent-soft); color:var(--on-accent-soft); }
+.banner.error { background:var(--error-soft); color:var(--error); }
+.banner.success { background:var(--success-soft); color:var(--success); }
+.banner.compact { padding:10px 12px; }
+.plan-card .banner { margin-top:2px; }
+.elapsed-row { display:flex; flex-direction:column; gap:3px; }
+.elapsed-row span { font-size:12px; color:var(--secondary); }
+.elapsed-row b { font-size:14px; line-height:1.4; }
+.elapsed-line { display:flex; justify-content:space-between; font-size:12.5px; color:var(--secondary); }
+.progress { height:6px; border-radius:99px; background:var(--separator); overflow:hidden; }
+.progress span { display:block; width:42%; height:100%; border-radius:99px; background:var(--accent); }
+.step-list { display:flex; flex-direction:column; gap:14px; }
+.step-row { display:flex; align-items:center; gap:10px; font-size:14px; }
+.step-row .step-mark { width:22px; height:22px; display:inline-flex; align-items:center; justify-content:center; }
+.step-row.done { color:var(--secondary); }
+.step-row.done .step-mark { color:var(--success); }
+.step-row.active { font-weight:600; }
+.step-row .dot { width:9px; height:9px; border-radius:99px; border:1.5px solid var(--control-border); }
+.spinner { width:16px; height:16px; border-radius:99px; border:2px solid var(--accent-soft); border-top-color:var(--accent); display:block; }
+.feature-list + .stack { margin-top:2px; }
+.domain-big { font-family:ui-monospace, "SF Mono", Menlo, monospace; font-size:20px; font-weight:600; letter-spacing:-.04em; color:var(--text); overflow-wrap:anywhere; }
+.check-list,.bullet-list { display:flex; flex-direction:column; gap:7px; }
+.check-list div,.bullet-list div { display:flex; align-items:flex-start; gap:8px; font-size:13px; line-height:1.4; }
+.check-list .ico,.bullet-list .ico { width:16px; height:16px; color:var(--success); margin-top:1px; }
+.bullet-list .ico { color:var(--accent); }
+.card-head { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.card-head b { font-size:15px; }
+.segmented { display:flex; gap:4px; padding:3px; border-radius:11px; background:var(--separator); }
+.segmented span { flex:1; text-align:center; padding:8px 4px; border-radius:9px; font-size:12px; color:var(--secondary); }
+.segmented span.active { background:var(--surface); color:var(--text); font-weight:600; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+.copy-row { display:flex; align-items:center; gap:8px; font-size:13px; }
+.copy-row span { color:var(--secondary); }
+.copy-row b { font-family:ui-monospace, Menlo, monospace; font-size:13px; }
+.icon-btn { margin-left:auto; border:0; background:var(--accent-soft); color:var(--on-accent-soft); width:32px; height:32px; border-radius:9px; display:inline-flex; align-items:center; justify-content:center; }
+.icon-btn .ico { width:16px; height:16px; }
+.small { margin:0; font-size:12.5px; line-height:1.45; color:var(--secondary); }
+.status-card { gap:13px; }
+.status-head { display:flex; align-items:center; gap:12px; }
+.status-head h2 { margin:0; font-size:22px; line-height:1.2; letter-spacing:-.02em; }
+.status-head p { margin:3px 0 0; font-size:13px; line-height:1.4; color:var(--secondary); }
+.status-dot { width:42px; height:42px; border-radius:99px; display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; }
+.status-dot.idle { background:var(--separator); width:13px; height:13px; margin:0 14px; }
+.status-dot.connected { background:var(--success-soft); color:var(--success); }
+.status-dot.error { background:var(--error-soft); color:var(--error); }
+.status-dot .ico { width:24px; height:24px; }
+.connected-card { border-color:var(--success); }
+.error-card { border-color:var(--error); }
+.tabbar { height:72px; padding:8px 8px 6px; display:flex; border-top:1px solid var(--separator); background:var(--surface); flex:0 0 auto; }
+.tab { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; color:var(--secondary); font-size:11px; font-weight:500; }
+.tab .ico { width:23px; height:23px; }
+.tab.active { color:var(--accent); font-weight:700; }
+.server-summary { gap:10px; }
+.server-row { display:flex; align-items:center; gap:11px; }
+.server-avatar { width:42px; height:42px; border-radius:12px; background:var(--accent-soft); color:var(--on-accent-soft); display:flex; align-items:center; justify-content:center; }
+.server-row b { display:block; font-size:16px; }
+.server-row span:not(.badge):not(.server-avatar) { display:block; font-size:12.5px; color:var(--secondary); margin-top:2px; }
+.server-row .badge { margin-left:auto; }
+.list-card { background:var(--surface); border:1px solid var(--separator); border-radius:var(--card-radius); overflow:hidden; }
+.list-row { display:flex; align-items:center; gap:11px; padding:13px 14px; border-bottom:1px solid var(--separator); min-height:64px; }
+.list-row:last-child { border-bottom:0; }
+.list-ico { width:34px; height:34px; border-radius:10px; background:var(--canvas); color:var(--secondary); display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; }
+.list-ico.accent { background:var(--accent-soft); color:var(--on-accent-soft); }
+.list-ico.danger { background:var(--error-soft); color:var(--error); }
+.list-row b { display:block; font-size:15px; line-height:1.3; }
+.list-row span:not(.list-ico):not(.badge):not(.value-chip) { display:block; font-size:12px; line-height:1.35; color:var(--secondary); margin-top:2px; }
+.list-row > .ico { margin-left:auto; }
+.list-row > .badge,.value-chip { margin-left:auto; }
+.value-chip { font-size:11px; font-weight:600; color:var(--success); background:var(--success-soft); border-radius:99px; padding:3px 8px; }
+.danger-zone { border-color:var(--error); }
+.danger-text { color:var(--error); }
+.sheet-scrim { position:absolute; inset:0; background:var(--scrim); }
+.sheet { position:absolute; left:0; right:0; bottom:0; background:var(--surface); border-radius:24px 24px 0 0; padding:10px 20px 22px; display:flex; flex-direction:column; gap:14px; box-shadow:0 -8px 30px rgba(0,0,0,.16); }
+.grabber { width:36px; height:4px; border-radius:99px; background:var(--separator); align-self:center; margin-bottom:4px; }
+.sheet h2 { margin:0; font-size:22px; letter-spacing:-.02em; }
+.sheet .card { padding:12px 14px; gap:2px; }
+.sheet .card b { font-size:15px; }
+.muted-text { font-size:12.5px; color:var(--secondary); }
+.error-text { color:var(--error); }
+body.focus-mode { background:var(--page-bg); }
+body.focus-mode .spec-header { display:none; }
+body.focus-mode .gallery { padding:16px; max-width:none; display:block; }
+body.focus-mode .artboard { width:375px; margin:0 auto; }
+body.focus-mode .artboard-title,body.focus-mode .artboard-note { display:none; }
+body.focus-mode .phone { width:375px; height:812px; }
+@media (prefers-color-scheme: dark) {
+  /* Theme is explicitly controlled by the .dark class for the design gallery; screenshots pass ?theme=dark. */
+}
+</style>
+</head>
+<body>
+<header class="spec-header">
+  <div class="spec-badge">设计参考稿 · sRGB · 2026-12-19 · 非实机截图</div>
+  <h1>EasyNet Connect — 新手体验与界面设计稿</h1>
+  <p>目标：让没有 SSH/DNS/VPS 经验的用户也能完成「创建 → 域名 → 部署 → 连接」并在日常一眼完成连接/断开。以下为静态视觉与交互规格，不是原生控件渲染或 VoiceOver 证据；图标符号仅作设计示意，实施时优先使用 SF Symbols 与系统语义色。</p>
+  <p>画面按 375×812 pt 设计；320×568（iPhone SE 1 代）需验证同一布局不溢出并保持 44pt 触控目标。完整规范见同目录 <code>README.md</code>。</p>
+</header>
+<main class="gallery">
+<article class="artboard" data-screen="01">
+      <div class="artboard-title"><span class="num">01</span><div><h2>开始使用</h2><p>首次启动 · 无账号 / 本地优先</p></div></div>
+      <div class="phone ">
+<div class="hero">
+  <img class="hero-logo" src="../../assets/branding/easynet-logo-dark-rounded.png" alt="EasyNet">
+</div>
+<div class="center-copy">
+  <h1 class="display">自己的 VPS，<br>一键连上</h1>
+  <p class="lead">不用学习 SSH 或域名解析。密钥、配置和备份只保存在这台设备。</p>
+</div>
+<div class="card feature-list">
+  <div class="feature"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><div><b>本地优先</b><span>没有 EasyNet 账号，不上传统计数据</span></div></div>
+  <div class="feature"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg><div><b>免费临时域名</b><span>没有域名也能先跑通连接</span></div></div>
+  <div class="feature"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.2-2.8 7.3-7 9-4.2-1.7-7-4.8-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg><div><b>自动部署与连接</b><span>应用替你完成服务器配置</span></div></div>
+</div>
+<div class="stack">
+  <button class="btn primary"><span>开始创建我的 VPS</span></button>
+  <button class="btn secondary"><span>我已有 VPS</span></button>
+</div>
+<p class="fineprint">推荐 Vultr 最低配套餐约 $3.50/月（$0.005/小时）· 默认关闭自动备份。只有确认创建后才会开始计费。</p>
+</div>
+      <p class="artboard-note">主入口只给一个新手行动；“我已有 VPS”保持次要。底部提前说明费用与备份默认值。</p>
+    </article><article class="artboard" data-screen="02">
+      <div class="artboard-title"><span class="num">02</span><div><h2>连接 Vultr · 默认</h2><p>输入 API Key · 键盘可提交</p></div></div>
+      <div class="phone ">
+<div class="onboarding-top">
+      <button class="back-link"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span>返回</span></button>
+      <div class="step-copy">第 1 步，共 4 步</div>
+      <div class="step-track"><div class="step-fill" style="width:25%"></div></div>
+    </div>
+<div class="screen-body">
+  <div class="title-block"><div class="kicker"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M14 9l2 2"/></svg> 连接 Vultr</div><h1>粘贴 Vultr API Key</h1><p class="lead">应用只用它创建和管理你的服务器；Key 只保存在本机，不会上传到 EasyNet。</p></div>
+  <div class="field">
+      <div class="field-label">VULTR API KEY</div>
+      <div class="field-input"><span>••••••••••••••••••••••••</span><span class="field-trailing">显示</span></div>
+      <div class="field-helper">在 Vultr 控制台 Account → API 创建后粘贴到这里。</div>
+    </div>
+  <div class="keyboard-hint"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 10l-5 4 5 4"/><path d="M4 14h10a5 5 0 0 0 5-5V7"/></svg><span>也可以点键盘“完成”直接继续</span></div>
+  <button class="btn primary"><span>保存 Key 并查询套餐</span></button>
+  <button class="text-link">我已有 VPS，手动添加</button>
+  <p class="fineprint">首次联网若出现“允许 EasyNet 使用无线数据”，请选择“无线局域网与蜂窝网络”。</p>
+</div>
+<div class="footer-note">步骤 1 / 4 · 下一步：确认价格</div>
+</div>
+      <p class="artboard-note">输入框为安全字段；键盘“完成”和主按钮都可触发查询。说明只留存本机，避免“填了没反应”。</p>
+    </article><article class="artboard" data-screen="02b">
+      <div class="artboard-title"><span class="num">02b</span><div><h2>连接 Vultr · 错误恢复</h2><p>Key 无效 / 网络失败 · 保留输入</p></div></div>
+      <div class="phone ">
+<div class="onboarding-top">
+      <button class="back-link"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span>返回</span></button>
+      <div class="step-copy">第 1 步，共 4 步</div>
+      <div class="step-track"><div class="step-fill" style="width:25%"></div></div>
+    </div>
+<div class="screen-body">
+  <div class="title-block"><div class="kicker"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M14 9l2 2"/></svg> 连接 Vultr</div><h1>粘贴 Vultr API Key</h1></div>
+  <div class="field">
+      <div class="field-label">VULTR API KEY</div>
+      <div class="field-input error"><span>9F3•••••••••••••••••••••••</span><span class="field-trailing">显示</span></div>
+      <div class="field-error"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 9v5M12 17h.01"/></svg><span>API Key 无效或权限不足，请检查后重试。</span></div>
+    </div>
+  <div class="banner error"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 9v5M12 17h.01"/></svg><div><b>无法查询套餐</b><span>请确认 Key 有读取 Vultr 套餐的权限，以及网络已允许 EasyNet 使用无线数据。</span></div></div>
+  <button class="btn primary"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg><span>重试查询</span></button>
+  <button class="text-link">改用其他 Vultr API Key</button>
+</div>
+<div class="footer-note">输入会保留，不需要重新粘贴</div>
+</div>
+      <p class="artboard-note">错误显示在字段附近而不是弹窗；Key 不清空，用户可以直接修改或重试。</p>
+    </article><article class="artboard" data-screen="03">
+      <div class="artboard-title"><span class="num">03</span><div><h2>确认套餐与价格</h2><p>明确价格 / 备份关闭 / 可返回</p></div></div>
+      <div class="phone ">
+<div class="onboarding-top">
+      <button class="back-link"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span>返回</span></button>
+      <div class="step-copy">第 2 步，共 4 步</div>
+      <div class="step-track"><div class="step-fill" style="width:50%"></div></div>
+    </div>
+<div class="screen-body">
+  <div class="title-block"><div class="kicker"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="14" width="16" height="6" rx="2"/><path d="M8 7h.01M8 17h.01"/></svg> 推荐配置</div><h1>确认创建服务器</h1><p class="lead">点击确认前不会产生费用。</p></div>
+  <div class="card plan-card">
+    <div class="plan-head"><div><b>vc2-1c-0.5gb</b><span>美国 · 新泽西（ewr）</span></div><span class="badge accent">推荐</span></div>
+    <div class="price-line"><span class="price">$3.50</span><span class="unit">/ 月</span><span class="hourly">约 $0.005/小时</span></div>
+    <div class="divider"></div>
+    <div class="row"><span class="row-label">配置</span><span class="row-value ">1 vCPU · 512 MB · 10 GB</span></div>
+    <div class="row"><span class="row-label">系统</span><span class="row-value ">Debian 13 x64</span></div>
+    <div class="row"><span class="row-label">自动备份</span><span class="row-value success">已关闭</span></div>
+    <div class="row"><span class="row-label">IPv4</span><span class="row-value ">包含</span></div>
+  </div>
+  <div class="banner info"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></svg><div><b>预计 1–3 分钟</b><span>创建后自动进入域名步骤；请保持应用在前台。</span></div></div>
+  <button class="btn primary"><span>确认创建 $3.50/月</span></button>
+  <button class="btn secondary"><span>返回修改</span></button>
+</div>
+</div>
+      <p class="artboard-note">把价格、规格、地区与默认关闭自动备份放在同一张确认卡；主按钮写明金额。</p>
+    </article><article class="artboard" data-screen="04">
+      <div class="artboard-title"><span class="num">04</span><div><h2>创建进度</h2><p>阶段 + 已等待时间 · 不做假百分比</p></div></div>
+      <div class="phone ">
+<div class="onboarding-top">
+      <button class="back-link"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span>返回</span></button>
+      <div class="step-copy">第 2 步，共 4 步</div>
+      <div class="step-track"><div class="step-fill" style="width:50%"></div></div>
+    </div>
+<div class="screen-body">
+  <div class="title-block"><div class="kicker"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg> 正在创建</div><h1>正在创建服务器</h1><p class="lead">正在向 Vultr 提交请求并等待系统启动。</p></div>
+  <div class="card">
+    <div class="step-list"><div class="step-row done"><span class="step-mark"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span><span>保存 Vultr API Key</span></div><div class="step-row active"><span class="step-mark"><span class="spinner"></span></span><span>创建 VPS 实例</span></div><div class="step-row pending"><span class="step-mark"><span class="dot"></span></span><span>等待系统启动与 SSH 就绪</span></div><div class="step-row pending"><span class="step-mark"><span class="dot"></span></span><span>建立主机信任</span></div></div>
+    <div class="divider"></div>
+    <div class="elapsed-row"><span>当前阶段</span><b>Vultr 正在分配服务器并启动系统…</b></div>
+    <div class="elapsed-line"><span>已等待 00:47</span><span>通常 1–3 分钟</span></div>
+    <div class="progress indeterminate"><span></span></div>
+  </div>
+  <div class="banner info"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></svg><div><b>请保持应用在前台</b><span>不要重复点击创建，也不要退出应用；完成后会自动进入域名步骤。</span></div></div>
+  <button class="text-link">查看技术日志（高级）</button>
+</div>
+<div class="footer-note">创建过程中请不要重复点击或退出应用</div>
+</div>
+      <p class="artboard-note">用真实阶段文案和已等待秒数安抚等待，不显示无法准确计算的百分比。</p>
+    </article><article class="artboard" data-screen="05">
+      <div class="artboard-title"><span class="num">05</span><div><h2>创建后连接失败</h2><p>可恢复错误 · 明确对象与操作</p></div></div>
+      <div class="phone ">
+<div class="onboarding-top">
+      <button class="back-link"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span>返回</span></button>
+      <div class="step-copy">第 2 步，共 4 步</div>
+      <div class="step-track"><div class="step-fill" style="width:50%"></div></div>
+    </div>
+<div class="screen-body">
+  <div class="title-block"><div class="kicker error-text"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 9v5M12 17h.01"/></svg> 需要处理</div><h1>服务器已创建，<br>但暂时无法连接</h1></div>
+  <div class="card">
+    <div class="row"><span class="row-label">服务器</span><span class="row-value ">vps-tts0vm</span></div>
+    <div class="row"><span class="row-label">地址</span><span class="row-value ">203.0.113.10</span></div>
+    <div class="row"><span class="row-label">状态</span><span class="row-value warning">等待 SSH 就绪</span></div>
+  </div>
+  <div class="banner error"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 9v5M12 17h.01"/></svg><div><b>SSH 认证或主机信任未完成</b><span>可能是新实例仍在启动，或旧实例的主机密钥残留。请先重试；仍失败再销毁重建。</span></div></div>
+  <button class="btn primary"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg><span>重试连接</span></button>
+  <button class="btn destructive-outline"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg><span>销毁并重新创建</span></button>
+  <p class="fineprint">销毁会停止旧实例计费并移除本地记录；新建实例会重新计费。</p>
+</div>
+</div>
+      <p class="artboard-note">失败不丢失已创建的服务器信息；提供重试与经确认的销毁重建路径，避免重复扣费。</p>
+    </article><article class="artboard" data-screen="06">
+      <div class="artboard-title"><span class="num">06</span><div><h2>配置访问方式 · 默认</h2><p>免费临时域名优先 · 自有域名可展开</p></div></div>
+      <div class="phone ">
+<div class="onboarding-top">
+      <button class="back-link"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span>返回</span></button>
+      <div class="step-copy">第 3 步，共 4 步</div>
+      <div class="step-track"><div class="step-fill" style="width:75%"></div></div>
+    </div>
+<div class="screen-body">
+  <div class="title-block"><div class="kicker"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg> 配置访问方式</div><h1>让手机找到你的服务器</h1><p class="lead">更简单的方式：使用免费临时域名，自动解析并申请 HTTPS。</p></div>
+  <div class="card highlight-card">
+    <div class="card-head"><b>免费临时域名</b><span class="badge accent">推荐</span></div>
+    <div class="domain-big">203-0-113-10.sslip.io</div>
+    <div class="check-list">
+      <div><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>自动指向服务器 IP，无需注册账号</span></div>
+      <div><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>自动签发并续期 HTTPS 证书</span></div>
+      <div><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>不需要清理或删除任何 DNS 记录</span></div>
+    </div>
+    <button class="btn primary"><span>使用临时域名并连接</span></button>
+  </div>
+  <button class="disclosure"><span><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg> 我已有域名（Cloudflare 自动解析 / 手动解析）</span><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></button>
+  <p class="fineprint">临时域名由 sslip.io 免费提供，适合先跑通连接；长期使用建议绑定自己的域名。</p>
+</div>
+</div>
+      <p class="artboard-note">默认路径不需要域名、注册或 DNS 知识；自己域名作为次要折叠项，避免一开始就制造认知负担。</p>
+    </article><article class="artboard" data-screen="07">
+      <div class="artboard-title"><span class="num">07</span><div><h2>已展开：绑定自己的域名</h2><p>OAuth 目标 + Token 兜底 + 手动配置</p></div></div>
+      <div class="phone ">
+<div class="onboarding-top">
+      <button class="back-link"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span>返回</span></button>
+      <div class="step-copy">第 3 步，共 4 步</div>
+      <div class="step-track"><div class="step-fill" style="width:75%"></div></div>
+    </div>
+<div class="screen-body tight">
+  <div class="title-block"><div class="kicker"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg> 绑定自己的域名</div><h1>把域名指向服务器</h1></div>
+  <div class="banner info"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></svg><div><b>Cloudflare 登录（OAuth 目标）</b><span>待接入 OAuth client 后启用；当前可用下方 API Token 或手动 A 记录。</span></div></div>
+  <div class="segmented"><span>Cloudflare 登录（规划）</span><span class="active">API Token（当前）</span></div>
+  <div class="field">
+      <div class="field-label">根域名</div>
+      <div class="field-input"><span>example.com</span></div>
+      <div class="field-helper">域名需托管在 Cloudflare 免费套餐，或使用手动 A 记录。</div>
+    </div>
+  <div class="field">
+      <div class="field-label">服务器域名</div>
+      <div class="field-input"><span>vpn.example.com</span></div>
+      <div class="field-helper">自动填入，可修改。</div>
+    </div>
+  <div class="field">
+      <div class="field-label">CLOUDFLARE API TOKEN</div>
+      <div class="field-input"><span>••••••••••••••••••••</span></div>
+      <div class="field-helper">权限：Zone:Read + DNS:Edit；只保存在本机。</div>
+    </div>
+  <button class="btn primary"><span>自动配置域名并部署</span></button>
+  <button class="btn secondary"><span>改用手动 A 记录</span></button>
+  <p class="fineprint">手动方式：在域名服务商添加 A 记录指向 203.0.113.10，然后点“我已手动配置解析”。</p>
+</div>
+</div>
+      <p class="artboard-note">设计目标：Cloudflare 登录 OAuth 替代创建 Token；当前版本保留 API Token 与手动 A 记录路径。</p>
+    </article><article class="artboard" data-screen="08">
+      <div class="artboard-title"><span class="num">08</span><div><h2>部署与连接进度</h2><p>系统权限提前说明 · 自动进入连接</p></div></div>
+      <div class="phone ">
+<div class="onboarding-top">
+      <button class="back-link"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span>返回</span></button>
+      <div class="step-copy">第 4 步，共 4 步</div>
+      <div class="step-track"><div class="step-fill" style="width:100%"></div></div>
+    </div>
+<div class="screen-body">
+  <div class="title-block"><div class="kicker"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg> 正在部署</div><h1>正在部署并连接</h1><p class="lead">部署完成后会自动连接 VPN。</p></div>
+  <div class="card">
+    <div class="step-list"><div class="step-row done"><span class="step-mark"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span><span>检查服务器连接与主机信任</span></div><div class="step-row active"><span class="step-mark"><span class="spinner"></span></span><span>上传部署脚本与配置</span></div><div class="step-row pending"><span class="step-mark"><span class="dot"></span></span><span>安装服务并启动</span></div><div class="step-row pending"><span class="step-mark"><span class="dot"></span></span><span>拉取客户端配置并连接 VPN</span></div></div>
+    <div class="divider"></div>
+    <div class="elapsed-row"><span>当前阶段</span><b>正在上传部署脚本并安装服务…</b></div>
+    <div class="elapsed-line"><span>已等待 01:12</span><span>通常 1–3 分钟</span></div>
+    <div class="progress indeterminate"><span></span></div>
+  </div>
+  <div class="banner info"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.2-2.8 7.3-7 9-4.2-1.7-7-4.8-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg><div><b>接下来可能出现系统弹窗</b><span>请允许 VPN 配置；中国区首次联网会询问无线数据，请选择“无线局域网与蜂窝网络”。</span></div></div>
+  <p class="fineprint">请保持应用在前台和网络连接，不要重复点击连接。</p>
+</div>
+</div>
+      <p class="artboard-note">把系统会弹出的 VPN/无线数据权限提前说明；部署成功自动连接，失败留在可重试状态。</p>
+    </article><article class="artboard" data-screen="09">
+      <div class="artboard-title"><span class="num">09</span><div><h2>首页 · 未连接</h2><p>日常入口 · 一个主操作</p></div></div>
+      <div class="phone ">
+<header class="app-header"><div class="app-title-group"><img class="logo-mini" src="../../assets/branding/easynet-logo-dark-rounded.png" alt=""><h1>连接</h1></div></header>
+<div class="screen-body">
+  <div class="card status-card">
+    <div class="status-head"><span class="status-dot idle"></span><div><h2>未连接</h2><p>服务器已就绪，点击下方按钮连接 VPN。</p></div></div>
+    <div class="divider"></div>
+    <div class="row"><span class="row-label">服务器</span><span class="row-value ">我的 VPS · 203.0.113.10</span></div>
+    <div class="row"><span class="row-label">访问域名</span><span class="row-value ">203-0-113-10.sslip.io</span></div>
+    <div class="row"><span class="row-label">配置</span><span class="row-value ">balanced · 已获取</span></div>
+    <button class="btn primary"><span>连接 VPN</span></button>
+    <button class="btn secondary"><span>管理服务器</span></button>
+  </div>
+  <p class="fineprint">连接后手机流量将通过你的服务器；断开后恢复本机网络。</p>
+</div>
+<nav class="tabbar" aria-label="主导航"><div class="tab active"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5 10v10h14V10"/></svg><span>连接</span></div><div class="tab "><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="14" width="16" height="6" rx="2"/><path d="M8 7h.01M8 17h.01"/></svg><span>服务器</span></div><div class="tab "><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1z"/></svg><span>设置</span></div></nav>
+</div>
+      <p class="artboard-note">首页只保留连接主任务；服务器/设置放底部标签；状态用图标 + 文字双编码，不只依赖颜色。</p>
+    </article><article class="artboard" data-screen="10">
+      <div class="artboard-title"><span class="num">10</span><div><h2>首页 · 已连接</h2><p>成功状态 · 明确断开入口</p></div></div>
+      <div class="phone ">
+<header class="app-header"><div class="app-title-group"><img class="logo-mini" src="../../assets/branding/easynet-logo-dark-rounded.png" alt=""><h1>连接</h1></div></header>
+<div class="screen-body">
+  <div class="card status-card connected-card">
+    <div class="status-head"><span class="status-dot connected"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span><div><h2>已连接</h2><p>网络已就绪，可以正常使用。</p></div></div>
+    <div class="divider"></div>
+    <div class="row"><span class="row-label">服务器</span><span class="row-value ">我的 VPS · 203.0.113.10</span></div>
+    <div class="row"><span class="row-label">访问域名</span><span class="row-value ">203-0-113-10.sslip.io</span></div>
+    <div class="row"><span class="row-label">连接模式</span><span class="row-value ">TUN</span></div>
+    <button class="btn danger"><span>断开 VPN</span></button>
+    <button class="btn secondary"><span>管理服务器</span></button>
+  </div>
+  <div class="banner success"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.2-2.8 7.3-7 9-4.2-1.7-7-4.8-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg><div><b>本地优先</b><span>配置与密钥只保存在本机；EasyNet 不收集连接日志。</span></div></div>
+</div>
+<nav class="tabbar" aria-label="主导航"><div class="tab active"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5 10v10h14V10"/></svg><span>连接</span></div><div class="tab "><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="14" width="16" height="6" rx="2"/><path d="M8 7h.01M8 17h.01"/></svg><span>服务器</span></div><div class="tab "><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1z"/></svg><span>设置</span></div></nav>
+</div>
+      <p class="artboard-note">连接成功状态显示图标、状态文字和域名；主按钮变为断开，避免用户找不到关闭方式。</p>
+    </article><article class="artboard" data-screen="11">
+      <div class="artboard-title"><span class="num">11</span><div><h2>首页 · 连接失败</h2><p>可行动错误 · 保留服务器卡</p></div></div>
+      <div class="phone ">
+<header class="app-header"><div class="app-title-group"><img class="logo-mini" src="../../assets/branding/easynet-logo-dark-rounded.png" alt=""><h1>连接</h1></div></header>
+<div class="screen-body">
+  <div class="card status-card error-card">
+    <div class="status-head"><span class="status-dot error"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 9v5M12 17h.01"/></svg></span><div><h2>连接失败</h2><p>未能建立 VPN 隧道。</p></div></div>
+    <div class="banner error compact"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></svg><div><span>可能原因：未允许 VPN 配置，或当前网络无法访问服务器。</span></div></div>
+    <div class="row"><span class="row-label">服务器</span><span class="row-value ">我的 VPS · 203.0.113.10</span></div>
+    <button class="btn primary"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg><span>重试连接</span></button>
+    <button class="btn secondary"><span>查看处理步骤</span></button>
+  </div>
+  <p class="fineprint">如果重复失败，请确认系统 VPN 配置已有权限，或打开“管理服务器”查看日志。</p>
+</div>
+<nav class="tabbar" aria-label="主导航"><div class="tab active"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5 10v10h14V10"/></svg><span>连接</span></div><div class="tab "><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="14" width="16" height="6" rx="2"/><path d="M8 7h.01M8 17h.01"/></svg><span>服务器</span></div><div class="tab "><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1z"/></svg><span>设置</span></div></nav>
+</div>
+      <p class="artboard-note">错误给出可执行的原因与重试；复杂排障放入次级入口，不把原始英文栈直接丢给用户。</p>
+    </article><article class="artboard" data-screen="12">
+      <div class="artboard-title"><span class="num">12</span><div><h2>服务器管理</h2><p>按任务分组的原生设置式列表</p></div></div>
+      <div class="phone ">
+<header class="app-header"><div class="app-title-group"><img class="logo-mini" src="../../assets/branding/easynet-logo-dark-rounded.png" alt=""><h1>服务器</h1></div><button class="text-action">刷新</button></header>
+<div class="screen-body">
+  <div class="card server-summary">
+    <div class="server-row"><div class="server-avatar"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="14" width="16" height="6" rx="2"/><path d="M8 7h.01M8 17h.01"/></svg></div><div><b>我的 VPS</b><span>纽约 · 512 MB · 运行中</span></div><span class="badge success">正常</span></div>
+    <div class="divider"></div>
+    <div class="row"><span class="row-label">地址</span><span class="row-value ">203.0.113.10</span></div>
+    <div class="row"><span class="row-label">域名</span><span class="row-value ">203-0-113-10.sslip.io</span></div>
+  </div>
+  <div class="list-card">
+    <div class="list-row"><span class="list-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg></span><div><b>域名与 DNS</b><span>免费临时域名 / 绑定自己的域名</span></div><svg class="ico muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></div>
+    <div class="list-row"><span class="list-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M14 9l2 2"/></svg></span><div><b>部署与配置</b><span>balanced · 已获取客户端配置</span></div><svg class="ico muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></div>
+    <div class="list-row"><span class="list-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></span><div><b>备份与恢复</b><span>创建、查看或恢复服务器备份</span></div><svg class="ico muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></div>
+    <div class="list-row"><span class="list-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg></span><div><b>日志与状态</b><span>服务状态、部署日志</span></div><svg class="ico muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></div>
+  </div>
+  <div class="list-card danger-zone">
+    <div class="list-row"><span class="list-ico danger"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></span><div><b class="danger-text">销毁服务器</b><span>停止计费并移除本机记录</span></div><svg class="ico danger" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></div>
+  </div>
+</div>
+<nav class="tabbar" aria-label="主导航"><div class="tab "><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5 10v10h14V10"/></svg><span>连接</span></div><div class="tab active"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="14" width="16" height="6" rx="2"/><path d="M8 7h.01M8 17h.01"/></svg><span>服务器</span></div><div class="tab "><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1z"/></svg><span>设置</span></div></nav>
+</div>
+      <p class="artboard-note">把高级页从一长串技术表单重组为可扫读的设置列表；危险操作与普通管理分离。</p>
+    </article><article class="artboard" data-screen="13">
+      <div class="artboard-title"><span class="num">13</span><div><h2>销毁确认底部弹层</h2><p>破坏性操作二次确认 · 默认取消</p></div></div>
+      <div class="phone ">
+<div class="sheet-scrim"></div>
+<div class="sheet">
+  <div class="grabber"></div>
+  <h2>销毁服务器？</h2>
+  <div class="card soft">
+    <b>我的 VPS</b>
+    <span class="muted-text">vps-tts0vm · 203.0.113.10</span>
+  </div>
+  <div class="bullet-list">
+    <div><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>停止这台服务器的计费</span></div>
+    <div><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3z"/><path d="M12 9v5M12 17h.01"/></svg><span>服务器上的数据和配置会被永久删除</span></div>
+    <div><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></svg><span>本机的服务器记录会被移除；API Key 保留</span></div>
+  </div>
+  <div class="stack">
+    <button class="btn secondary"><span>取消</span></button>
+    <button class="btn danger"><span>销毁服务器</span></button>
+  </div>
+</div>
+</div>
+      <p class="artboard-note">明确对象名称、后果、计费停止；取消是默认动作，确认按钮使用破坏性样式，焦点返回取消。</p>
+    </article><article class="artboard" data-screen="14">
+      <div class="artboard-title"><span class="num">14</span><div><h2>设置</h2><p>账户 / 隐私 / 关于 · 不提供伪外观开关</p></div></div>
+      <div class="phone ">
+<header class="app-header"><div class="app-title-group"><img class="logo-mini" src="../../assets/branding/easynet-logo-dark-rounded.png" alt=""><h1>设置</h1></div></header>
+<div class="screen-body">
+  <div class="list-card">
+    <div class="list-row"><span class="list-ico accent"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M14 9l2 2"/></svg></span><div><b>Vultr API Key</b><span>已保存在本机</span></div><span class="value-chip">已保存</span></div>
+    <div class="list-row"><span class="list-ico accent"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.5-7.97A5.5 5.5 0 0 1 17 9.5 4.5 4.5 0 0 1 17.5 18H7z"/></svg></span><div><b>Cloudflare DNS</b><span>OAuth 登录（规划）/ API Token</span></div><span class="badge planning">规划</span><svg class="ico muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></div>
+  </div>
+  <div class="list-card">
+    <div class="list-row"><span class="list-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></span><div><b>本地数据与备份</b><span>状态目录、备份归档、密钥位置</span></div><svg class="ico muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></div>
+    <div class="list-row"><span class="list-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.2-2.8 7.3-7 9-4.2-1.7-7-4.8-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg></span><div><b>隐私与权限</b><span>无账号、无遥测；说明 VPN / 本地网络权限</span></div><svg class="ico muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></div>
+    <div class="list-row"><span class="list-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></svg></span><div><b>关于 EasyNet</b><span>版本 0.9 · 开源许可</span></div><svg class="ico muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></div>
+  </div>
+  <p class="fineprint">外观跟随系统设置；不提供应用内独立深浅色开关。所有敏感凭据仅保存在本机。</p>
+</div>
+<nav class="tabbar" aria-label="主导航"><div class="tab "><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5 10v10h14V10"/></svg><span>连接</span></div><div class="tab "><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="14" width="16" height="6" rx="2"/><path d="M8 7h.01M8 17h.01"/></svg><span>服务器</span></div><div class="tab active"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1z"/></svg><span>设置</span></div></nav>
+</div>
+      <p class="artboard-note">设置放低频配置与本机数据说明；外观跟随系统，不增加“强制深色”开关。OAuth 能力标明规划状态。</p>
+    </article>
+</main>
+<script>
+const params = new URLSearchParams(location.search);
+if (params.get('theme') === 'dark') document.body.classList.add('dark');
+if (params.get('screen')) {
+  document.body.classList.add('focus-mode');
+  const target = params.get('screen');
+  document.querySelectorAll('.artboard').forEach(el => {
+    if (el.dataset.screen !== target) el.remove();
+  });
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EasyNet Connect — 设计令牌与组件状态板</title>
+<style>
+:root{--canvas:#F2F2F7;--surface:#FFFFFF;--raised:#FFFFFF;--text:#111318;--secondary:#5B6472;--separator:#D0D5DD;--control-border:#7D8796;--accent:#0066CC;--on-accent:#FFFFFF;--accent-soft:#E6F0FF;--on-accent-soft:#004A99;--success:#1B7F4B;--success-soft:#E7F5EC;--warning:#8A5A00;--warning-soft:#FFF4D6;--error:#B42318;--error-soft:#FDECEA;--page-bg:#E8EDF4;--font:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif}
+body.dark{--canvas:#000;--surface:#1C1C1E;--raised:#2C2C2E;--text:#FFF;--secondary:#B7BEC9;--separator:#38383A;--control-border:#627083;--accent:#4DA3FF;--on-accent:#061426;--accent-soft:#123B63;--on-accent-soft:#8FC7FF;--success:#5BD68A;--success-soft:#123B26;--warning:#FFB84D;--warning-soft:#3A2B0C;--error:#FF7B72;--error-soft:#3A1717;--page-bg:#111418}
+*{box-sizing:border-box}body{margin:0;background:var(--page-bg);color:var(--text);font-family:var(--font);-webkit-font-smoothing:antialiased}
+.wrap{max-width:1200px;margin:0 auto;padding:28px 32px 50px}
+.kicker{display:inline-flex;align-items:center;padding:5px 10px;border-radius:99px;background:var(--accent-soft);color:var(--on-accent-soft);font-size:12px;font-weight:700;margin-bottom:10px}
+h1{font-size:26px;margin:0 0 8px;letter-spacing:-.03em}h2{font-size:17px;margin:28px 0 12px;letter-spacing:-.02em}h3{font-size:13px;margin:0 0 8px;color:var(--secondary);text-transform:uppercase;letter-spacing:.04em}
+p.lead{font-size:14px;line-height:1.55;color:var(--secondary);margin:0;max-width:760px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.panel{background:var(--surface);border:1px solid var(--separator);border-radius:16px;padding:16px}
+.swatches{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.swatch{border:1px solid var(--separator);border-radius:12px;overflow:hidden;background:var(--canvas)}.chip{height:42px}.swatch div{padding:7px 8px;font-size:11px;line-height:1.35}.swatch b{display:block;font-size:11px}.swatch code{font-family:ui-monospace,Menlo,monospace;font-size:10px;color:var(--secondary)}
+.rowline{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px}.rowline:last-child{margin-bottom:0}
+.btn{min-height:48px;border-radius:14px;border:1px solid transparent;padding:0 18px;font:600 16px var(--font);display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:140px}.btn.small{min-height:44px;font-size:14px;min-width:110px}
+.btn.primary{background:var(--accent);color:var(--on-accent)}.btn.secondary{background:var(--surface);color:var(--text);border-color:var(--separator)}.btn.danger{background:var(--error);color:#fff}body.dark .btn.danger{color:#2A0A08}.btn.outline-danger{background:var(--surface);color:var(--error);border-color:var(--error)}.btn.disabled{opacity:.45}.btn.loading{pointer-events:none;opacity:.8}.spinner{width:16px;height:16px;border-radius:50%;border:2px solid var(--accent-soft);border-top-color:var(--accent);display:inline-block}
+.field{display:flex;flex-direction:column;gap:5px;margin-bottom:12px}.field:last-child{margin-bottom:0}.field-label{font-size:11px;font-weight:700;letter-spacing:.04em;color:var(--secondary)}.field-input{min-height:48px;border:1px solid var(--control-border);border-radius:12px;background:var(--surface);display:flex;align-items:center;padding:0 12px;font-size:15px;gap:8px}.field-input.error{border-color:var(--error);box-shadow:0 0 0 1px var(--error)}.field-input.disabled{opacity:.5}.error-text{color:var(--error);font-size:12px;line-height:1.4}.helper{font-size:12px;color:var(--secondary)}
+.banner{display:flex;gap:8px;align-items:flex-start;border-radius:12px;padding:11px 12px;font-size:13px;line-height:1.45;margin-bottom:10px}.banner:last-child{margin-bottom:0}.banner.info{background:var(--accent-soft);color:var(--on-accent-soft)}.banner.error{background:var(--error-soft);color:var(--error)}.banner.success{background:var(--success-soft);color:var(--success)}.banner.warning{background:var(--warning-soft);color:var(--warning)}.banner b{display:block}
+.type p{margin:0 0 9px;line-height:1.3}.muted{color:var(--secondary)}
+.compact-phone{width:320px;height:568px;background:var(--canvas);border-radius:26px;border:1px solid var(--separator);box-shadow:0 8px 30px rgba(15,23,42,.10);display:flex;flex-direction:column;overflow:hidden;flex:0 0 auto}
+.compact-phone .top{padding:22px 16px 10px;display:flex;align-items:center;gap:8px}.compact-phone .top img{width:24px;height:24px;border-radius:6px}.compact-phone .top h1{font-size:24px;margin:0;letter-spacing:-.03em}
+.compact-phone .body{flex:1;padding:0 16px;display:flex;flex-direction:column;gap:10px}
+.compact-phone .card{background:var(--surface);border:1px solid var(--separator);border-radius:14px;padding:13px;display:flex;flex-direction:column;gap:9px}.compact-phone .status{display:flex;align-items:center;gap:9px}.compact-phone .dot{width:34px;height:34px;border-radius:50%;background:var(--success-soft);color:var(--success);display:flex;align-items:center;justify-content:center;font-weight:700}
+.compact-phone h2{font-size:19px;margin:0}.compact-phone p{margin:0;font-size:12px;line-height:1.4;color:var(--secondary)}.compact-phone .kv{display:flex;justify-content:space-between;gap:8px;font-size:12px}.compact-phone .kv span:first-child{color:var(--secondary)}.compact-phone .kv b{font-weight:600;text-align:right;overflow-wrap:anywhere}
+.compact-phone .btn{min-height:44px;font-size:14px;width:100%;min-width:0;padding:0 10px}.compact-phone .tabs{height:56px;border-top:1px solid var(--separator);background:var(--surface);display:flex;align-items:center;justify-content:space-around;font-size:10px;color:var(--secondary)}.compact-phone .tabs .on{color:var(--accent);font-weight:700}
+.check-row{display:flex;gap:18px;align-items:flex-start}.se1-note{font-size:12px;line-height:1.55;color:var(--secondary);max-width:360px}.tag{display:inline-block;padding:2px 7px;border-radius:99px;background:var(--accent-soft);color:var(--on-accent-soft);font-size:10px;font-weight:700;margin-left:4px}
+@media(max-width:800px){.grid{grid-template-columns:1fr}.swatches{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="kicker">设计令牌与状态板 · sRGB 参考值 · 2026-12-19 · 非实机渲染</div>
+  <h1>EasyNet Connect · 语义令牌与组件状态</h1>
+  <p class="lead">生产实现优先映射系统语义色（label / separator / systemBackground 等）与动态 Asset；下表 sRGB 值是设计稿参考，不是要求硬编码的运行时常量。状态色永远配合图标/文案，不只依赖颜色。</p>
+
+  <h2>色彩令牌（浅色 / 深色）</h2>
+  <div class="panel">
+    <div class="swatches">
+      <div class="swatch"><div class="chip" style="background:var(--canvas);border-bottom:1px solid var(--separator)"></div><div><b>canvas</b><code>#F2F2F7 / #000000</code><br>系统分组背景</div></div>
+      <div class="swatch"><div class="chip" style="background:var(--surface);border-bottom:1px solid var(--separator)"></div><div><b>surface</b><code>#FFFFFF / #1C1C1E</code><br>卡片/列表/控件表面</div></div>
+      <div class="swatch"><div class="chip" style="background:var(--text)"></div><div><b>textPrimary</b><code>#111318 / #FFFFFF</code><br>正文、标题；对比 18.58/17.01</div></div>
+      <div class="swatch"><div class="chip" style="background:var(--secondary)"></div><div><b>textSecondary</b><code>#5B6472 / #B7BEC9</code><br>说明；对比 5.98/9.09</div></div>
+      <div class="swatch"><div class="chip" style="background:var(--accent)"></div><div><b>accent</b><code>#0066CC / #4DA3FF</code><br>主操作、选中；白字对比 5.57<br>深色配 onAccent 对比 7.04</div></div>
+      <div class="swatch"><div class="chip" style="background:var(--on-accent)"></div><div><b>onAccent</b><code>#FFFFFF / #061426</code><br>主按钮文字</div></div>
+      <div class="swatch"><div class="chip" style="background:var(--accent-soft)"></div><div><b>accentSoft</b><code>#E6F0FF / #123B63</code><br>选中/信息底色；前景 7.49/6.43</div></div>
+      <div class="swatch"><div class="chip" style="background:var(--control-border)"></div><div><b>controlBorder</b><code>#7D8796 / #627083</code><br>输入边界；对比 3.63/3.37</div></div>
+      <div class="swatch"><div class="chip" style="background:var(--success-soft);border-bottom:1px solid var(--separator)"></div><div><b>success</b><code>#1B7F4B / #5BD68A</code><br>成功文字/图标；对比 5.02/9.26</div></div>
+      <div class="swatch"><div class="chip" style="background:var(--warning-soft);border-bottom:1px solid var(--separator)"></div><div><b>warning</b><code>#8A5A00 / #FFB84D</code><br>警示文字/图标；对比 5.93/9.90</div></div>
+      <div class="swatch"><div class="chip" style="background:var(--error-soft);border-bottom:1px solid var(--separator)"></div><div><b>error</b><code>#B42318 / #FF7B72</code><br>错误文字/图标；对比 6.57/6.75</div></div>
+      <div class="swatch"><div class="chip" style="background:var(--separator)"></div><div><b>separator</b><code>#D0D5DD / #38383A</code><br>装饰分隔，不作为控件唯一边界</div></div>
+    </div>
+  </div>
+
+  <h2>按钮状态</h2>
+  <div class="grid">
+    <div class="panel">
+      <h3>浅色 / 默认</h3>
+      <div class="rowline"><button class="btn primary">连接 VPN</button><button class="btn secondary">管理服务器</button></div>
+      <div class="rowline"><button class="btn danger">销毁服务器</button><button class="btn outline-danger">销毁并重新创建</button></div>
+      <div class="rowline"><button class="btn primary disabled">保存 Key 并查询套餐</button><button class="btn secondary small">小号 44pt</button></div>
+      <div class="rowline"><button class="btn primary loading"><span class="spinner"></span>正在创建…</button><span class="helper">加载时保留宽度，避免布局跳动</span></div>
+    </div>
+    <div class="panel">
+      <h3>输入与反馈状态</h3>
+      <div class="field"><div class="field-label">VULTR API KEY</div><div class="field-input">••••••••••••••••••••<span class="helper" style="margin-left:auto;color:var(--accent)">显示</span></div><div class="helper">仅保存在本机，mode 600</div></div>
+      <div class="field"><div class="field-label">VULTR API KEY</div><div class="field-input error">9F3••••••••••••••••</div><div class="error-text">API Key 无效或权限不足，请检查后重试。</div></div>
+      <div class="field"><div class="field-label">服务器域名</div><div class="field-input disabled">vpn.example.com</div><div class="helper">禁用态不可聚焦，保留值供复制</div></div>
+    </div>
+  </div>
+
+  <h2>提示条与状态语义</h2>
+  <div class="grid">
+    <div class="panel">
+      <div class="banner info"><span>ⓘ</span><div><b>接下来可能出现系统弹窗</b>请允许 VPN 配置；中国区首次联网会询问无线数据。</div></div>
+      <div class="banner success"><span>✓</span><div><b>已连接</b>网络已就绪；图标 + 文案共同表达状态。</div></div>
+      <div class="banner warning"><span>!</span><div><b>服务器仍在启动</b>通常需要 1–3 分钟，请保持应用在前台。</div></div>
+      <div class="banner error"><span>!</span><div><b>连接失败</b>未允许 VPN 配置或当前网络无法访问服务器；可重试。</div></div>
+    </div>
+    <div class="panel">
+      <h3>字号层级（pt，可随 Dynamic Type 缩放）</h3>
+      <div class="type">
+        <p style="font-size:28px;font-weight:700;letter-spacing:-.03em">Large Title 28/34 Bold</p>
+        <p style="font-size:22px;font-weight:700;letter-spacing:-.02em">Title 22/28 Bold</p>
+        <p style="font-size:17px;font-weight:600">Body / Button 17 Semibold</p>
+        <p style="font-size:17px">正文 Body 17/24 Regular</p>
+        <p style="font-size:15px" class="muted">Secondary 15/20</p>
+        <p style="font-size:12px" class="muted">Caption / Fine print 12–13/18</p>
+      </div>
+      <p class="helper" style="margin-top:12px">最小常规正文 17pt；说明性小字 12–13pt 仅用于辅助信息；主操作触控高度 50pt，次操作 ≥44pt；卡片圆角 16pt，控件圆角 12–14pt，屏边距 20pt。</p>
+    </div>
+  </div>
+
+  <h2>320×568（iPhone SE 1 代）紧凑布局检查</h2>
+  <div class="check-row">
+    <div class="compact-phone">
+      <div class="top"><img src="../../assets/branding/easynet-logo-dark-rounded.png" alt=""><h1>连接</h1></div>
+      <div class="body">
+        <div class="card">
+          <div class="status"><span class="dot">✓</span><div><h2>已连接</h2><p>网络已就绪，可以正常使用。</p></div></div>
+          <div class="kv"><span>服务器</span><b>我的 VPS · 203.0.113.10</b></div>
+          <div class="kv"><span>访问域名</span><b>203-0-113-10.sslip.io</b></div>
+          <button class="btn danger">断开 VPN</button>
+          <button class="btn secondary">管理服务器</button>
+        </div>
+        <p style="font-size:11px;line-height:1.45">连接后手机流量将通过你的服务器；断开后恢复本机网络。</p>
+      </div>
+      <div class="tabs"><span class="on">连接</span><span>服务器</span><span>设置</span></div>
+    </div>
+    <div class="se1-note">
+      <b>检查项</b><br>
+      • 320pt 宽度下左右边距 16pt、卡片内边距 13pt<br>
+      • 长域名/地址允许换行或省略，不造成横向滚动<br>
+      • 主按钮 44pt 以上触控高度（SE 1 仍满足）<br>
+      • 导航标签三项均分宽度：106pt / 项，文字不截断<br>
+      • 小屏上保留完整主操作，不把关键 CTA 推到首屏外<br>
+      • 本图为静态 CSS 设计稿；实机 Dynamic Type、横屏与 VoiceOver 仍需验证。
+    </div>
+  </div>
+</div>
+<script>
+if (new URLSearchParams(location.search).get('theme')==='dark') document.body.classList.add('dark');
+</script>
+</body>
+</html>
