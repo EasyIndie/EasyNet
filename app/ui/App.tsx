@@ -1,4 +1,4 @@
-import { computed, host, mount, Scroll, signal, Text, View } from "nsh";
+import { computed, host, mount, platform, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 
 type VPN = {
@@ -157,6 +157,7 @@ const deployOpen = signal(false);
 const removeOpen = signal(false);
 const logsOpen = signal(false);
 const logFontSize = signal(12);
+const logManualSize = signal(false);
 const cloudOpen = signal(false);
 const dnsOpen = signal(false);
 const costOpen = signal(false);
@@ -620,60 +621,108 @@ function renderLogLineSpans(line: LogSegment[]) {
   ));
 }
 
-function renderTerminalLog(raw: string, fontSize: number) {
+function isQrLine(line: LogSegment[]): boolean {
+  const text = logLineText(line);
+  const blocks = (text.match(/[█▀▄]/g) ?? []).length;
+  return blocks >= 1 && text.trim().length >= 8;
+}
+
+function qrFittedFontSize(raw: string, baseSize: number): number {
   const lines = splitLogLines(parseTerminalLog(raw));
+  const qrWidths = lines.filter(isQrLine).map((line) => logLineText(line).length);
+  if (qrWidths.length === 0) return baseSize;
+  const maxColumns = Math.max(...qrWidths, 1);
+  const fitted = Math.floor((230 / (maxColumns * 0.62)) * 10) / 10;
+  return Math.max(4.5, Math.min(baseSize, fitted));
+}
+
+function renderTerminalLog(raw: string, baseSize: number, autoFitQr: boolean) {
+  const lines = splitLogLines(parseTerminalLog(raw));
+  const fontSize = autoFitQr ? qrFittedFontSize(raw, baseSize) : baseSize;
   const lineHeight = Math.round(fontSize * 1.5 * 10) / 10;
-  const contentHeight = Math.max(32, Math.ceil(lines.length * lineHeight + 24));
+  const groups: { kind: "text" | "qr"; lines: LogSegment[][] }[] = [];
+  for (const line of lines) {
+    const kind = isQrLine(line) ? "qr" : "text";
+    const last = groups[groups.length - 1];
+    if (last && last.kind === kind) last.lines.push(line);
+    else groups.push({ kind, lines: [line] });
+  }
   return (
-    <Scroll
-      horizontal
-      scrollbar
-      style={{ width: "100%", maxWidth: "100%", height: contentHeight }}
-      contentStyle={{ paddingLeft: 12, paddingRight: 12, paddingTop: 10, paddingBottom: 10 }}
-    >
-      <View selectable style={{ gap: 0 }}>
-        {lines.map((line) => (
-          <Text
-            class="text-foreground whitespace-nowrap"
-            style={{ fontSize, lineHeight, fontFamily: "Menlo" }}
+    <View selectable style={{ gap: 0, paddingLeft: 12, paddingRight: 12, paddingTop: 10, paddingBottom: 10 }}>
+      {groups.map((group) => {
+        if (group.kind === "text") {
+          return group.lines.map((line) => (
+            <Text
+              class="text-foreground whitespace-nowrap"
+              style={{ fontSize, lineHeight, fontFamily: "Menlo" }}
+            >
+              {renderLogLineSpans(line)}
+            </Text>
+          ));
+        }
+        return (
+          <View
+            class="rounded-lg"
+            style={{ backgroundColor: "#FFFFFF", paddingLeft: 8, paddingRight: 8, paddingTop: 6, paddingBottom: 6, marginTop: 6, marginBottom: 6, alignSelf: "flex-start" }}
           >
-            {renderLogLineSpans(line)}
-          </Text>
-        ))}
-      </View>
-    </Scroll>
+            {group.lines.map((line) => (
+              <Text
+                class="whitespace-nowrap"
+                style={{ color: "#000000", fontSize, lineHeight, fontFamily: "Menlo" }}
+              >
+                {logLineText(line)}
+              </Text>
+            ))}
+          </View>
+        );
+      })}
+    </View>
   );
 }
 
 function LogOutput(props: { text: string }) {
   return (
-    <View style={{ gap: 8 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
-        <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-          {tr("日志字号", "Log size")}
-        </Text>
-        <PrimaryButton
-          testID="log-font-smaller"
-          label="A−"
-          onPress={() => logFontSize.update((size) => Math.max(5, size - 1))}
-          disabled={logFontSize() <= 5}
-        />
-        <Text testID="log-font-value" class="text-foreground" style={{ fontSize: 13, fontWeight: "600", minWidth: 28, textAlign: "center" }}>
-          {logFontSize()}
-        </Text>
-        <PrimaryButton
-          testID="log-font-larger"
-          label="A+"
-          onPress={() => logFontSize.update((size) => Math.min(22, size + 1))}
-          disabled={logFontSize() >= 22}
-        />
-      </View>
+    <View style={{ gap: platform.desktop ? 8 : 0 }}>
+      {platform.desktop ? (
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
+          <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+            {tr("日志字号", "Log size")}
+          </Text>
+          <PrimaryButton
+            testID="log-font-smaller"
+            label="A−"
+            onPress={() => {
+              logManualSize.set(true);
+              logFontSize.update((size) => Math.max(5, size - 1));
+            }}
+            disabled={logFontSize() <= 5}
+          />
+          <Text testID="log-font-value" class="text-foreground" style={{ fontSize: 13, fontWeight: "600", minWidth: 28, textAlign: "center" }}>
+            {logFontSize()}
+          </Text>
+          <PrimaryButton
+            testID="log-font-larger"
+            label="A+"
+            onPress={() => {
+              logManualSize.set(true);
+              logFontSize.update((size) => Math.min(22, size + 1));
+            }}
+            disabled={logFontSize() >= 22}
+          />
+        </View>
+      ) : null}
       <Scroll
+        testID="log-scroll"
+        zoomable
+        minimumZoomScale={0.5}
+        maximumZoomScale={4}
+        bouncesZoom
+        scrollbar
         class="rounded-xl border border-border bg-muted"
         style={{ height: 260, width: "100%", maxWidth: "100%" }}
-        contentStyle={{ width: "100%", maxWidth: "100%" }}
+        contentStyle={{ padding: 0 }}
       >
-        {renderTerminalLog(props.text, logFontSize())}
+        {renderTerminalLog(props.text, logFontSize(), !logManualSize())}
       </Scroll>
     </View>
   );

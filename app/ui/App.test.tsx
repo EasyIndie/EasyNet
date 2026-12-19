@@ -862,6 +862,8 @@ test("collapsible modules hide safely, preserve reachability and reset on server
 
 
 test("terminal log output strips ANSI and control sequences and renders readable lines", async () => {
+  const qrLine1 = "█".repeat(49);
+  const qrLine2 = "█▀".repeat(24) + "█";
   const handlers = {
     "servers.list": () => ({
       servers: [{ id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true }],
@@ -869,7 +871,7 @@ test("terminal log output strips ANSI and control sequences and renders readable
     }),
     "server.logs": () => ({
       id: "alpha",
-      text: "\u001b[32mPASS\u001b[0m systemd\r\n\u001b[31;1mERROR\u001b[0m detail\n\u001b]0;title\u0007\u0007bell\nprogress 10%\rprogress 100%\nab\bcd\n配置二维码:\n█▀▀▀▀▀█ ▀█ ▄▀ █▀▀▀▀▀█\n█ ███ █ ▀▄█▄▀ █ ███ █\n█ ▀▀▀ █ █▀▄▀█ █ ▀▀▀ █\n▀▀▀▀▀▀▀ ▀ ▀ ▀ ▀▀▀▀▀▀▀\n",
+      text: `\u001b[32mPASS\u001b[0m systemd\r\n\u001b[31;1mERROR\u001b[0m detail\n\u001b]0;title\u0007\u0007bell\nprogress 10%\rprogress 100%\nab\bcd\n配置二维码:\n${qrLine1}\n${qrLine2}\n`,
     }),
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
@@ -893,20 +895,17 @@ test("terminal log output strips ANSI and control sequences and renders readable
   expect(output).toContain("progress 100%");
   expect(output).toContain("acd");
   expect(output).toContain("配置二维码:");
-  expect(output).toContain("█▀▀▀▀▀█ ▀█ ▄▀ █▀▀▀▀▀█");
-  expect(output).toContain("▀▀▀▀▀▀▀ ▀ ▀ ▀ ▀▀▀▀▀▀▀");
+  expect(output).toContain(qrLine1);
+  expect(output).toContain(qrLine2);
   expect(output).not.toContain("\u001b");
   expect(output).not.toContain("[32m");
   expect(output).not.toContain("\u0007");
   expect(output).not.toContain("progress 10%");
-  const qrLine = app.spanStyle("text:█▀▀▀▀▀█ ▀█ ▄▀ █▀▀▀▀▀█");
+  const qrStyle = app.spanStyle(`text:${qrLine1}`);
   const regularLine = app.spanStyle("text:ERROR detail");
-  expect(qrLine.fontSize).toBe(12);
-  expect(regularLine.fontSize).toBe(12);
-  await app.press("id:log-font-smaller");
-  await app.press("id:log-font-smaller");
-  expect(app.spanStyle("text:█▀▀▀▀▀█ ▀█ ▄▀ █▀▀▀▀▀█").fontSize).toBe(10);
-  expect(app.spanStyle("text:ERROR detail").fontSize).toBe(10);
-  await app.press("id:log-font-larger");
-  expect(app.spanStyle("text:█▀▀▀▀▀█ ▀█ ▄▀ █▀▀▀▀▀█").fontSize).toBe(11);
+  // QR present: whole log auto-fits to one uniform font size; touch UI hides font buttons.
+  expect(qrStyle.fontSize).toBe(regularLine.fontSize);
+  expect(qrStyle.fontSize).toBeLessThan(12);
+  expect(app.texts().some((text) => text.includes("日志字号"))).toBe(false);
+  expect(app.viewStyle("id:log-scroll")).not.toBeNull();
 });
