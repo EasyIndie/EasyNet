@@ -28,6 +28,19 @@ setup_file() {
   grep -q '<key>NSPrivacyTracking</key>' "$REPO_ROOT/app/ios/Shared/PrivacyInfo.xcprivacy"
   grep -q 'ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon' "$REPO_ROOT/app/ios/project.yml"
   grep -q 'MARKETING_VERSION' "$REPO_ROOT/app/ios/EasyNetHost/Info.plist"
+  [ -s "$REPO_ROOT/app/macos/AppIcon.icns" ]
+  file "$REPO_ROOT/app/macos/AppIcon.icns" | grep -q 'Mac OS X icon'
+  for asset in \
+    docs/assets/branding/easynet-logo-light.png \
+    docs/assets/branding/easynet-logo-dark.png \
+    docs/assets/branding/easynet-logo-light-rounded.png \
+    docs/assets/branding/easynet-logo-dark-rounded.png \
+    docs/assets/branding/easynet-app-icon-dark-1024.png \
+    docs/assets/branding/easynet-app-icon-dark-rounded-1024.png
+  do
+    [ -s "$REPO_ROOT/$asset" ]
+  done
+  grep -q 'easynet-logo-light-rounded.png' "$REPO_ROOT/README.md"
 }
 
 @test "Android app has launcher icons and release AAB workflow" {

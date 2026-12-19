@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/branding/easynet-logo-dark-rounded.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/branding/easynet-logo-light-rounded.png">
+    <img src="docs/assets/branding/easynet-logo-light-rounded.png" alt="EasyNet logo" width="180">
+  </picture>
+</p>
+
 # EasyNet — 境外 VPS 代理服务器部署方案
 
 [![Tests](https://github.com/EasyIndie/EasyNet/actions/workflows/tests.yml/badge.svg)](https://github.com/EasyIndie/EasyNet/actions/workflows/tests.yml)

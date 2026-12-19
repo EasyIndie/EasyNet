@@ -4,6 +4,16 @@
 > - 隐私政策：https://gist.github.com/wangzhizhou/231506f066f463d098b0b86bf63fc372
 > - 支持页面：https://gist.github.com/wangzhizhou/2c7c9c4242d5f694127753aeb49067be
 
+## 应用图标
+- 源文件：`docs/assets/branding/easynet-logo-dark.png`
+- App Store / iOS 图标：`app/ios/EasyNetHost/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png`
+  （1024×1024，不透明 RGB，无 alpha；系统负责圆角）
+- macOS：`app/macos/AppIcon.icns`（圆角+透明边距）
+- Android：`app/android/res/mipmap-*/ic_launcher.png`
+- 文档/README 预览：`docs/assets/branding/easynet-logo-*-rounded.png`
+- App Store Connect 后台图标来自构建产物中的 AppIcon；发布新构建并处理完成后会自动刷新。
+  圆角版本仅用于文档和商店预览，不要直接作为 iOS App Store 图标上传。
+
 ## 应用标识与名称
 - App Store 名称：`EasyNet Connect`
 - Bundle ID：`com.easynet.ios`
