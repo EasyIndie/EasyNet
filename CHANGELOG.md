@@ -116,6 +116,9 @@
     逐行保持原始换行与空白、不自动折行，可横纵滚动查看长行与二维码；日志含二维码时整份日志
     自动缩放到二维码可完整显示的统一字号；二维码独立黑底白字面板、行高压缩到字号本身并保留
     原始块字符明暗关系（与 qrencode UTF8 输出极性一致），避免半块行间空隙与反色影响扫码。
+  - 成本记录改为服务商真实账单：设置页移除手工成本新增/删除表单，改为从 Vultr Billing API
+    实时同步账户余额、待结算费用、当前待结算明细与最近账单记录（provider billing.fetch），
+    展开成本区/保存 API Key/顶部刷新/手动“同步账单”时更新；旧 `cost.*` 仅保留兼容 CLI。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 

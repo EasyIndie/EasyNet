@@ -137,6 +137,7 @@ fn handle_call(method: &str, args: &str, state_dir: &str) -> Result<Value, Strin
         "cost.list" => cost_list(&dirs, &data),
         "cost.add" => cost_add(&dirs, &data),
         "cost.remove" => cost_remove(&dirs, &data),
+        "billing.fetch" => billing_fetch(&dirs, &data),
         "backup.list" => backup_list(&dirs, &data),
         "backup.create" => backup_create(&dirs, &data),
         "backup.restore" => backup_restore(&dirs, &data),
@@ -1275,6 +1276,13 @@ fn cloud_destroy(dirs: &Dirs, data: &Value) -> Result<Value, String> {
             )
         }
     }
+}
+
+fn billing_fetch(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let provider_name = optional_string(data, "provider").unwrap_or_else(|| "vultr".into());
+    let provider = cloud::provider(dirs, &provider_name).map_err(|e| e.to_string())?;
+    let billing = provider.billing().map_err(|e| e.to_string())?;
+    serde_json::to_value(billing).map_err(|e| e.to_string())
 }
 
 fn cost_list(dirs: &Dirs, data: &Value) -> Result<Value, String> {

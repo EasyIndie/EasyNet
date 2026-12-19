@@ -168,6 +168,7 @@ class MainActivity : Activity() {
             "cloud.destroy", "cost.list", "cost.add", "cost.remove",
             "backup.list", "backup.create", "backup.restore",
             "dns.status", "dns.auth", "dns.records", "dns.set", "dns.oauth_login",
+            "billing.fetch",
         )) {
             nsh.handle(method) { data, reply -> handleCore(method, data, reply) }
         }

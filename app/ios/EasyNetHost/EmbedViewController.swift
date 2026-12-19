@@ -99,6 +99,7 @@ final class EmbedViewController: UIViewController {
             "cloud.destroy", "cost.list", "cost.add", "cost.remove",
             "backup.list", "backup.create", "backup.restore",
             "dns.status", "dns.auth", "dns.records", "dns.set",
+            "billing.fetch",
         ]
         for method in coreMethods {
             appView.handle(method) { [weak self] data in

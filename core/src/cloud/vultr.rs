@@ -7,7 +7,10 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::http::{Http, NativeHttp};
-use super::{CloudError, CloudInstance, CreateRequest, OsImage, Plan, Provider, Region, message};
+use super::{
+    AccountBilling, BillingHistoryEntry, BillingItem, CloudError, CloudInstance, CreateRequest,
+    OsImage, Plan, Provider, ProviderBilling, Region, message,
+};
 
 const BASE: &str = "https://api.vultr.com/v2";
 
@@ -188,6 +191,53 @@ impl Vultr {
             .unwrap_or_default()
     }
 
+    fn money(value: f64, decimals: usize) -> String {
+        format!("{value:.decimals$}")
+    }
+
+    fn number(value: &Value) -> f64 {
+        match value {
+            Value::Number(n) => n.as_f64().unwrap_or(0.0),
+            Value::String(s) => s.parse().unwrap_or(0.0),
+            _ => 0.0,
+        }
+    }
+
+    fn text(value: &Value, key: &str) -> String {
+        value
+            .get(key)
+            .map(|v| match v {
+                Value::String(s) => s.clone(),
+                Value::Null => String::new(),
+                other => other.to_string(),
+            })
+            .unwrap_or_default()
+    }
+
+    fn billing_item_from_value(value: &Value) -> BillingItem {
+        BillingItem {
+            description: Self::text(value, "description"),
+            product: Self::text(value, "product"),
+            start_date: Self::text(value, "start_date"),
+            end_date: Self::text(value, "end_date"),
+            units: value.get("units").map(Self::number).unwrap_or(0.0),
+            unit_type: Self::text(value, "unit_type"),
+            unit_price: Self::money(value.get("unit_price").map(Self::number).unwrap_or(0.0), 4),
+            total: Self::money(value.get("total").map(Self::number).unwrap_or(0.0), 2),
+        }
+    }
+
+    fn billing_history_from_value(value: &Value) -> BillingHistoryEntry {
+        BillingHistoryEntry {
+            id: value.get("id").map(Self::number).unwrap_or(0.0) as u64,
+            date: Self::text(value, "date"),
+            kind: Self::text(value, "type"),
+            description: Self::text(value, "description"),
+            amount: Self::money(value.get("amount").map(Self::number).unwrap_or(0.0), 2),
+            balance: Self::money(value.get("balance").map(Self::number).unwrap_or(0.0), 2),
+        }
+    }
+
     fn ssh_key_content(value: &Value) -> String {
         value
             .get("ssh_key")
@@ -305,6 +355,60 @@ impl Provider for Vultr {
         let _ = self.request_data("DELETE", &format!("/instances/{id}"), None)?;
         Ok(())
     }
+
+    fn billing(&self) -> Result<ProviderBilling, CloudError> {
+        let account_data = self.request_data("GET", "/account", None)?;
+        let account = account_data.get("account").unwrap_or(&account_data);
+        let pending_data =
+            self.request_data("GET", "/billing/pending-charges?per_page=100", None)?;
+        let pending = pending_data
+            .get("pending_charges")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .map(Self::billing_item_from_value)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        let history_data = self.request_data("GET", "/billing/history?per_page=20", None)?;
+        let mut history = history_data
+            .get("billing_history")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .map(Self::billing_history_from_value)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        history.sort_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
+        history.truncate(20);
+        Ok(ProviderBilling {
+            provider: "vultr".into(),
+            account: AccountBilling {
+                balance: Self::money(account.get("balance").map(Self::number).unwrap_or(0.0), 2),
+                pending_charges: Self::money(
+                    account
+                        .get("pending_charges")
+                        .map(Self::number)
+                        .unwrap_or(0.0),
+                    2,
+                ),
+                last_payment_date: Self::text(account, "last_payment_date"),
+                last_payment_amount: Self::money(
+                    account
+                        .get("last_payment_amount")
+                        .map(Self::number)
+                        .unwrap_or(0.0),
+                    2,
+                ),
+            },
+            pending,
+            history,
+            synced_unix: super::now_unix(),
+        })
+    }
 }
 
 #[cfg(test)]
@@ -401,6 +505,38 @@ mod tests {
         assert_eq!(body["backups"], "disabled");
         assert_eq!(body["sshkey_id"][0], "key-1");
         assert_eq!(body["os_id"], 2760);
+    }
+
+    #[test]
+    fn billing_reads_account_pending_charges_and_history() {
+        let http = Arc::new(FakeHttp::new(vec![
+            json!({"account": {"balance": 12.34, "pending_charges": 0.56, "last_payment_date": "2026-11-01", "last_payment_amount": 5.0}}),
+            json!({"pending_charges": [{"description": "vc2-1c-0.5gb", "product": "Cloud Compute", "start_date": "2026-12-01", "end_date": "2026-12-31", "units": 24, "unit_type": "hours", "unit_price": 0.005, "total": 0.12}]}),
+            json!({"billing_history": [
+                {"id": 1, "date": "2026-11-01", "type": "invoice", "description": "Invoice #1", "amount": 5.0, "balance": 12.34},
+                {"id": 2, "date": "2026-12-01", "type": "payment", "description": "Payment", "amount": -5.0, "balance": 7.34}
+            ], "meta": {"links": {"next": null}}}),
+        ]));
+        let vultr = Vultr::with_http(http.clone());
+        let billing = vultr.billing().unwrap();
+        assert_eq!(billing.provider, "vultr");
+        assert_eq!(billing.account.balance, "12.34");
+        assert_eq!(billing.account.pending_charges, "0.56");
+        assert_eq!(billing.account.last_payment_amount, "5.00");
+        assert_eq!(billing.pending.len(), 1);
+        assert_eq!(billing.pending[0].description, "vc2-1c-0.5gb");
+        assert_eq!(billing.pending[0].total, "0.12");
+        assert_eq!(billing.history.len(), 2);
+        assert_eq!(billing.history[0].id, 2);
+        assert_eq!(billing.history[0].amount, "-5.00");
+        let requests = http.requests.lock().unwrap();
+        assert!(requests.iter().any(|r| r.1 == "/account"));
+        assert!(
+            requests
+                .iter()
+                .any(|r| r.1.starts_with("/billing/pending-charges"))
+        );
+        assert!(requests.iter().any(|r| r.1.starts_with("/billing/history")));
     }
 
     #[test]

@@ -70,8 +70,36 @@ type CloudManaged = {
 };
 type CloudManagedResult = { instances?: CloudManaged[] };
 type CloudResult = ServersResult & { message?: string; log?: string; instance_id?: string; ip?: string };
-type CostEntry = { id: number; date: string; server: string; amount: string; currency: string; note: string };
-type CostListResult = { entries?: CostEntry[]; totals?: { currency: string; total: string }[] };
+type BillingItem = {
+  description: string;
+  product: string;
+  start_date: string;
+  end_date: string;
+  units: number;
+  unit_type: string;
+  unit_price: string;
+  total: string;
+};
+type BillingHistoryEntry = {
+  id: number;
+  date: string;
+  type: string;
+  description: string;
+  amount: string;
+  balance: string;
+};
+type BillingData = {
+  provider?: string;
+  account?: {
+    balance: string;
+    pending_charges: string;
+    last_payment_date: string;
+    last_payment_amount: string;
+  };
+  pending?: BillingItem[];
+  history?: BillingHistoryEntry[];
+  synced_unix?: number;
+};
 type BackupItem = { archive: string; created_unix: number; size: number; sha256: string; env_keys: string[] };
 type BackupListResult = { id?: string; backups?: BackupItem[] };
 type DnsStatus = { configured?: boolean; provider?: string; oauth?: boolean; zones?: { domain: string; zone_id: string }[]; message?: string };
@@ -81,6 +109,17 @@ const params = host.params as Record<string, unknown>;
 const localeTag = String(params.locale ?? "zh-Hans").toLowerCase();
 const english = localeTag.startsWith("en");
 const tr = (zh: string, en: string) => (english ? en : zh);
+function formatUsd(amount: string): string {
+  const text = amount.trim();
+  return text.startsWith("-") ? `-$${text.slice(1)}` : `$${text}`;
+}
+
+function formatSyncedTime(unixSeconds: number): string {
+  if (!unixSeconds) return "—";
+  const date = new Date(unixSeconds * 1000);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
 function localizeMessage(raw: string): string {
   if (!english || !raw) return raw;
   if (/^应用私钥：/.test(raw)) return `App key: ${raw.replace(/^应用私钥：/, "")}`;
@@ -137,13 +176,10 @@ const dnsZoneId = signal("");
 const dnsHost = signal("");
 const dnsIp = signal("");
 const dnsPending = signal(false);
-const costs = signal<CostEntry[]>([]);
-const costTotals = signal<{ currency: string; total: string }[]>([]);
-const costServer = signal("");
-const costAmount = signal("");
-const costCurrency = signal("");
-const costDate = signal("");
-const costNote = signal("");
+const billing = signal<BillingData | null>(null);
+const billingError = signal("");
+const billingLoading = signal(false);
+const billingSyncedAt = signal(0);
 const backups = signal<BackupItem[]>([]);
 const backupSource = signal("");
 const backupArchive = signal("latest");
@@ -374,14 +410,22 @@ async function refreshDns() {
   }
 }
 
-async function refreshCosts() {
+async function refreshBilling() {
+  if (!cloudConfigured()) {
+    billing.set(null);
+    billingError.set("");
+    return;
+  }
+  billingLoading.set(true);
+  billingError.set("");
   try {
-    const result = await host.call<CostListResult>("cost.list", null, { timeout: 15000 });
-    costs.set(result.entries ?? []);
-    costTotals.set(result.totals ?? []);
-  } catch {
-    costs.set([]);
-    costTotals.set([]);
+    const result = await host.call<BillingData>("billing.fetch", { provider: "vultr" }, { timeout: 30000 });
+    billing.set(result);
+    billingSyncedAt.set(result.synced_unix ?? Math.floor(Date.now() / 1000));
+  } catch (err) {
+    billingError.set(friendlyError(err));
+  } finally {
+    billingLoading.set(false);
   }
 }
 
@@ -406,7 +450,8 @@ async function refresh() {
     const result = await host.call<ServersResult>("servers.list", null, { timeout: 15000 });
     applyServers(result);
     message.set("");
-    await Promise.all([refreshSsh(), refreshCloud(), refreshDns(), refreshCosts()]);
+    await Promise.all([refreshSsh(), refreshCloud(), refreshDns()]);
+    await refreshBilling();
   } catch (err) {
     error.set(friendlyError(err));
   }
@@ -1166,6 +1211,7 @@ function App() {
       const result = await host.call<SshResult>("cloud.auth", { provider: "vultr", key: cloudKey() }, { timeout: 15000 });
       cloudKey.set("");
       await refreshCloud();
+      await refreshBilling();
       message.set(result.message ?? tr("Vultr API Key 已保存", "Vultr API Key saved"));
     });
 
@@ -1277,35 +1323,6 @@ function App() {
       );
       dnsPending.set(false);
       message.set(result.message ?? tr("DNS 已更新", "DNS updated"));
-    });
-
-  const addCost = () =>
-    run("cost-add", async () => {
-      const serverName = costServer().trim() || selected();
-      if (!serverName) throw new Error(tr("请输入服务器名或选择服务器", "Enter a server name or select a server"));
-      if (!costAmount().trim()) throw new Error(tr("请输入金额", "Enter an amount"));
-      const result = await host.call<SshResult>(
-        "cost.add",
-        {
-          server: serverName,
-          amount: costAmount().trim(),
-          currency: costCurrency().trim() || "USD",
-          date: costDate().trim() || undefined,
-          note: costNote().trim(),
-        },
-        { timeout: 15000 },
-      );
-      costAmount.set("");
-      costNote.set("");
-      await refreshCosts();
-      message.set(result.message ?? tr("成本记录已添加", "Cost entry added"));
-    });
-
-  const removeCost = (id: number) =>
-    run("cost-remove", async () => {
-      const result = await host.call<SshResult>("cost.remove", { id }, { timeout: 15000 });
-      await refreshCosts();
-      message.set(result.message ?? tr("成本记录已删除", "Cost entry deleted"));
     });
 
   const loadBackups = () =>
@@ -2509,41 +2526,134 @@ function App() {
           <DisclosureSection
             title={tr("成本记录", "Cost ledger")}
             subtitle={
-              costs().length === 0
-                ? tr("暂无成本记录", "No cost entries yet")
-                : `${costs().length} ${tr("条记录", "entries")} · ${costTotals().map((total) => `${total.total} ${total.currency}`).join(" · ")}`
+              !cloudConfigured()
+                ? tr("配置 Vultr API Key 后同步账单", "Add a Vultr API Key to sync billing")
+                : billingLoading()
+                  ? tr("正在同步账单…", "Syncing billing…")
+                  : billingError()
+                    ? tr("同步失败 · 点击重试", "Sync failed · tap to retry")
+                    : billing()?.account
+                      ? `${formatUsd(billing()!.account!.pending_charges)} ${tr("待结算", "pending")} · ${formatUsd(billing()!.account!.balance)} ${tr("余额", "balance")}`
+                      : tr("实时同步服务商账单", "Live provider billing")
             }
             open={costOpen()}
-            onToggle={() => costOpen.set(!costOpen())}
+            onToggle={() => {
+              if (costOpen()) {
+                costOpen.set(false);
+              } else {
+                costOpen.set(true);
+                void refreshBilling();
+              }
+            }}
             testID="cost-toggle"
           >
-            {costs().length === 0 ? (
-              <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{tr("暂无成本记录", "No cost entries yet")}</Text>
+            {!cloudConfigured() ? (
+              <View style={{ gap: 8 }}>
+                <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
+                  {tr("使用 Vultr 账户真实计费；保存 API Key 后即可同步。", "Uses live Vultr account billing. Save an API Key to sync.")}
+                </Text>
+                <PrimaryButton
+                  testID="billing-open-cloud"
+                  label={tr("配置 Vultr API Key", "Set up Vultr API Key")}
+                  tone="primary"
+                  onPress={() => {
+                    costOpen.set(false);
+                    cloudOpen.set(true);
+                  }}
+                  disabled={currentBusy()}
+                />
+              </View>
             ) : (
-              costs().map((entry) => (
-                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                  <Text class="text-foreground" style={{ fontSize: 12 }}>
-                    #{entry.id} · {entry.date} · {entry.server} · {entry.amount} {entry.currency} {entry.note ? `· ${entry.note}` : ""}
+              <>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                    {billingSyncedAt()
+                      ? `${tr("同步于", "Synced")} ${formatSyncedTime(billingSyncedAt())}`
+                      : tr("尚未同步", "Not synced")}
                   </Text>
-                  <PrimaryButton testID={`cost-remove-${entry.id}`} label={tr("删除", "Delete")} tone="danger" onPress={() => removeCost(entry.id)} disabled={currentBusy()} />
+                  <PrimaryButton
+                    testID="billing-refresh"
+                    label={billingLoading() ? tr("同步中…", "Syncing…") : tr("同步账单", "Sync billing")}
+                    onPress={() => void refreshBilling()}
+                    disabled={billingLoading() || currentBusy()}
+                  />
                 </View>
-              ))
+                {billingError() ? (
+                  <Text testID="billing-error" class="text-destructive" style={{ fontSize: 13, lineHeight: 19 }}>{billingError()}</Text>
+                ) : null}
+                {billingLoading() && !billing() ? (
+                  <Text class="text-muted-foreground" style={{ fontSize: 13 }}>{tr("正在同步 Vultr 账单…", "Syncing Vultr billing…")}</Text>
+                ) : null}
+                {billing()?.account ? (
+                  <>
+                    <View class="rounded-xl border border-border bg-muted" style={{ padding: 12, gap: 6 }}>
+                      <Row label={tr("待结算费用", "Pending charges")} value={formatUsd(billing()!.account!.pending_charges)} />
+                      <Row label={tr("账户余额", "Account balance")} value={formatUsd(billing()!.account!.balance)} />
+                      <Row
+                        label={tr("上次付款", "Last payment")}
+                        value={
+                          billing()!.account!.last_payment_date
+                            ? `${billing()!.account!.last_payment_date} · ${formatUsd(billing()!.account!.last_payment_amount)}`
+                            : "—"
+                        }
+                      />
+                      <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                        {tr("单位：USD · 数据来自 Vultr 账户账单", "USD · live from your Vultr account")}
+                      </Text>
+                    </View>
+                    <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600" }}>
+                      {tr("当前待结算明细", "Pending charges")}
+                    </Text>
+                    {(billing()!.pending ?? []).length === 0 ? (
+                      <Text class="text-muted-foreground" style={{ fontSize: 13 }}>
+                        {tr("当前没有待结算费用", "No pending charges")}
+                      </Text>
+                    ) : (billing()!.pending ?? []).map((item) => (
+                      <View class="rounded-xl border border-border" style={{ padding: 10, gap: 3 }}>
+                        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+                          <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600", flexShrink: 1 }}>
+                            {compactMiddle(item.description || item.product, 30)}
+                          </Text>
+                          <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600", flexShrink: 0 }}>
+                            {formatUsd(item.total)}
+                          </Text>
+                        </View>
+                        <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                          {[
+                            item.product,
+                            item.start_date && item.end_date ? `${item.start_date} ~ ${item.end_date}` : "",
+                            item.units ? `${item.units} ${item.unit_type}` : "",
+                            item.unit_price ? `${formatUsd(item.unit_price)}/${item.unit_type || "unit"}` : "",
+                          ].filter(Boolean).join(" · ")}
+                        </Text>
+                      </View>
+                    ))}
+                    <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600" }}>
+                      {tr("最近账单记录", "Recent billing history")}
+                    </Text>
+                    {(billing()!.history ?? []).length === 0 ? (
+                      <Text class="text-muted-foreground" style={{ fontSize: 13 }}>
+                        {tr("暂无账单历史", "No billing history")}
+                      </Text>
+                    ) : (billing()!.history ?? []).map((entry) => (
+                      <View style={{ gap: 2 }}>
+                        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+                          <Text class="text-foreground" style={{ fontSize: 13, flexShrink: 1 }}>
+                            {compactMiddle(entry.description || entry.type, 34)}
+                          </Text>
+                          <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600", flexShrink: 0 }}>
+                            {formatUsd(entry.amount)}
+                          </Text>
+                        </View>
+                        <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                          {entry.date} · {entry.type} · {tr("余额", "Balance")} {formatUsd(entry.balance)}
+                        </Text>
+                      </View>
+                    ))}
+                  </>
+                ) : null}
+              </>
             )}
-            {costTotals().length > 0 ? (
-              <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                {costTotals().map((total) => `${total.total} ${total.currency}`).join(" · ")}
-              </Text>
-            ) : null}
-            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-              <Field testID="cost-server" label={tr("服务器", "SERVER")} value={costServer()} onChange={costServer.set} placeholder={selected() || "byoc"} grow />
-              <View style={{ width: 80 }}><Field testID="cost-amount" label={tr("金额", "AMOUNT")} value={costAmount()} onChange={costAmount.set} placeholder="3.50" /></View>
-              <View style={{ width: 68 }}><Field testID="cost-currency" label={tr("币种", "CUR")} value={costCurrency()} onChange={costCurrency.set} placeholder="USD" /></View>
-              <Field testID="cost-date" label={tr("日期（可空）", "DATE (optional)")} value={costDate()} onChange={costDate.set} placeholder="2026-12-18" grow />
-            </View>
-            <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
-              <Field testID="cost-note" label={tr("备注", "NOTE")} value={costNote()} onChange={costNote.set} placeholder="VPS note" grow />
-              <PrimaryButton testID="cost-add" label={tr("添加成本", "Add cost")} tone="primary" onPress={addCost} disabled={currentBusy() || !costAmount().trim()} />
-            </View>
           </DisclosureSection>
               <Section title={tr("关于 EasyNet", "About EasyNet")}>
                 <Row label={tr("模式", "Mode")} value={tr("本地优先 · 无 EasyNet 账号", "Local-first · no EasyNet account")} />

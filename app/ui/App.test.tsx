@@ -200,10 +200,37 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
 });
 
 
-test("cloud key, cost and backup actions flow through the new ops bridge", async () => {
+test("cloud key, provider billing and backup actions flow through the new ops bridge", async () => {
   let cloudConfigured = false;
-  let costEntries: { id: number; date: string; server: string; amount: string; currency: string; note: string }[] = [];
   const calls: { name: string; data: unknown }[] = [];
+  const billing = {
+    provider: "vultr",
+    account: {
+      balance: "12.34",
+      pending_charges: "0.56",
+      last_payment_date: "2026-11-01",
+      last_payment_amount: "5.00",
+    },
+    pending: [{
+      description: "vc2-1c-0.5gb",
+      product: "Cloud Compute",
+      start_date: "2026-12-01",
+      end_date: "2026-12-31",
+      units: 24,
+      unit_type: "hours",
+      unit_price: "0.0050",
+      total: "0.12",
+    }],
+    history: [{
+      id: 2,
+      date: "2026-12-01",
+      type: "payment",
+      description: "Payment",
+      amount: "-5.00",
+      balance: "12.34",
+    }],
+    synced_unix: 1764576000,
+  };
   const handlers = {
     "servers.list": () => ({
       servers: [initialServer],
@@ -217,14 +244,11 @@ test("cloud key, cost and backup actions flow through the new ops bridge", async
       return { configured: true, message: "API key saved" };
     },
     "cloud.managed": () => ({ instances: [] }),
-    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: costEntries, totals: [] }),
-    "cost.add": (data: unknown) => {
-      calls.push({ name: "cost.add", data });
-      const input = data as { server: string; amount: string; currency: string; date: string; note: string };
-      costEntries = [{ id: 1, ...input }];
-      return { message: "cost #1 added" };
+    "billing.fetch": (data: unknown) => {
+      calls.push({ name: "billing.fetch", data });
+      return billing;
     },
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
     "backup.list": (data: unknown) => {
       calls.push({ name: "backup.list", data });
       return {
@@ -249,17 +273,21 @@ test("cloud key, cost and backup actions flow through the new ops bridge", async
   await app.press("id:cloud-key-save");
   await app.waitFor("已配置");
   expect(calls.find((call) => call.name === "cloud.auth")?.data).toMatchObject({ provider: "vultr", key: "test-key" });
+  expect(calls.find((call) => call.name === "billing.fetch")?.data).toMatchObject({ provider: "vultr" });
 
   await app.press("id:cost-toggle");
-  await app.waitFor("金额");
-  await app.type("id:cost-server", "alpha");
-  await app.type("id:cost-amount", "3.50");
-  await app.type("id:cost-currency", "USD");
-  await app.type("id:cost-date", "2026-12-18");
-  await app.type("id:cost-note", "monthly");
-  await app.press("id:cost-add");
-  await app.waitFor("cost #1 added");
-  expect(calls.find((call) => call.name === "cost.add")?.data).toMatchObject({ server: "alpha", amount: "3.50", currency: "USD" });
+  await app.waitFor("待结算费用");
+  const settingsText = app.texts().join(" ");
+  expect(settingsText).toContain("$0.56");
+  expect(settingsText).toContain("$12.34");
+  expect(settingsText).toContain("vc2-1c-0.5gb");
+  expect(settingsText).toContain("Payment");
+  expect(settingsText).toContain("-$5.00");
+  expect(app.texts().some((text) => text.includes("添加成本"))).toBe(false);
+  const fetchesBefore = calls.filter((call) => call.name === "billing.fetch").length;
+  await app.press("id:billing-refresh");
+  await app.waitFor("待结算费用");
+  expect(calls.filter((call) => call.name === "billing.fetch").length).toBeGreaterThan(fetchesBefore);
 
   await app.press("id:tab-servers");
   await app.waitFor("备份 / 恢复");
@@ -269,7 +297,6 @@ test("cloud key, cost and backup actions flow through the new ops bridge", async
   await app.press("id:backup-create");
   expect(calls.some((call) => call.name === "backup.create")).toBe(true);
 });
-
 
 
 test("first-run Vultr wizard generates SSH key, creates server and quick-deploys", async () => {
@@ -857,7 +884,7 @@ test("collapsible modules hide safely, preserve reachability and reset on server
   await app.press("id:cloud-toggle");
   expect(app.texts().some((text) => text.includes("VULTR API KEY"))).toBe(false);
   await app.press("id:cost-toggle");
-  await app.waitFor("金额");
+  await app.waitFor("配置 Vultr API Key");
 });
 
 

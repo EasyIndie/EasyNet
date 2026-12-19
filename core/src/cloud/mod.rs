@@ -107,6 +107,46 @@ pub struct CreateRequest {
     pub backups: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BillingItem {
+    pub description: String,
+    pub product: String,
+    pub start_date: String,
+    pub end_date: String,
+    pub units: f64,
+    pub unit_type: String,
+    pub unit_price: String,
+    pub total: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BillingHistoryEntry {
+    pub id: u64,
+    pub date: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub description: String,
+    pub amount: String,
+    pub balance: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AccountBilling {
+    pub balance: String,
+    pub pending_charges: String,
+    pub last_payment_date: String,
+    pub last_payment_amount: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProviderBilling {
+    pub provider: String,
+    pub account: AccountBilling,
+    pub pending: Vec<BillingItem>,
+    pub history: Vec<BillingHistoryEntry>,
+    pub synced_unix: u64,
+}
+
 /// Cloud provider abstraction. Add new providers by implementing this trait and
 /// registering them in [`provider`].
 pub trait Provider {
@@ -119,6 +159,8 @@ pub trait Provider {
     fn create_instance(&self, request: &CreateRequest) -> Result<CloudInstance, CloudError>;
     fn get_instance(&self, id: &str) -> Result<Option<CloudInstance>, CloudError>;
     fn delete_instance(&self, id: &str) -> Result<(), CloudError>;
+    /// Live account billing and usage from the provider.
+    fn billing(&self) -> Result<ProviderBilling, CloudError>;
 }
 
 /// Metadata recorded for every instance created by EasyNet.

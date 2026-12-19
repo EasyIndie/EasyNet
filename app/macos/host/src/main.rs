@@ -1291,6 +1291,7 @@ fn main() -> ExitCode {
         "cost.list",
         "cost.add",
         "cost.remove",
+        "billing.fetch",
         "backup.list",
         "backup.create",
         "backup.restore",
