@@ -209,6 +209,8 @@
   - 合并服务器添加入口：服务器页移除列表卡片中的单独创建按钮与独立手动添加块，统一为「添加服务器」
     折叠区（默认展开，`add-server-toggle`），内含「通过云服务商创建（使用 Vultr 创建新服务器）」与
     嵌套「我已有 VPS（手动添加）」表单，添加方式集中在一处。
+  - 备份与恢复可折叠：服务器页「备份 / 恢复」由常驻卡片改为 `DisclosureSection`（默认收起，
+    `backups-toggle`），副标题显示当前服务器；切换服务器时自动收起，避免多服务器页面过长。
   - 耗时操作进度内联到所在卡片：移除页面顶部全局进度卡片，新增可复用 `ProgressCard`，在 DNS 更新/回退
     的 `dns-target-card`（`dns-progress`）、服务器重新部署（`deploy-progress`）、向导创建/部署
     （`wizard-create-progress`/`wizard-progress`）、Vultr 创建实例（`cloud-create-progress`）内联显示

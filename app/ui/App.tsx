@@ -308,6 +308,7 @@ const serverDnsOpen = signal(false);
 const diagnosticsNotice = signal("");
 const diagnosticsNoticeError = signal(false);
 const logsOpen = signal(false);
+const backupsOpen = signal(false);
 const LOG_MIN_FONT_SIZE = 5;
 const LOG_MAX_FONT_SIZE = 22;
 const logFontSize = signal(10);
@@ -1468,6 +1469,7 @@ function selectServer(id: string) {
   diagnosticsOpen.set(false);
   removeConfirm.set("");
   logsOpen.set(false);
+  backupsOpen.set(false);
   log.set("");
   serverDnsOpen.set(false);
   dnsPending.set(null);
@@ -3979,7 +3981,14 @@ function App() {
                 )}
               </DisclosureSection>
 
-              <Section icon={archiveIcon} title={tr("备份 / 恢复", "Backup / Restore")}>
+              <DisclosureSection
+                icon={archiveIcon}
+                title={tr("备份 / 恢复", "Backup / Restore")}
+                subtitle={tr(`服务器 ${current()!.id} · 创建、查看与恢复备份。`, `Server ${current()!.id} · create, view and restore backups.`)}
+                open={backupsOpen()}
+                onToggle={() => backupsOpen.set(!backupsOpen())}
+                testID="backups-toggle"
+              >
                 <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
                   {tr(
                     `自动使用当前服务器 ${selected() || "—"} 与最新备份；无需选择来源或归档。`,
@@ -4018,7 +4027,7 @@ function App() {
                     busy={isBusyAction("backup-restore")}
                   />
                 </View>
-              </Section>
+              </DisclosureSection>
                 </View>
               ) : null}
             </View>

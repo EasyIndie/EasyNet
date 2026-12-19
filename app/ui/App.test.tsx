@@ -371,8 +371,11 @@ test("cloud key, provider billing and backup actions flow through the new ops br
 
   await app.press("id:tab-servers");
   await app.waitFor("备份 / 恢复");
+  expect(app.layout("id:backup-load")).toBeNull();
   expect(app.texts().some((text) => text.includes("备份所属服务器"))).toBe(false);
   expect(app.texts().some((text) => text.includes("归档名"))).toBe(false);
+  await app.press("id:backups-toggle");
+  await app.waitFor("id:backup-load");
   await app.press("id:backup-load");
   await app.waitFor("已加载 1 个备份");
   await app.press("id:backup-create");
