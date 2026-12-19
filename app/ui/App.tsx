@@ -140,6 +140,7 @@ const wizardDomain = signal("");
 const wizardZone = signal("");
 const wizardDnsToken = signal("");
 const wizardOwnDomain = signal(false);
+const wizardRebuildConfirm = signal(false);
 const progressStart = signal(0);
 const progressNow = signal(0);
 
@@ -150,6 +151,9 @@ function errorText(error: unknown): string {
 
 function friendlyError(error: unknown): string {
   const raw = errorText(error);
+  if (/SSH authentication failed|Username\/PublicKey combination invalid|publickey/i.test(raw)) {
+    return "服务器拒绝了应用的 SSH 密钥（常见于旧版本创建的实例使用了同名旧密钥）。请点击下方“服务器连接异常？销毁并重新创建”，或到高级设置销毁后重新创建；新版本已修复该问题。";
+  }
   if (/cloudflare|zone.*not found|dns.*record/i.test(raw) && /\b(401|403|404)\b|unauthorized|forbidden|invalid|not found/i.test(raw)) {
     return "Cloudflare 域名配置失败：请确认域名已托管在 Cloudflare 免费版，且 API Token 拥有 Zone:Read 和 DNS:Edit 权限。";
   }
@@ -195,6 +199,7 @@ function busyText(key: string): string {
     "wizard-create": "创建 Vultr 服务器",
     "wizard-deploy": "部署并连接",
     "wizard-dns": "配置 DNS 并部署",
+    "wizard-rebuild": "销毁并重建服务器",
     "cloud-price": "查询套餐价格",
     "cloud-create": "创建 Vultr 服务器",
     "cloud-key": "保存 Vultr API Key",
@@ -496,6 +501,10 @@ const simpleReadyServer = computed(() => {
 const tempDomainPreview = computed(() => {
   const host = wizardHost().trim() || simpleResumable()?.host?.trim() || "";
   return host ? `${host.replace(/\./g, "-")}.sslip.io` : "";
+});
+const wizardManagedName = computed(() => {
+  const id = wizardServerId() || simpleResumable()?.id || "";
+  return id && cloudManaged().some((item) => item.server === id) ? id : "";
 });
 
 function App() {
@@ -1061,6 +1070,29 @@ function App() {
       await deployWizardAction(id, fqdn);
     });
 
+  const rebuildWizardServer = () =>
+    run("wizard-rebuild", async () => {
+      const id = wizardManagedName();
+      if (!id) throw new Error("当前服务器不是应用管理的 Vultr 实例，无法自动销毁；请到高级设置手动处理");
+      if (!wizardRebuildConfirm()) {
+        wizardRebuildConfirm.set(true);
+        message.set("再次点击确认：销毁当前服务器实例并回到第 1 步重新创建（新实例会重新计费）");
+        return;
+      }
+      wizardRebuildConfirm.set(false);
+      await host.call<SshResult>("cloud.destroy", { id, confirmed: true }, { timeout: 60000 });
+      await Promise.all([refreshCloud(), refresh()]);
+      wizardServerId.set("");
+      wizardHost.set("");
+      wizardDomain.set("");
+      wizardZone.set("");
+      wizardDnsToken.set("");
+      wizardPlan.set(null);
+      wizardOwnDomain.set(false);
+      wizardStep.set("idle");
+      message.set("旧服务器已销毁；请重新查询套餐并创建（API Key 已保存）");
+    });
+
   const connectWizard = () =>
     run("connect", async () => {
       const id = wizardServerId() || simpleReadyServer()?.id || "";
@@ -1297,6 +1329,15 @@ function App() {
                         disabled={currentBusy() || !wizardDomain().trim()}
                       />
                     </View>
+                  ) : null}
+                  {wizardManagedName() ? (
+                    <PrimaryButton
+                      testID="wizard-rebuild"
+                      label={wizardRebuildConfirm() ? "再次点击确认销毁并重新创建（新实例会计费）" : "服务器连接异常？销毁并重新创建"}
+                      tone="danger"
+                      onPress={rebuildWizardServer}
+                      disabled={currentBusy()}
+                    />
                   ) : null}
                   <PrimaryButton testID="open-advanced-created" label="稍后在高级设置继续" onPress={() => advancedOpen.set(true)} disabled={currentBusy()} />
                 </Section>

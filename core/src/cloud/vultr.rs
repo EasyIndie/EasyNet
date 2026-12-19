@@ -1,8 +1,10 @@
 //! Vultr API v2 provider implementation.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use super::http::{Http, NativeHttp};
 use super::{CloudError, CloudInstance, CreateRequest, OsImage, Plan, Provider, Region, message};
@@ -233,10 +235,9 @@ impl Provider for Vultr {
 
     fn ensure_ssh_key(&self, name: &str, public_key: &str) -> Result<String, CloudError> {
         let keys = self.list_pages("/ssh-keys?per_page=500")?;
+        let wanted = public_key.trim();
         for key in &keys {
-            let key_name = key.get("name").and_then(Value::as_str).unwrap_or_default();
-            let key_content = Self::ssh_key_content(key);
-            if key_name == name || key_content == public_key.trim() {
+            if Self::ssh_key_content(key) == wanted {
                 let id = Self::ssh_key_id(key);
                 if id.is_empty() {
                     return Err(message("Vultr SSH key entry has no id"));
@@ -244,10 +245,26 @@ impl Provider for Vultr {
                 return Ok(id);
             }
         }
+        let existing_names: HashSet<String> = keys
+            .iter()
+            .filter_map(|key| key.get("name").and_then(Value::as_str))
+            .map(str::to_string)
+            .collect();
+        let mut key_name = name.to_string();
+        if existing_names.contains(name) {
+            let digest = Sha256::digest(wanted.as_bytes());
+            let suffix: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
+            key_name = format!("{name}-{suffix}");
+            let mut n = 2;
+            while existing_names.contains(&key_name) {
+                key_name = format!("{name}-{suffix}-{n}");
+                n += 1;
+            }
+        }
         let data = self.request_data(
             "POST",
             "/ssh-keys",
-            Some(&json!({"name": name, "ssh_key": public_key.trim()})),
+            Some(&json!({"name": key_name, "ssh_key": wanted})),
         )?;
         let id = data
             .get("ssh_key")
@@ -384,5 +401,31 @@ mod tests {
         assert_eq!(body["backups"], "disabled");
         assert_eq!(body["sshkey_id"][0], "key-1");
         assert_eq!(body["os_id"], 2760);
+    }
+
+    #[test]
+    fn ensure_ssh_key_creates_unique_key_when_name_exists_with_other_content() {
+        let http = Arc::new(FakeHttp::new(vec![
+            json!({"ssh_keys": [{"id": "old-key", "name": "easynet-mobile", "ssh_key": "ssh-ed25519 AAAA old"}], "meta": {"links": {"next": null}}}),
+            json!({"ssh_key": {"id": "new-key", "name": "easynet-mobile-new", "ssh_key": "ssh-ed25519 AAAA new"}}),
+        ]));
+        let vultr = Vultr::with_http(http.clone());
+        let key_id = vultr
+            .ensure_ssh_key("easynet-mobile", "ssh-ed25519 AAAA new")
+            .unwrap();
+        assert_eq!(key_id, "new-key");
+        let requests = http.requests.lock().unwrap();
+        let post = requests
+            .iter()
+            .find(|(method, path, _)| method == "POST" && path == "/ssh-keys")
+            .unwrap();
+        let body = post.2.as_ref().unwrap();
+        let created_name = body["name"].as_str().unwrap();
+        assert!(
+            created_name.starts_with("easynet-mobile-"),
+            "{created_name}"
+        );
+        assert_ne!(created_name, "easynet-mobile");
+        assert_eq!(body["ssh_key"], "ssh-ed25519 AAAA new");
     }
 }

@@ -1104,6 +1104,22 @@ fn cloud_create(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     Ok(out)
 }
 
+fn remove_server_if_present(dirs: &Dirs, id: &str) -> Result<(), String> {
+    let snapshot = desktop_dirs(dirs)?;
+    if !snapshot.targets.iter().any(|target| target.id == id) {
+        return Ok(());
+    }
+    inventory::mutate(
+        &dirs.inventory(),
+        "remove",
+        id,
+        empty_target(),
+        snapshot.generation,
+    )
+    .map(|_| ())
+    .map_err(describe_inventory)
+}
+
 fn cloud_destroy(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     require_confirm(data)?;
     let name = string_field(data, "id")?;
@@ -1119,6 +1135,7 @@ fn cloud_destroy(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     {
         None => {
             cloud::remove_meta(dirs, &name).map_err(|e| e.to_string())?;
+            let _ = remove_server_if_present(dirs, &name);
             return Ok(
                 json!({"message": format!("instance {} already absent; metadata removed", meta.instance_id)}),
             );
@@ -1133,6 +1150,7 @@ fn cloud_destroy(dirs: &Dirs, data: &Value) -> Result<Value, String> {
                 .delete_instance(&meta.instance_id)
                 .map_err(|e| e.to_string())?;
             cloud::remove_meta(dirs, &name).map_err(|e| e.to_string())?;
+            let _ = remove_server_if_present(dirs, &name);
             Ok(
                 json!({"message": format!("destroy requested for {} ({})", meta.instance_id, meta.label)}),
             )
