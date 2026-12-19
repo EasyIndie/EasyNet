@@ -151,6 +151,11 @@ const backupPending = signal(false);
 const tab = signal<"connect" | "servers" | "settings">("connect");
 const wizardAdd = signal(false);
 const removeConfirm = signal("");
+const manualAddOpen = signal(false);
+const diagnosticsOpen = signal(false);
+const deployOpen = signal(false);
+const removeOpen = signal(false);
+const logsOpen = signal(false);
 const wizardStep = signal<"idle" | "created" | "deployed" | "done">("idle");
 const wizardPlan = signal<CloudPlan | null>(null);
 const wizardRegion = signal("");
@@ -1710,222 +1715,320 @@ function App() {
           ) : null}
           {tab() === "servers" ? (
             <View style={{ gap: 12 }}>
-          <Section title={tr("服务器", "Servers")}>
-            <PrimaryButton testID="add-vultr-server" label={tr("使用 Vultr 创建新服务器", "Create a new server with Vultr")} tone="primary" onPress={startAddWizard} disabled={currentBusy()} />
-            {servers().length === 0 ? (
-              <View class="rounded-lg border border-border bg-muted" style={{ padding: 14, gap: 6 }}>
-                <Text class="text-foreground" style={{ fontSize: 15, fontWeight: "600" }}>
-                  {tr("还没有服务器", "No servers yet")}
-                </Text>
-                <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
-                  {tr("用 Vultr 一键创建，或在下方手动添加已有 VPS。SSH 私钥在“设置 → SSH 凭据”保存。", "Create one with Vultr in a few taps, or add an existing VPS below. Save your SSH key in Settings → SSH credentials.")}
-                </Text>
-                {!sshConfigured() ? (
-                  <Text class="text-destructive" style={{ fontSize: 11, lineHeight: 16 }}>
-                    {tr("当前尚未配置 SSH 私钥；保存后即可探测主机指纹并部署。", "No SSH private key configured yet. Save one to probe the host key and deploy.")}
-                  </Text>
-                ) : null}
-              </View>
-            ) : (
-              servers().map((server) => (
-                <View
-                  testID={`server-${server.id}`}
-                  role="button"
-                  accessibilityState={{ selected: selected() === server.id }}
-                  onPress={() => {
-                    if (currentBusy()) return;
-                    selected.set(server.id);
-                    probe.set(null);
-                    findings.set([]);
-                  }}
-                  class={selected() === server.id ? "rounded-lg border border-primary bg-muted" : "rounded-lg border border-border"}
-                  style={{ padding: 12, gap: 6 }}
-                >
-                  <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                    <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600", flexShrink: 1 }}>
-                      {compactMiddle(server.id, 28)}
+              <Section title={tr("服务器", "Servers")}>
+                <PrimaryButton testID="add-vultr-server" label={tr("使用 Vultr 创建新服务器", "Create a new server with Vultr")} tone="primary" onPress={startAddWizard} disabled={currentBusy()} />
+                {servers().length === 0 ? (
+                  <View class="rounded-lg border border-border bg-muted" style={{ padding: 14, gap: 6 }}>
+                    <Text class="text-foreground" style={{ fontSize: 15, fontWeight: "600" }}>
+                      {tr("还没有服务器", "No servers yet")}
                     </Text>
-                    <View style={{ flexDirection: "row", gap: 4, flexShrink: 0 }}>
-                      {selected() === server.id ? <Badge label={tr("当前使用", "Active")} tone="info" /> : null}
-                      <Badge
-                        label={server.profile_fetched ? tr("已就绪", "Ready") : tr("待配置", "Needs setup")}
-                        tone={server.profile_fetched ? "success" : "muted"}
-                      />
+                    <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
+                      {tr("用 Vultr 一键创建，或在下方手动添加已有 VPS。SSH 私钥在“设置 → SSH 凭据”保存。", "Create one with Vultr in a few taps, or add an existing VPS below. Save your SSH key in Settings → SSH credentials.")}
+                    </Text>
+                    {!sshConfigured() ? (
+                      <Text class="text-destructive" style={{ fontSize: 11, lineHeight: 16 }}>
+                        {tr("当前尚未配置 SSH 私钥；保存后即可探测主机指纹并部署。", "No SSH private key configured yet. Save one to probe the host key and deploy.")}
+                      </Text>
+                    ) : null}
+                  </View>
+                ) : (
+                  servers().map((server) => (
+                    <View
+                      testID={`server-${server.id}`}
+                      role="button"
+                      accessibilityState={{ selected: selected() === server.id }}
+                      onPress={() => {
+                        if (currentBusy()) return;
+                        selected.set(server.id);
+                        probe.set(null);
+                        findings.set([]);
+                      }}
+                      class={selected() === server.id ? "rounded-lg border border-primary bg-muted" : "rounded-lg border border-border"}
+                      style={{ padding: 12, gap: 4 }}
+                    >
+                      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                        <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600", flexShrink: 1 }}>
+                          {compactMiddle(server.id, 28)}
+                        </Text>
+                        <View style={{ flexDirection: "row", gap: 4, flexShrink: 0 }}>
+                          {selected() === server.id ? <Badge label={tr("当前使用", "Active")} tone="info" /> : null}
+                          <Badge
+                            label={server.profile_fetched ? tr("已就绪", "Ready") : tr("待配置", "Needs setup")}
+                            tone={server.profile_fetched ? "success" : "muted"}
+                          />
+                        </View>
+                      </View>
+                      <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                        {server.domain
+                          ? compactMiddle(server.domain, 40)
+                          : compactMiddle(`${server.user}@${server.host}:${server.port}`)}
+                      </Text>
+                      {server.domain ? (
+                        <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                          {compactMiddle(`${server.user}@${server.host}:${server.port}`)}
+                        </Text>
+                      ) : null}
+                    </View>
+                  ))
+                )}
+              </Section>
+
+              <Section
+                title={tr("手动添加已有 VPS", "Add an existing VPS manually")}
+                accessory={
+                  <PrimaryButton
+                    testID="manual-add-toggle"
+                    label={manualAddOpen() ? tr("收起", "Hide") : tr("展开", "Show")}
+                    onPress={() => manualAddOpen.set(!manualAddOpen())}
+                    disabled={currentBusy()}
+                  />
+                }
+              >
+                {manualAddOpen() ? (
+                  <View style={{ gap: 8 }}>
+                    <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
+                      {tr("填写已有服务器的 SSH 信息；SSH 私钥在“设置 → SSH 凭据”保存。", "Enter SSH details for an existing server. Save your SSH key in Settings → SSH credentials.")}
+                    </Text>
+                    <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+                      <Field testID="input-name" label={tr("名称", "NAME")} value={newName()} onChange={newName.set} placeholder="test" grow />
+                      <Field testID="input-host" label={tr("地址", "HOST")} value={newHost()} onChange={newHost.set} placeholder="server.example.com" grow />
+                      <View style={{ width: 72 }}>
+                        <Field testID="input-port" label={tr("端口", "PORT")} value={newPort()} onChange={newPort.set} placeholder="22" />
+                      </View>
+                      <View style={{ width: 96 }}>
+                        <Field testID="input-user" label={tr("用户", "USER")} value={newUser()} onChange={newUser.set} placeholder="root" />
+                      </View>
+                      <PrimaryButton testID="add-server" label={tr("添加", "Add")} onPress={addServer} disabled={currentBusy()} tone="primary" />
                     </View>
                   </View>
-                  {server.domain ? (
-                    <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                      {compactMiddle(server.domain, 40)}
-                    </Text>
-                  ) : null}
-                  <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                    {compactMiddle(`${server.user}@${server.host}:${server.port}`)}
+                ) : (
+                  <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
+                    {tr("已有 VPS？展开填写 SSH 信息；SSH 私钥在“设置 → SSH 凭据”保存。", "Already have a VPS? Expand to enter SSH details. Save your SSH key in Settings → SSH credentials.")}
                   </Text>
-                </View>
-              ))
-            )}
-          </Section>
-          <Section title={tr("手动添加已有 VPS", "Add an existing VPS manually")}>
-            <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
-              {tr("填写已有服务器的 SSH 信息；SSH 私钥在“设置 → SSH 凭据”保存。", "Enter SSH details for an existing server. Save your SSH key in Settings → SSH credentials.")}
-            </Text>
-            <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
-              <Field testID="input-name" label={tr("名称", "NAME")} value={newName()} onChange={newName.set} placeholder="test" grow />
-              <Field testID="input-host" label={tr("地址", "HOST")} value={newHost()} onChange={newHost.set} placeholder="server.example.com" grow />
-              <View style={{ width: 72 }}>
-                <Field testID="input-port" label={tr("端口", "PORT")} value={newPort()} onChange={newPort.set} placeholder="22" />
-              </View>
-              <View style={{ width: 96 }}>
-                <Field testID="input-user" label={tr("用户", "USER")} value={newUser()} onChange={newUser.set} placeholder="root" />
-              </View>
-              <PrimaryButton testID="add-server" label={tr("添加", "Add")} onPress={addServer} disabled={currentBusy()} tone="primary" />
-            </View>
-          </Section>
-          {current() ? (
-            <Section
-              title={tr(`服务器 ${compactMiddle(current()!.id, 24)}`, `Server ${compactMiddle(current()!.id, 24)}`)}
-              accessory={
-                <Badge
-                  label={current()!.profile_fetched ? tr("已就绪", "Ready") : tr("待配置", "Needs setup")}
-                  tone={current()!.profile_fetched ? "success" : "muted"}
-                />
-              }
-            >
-              {current()!.domain ? <Row label={tr("访问域名", "Access domain")} value={current()!.domain ?? ""} /> : null}
-              <Row label={tr("地址", "Address")} value={`${current()!.user}@${current()!.host}:${current()!.port}`} />
-              <Row label={tr("客户端配置", "Profile")} value={current()!.profile_fetched ? tr("已获取", "Fetched") : tr("未获取", "Not fetched")} />
-              <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                <PrimaryButton testID="probe-key" label={tr("探测主机密钥", "Probe host key")} onPress={() => probeServer(current()!.id)} disabled={currentBusy()} />
-                <PrimaryButton
-                  testID="trust-key"
-                  label={tr("信任密钥", "Trust key")}
-                  onPress={() => trustServer(current()!.id)}
-                  disabled={currentBusy() || !probeValue() || probeValue()!.id !== current()!.id || probeValue()!.trust === "trusted" || probeValue()!.trust === "changed"}
-                />
-                <PrimaryButton testID="check-server" label={tr("预检查", "Check")} onPress={() => checkServer(current()!.id)} disabled={currentBusy()} />
-                <PrimaryButton testID="fetch-profile" label={tr("获取配置", "Fetch profile")} onPress={() => fetchProfile(current()!.id)} disabled={currentBusy()} />
-                <PrimaryButton testID="status-server" label={tr("服务状态", "Status")} onPress={() => statusServer(current()!.id)} disabled={currentBusy()} />
-              </View>
+                )}
+              </Section>
 
-              {probeValue() && probeValue()!.id === current()!.id ? (
-                <View class="rounded-lg border border-border" style={{ padding: 10, gap: 4 }}>
-                  <Row label={tr("主机指纹", "Fingerprint")} value={probeValue()!.fingerprint} />
-                  <Row label={tr("算法", "Key")} value={probeValue()!.algorithm} />
-                  <Row label={tr("信任状态", "Trust")} value={probeValue()!.trust} />
-                  <Row label="known_hosts" value={probeValue()!.user_known_hosts} />
-                  {probeValue()!.trust_detail ? (
-                    <Text class="text-destructive" style={{ fontSize: 12 }}>{probeValue()!.trust_detail}</Text>
-                  ) : null}
-                </View>
-              ) : null}
-
-              {findings().length > 0 ? (
-                <View class="rounded-lg border border-border" style={{ padding: 10, gap: 4 }}>
-                  {findings().map((finding) => (
-                    <Text class="text-foreground" style={{ fontSize: 12 }}>
-                      {finding.status.toUpperCase()} · {finding.name} · {finding.detail}
-                    </Text>
-                  ))}
-                </View>
-              ) : null}
-
-              <View class="rounded-lg border border-border" style={{ padding: 10, gap: 8 }}>
-                <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600" }}>{tr("部署与配置", "Deployment & config")}</Text>
-                <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{tr("部署配置（客户端策略）", "Profile for deploy")}</Text>
-                <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
-                  {["compat", "balanced", "strict"].map((name) => (
-                    <PrimaryButton
-                      testID={`profile-${name}`}
-                      label={name}
-                      onPress={() => profile.set(name)}
-                      disabled={currentBusy()}
-                      tone={profile() === name ? "primary" : "secondary"}
-                    />
-                  ))}
-                </View>
-                <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
-                  <Field testID="env-path" label={tr(".env 文件（chmod 600）", ".env FILE (chmod 600)")} value={envPath()} onChange={envPath.set} placeholder="~/easynet/.env" grow />
-                  <Field testID="source-path" label={tr("源码目录", "SOURCE DIR")} value={sourcePath()} onChange={sourcePath.set} placeholder="EasyNet checkout" grow />
-                  <PrimaryButton testID="deploy-server" label={tr("部署服务器", "Deploy")} tone="primary" onPress={() => deployServer(current()!.id)} disabled={currentBusy()} />
-                </View>
-              </View>
-              <View class="rounded-lg border border-border" style={{ padding: 10, gap: 6 }}>
-                <Text class="text-destructive" style={{ fontSize: 13, fontWeight: "600" }}>{tr("移除服务器", "Remove server")}</Text>
-                <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
-                  {tr("只删除本机记录，不会删除远端服务器或 VPS 实例。", "Removes the local record only. The remote server or VPS instance is not deleted.")}
-                </Text>
-                <PrimaryButton
-                  testID="remove-server"
-                  label={removeConfirm() === current()!.id ? tr("确认移除（仅本机）", "Confirm remove (local only)") : tr("移除服务器", "Remove server")}
-                  tone="danger"
-                  onPress={() => {
-                    if (currentBusy()) return;
-                    if (removeConfirm() === current()!.id) {
-                      removeConfirm.set("");
-                      removeServer(current()!.id);
-                    } else {
-                      removeConfirm.set(current()!.id);
+              {current() ? (
+                <>
+                  <Section
+                    title={tr(`服务器 ${compactMiddle(current()!.id, 24)}`, `Server ${compactMiddle(current()!.id, 24)}`)}
+                    accessory={
+                      <Badge
+                        label={current()!.profile_fetched ? tr("已就绪", "Ready") : tr("待配置", "Needs setup")}
+                        tone={current()!.profile_fetched ? "success" : "muted"}
+                      />
                     }
-                  }}
-                  disabled={currentBusy()}
-                />
-              </View>
-            </Section>
-          ) : null}
-          <Section title={tr("日志与输出", "Logs / Output")}>
-            <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end" }}>
-              <Field
-                testID="log-service"
-                label={tr("服务名（留空 = 部署日志）", "SERVICE (empty = deploy log)")}
-                value={logService()}
-                onChange={logService.set}
-                placeholder="deploy / nginx / xray / hysteria2"
-                grow
-              />
-              <PrimaryButton
-                testID="load-logs"
-                label={tr("加载日志", "Load logs")}
-                onPress={() => current() && logsServer(current()!.id)}
-                disabled={currentBusy() || !current()}
-              />
-            </View>
-            <Scroll
-              class="rounded-lg border border-border bg-muted"
-              style={{ height: 220, width: "100%", maxWidth: "100%" }}
-              contentStyle={{ width: "100%", maxWidth: "100%" }}
-              contentClass="p-3"
-            >
-              <Text class="text-foreground" style={{ fontSize: 11, fontFamily: "Menlo", flexShrink: 1 }}>
-                {log() || tr("暂无日志输出。", "No output yet.")}
-              </Text>
-            </Scroll>
-          </Section>
-          <Section title={tr("备份 / 恢复", "Backup / Restore")}>
-            <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
-              <Field testID="backup-source" label={tr("备份所属服务器", "Backup source server")} value={backupSource()} onChange={backupSource.set} placeholder={selected() || "test"} grow />
-              <Field testID="backup-archive" label={tr("归档名", "ARCHIVE")} value={backupArchive()} onChange={backupArchive.set} placeholder="latest" grow />
-              <PrimaryButton testID="backup-load" label={tr("加载备份", "Load backups")} onPress={loadBackups} disabled={currentBusy()} />
-              <PrimaryButton testID="backup-create" label={tr("创建备份", "Create backup")} tone="primary" onPress={createBackup} disabled={currentBusy() || !(backupSource().trim() || selected())} />
-            </View>
-            {backups().length === 0 ? (
-              <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
-                {tr("还没有备份。加载备份或创建第一份备份。", "No backups yet. Load backups or create your first one.")}
-              </Text>
-            ) : backups().map((item) => (
-              <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
-                {compactMiddle(item.archive, 36)} · {item.size} bytes · sha {item.sha256.slice(0, 12)} · {item.created_unix}
-              </Text>
-            ))}
-            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-              <PrimaryButton
-                testID="backup-restore"
-                label={backupPending() ? tr("确认恢复（覆盖远端状态）", "Confirm restore (overwrites server)") : tr("恢复到当前服务器最新备份", "Restore latest backup to current server")}
-                tone="danger"
-                onPress={restoreBackup}
-                disabled={currentBusy() || !current()}
-              />
-            </View>
-          </Section>
+                  >
+                    {current()!.domain ? <Row label={tr("访问域名", "Access domain")} value={current()!.domain ?? ""} /> : null}
+                    <Row label={tr("地址", "Address")} value={`${current()!.user}@${current()!.host}:${current()!.port}`} />
+                    <Row label={tr("客户端配置", "Profile")} value={current()!.profile_fetched ? tr("已获取", "Fetched") : tr("未获取", "Not fetched")} />
+                  </Section>
+
+                  <Section
+                    title={tr("连接与诊断", "Connection & diagnostics")}
+                    accessory={
+                      <PrimaryButton
+                        testID="diagnostics-toggle"
+                        label={diagnosticsOpen() ? tr("收起", "Hide") : tr("展开", "Show")}
+                        onPress={() => diagnosticsOpen.set(!diagnosticsOpen())}
+                        disabled={currentBusy()}
+                      />
+                    }
+                  >
+                    {diagnosticsOpen() ? (
+                      <>
+                        <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                          <PrimaryButton testID="probe-key" label={tr("探测主机密钥", "Probe host key")} onPress={() => probeServer(current()!.id)} disabled={currentBusy()} />
+                          <PrimaryButton
+                            testID="trust-key"
+                            label={tr("信任密钥", "Trust key")}
+                            onPress={() => trustServer(current()!.id)}
+                            disabled={currentBusy() || !probeValue() || probeValue()!.id !== current()!.id || probeValue()!.trust === "trusted" || probeValue()!.trust === "changed"}
+                          />
+                          <PrimaryButton testID="check-server" label={tr("预检查", "Check")} onPress={() => checkServer(current()!.id)} disabled={currentBusy()} />
+                          <PrimaryButton testID="fetch-profile" label={tr("获取配置", "Fetch profile")} onPress={() => fetchProfile(current()!.id)} disabled={currentBusy()} />
+                          <PrimaryButton testID="status-server" label={tr("服务状态", "Status")} onPress={() => statusServer(current()!.id)} disabled={currentBusy()} />
+                        </View>
+                        {probeValue() && probeValue()!.id === current()!.id ? (
+                          <View class="rounded-lg border border-border" style={{ padding: 10, gap: 4 }}>
+                            <Row label={tr("主机指纹", "Fingerprint")} value={probeValue()!.fingerprint} />
+                            <Row label={tr("算法", "Key")} value={probeValue()!.algorithm} />
+                            <Row label={tr("信任状态", "Trust")} value={probeValue()!.trust} />
+                            <Row label="known_hosts" value={probeValue()!.user_known_hosts} />
+                            {probeValue()!.trust_detail ? (
+                              <Text class="text-destructive" style={{ fontSize: 12 }}>{probeValue()!.trust_detail}</Text>
+                            ) : null}
+                          </View>
+                        ) : null}
+                        {findings().length > 0 ? (
+                          <View class="rounded-lg border border-border" style={{ padding: 10, gap: 4 }}>
+                            {findings().map((finding) => (
+                              <Text class="text-foreground" style={{ fontSize: 12 }}>
+                                {finding.status.toUpperCase()} · {finding.name} · {finding.detail}
+                              </Text>
+                            ))}
+                          </View>
+                        ) : null}
+                      </>
+                    ) : (
+                      <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
+                        {tr("探测主机指纹、信任密钥、预检查和获取客户端配置。", "Probe the host key, trust it, run checks and fetch the client config.")}
+                      </Text>
+                    )}
+                  </Section>
+
+                  <Section
+                    title={tr("部署与配置", "Deployment & config")}
+                    accessory={
+                      <PrimaryButton
+                        testID="deploy-toggle"
+                        label={deployOpen() ? tr("收起", "Hide") : tr("展开", "Show")}
+                        onPress={() => deployOpen.set(!deployOpen())}
+                        disabled={currentBusy()}
+                      />
+                    }
+                  >
+                    {deployOpen() ? (
+                      <View style={{ gap: 8 }}>
+                        <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{tr("部署配置（客户端策略）", "Profile for deploy")}</Text>
+                        <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
+                          {["compat", "balanced", "strict"].map((name) => (
+                            <PrimaryButton
+                              testID={`profile-${name}`}
+                              label={name}
+                              onPress={() => profile.set(name)}
+                              disabled={currentBusy()}
+                              tone={profile() === name ? "primary" : "secondary"}
+                            />
+                          ))}
+                        </View>
+                        <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+                          <Field testID="env-path" label={tr(".env 文件（chmod 600）", ".env FILE (chmod 600)")} value={envPath()} onChange={envPath.set} placeholder="~/easynet/.env" grow />
+                          <Field testID="source-path" label={tr("源码目录", "SOURCE DIR")} value={sourcePath()} onChange={sourcePath.set} placeholder="EasyNet checkout" grow />
+                          <PrimaryButton testID="deploy-server" label={tr("部署服务器", "Deploy")} tone="primary" onPress={() => deployServer(current()!.id)} disabled={currentBusy()} />
+                        </View>
+                      </View>
+                    ) : (
+                      <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
+                        {tr(`按需重新部署或更新服务器脚本；当前策略：${profile()}。`, `Deploy or update server scripts; current profile: ${profile()}.`)}
+                      </Text>
+                    )}
+                  </Section>
+
+                  <Section
+                    title={tr("移除服务器", "Remove server")}
+                    accessory={
+                      <PrimaryButton
+                        testID="remove-toggle"
+                        label={removeOpen() ? tr("收起", "Hide") : tr("展开", "Show")}
+                        onPress={() => removeOpen.set(!removeOpen())}
+                        disabled={currentBusy()}
+                      />
+                    }
+                  >
+                    {removeOpen() ? (
+                      <>
+                        <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
+                          {tr("只删除本机记录，不会删除远端服务器或 VPS 实例。", "Removes the local record only. The remote server or VPS instance is not deleted.")}
+                        </Text>
+                        <PrimaryButton
+                          testID="remove-server"
+                          label={removeConfirm() === current()!.id ? tr("确认移除（仅本机）", "Confirm remove (local only)") : tr("移除服务器", "Remove server")}
+                          tone="danger"
+                          onPress={() => {
+                            if (currentBusy()) return;
+                            if (removeConfirm() === current()!.id) {
+                              removeConfirm.set("");
+                              removeServer(current()!.id);
+                            } else {
+                              removeConfirm.set(current()!.id);
+                            }
+                          }}
+                          disabled={currentBusy()}
+                        />
+                      </>
+                    ) : (
+                      <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
+                        {tr("只删除本机记录，不影响远端服务器。", "Removes the local record only; the remote server is untouched.")}
+                      </Text>
+                    )}
+                  </Section>
+                </>
+              ) : null}
+
+              <Section
+                title={tr("日志与输出", "Logs / Output")}
+                accessory={
+                  <PrimaryButton
+                    testID="logs-toggle"
+                    label={logsOpen() ? tr("收起", "Hide") : tr("展开", "Show")}
+                    onPress={() => logsOpen.set(!logsOpen())}
+                    disabled={currentBusy()}
+                  />
+                }
+              >
+                {logsOpen() ? (
+                  <>
+                    <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end" }}>
+                      <Field
+                        testID="log-service"
+                        label={tr("服务名（留空 = 部署日志）", "SERVICE (empty = deploy log)")}
+                        value={logService()}
+                        onChange={logService.set}
+                        placeholder="deploy / nginx / xray / hysteria2"
+                        grow
+                      />
+                      <PrimaryButton
+                        testID="load-logs"
+                        label={tr("加载日志", "Load logs")}
+                        onPress={() => current() && logsServer(current()!.id)}
+                        disabled={currentBusy() || !current()}
+                      />
+                    </View>
+                    <Scroll
+                      class="rounded-lg border border-border bg-muted"
+                      style={{ height: 220, width: "100%", maxWidth: "100%" }}
+                      contentStyle={{ width: "100%", maxWidth: "100%" }}
+                      contentClass="p-3"
+                    >
+                      <Text class="text-foreground" style={{ fontSize: 11, fontFamily: "Menlo", flexShrink: 1 }}>
+                        {log() || tr("暂无日志输出。", "No output yet.")}
+                      </Text>
+                    </Scroll>
+                  </>
+                ) : (
+                  <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
+                    {tr("查看部署日志或服务状态日志。", "View deploy logs or service logs.")}
+                  </Text>
+                )}
+              </Section>
+
+              <Section title={tr("备份 / 恢复", "Backup / Restore")}>
+                <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+                  <Field testID="backup-source" label={tr("备份所属服务器", "Backup source server")} value={backupSource()} onChange={backupSource.set} placeholder={selected() || "test"} grow />
+                  <Field testID="backup-archive" label={tr("归档名", "ARCHIVE")} value={backupArchive()} onChange={backupArchive.set} placeholder="latest" grow />
+                  <PrimaryButton testID="backup-load" label={tr("加载备份", "Load backups")} onPress={loadBackups} disabled={currentBusy()} />
+                  <PrimaryButton testID="backup-create" label={tr("创建备份", "Create backup")} tone="primary" onPress={createBackup} disabled={currentBusy() || !(backupSource().trim() || selected())} />
+                </View>
+                {backups().length === 0 ? (
+                  <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
+                    {tr("还没有备份。加载备份或创建第一份备份。", "No backups yet. Load backups or create your first one.")}
+                  </Text>
+                ) : backups().map((item) => (
+                  <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
+                    {compactMiddle(item.archive, 36)} · {item.size} bytes · sha {item.sha256.slice(0, 12)} · {item.created_unix}
+                  </Text>
+                ))}
+                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                  <PrimaryButton
+                    testID="backup-restore"
+                    label={backupPending() ? tr("确认恢复（覆盖远端状态）", "Confirm restore (overwrites server)") : tr("恢复到当前服务器最新备份", "Restore latest backup to current server")}
+                    tone="danger"
+                    onPress={restoreBackup}
+                    disabled={currentBusy() || !current()}
+                  />
+                </View>
+              </Section>
             </View>
           ) : null}
           {tab() === "settings" ? (

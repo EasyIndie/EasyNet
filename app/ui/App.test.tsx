@@ -117,7 +117,9 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   expect(app.texts()).toContain("root@vps.example.com:22");
   expect(app.host.posts().some((post) => post.name === "bridge.ready")).toBe(true);
 
-  // Add a server through the form.
+  // Add a server through the manual-add form.
+  await app.press("id:manual-add-toggle");
+  await app.waitFor("名称");
   await app.type("id:input-name", "beta");
   await app.type("id:input-host", "vps2.example.com");
   await app.press("id:add-server");
@@ -128,6 +130,9 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   // Select alpha and run probe/trust/check/fetch.
   await app.press("id:server-alpha");
   await app.waitFor("服务器 alpha");
+  expect(app.texts().some((text) => text.includes("探测主机密钥"))).toBe(false);
+  await app.press("id:diagnostics-toggle");
+  await app.waitFor("探测主机密钥");
   await app.press("id:probe-key");
   await app.waitFor("SHA256:testfingerprint");
   await app.press("id:trust-key");
@@ -138,10 +143,14 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   await app.waitFor("fetched singbox, clash, sub");
 
   // Deploy streams log events and uses the selected profile/paths.
+  await app.press("id:deploy-toggle");
+  await app.waitFor("部署配置（客户端策略）");
   await app.type("id:env-path", "/tmp/test.env");
   await app.press("id:profile-balanced");
   await app.press("id:deploy-server");
   await app.waitFor("deployed");
+  await app.press("id:logs-toggle");
+  await app.waitFor("加载日志");
   await app.host.send("deploy.log", { server: "alpha", text: "deploy stream chunk" });
   await app.waitFor("deploy stream chunk");
   const deployCall = state.calls.find((call) => call.name === "deploy.start");
