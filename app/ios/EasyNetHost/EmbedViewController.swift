@@ -4,6 +4,9 @@ import NativeShell
 final class EmbedViewController: UIViewController {
     private let appView = NshAppView()
     private let core = CoreBridge.shared
+    private lazy var cloudflareOAuth = CloudflareOAuth(anchorProvider: { [weak self] in
+        self?.view.window ?? UIWindow()
+    })
     private lazy var vpn: VPNControlling = {
         #if targetEnvironment(simulator)
         return MockVPNController(hostName: "ios-swift-sim")
@@ -32,6 +35,7 @@ final class EmbedViewController: UIViewController {
             "mode": "tun",
             "state_dir": core.stateDir,
             "source_dir": core.sourceDir,
+            "cloudflare_oauth": "1",
         ]
         vpn.onStatusChange = { [weak self] in
             guard let self else { return }
@@ -114,6 +118,17 @@ final class EmbedViewController: UIViewController {
                 "source_dir": self.core.sourceDir,
                 "vpn": self.vpnPayload(),
             ]
+        }
+        appView.handle("dns.oauth_login") { [weak self] _ in
+            guard let self else { return nil }
+            let authorization = try await self.cloudflareOAuth.authorize()
+            let result = try await self.core.callAsync("dns.oauth_exchange", [
+                "code": authorization.code,
+                "code_verifier": authorization.codeVerifier,
+                "redirect_uri": CloudflareOAuth.redirectURI,
+                "client_id": CloudflareOAuth.clientID,
+            ])
+            return self.mapResult(result)
         }
         appView.handle("vpn.status") { [weak self] _ in
             self?.vpnPayload() ?? [VPNTunnelContract.statusKey: "error"]

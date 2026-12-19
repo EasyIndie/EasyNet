@@ -143,6 +143,7 @@ fn handle_call(method: &str, args: &str, state_dir: &str) -> Result<Value, Strin
         "dns.auth" => dns_auth(&dirs, &data),
         "dns.records" => dns_records(&dirs, &data),
         "dns.set" => dns_set(&dirs, &data),
+        "dns.oauth_exchange" => dns_oauth_exchange(&dirs, &data),
         _ => Err(format!("unknown method: {method}")),
     }
 }
@@ -1327,6 +1328,18 @@ fn dns_auth(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         .map_err(|e| e.to_string())?;
     let mut value = serde_json::to_value(status).map_err(|e| e.to_string())?;
     value["message"] = json!("Cloudflare DNS config saved (mode 600)");
+    Ok(value)
+}
+
+fn dns_oauth_exchange(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let code = string_field(data, "code")?;
+    let code_verifier = string_field(data, "code_verifier")?;
+    let redirect_uri = string_field(data, "redirect_uri")?;
+    let client_id = string_field(data, "client_id")?;
+    let status = dns::oauth_exchange(dirs, &code, &code_verifier, &redirect_uri, &client_id)
+        .map_err(|e| e.to_string())?;
+    let mut value = serde_json::to_value(status).map_err(|e| e.to_string())?;
+    value["message"] = json!("Cloudflare OAuth connected (free DNS scopes; tokens stored locally)");
     Ok(value)
 }
 

@@ -103,6 +103,70 @@ impl Http for NativeHttp {
     }
 }
 
+/// Posts application/x-www-form-urlencoded data to an absolute URL (OAuth token endpoint).
+pub fn post_form(url: &str, fields: &[(&str, &str)]) -> Result<Value, CloudError> {
+    fn encode(value: &str) -> String {
+        let mut out = String::new();
+        for byte in value.bytes() {
+            match byte {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                    out.push(byte as char);
+                }
+                _ => out.push_str(&format!("%{byte:02X}")),
+            }
+        }
+        out
+    }
+    let mut body = String::new();
+    for (index, (key, value)) in fields.iter().enumerate() {
+        if index > 0 {
+            body.push('&');
+        }
+        body.push_str(&encode(key));
+        body.push('=');
+        body.push_str(&encode(value));
+    }
+    let builder = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(10))
+        .timeout(Duration::from_secs(45));
+    let connector = native_tls::TlsConnector::new()
+        .map_err(|error| message(format!("cannot initialize TLS: {error}")))?;
+    let agent = if url.starts_with("https://") {
+        builder.tls_connector(Arc::new(connector)).build()
+    } else {
+        builder.build()
+    };
+    let response = agent
+        .post(url)
+        .set("Accept", "application/json")
+        .set("Content-Type", "application/x-www-form-urlencoded")
+        .send_string(&body);
+    let (status, text) = match response {
+        Ok(response) => {
+            let status = response.status();
+            let text = response
+                .into_string()
+                .map_err(|error| message(format!("invalid OAuth response: {error}")))?;
+            (status, text)
+        }
+        Err(ureq::Error::Status(status, response)) => {
+            let text = response.into_string().unwrap_or_default();
+            (status, text)
+        }
+        Err(ureq::Error::Transport(error)) => {
+            return Err(message(format!("OAuth transport error: {error}")));
+        }
+    };
+    if !(200..300).contains(&status) {
+        return Err(message(format!(
+            "OAuth token endpoint returned HTTP {status}: {}",
+            text.trim()
+        )));
+    }
+    serde_json::from_str(&text)
+        .map_err(|error| message(format!("invalid OAuth JSON response: {error}")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

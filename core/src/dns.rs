@@ -7,6 +7,7 @@ use std::fmt;
 use std::fs;
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -15,10 +16,23 @@ use crate::cloud::http::{Http, NativeHttp};
 use crate::state::{self, Dirs, StateError};
 
 const CF_BASE: &str = "https://api.cloudflare.com/client/v4";
+const CF_OAUTH_TOKEN_URL: &str = "https://dash.cloudflare.com/oauth2/token";
 const CONFIG_FILE: &str = "cloudflare.json";
 
 fn cf_base() -> String {
     std::env::var("EASYNET_CLOUDFLARE_API_BASE").unwrap_or_else(|_| CF_BASE.to_string())
+}
+
+fn oauth_token_url() -> String {
+    std::env::var("EASYNET_CLOUDFLARE_OAUTH_TOKEN_URL")
+        .unwrap_or_else(|_| CF_OAUTH_TOKEN_URL.to_string())
+}
+
+fn now_unix() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 #[derive(Debug)]
@@ -58,6 +72,12 @@ pub struct ZoneConfig {
 struct StoredConfig {
     version: u32,
     token: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    refresh_token: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    expires_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    oauth_client_id: Option<String>,
     zones: Vec<ZoneConfig>,
 }
 
@@ -65,6 +85,8 @@ struct StoredConfig {
 pub struct DnsStatus {
     pub configured: bool,
     pub provider: String,
+    #[serde(default)]
+    pub oauth: bool,
     pub zones: Vec<ZoneConfig>,
 }
 
@@ -218,9 +240,15 @@ pub fn auth_cloudflare(
     let mut config = load_config(dirs)?.unwrap_or(StoredConfig {
         version: 1,
         token: token.to_string(),
+        refresh_token: None,
+        expires_at: None,
+        oauth_client_id: None,
         zones: Vec::new(),
     });
     config.token = token.to_string();
+    config.refresh_token = None;
+    config.expires_at = None;
+    config.oauth_client_id = None;
     config.zones.retain(|zone| zone.domain != domain);
     config.zones.push(ZoneConfig { domain, zone_id });
     config.zones.sort_by(|a, b| a.domain.cmp(&b.domain));
@@ -228,6 +256,7 @@ pub fn auth_cloudflare(
     Ok(DnsStatus {
         configured: true,
         provider: "cloudflare".into(),
+        oauth: config.oauth_client_id.is_some(),
         zones: config.zones,
     })
 }
@@ -237,11 +266,13 @@ pub fn status(dirs: &Dirs) -> Result<DnsStatus, DnsError> {
         Some(config) => Ok(DnsStatus {
             configured: true,
             provider: "cloudflare".into(),
+            oauth: config.oauth_client_id.is_some(),
             zones: config.zones,
         }),
         None => Ok(DnsStatus {
             configured: false,
             provider: "cloudflare".into(),
+            oauth: false,
             zones: Vec::new(),
         }),
     }
@@ -273,12 +304,152 @@ fn parse_records(result: &Value, host: &str) -> Vec<DnsRecord> {
     records
 }
 
-fn cf_http(dirs: &Dirs, host: &str) -> Result<(NativeHttp, ZoneConfig), DnsError> {
-    let Some(config) = load_config(dirs)? else {
+fn apply_token_response(
+    config: &mut StoredConfig,
+    response: &Value,
+    client_id: &str,
+) -> Result<(), DnsError> {
+    let token = response
+        .get("access_token")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| message("Cloudflare OAuth response did not include access_token"))?;
+    config.token = token.to_string();
+    if let Some(refresh) = response
+        .get("refresh_token")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        config.refresh_token = Some(refresh.to_string());
+    }
+    let expires_in = response
+        .get("expires_in")
+        .and_then(Value::as_u64)
+        .unwrap_or(3600);
+    config.expires_at = Some(now_unix() + expires_in.saturating_sub(60));
+    config.oauth_client_id = Some(client_id.to_string());
+    Ok(())
+}
+
+fn list_zones(token: &str) -> Result<Vec<ZoneConfig>, DnsError> {
+    let http = NativeHttp::new(token.to_string(), cf_base());
+    let mut zones = Vec::new();
+    for page in 1..=10u32 {
+        let result = cf_request(
+            &http,
+            "GET",
+            &format!("/zones?per_page=50&page={page}"),
+            None,
+        )?;
+        let items = result.as_array().cloned().unwrap_or_default();
+        for zone in &items {
+            let domain = zone
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::to_ascii_lowercase)
+                .unwrap_or_default();
+            let zone_id = zone
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            if valid_zone_domain(&domain) && !zone_id.is_empty() {
+                zones.push(ZoneConfig { domain, zone_id });
+            }
+        }
+        if items.len() < 50 {
+            break;
+        }
+    }
+    zones.sort_by(|a, b| a.domain.cmp(&b.domain));
+    zones.dedup_by(|a, b| a.domain == b.domain);
+    Ok(zones)
+}
+
+/// Completes Cloudflare OAuth Authorization Code + PKCE exchange, stores tokens
+/// locally (mode 600), and loads the user's zones. Only free DNS scopes are used.
+pub fn oauth_exchange(
+    dirs: &Dirs,
+    code: &str,
+    code_verifier: &str,
+    redirect_uri: &str,
+    client_id: &str,
+) -> Result<DnsStatus, DnsError> {
+    let code = code.trim();
+    let code_verifier = code_verifier.trim();
+    let redirect_uri = redirect_uri.trim();
+    let client_id = client_id.trim();
+    if code.is_empty()
+        || code_verifier.is_empty()
+        || redirect_uri.is_empty()
+        || client_id.is_empty()
+    {
         return Err(message(
-            "Cloudflare DNS is not configured; run `dns auth cloudflare` first",
+            "OAuth exchange requires code, code_verifier, redirect_uri and client_id",
         ));
+    }
+    let response = crate::cloud::http::post_form(
+        &oauth_token_url(),
+        &[
+            ("grant_type", "authorization_code"),
+            ("code", code),
+            ("redirect_uri", redirect_uri),
+            ("client_id", client_id),
+            ("code_verifier", code_verifier),
+        ],
+    )?;
+    let mut config = StoredConfig {
+        version: 1,
+        token: String::new(),
+        refresh_token: None,
+        expires_at: None,
+        oauth_client_id: None,
+        zones: Vec::new(),
     };
+    apply_token_response(&mut config, &response, client_id)?;
+    config.zones = list_zones(&config.token)?;
+    save_config(dirs, &config)?;
+    Ok(DnsStatus {
+        configured: true,
+        provider: "cloudflare".into(),
+        oauth: true,
+        zones: config.zones,
+    })
+}
+
+fn active_config(dirs: &Dirs) -> Result<StoredConfig, DnsError> {
+    let mut config = load_config(dirs)?.ok_or_else(|| {
+        message("Cloudflare DNS is not configured; sign in or run `dns auth cloudflare` first")
+    })?;
+    if let (Some(client_id), Some(expires_at)) = (config.oauth_client_id.clone(), config.expires_at)
+        && now_unix() + 30 >= expires_at
+    {
+        let Some(refresh) = config.refresh_token.clone() else {
+            return Err(message("Cloudflare OAuth session expired; sign in again"));
+        };
+        let response = crate::cloud::http::post_form(
+            &oauth_token_url(),
+            &[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", &refresh),
+                ("client_id", &client_id),
+            ],
+        )
+        .map_err(|error| {
+            message(format!(
+                "Cloudflare OAuth refresh failed: {error}; sign in again"
+            ))
+        })?;
+        apply_token_response(&mut config, &response, &client_id)?;
+        save_config(dirs, &config)?;
+    }
+    Ok(config)
+}
+
+fn cf_http(dirs: &Dirs, host: &str) -> Result<(NativeHttp, ZoneConfig), DnsError> {
+    let config = active_config(dirs)?;
     let host = host.trim().to_ascii_lowercase();
     if !valid_host(&host) {
         return Err(message(format!("invalid hostname: {host:?}")));
@@ -411,10 +582,39 @@ mod tests {
     }
 
     #[test]
+    fn oauth_token_response_updates_oauth_fields() {
+        let mut config = StoredConfig {
+            version: 1,
+            token: String::new(),
+            refresh_token: None,
+            expires_at: None,
+            oauth_client_id: None,
+            zones: vec![],
+        };
+        apply_token_response(
+            &mut config,
+            &json!({
+                "access_token": "access-1",
+                "refresh_token": "refresh-1",
+                "expires_in": 3600
+            }),
+            "client-1",
+        )
+        .unwrap();
+        assert_eq!(config.token, "access-1");
+        assert_eq!(config.refresh_token.as_deref(), Some("refresh-1"));
+        assert_eq!(config.oauth_client_id.as_deref(), Some("client-1"));
+        assert!(config.expires_at.unwrap() > now_unix());
+    }
+
+    #[test]
     fn selects_longest_matching_zone() {
         let config = StoredConfig {
             version: 1,
             token: "x".into(),
+            refresh_token: None,
+            expires_at: None,
+            oauth_client_id: None,
             zones: vec![
                 ZoneConfig {
                     domain: "example.com".into(),

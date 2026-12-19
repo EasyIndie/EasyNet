@@ -576,3 +576,82 @@ test("wizard can deploy without a domain using a free sslip.io temporary domain"
   expect(app.texts()).toContain("203-0-113-40.sslip.io");
   expect(app.texts().some((text) => text.includes("免费临时域名"))).toBe(true);
 });
+
+test("wizard signs in with Cloudflare OAuth and configures DNS without an API token", async () => {
+  let oauthReady = false;
+  const calls: { name: string; data: unknown }[] = [];
+  const server: Server = {
+    id: "beta", host: "203.0.113.50", port: 22, user: "root", profile_fetched: false,
+  };
+  const handlers = {
+    "servers.list": () => ({
+      servers: [{ ...server }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: true, detail: "应用私钥：id_ed25519" }),
+    "server.probe": () => ({
+      id: "beta", address: "203.0.113.50:22", algorithm: "ssh-ed25519",
+      fingerprint: "SHA256:test", trust: "trusted", user_known_hosts: "",
+    }),
+    "server.trust": () => ({ message: "trusted" }),
+    "dns.status": () => ({
+      configured: oauthReady,
+      provider: "cloudflare",
+      oauth: oauthReady,
+      zones: oauthReady ? [{ domain: "example.com", zone_id: "zone-1" }] : [],
+    }),
+    "dns.oauth_login": () => {
+      calls.push({ name: "dns.oauth_login", data: null });
+      oauthReady = true;
+      return {
+        configured: true,
+        provider: "cloudflare",
+        oauth: true,
+        zones: [{ domain: "example.com", zone_id: "zone-1" }],
+        message: "Cloudflare OAuth connected",
+      };
+    },
+    "dns.set": (data: unknown) => {
+      calls.push({ name: "dns.set", data });
+      return { message: "A record updated" };
+    },
+    "deploy.quick": (data: unknown) => {
+      calls.push({ name: "deploy.quick", data });
+      server.profile_fetched = true;
+      return {
+        servers: [{ ...server }],
+        vpn: { status: "disconnected", mode: "tun", server: null },
+        message: "deployed",
+      };
+    },
+    "vpn.connect": (data: unknown) => {
+      calls.push({ name: "vpn.connect", data });
+      return { status: "connected", mode: "tun", server: "beta", detail: "connected" };
+    },
+    "vpn.disconnect": () => ({ status: "disconnected", mode: "tun", server: null }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: {
+      params: { host: "ios-swift", mode: "tun", source_dir: "/repo", cloudflare_oauth: "1" },
+      handlers,
+    },
+  });
+  await app.waitFor("配置域名并连接");
+  await app.press("id:wizard-own-domain-toggle");
+  await app.waitFor("通过 Cloudflare 登录（免费 DNS）");
+  await app.press("id:wizard-cloudflare-login");
+  await app.waitFor("Cloudflare DNS");
+  await app.press("id:wizard-auto-dns");
+  await app.waitFor("连接已就绪");
+  expect(calls.filter((call) => call.name === "dns.oauth_login")).toHaveLength(1);
+  expect(calls.some((call) => call.name === "dns.auth")).toBe(false);
+  expect(calls.find((call) => call.name === "dns.set")?.data).toEqual({
+    host: "vpn.example.com", ip: "203.0.113.50", confirmed: true,
+  });
+  expect(calls.find((call) => call.name === "deploy.quick")?.data).toMatchObject({
+    id: "beta", domain: "vpn.example.com", profile: "balanced",
+  });
+});

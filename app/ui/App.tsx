@@ -73,7 +73,7 @@ type CostEntry = { id: number; date: string; server: string; amount: string; cur
 type CostListResult = { entries?: CostEntry[]; totals?: { currency: string; total: string }[] };
 type BackupItem = { archive: string; created_unix: number; size: number; sha256: string; env_keys: string[] };
 type BackupListResult = { id?: string; backups?: BackupItem[] };
-type DnsStatus = { configured?: boolean; provider?: string; zones?: { domain: string; zone_id: string }[] };
+type DnsStatus = { configured?: boolean; provider?: string; oauth?: boolean; zones?: { domain: string; zone_id: string }[]; message?: string };
 type DnsResult = { message?: string; host?: string; ip?: string; action?: string; removed_aaaa?: number };
 
 const params = host.params as Record<string, unknown>;
@@ -141,6 +141,8 @@ const wizardZone = signal("");
 const wizardDnsToken = signal("");
 const wizardOwnDomain = signal(false);
 const wizardRebuildConfirm = signal(false);
+const wizardTokenFallback = signal(false);
+const oauthAvailable = signal(String(params.cloudflare_oauth ?? "") === "1");
 const progressStart = signal(0);
 const progressNow = signal(0);
 
@@ -154,8 +156,11 @@ function friendlyError(error: unknown): string {
   if (/SSH authentication failed|Username\/PublicKey combination invalid|publickey/i.test(raw)) {
     return "服务器拒绝了应用的 SSH 密钥（常见于旧版本创建的实例使用了同名旧密钥）。请点击下方“服务器连接异常？销毁并重新创建”，或到高级设置销毁后重新创建；新版本已修复该问题。";
   }
-  if (/cloudflare|zone.*not found|dns.*record/i.test(raw) && /\b(401|403|404)\b|unauthorized|forbidden|invalid|not found/i.test(raw)) {
-    return "Cloudflare 域名配置失败：请确认域名已托管在 Cloudflare 免费版，且 API Token 拥有 Zone:Read 和 DNS:Edit 权限。";
+  if (/已取消 Cloudflare 登录|canceledLogin|Cloudflare 登录已在进行中/i.test(raw)) {
+    return "已取消或正在进行 Cloudflare 登录，请重试。";
+  }
+  if (/cloudflare|zone.*not found|dns.*record/i.test(raw) && /\b(401|403|404)\b|unauthorized|forbidden|invalid|not found|OAuth/i.test(raw)) {
+    return "Cloudflare 授权或域名配置失败：请确认已登录并授权免费 DNS 权限（Zone:Read / DNS:Read / DNS:Write），域名已托管在 Cloudflare 免费版。";
   }
   if (/\b(401|403)\b|unauthorized|forbidden|invalid api|invalid key|api key.*invalid/i.test(raw)) {
     return "Vultr API Key 无效或权限不足，请检查 Key 后重试。";
@@ -199,6 +204,7 @@ function busyText(key: string): string {
     "wizard-create": "创建 Vultr 服务器",
     "wizard-deploy": "部署并连接",
     "wizard-dns": "配置 DNS 并部署",
+    "wizard-oauth": "登录 Cloudflare",
     "wizard-rebuild": "销毁并重建服务器",
     "cloud-price": "查询套餐价格",
     "cloud-create": "创建 Vultr 服务器",
@@ -505,6 +511,11 @@ const tempDomainPreview = computed(() => {
 const wizardManagedName = computed(() => {
   const id = wizardServerId() || simpleResumable()?.id || "";
   return id && cloudManaged().some((item) => item.server === id) ? id : "";
+});
+const wizardDnsReady = computed(() => {
+  if (dnsConfigured()) return true;
+  if (oauthAvailable() && !wizardTokenFallback()) return false;
+  return wizardDnsToken().trim() !== "";
 });
 
 function App() {
@@ -1014,6 +1025,19 @@ function App() {
       await deployWizardAction(id, domain);
     });
 
+  const loginCloudflare = () =>
+    run("wizard-oauth", async () => {
+      const status = await host.call<DnsStatus>("dns.oauth_login", null, { timeout: 0 });
+      await refreshDns();
+      const zones = status.zones && status.zones.length > 0 ? status.zones : dnsZones();
+      if (!wizardZone().trim() && zones.length > 0) {
+        handleWizardZone(zones[0].domain);
+      } else if (zones.length === 1 && wizardZone().trim() === zones[0].domain && !wizardDomain().trim()) {
+        wizardDomain.set(`vpn.${zones[0].domain}`);
+      }
+      message.set(status.message ?? "已通过 Cloudflare 登录，仅使用免费 DNS 权限");
+    });
+
   const handleWizardZone = (value: string) => {
     const previousZone = wizardZone().trim().toLowerCase().replace(/^\.+|\.+$/g, "");
     const previousAuto = previousZone ? `vpn.${previousZone}` : "";
@@ -1045,8 +1069,11 @@ function App() {
         throw new Error(`服务器域名需要属于根域名 ${zone}（例如 vpn.${zone}）`);
       }
       if (!dnsConfigured()) {
+        if (oauthAvailable() && !wizardTokenFallback()) {
+          throw new Error("请先点击“通过 Cloudflare 登录”授权免费 DNS 权限");
+        }
         const token = wizardDnsToken().trim();
-        if (!token) throw new Error("请输入 Cloudflare API Token");
+        if (!token) throw new Error("请输入 Cloudflare API Token，或通过 Cloudflare 登录");
         await host.call<SshResult>(
           "dns.auth",
           { provider: "cloudflare", domain: zone, token },
@@ -1291,7 +1318,38 @@ function App() {
                         onChange={handleWizardZone}
                         placeholder="example.com"
                       />
-                      {!dnsConfigured() ? (
+                      {dnsConfigured() && dnsZones().length > 1 ? (
+                        <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
+                          {dnsZones().map((zone) => (
+                            <PrimaryButton
+                              key={zone.domain}
+                              testID={`wizard-zone-${zone.domain}`}
+                              label={zone.domain}
+                              tone={wizardZone().trim().toLowerCase() === zone.domain.toLowerCase() ? "primary" : "secondary"}
+                              onPress={() => handleWizardZone(zone.domain)}
+                              disabled={currentBusy()}
+                            />
+                          ))}
+                        </View>
+                      ) : null}
+                      {oauthAvailable() && !dnsConfigured() ? (
+                        <View style={{ gap: 8 }}>
+                          <PrimaryButton
+                            testID="wizard-cloudflare-login"
+                            label="通过 Cloudflare 登录（免费 DNS）"
+                            tone="primary"
+                            onPress={loginCloudflare}
+                            disabled={currentBusy()}
+                          />
+                          <PrimaryButton
+                            testID="wizard-token-toggle"
+                            label={wizardTokenFallback() ? "收起 API Token" : "改用 API Token"}
+                            onPress={() => wizardTokenFallback.set(!wizardTokenFallback())}
+                            disabled={currentBusy()}
+                          />
+                        </View>
+                      ) : null}
+                      {!dnsConfigured() && (!oauthAvailable() || wizardTokenFallback()) ? (
                         <Field
                           testID="wizard-dns-token"
                           label="CLOUDFLARE API TOKEN（Zone:Read + DNS:Edit）"
@@ -1300,14 +1358,17 @@ function App() {
                           placeholder="只保存在本机，不会上传"
                           masked
                         />
-                      ) : (
+                      ) : null}
+                      {dnsConfigured() ? (
                         <Row
                           label="Cloudflare DNS"
                           value={dnsZones().map((item) => item.domain).join(", ") || "已配置"}
                         />
-                      )}
+                      ) : null}
                       <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
-                        自动解析只使用 Cloudflare 免费 DNS 功能，不会开启付费服务。Token 可在 Cloudflare 控制台 → My Profile → API Tokens 创建，只保存在本机。
+                        {oauthAvailable()
+                          ? "Cloudflare 登录只申请免费 DNS 权限（Zone:Read / DNS:Read / DNS:Write），不开启任何付费功能；也可改用 API Token。"
+                          : "自动解析只使用 Cloudflare 免费 DNS 功能，不会开启付费服务。Token 可在 Cloudflare 控制台 → My Profile → API Tokens 创建，只保存在本机。"}
                       </Text>
                       <Field
                         testID="wizard-domain"
@@ -1324,7 +1385,7 @@ function App() {
                         disabled={
                           currentBusy() ||
                           !wizardZone().trim() ||
-                          (!dnsConfigured() && !wizardDnsToken().trim()) ||
+                          !wizardDnsReady() ||
                           !wizardDomain().trim()
                         }
                       />
@@ -1679,8 +1740,17 @@ function App() {
               <Field testID="dns-domain" label="CLOUDFLARE ZONE" value={dnsDomain()} onChange={dnsDomain.set} placeholder="example.com" grow />
               <Field testID="dns-zone-id" label="ZONE ID（可选）" value={dnsZoneId()} onChange={dnsZoneId.set} placeholder="留空自动查询" grow />
             </View>
+            {oauthAvailable() ? (
+              <PrimaryButton
+                testID="dns-oauth-login"
+                label={dnsConfigured() ? "重新登录 Cloudflare" : "通过 Cloudflare 登录（免费 DNS）"}
+                tone="primary"
+                onPress={loginCloudflare}
+                disabled={currentBusy()}
+              />
+            ) : null}
             <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
-              <Field testID="dns-token" label="API TOKEN" value={dnsToken()} onChange={dnsToken.set} placeholder="仅保存在本机 mode 600" grow />
+              <Field testID="dns-token" label="API TOKEN（备用）" value={dnsToken()} onChange={dnsToken.set} placeholder="仅保存在本机 mode 600" grow />
               <PrimaryButton testID="dns-auth-save" label="保存 DNS 配置" tone="primary" onPress={saveDnsConfig} disabled={currentBusy() || !dnsDomain().trim() || !dnsToken().trim()} />
             </View>
           </Section>

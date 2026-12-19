@@ -55,6 +55,12 @@
   - 品牌资产落地：合并 main 的 EasyNet 新 logo；更新 iOS AppIcon（1024 不透明 RGB）、
     Android 各密度 launcher 图标、macOS 圆角 icns；新增文档用圆角浅色/深色 logo 与圆角
     应用图标预览；README、品牌资产说明和 App Store 上架资料同步引用。
+  - Cloudflare OAuth（iOS 优先，免费 DNS 权限）：核心新增 OAuth Authorization Code + PKCE
+    换取 token、refresh token 保存与自动刷新、读取全部 Zone 并保存到本机；iOS 新增
+    `CloudflareOAuth.swift`，使用 `ASWebAuthenticationSession` + 本机 `127.0.0.1:52731`
+    loopback 回调（不依赖 GitHub Pages 或外部回调页），校验 state、过期超时与取消；
+    向导自有域名与高级 DNS 区域新增“通过 Cloudflare 登录（免费 DNS）”，保留 API Token 兜底；
+    Android/macOS 暂隐藏该入口。仅使用 `zone.read` / `dns.read` / `dns.write` 免费权限。
   - 首页 UI 精简：移除 iOS 宿主顶部调试标题/NSH bridge 状态栏；简单首页只保留“高级”入口，
     连接/断开与刷新收纳到高级视图；首页就绪卡片显示服务器地址、连接状态和主操作按钮，
     隐藏原始 Packet Tunnel 英文调试信息，已连接/未连接状态文案更直接。
