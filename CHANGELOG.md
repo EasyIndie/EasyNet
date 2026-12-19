@@ -202,6 +202,9 @@
     支持可选 `icon` 并在标题左侧以语义色（primary / danger / muted）矢量显示；覆盖连接页状态与向导、
     服务器列表/详情/诊断/部署/移除/日志/备份、设置页 SSH/Vultr/套餐/DNS/手动 IP/账单/关于及
     DNS 目标服务器卡片标题。
+  - 部署服务器面板精简：移除普通用户无需感知的客户端策略（compat/balanced/strict）、`.env` 文件路径、
+    源码目录输入；面板仅显示当前生效域名与「重新部署服务器」按钮，一键使用当前域名 + balanced 策略调用
+    `deploy.quick`；缺少生效域名时禁用按钮并提示先配置域名；CLI 仍保留 `deploy.start` 自定义部署能力。
   - Tab 图标：连接 / 服务器 / 设置分别加入 Lucide 开源 SVG 图标（power / server / settings，ISC 许可，
     见 `app/ui/icons/LICENSE.md`），通过 NSH `<Image>` 导入 SVG 资源并使用语义色 `tintColor` 随选中状态
     着色（primary / muted-foreground），全平台统一矢量渲染；桌面端横排图标+文字，移动端竖排图标+文字，

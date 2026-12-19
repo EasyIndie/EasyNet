@@ -8,6 +8,7 @@ const initialServer: Server = {
   port: 22,
   user: "root",
   profile_fetched: false,
+  domain: "edge.example.com",
 };
 
 function handlers(state: { servers: Server[]; deployed: boolean; sshKey: string; calls: { name: string; data: unknown }[] }) {
@@ -58,8 +59,8 @@ function handlers(state: { servers: Server[]; deployed: boolean; sshKey: string;
         vpn: { status: "disconnected", mode: "tun" },
       };
     },
-    "deploy.start": (data: unknown) => {
-      state.calls.push({ name: "deploy.start", data });
+    "deploy.quick": (data: unknown) => {
+      state.calls.push({ name: "deploy.quick", data });
       state.deployed = true;
       return {
         servers: state.servers.map((s) => (s.id === "alpha" ? { ...s, profile_fetched: true } : s)),
@@ -150,11 +151,12 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   await app.press("id:fetch-profile");
   await app.waitFor("fetched singbox, clash, sub");
 
-  // Deploy streams log events and uses the selected profile/paths.
+  // Deploy redeploys with the active domain; no env path or profile inputs.
   await app.press("id:deploy-toggle");
-  await app.waitFor("部署配置（客户端策略）");
-  await app.type("id:env-path", "/tmp/test.env");
-  await app.press("id:profile-balanced");
+  await app.waitFor("重新部署服务器");
+  expect(app.layout("id:env-path")).toBeNull();
+  expect(app.layout("id:source-path")).toBeNull();
+  expect(app.layout("id:profile-balanced")).toBeNull();
   await app.press("id:deploy-server");
   await app.waitFor("deployed");
   await app.scroll("id:main-scroll", 160);
@@ -162,10 +164,10 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   await app.waitFor("加载日志");
   await app.host.send("deploy.log", { server: "alpha", text: "deploy stream chunk" });
   await app.waitFor("deploy stream chunk");
-  const deployCall = state.calls.find((call) => call.name === "deploy.start");
+  const deployCall = state.calls.find((call) => call.name === "deploy.quick");
   expect(deployCall?.data).toMatchObject({
     id: "alpha",
-    env_path: "/tmp/test.env",
+    domain: "edge.example.com",
     profile: "balanced",
     source: "/repo",
   });

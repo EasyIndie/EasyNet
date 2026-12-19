@@ -223,9 +223,7 @@ const error = signal("");
 const log = signal("");
 const probe = signal<ProbeResult | null>(null);
 const findings = signal<Finding[]>([]);
-const envPath = signal("");
 const sourcePath = signal(String(params.source_dir ?? ""));
-const profile = signal("compat");
 const newName = signal("");
 const newHost = signal("");
 const newPort = signal("22");
@@ -395,7 +393,7 @@ function busyText(key: string): string {
     "trust": tr("信任主机密钥", "Trust host key"),
     "check": tr("预检查服务器", "Check server"),
     "fetch": tr("获取客户端配置", "Fetch profile"),
-    "deploy": tr("部署服务器", "Deploy server"),
+    "deploy": tr("重新部署服务器", "Redeploy server"),
     "status": tr("加载服务状态", "Load status"),
     "logs": tr("加载日志", "Load logs"),
     "connect": tr("连接 VPN", "Connect VPN"),
@@ -1768,14 +1766,19 @@ function App() {
 
   const deployServer = (id: string) =>
     run("deploy", async () => {
-      if (!envPath().trim()) throw new Error("enter the path to a mode-600 .env file");
+      const server = servers().find((item) => item.id === id);
+      const domain = (server?.domain ?? "").trim();
+      if (!domain) {
+        throw new Error(tr("当前服务器还没有生效域名，请先在连接页或设置 → 域名解析中完成域名配置", "This server has no active domain yet. Configure a domain from Connect or Settings → DNS first."));
+      }
       log.set("");
       const result = await host.call<ServersResult>(
-        "deploy.start",
-        { id, env_path: envPath(), profile: profile(), source: sourcePath() },
+        "deploy.quick",
+        { id, domain, profile: "balanced", source: sourcePath() },
         { timeout: 0 },
       );
       applyServers(result);
+      appendLog(result.log ?? "");
       message.set(result.message ?? "deployed");
     });
 
@@ -3195,29 +3198,23 @@ function App() {
                   <DisclosureSection
                     icon={rocketIcon}
                     title={tr("部署服务器", "Deploy server")}
-                    subtitle={tr(`按需重新部署或更新服务器脚本；当前策略：${profile()}。`, `Deploy or update server scripts; current profile: ${profile()}.`)}
+                    subtitle={tr("使用当前生效域名与推荐配置重新部署，无需填写路径或策略。", "Redeploy with the active domain and recommended settings; no paths or profile setup needed.")}
                     open={deployOpen()}
                     onToggle={() => deployOpen.set(!deployOpen())}
                     testID="deploy-toggle"
                   >
                     <View style={{ gap: 8 }}>
-                      <Text class="text-muted-foreground" style={{ fontSize: 13 }}>{tr("部署配置（客户端策略）", "Profile for deploy")}</Text>
-                      <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
-                        {["compat", "balanced", "strict"].map((name) => (
-                          <PrimaryButton
-                            testID={`profile-${name}`}
-                            label={name}
-                            onPress={() => profile.set(name)}
-                            disabled={currentBusy()}
-                            tone={profile() === name ? "primary" : "secondary"}
-                          />
-                        ))}
-                      </View>
-                      <View style={formRowStyle()}>
-                        <Field testID="env-path" label={tr(".env 文件（chmod 600）", ".env FILE (chmod 600)")} value={envPath()} onChange={envPath.set} placeholder="~/easynet/.env" grow />
-                        <Field testID="source-path" label={tr("源码目录", "SOURCE DIR")} value={sourcePath()} onChange={sourcePath.set} placeholder="EasyNet checkout" grow />
-                        <PrimaryButton testID="deploy-server" label={tr("部署服务器", "Deploy")} tone="primary" onPress={() => deployServer(current()!.id)} busy={isBusyAction("deploy")} disabled={currentBusy()} />
-                      </View>
+                      <Row label={tr("当前生效域名", "Active domain")} value={current()?.domain || tr("尚未配置", "Not configured")} />
+                      {!current()?.domain ? (
+                        <Text testID="deploy-missing-domain" class="text-warning" style={{ fontSize: 12, lineHeight: 17 }}>
+                          {tr("请先在连接页或设置 → 域名解析中配置并部署域名，再进行重新部署。", "Configure and deploy a domain from Connect or Settings → DNS before redeploying.")}
+                        </Text>
+                      ) : (
+                        <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                          {tr("将保留当前域名与服务器配置，重新上传脚本/应用更新并刷新客户端配置。", "Keeps the active domain and server settings, re-uploads scripts/app updates and refreshes client configs.")}
+                        </Text>
+                      )}
+                      <PrimaryButton testID="deploy-server" label={tr("重新部署服务器", "Redeploy server")} tone="primary" onPress={() => current() && deployServer(current()!.id)} busy={isBusyAction("deploy")} disabled={currentBusy() || !current()?.domain} />
                     </View>
                   </DisclosureSection>
 
