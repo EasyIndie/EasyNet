@@ -1179,6 +1179,7 @@ fn cloud_create(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     );
     if let Some(host) = optional_string(data, "dns_host") {
         let applied = dns::set_a(dirs, &host, &active.main_ip, true).map_err(|e| e.to_string())?;
+        let _ = record_access_domain(dirs, &name, &applied.host);
         summary.push_str(&format!(
             "; DNS {} {} -> {}",
             applied.action, applied.host, applied.ip
@@ -1246,6 +1247,17 @@ fn remove_server_if_present(dirs: &Dirs, id: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn cleanup_dns_for_server(dirs: &Dirs, id: &str) -> String {
+    let Some(host) = read_access_domains(dirs).get(id).cloned() else {
+        return String::new();
+    };
+    match dns::delete_host_records(dirs, &host) {
+        Ok(0) => format!("; DNS {host}: no records to clean"),
+        Ok(count) => format!("; DNS {host}: removed {count} record(s)"),
+        Err(error) => format!("; DNS cleanup skipped for {host}: {error}"),
+    }
+}
+
 fn cloud_destroy(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     require_confirm(data)?;
     let name = string_field(data, "id")?;
@@ -1267,9 +1279,10 @@ fn cloud_destroy(dirs: &Dirs, data: &Value) -> Result<Value, String> {
                 "root",
             ));
             let _ = remove_server_if_present(dirs, &name);
-            return Ok(
-                json!({"message": format!("instance {} already absent; metadata removed", meta.instance_id)}),
-            );
+            let dns_note = cleanup_dns_for_server(dirs, &name);
+            return Ok(json!({
+                "message": format!("instance {} already absent; metadata removed{}", meta.instance_id, dns_note)
+            }));
         }
         Some(instance) => {
             if instance.id != meta.instance_id || instance.label != meta.label {
@@ -1287,9 +1300,10 @@ fn cloud_destroy(dirs: &Dirs, data: &Value) -> Result<Value, String> {
                 "root",
             ));
             let _ = remove_server_if_present(dirs, &name);
-            Ok(
-                json!({"message": format!("destroy requested for {} ({})", meta.instance_id, meta.label)}),
-            )
+            let dns_note = cleanup_dns_for_server(dirs, &name);
+            Ok(json!({
+                "message": format!("destroy requested for {} ({}){}", meta.instance_id, meta.label, dns_note)
+            }))
         }
     }
 }
@@ -1486,6 +1500,9 @@ fn dns_set(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let host = string_field(data, "host")?;
     let ip = string_field(data, "ip")?;
     let applied = dns::set_a(dirs, &host, &ip, true).map_err(|e| e.to_string())?;
+    if let Some(server) = optional_string(data, "server") {
+        let _ = record_access_domain(dirs, &server, &applied.host);
+    }
     let mut value = serde_json::to_value(&applied).map_err(|e| e.to_string())?;
     value["message"] = json!(format!(
         "DNS {} {} -> {} (DNS-only; removed AAAA: {})",
@@ -1609,6 +1626,20 @@ mod tests {
             domain_from_profile(&dirs, "alpha").as_deref(),
             Some("edge.example.com")
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dns_cleanup_note_uses_persisted_server_domain() {
+        let dir =
+            std::env::temp_dir().join(format!("easynet-mobile-dns-cleanup-{}", std::process::id()));
+        let path = dir.to_string_lossy().to_string();
+        let dirs = Dirs::resolve(Some(&path)).unwrap();
+        dirs.ensure_root().unwrap();
+        record_access_domain(&dirs, "alpha", "edge.example.com").unwrap();
+        let note = cleanup_dns_for_server(&dirs, "alpha");
+        assert!(note.contains("edge.example.com"), "{note}");
+        assert!(note.contains("no records to clean"), "{note}");
         let _ = fs::remove_dir_all(&dir);
     }
 

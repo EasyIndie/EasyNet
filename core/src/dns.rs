@@ -261,6 +261,31 @@ pub fn auth_cloudflare(
     })
 }
 
+/// Deletes all A/AAAA records for an exact hostname created for an EasyNet
+/// server. Does nothing when Cloudflare is not configured.
+pub fn delete_host_records(dirs: &Dirs, host: &str) -> Result<usize, DnsError> {
+    let host = host.trim().to_ascii_lowercase();
+    if host.is_empty() || load_config(dirs)?.is_none() {
+        return Ok(0);
+    }
+    let (http, zone) = cf_http(dirs, &host)?;
+    let existing = records(dirs, &host)?;
+    let mut removed = 0usize;
+    for record in existing
+        .iter()
+        .filter(|record| record.rtype == "A" || record.rtype == "AAAA")
+    {
+        cf_request(
+            &http,
+            "DELETE",
+            &format!("/zones/{}/dns_records/{}", zone.zone_id, record.id),
+            None,
+        )?;
+        removed += 1;
+    }
+    Ok(removed)
+}
+
 /// Connects a Cloudflare API token without asking the user to type a zone;
 /// all accessible zones are discovered automatically and stored locally.
 pub fn auth_cloudflare_token(dirs: &Dirs, token: &str) -> Result<DnsStatus, DnsError> {

@@ -613,7 +613,7 @@ test("wizard auto-configures Cloudflare DNS and deploys with visible progress", 
   const auth = calls.find((call) => call.name === "dns.auth");
   expect(auth?.data).toMatchObject({ provider: "cloudflare", domain: "example.com", token: "test-dns-token" });
   expect(calls.find((call) => call.name === "dns.set")?.data).toEqual({
-    host: "edge.example.com", ip: "203.0.113.30", confirmed: true,
+    host: "edge.example.com", ip: "203.0.113.30", server: "beta", confirmed: true,
   });
   expect(calls.find((call) => call.name === "deploy.quick")?.data).toMatchObject({
     id: "beta", domain: "edge.example.com", profile: "balanced",
@@ -742,7 +742,7 @@ test("wizard signs in with Cloudflare OAuth and configures DNS without an API to
   expect(calls.filter((call) => call.name === "dns.oauth_login")).toHaveLength(1);
   expect(calls.some((call) => call.name === "dns.auth")).toBe(false);
   expect(calls.find((call) => call.name === "dns.set")?.data).toEqual({
-    host: "edge.example.com", ip: "203.0.113.50", confirmed: true,
+    host: "edge.example.com", ip: "203.0.113.50", server: "beta", confirmed: true,
   });
   expect(calls.find((call) => call.name === "deploy.quick")?.data).toMatchObject({
     id: "beta", domain: "edge.example.com", profile: "balanced",
@@ -1127,6 +1127,7 @@ test("DNS setup uses zone, hostname and server choices instead of manual fields"
   expect(calls.find((call) => call.name === "dns.set")?.data).toMatchObject({
     host: "edge.alt.example.com",
     ip: "203.0.113.20",
+    server: "beta",
     confirmed: true,
   });
 });

@@ -153,6 +153,9 @@
   - 域名解析选择化：Cloudflare 连接只展示 OAuth 登录 / 备用 API Token，不再要求输入根域名或
     Zone ID（API Token 自动拉取可用 zones）；已连接后通过卡片选择 zone、目标服务器和推荐主机名，
     IP 自动取服务器地址，手动主机名/IPv4 收纳到高级折叠；API Token 保存与断开连接对称。
+  - 销毁实例自动清理 DNS：保存每台服务器访问域名（含向导 DNS 设置与实际部署域名）；销毁
+    Vultr 实例时自动删除该域名下由应用创建的 A/AAAA 记录并清理本地域名映射，返回清理结果；
+    对于实例已不存在或重置的路径同样清理；不触碰非对应域名及 GitHub Pages 元数据记录。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 

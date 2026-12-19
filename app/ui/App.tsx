@@ -1494,7 +1494,7 @@ function App() {
     run("dns-set", async () => {
       const result = await host.call<DnsResult>(
         "dns.set",
-        { host: dnsHost().trim(), ip: dnsIp().trim(), confirmed: true },
+        { host: dnsHost().trim(), ip: dnsIp().trim(), server: selected() || undefined, confirmed: true },
         { timeout: 30000 },
       );
       dnsPending.set(false);
@@ -1789,7 +1789,7 @@ function App() {
       message.set(tr("正在通过 Cloudflare 添加域名 A 记录…", "Adding the domain A record through Cloudflare…"));
       const applied = await host.call<DnsResult>(
         "dns.set",
-        { host: fqdn, ip, confirmed: true },
+        { host: fqdn, ip, server: id, confirmed: true },
         { timeout: 30000 },
       );
       message.set(english ? tr("DNS 已更新，等待解析生效后自动部署…", "DNS updated. Deployment will start automatically after propagation…") : applied.message ? `${applied.message}；等待解析生效后自动部署…` : tr("DNS 已更新，等待解析生效后自动部署…", "DNS updated. Deployment will start automatically after propagation…"));
