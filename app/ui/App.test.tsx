@@ -135,7 +135,7 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   await app.press("id:check-server");
   await app.waitFor("PASS · os · ubuntu 24.04");
   await app.press("id:fetch-profile");
-  await app.waitFor("profile fetched");
+  await app.waitFor("fetched singbox, clash, sub");
 
   // Deploy streams log events and uses the selected profile/paths.
   await app.type("id:env-path", "/tmp/test.env");
@@ -336,6 +336,7 @@ test("first-run Vultr wizard generates SSH key, creates server and quick-deploys
   await app.waitFor("确认创建 $3.50/月");
   await app.press("id:wizard-create");
   await app.waitFor("配置域名并连接");
+  expect(app.texts()).toContain("接下来可能出现系统弹窗");
   const cloudAuth = calls.find((call) => call.name === "cloud.auth");
   expect(cloudAuth?.data).toMatchObject({ provider: "vultr", key: "vultr-test-key" });
   expect(calls.filter((call) => call.name === "cloud.auth")).toHaveLength(1);
@@ -744,7 +745,8 @@ test("English locale localizes navigation, onboarding and settings", async () =>
     host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo", locale: "en-US" }, handlers },
   });
   await app.waitFor("Get started");
-  expect(app.texts()).toContain("This device · Not connected");
+  expect(app.texts()).toContain("This device");
+  expect(app.texts()).toContain("Not connected");
   expect(app.texts()).toContain("Connect");
   expect(app.texts()).toContain("Servers");
   await app.press("id:tab-servers");

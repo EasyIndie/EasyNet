@@ -75,6 +75,10 @@
   - 中英双语首版：界面文案跟随系统语言（zh-Hans / English）自动切换，不支持应用内切换；
     iOS/Android/macOS 宿主向共享 UI 传入系统 locale，iOS Info.plist 声明 zh-Hans/en 本地化；
     主要向导、三标签页、设置与错误提示完成英文文案，核心常用返回消息增加英文映射。
+  - iOS UI 细节打磨：顶部与服务器卡片增加状态徽标（已连接/连接失败/已就绪/待配置/当前使用），
+    长 ID/地址/域名中间省略并限制换行，服务器空列表/日志空/备份空状态更明确；按钮与输入框
+    触控高度提升到 44pt，底部标签增加选中底色；创建域名与部署后步骤增加 VPN/无线数据权限引导，
+    连接失败显示可行动原因提示。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 

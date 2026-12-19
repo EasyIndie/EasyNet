@@ -409,22 +409,78 @@ const selectedServer = () => {
   return undefined;
 };
 
-function Row(props: { label: string; value: string }) {
+function compactMiddle(value: string, max = 44): string {
+  const text = value.trim();
+  if (text.length <= max) return text;
+  const head = Math.ceil(max / 2) - 1;
+  const tail = Math.floor(max / 2) - 1;
+  return `${text.slice(0, head)}…${text.slice(-tail)}`;
+}
+
+function Badge(props: { label: string; tone?: "success" | "muted" | "danger" | "info"; testID?: string }) {
+  const tone = props.tone ?? "muted";
+  const border =
+    tone === "success" || tone === "info"
+      ? "border border-primary"
+      : tone === "danger"
+        ? "border border-destructive"
+        : "border border-border bg-muted";
+  const fg = tone === "success" || tone === "info" ? "text-primary" : tone === "danger" ? "text-destructive" : "text-muted-foreground";
   return (
-    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, width: "100%", maxWidth: "100%" }}>
-      <Text class="text-muted-foreground" style={{ fontSize: 13, flexShrink: 0 }}>{props.label}</Text>
-      <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "500", flexShrink: 1, textAlign: "right" }}>{props.value}</Text>
+    <View
+      testID={props.testID}
+      class={border}
+      style={{ paddingLeft: 8, paddingRight: 8, paddingTop: 3, paddingBottom: 3, borderRadius: 999, flexShrink: 0 }}
+    >
+      <Text class={fg} style={{ fontSize: 11, fontWeight: "600" }}>{props.label}</Text>
     </View>
   );
 }
 
-function Section(props: { title: string; children?: any }) {
+function vpnBadgeLabel(status: string): string {
+  if (status === "connected") return tr("已连接", "Connected");
+  if (status === "connecting") return tr("连接中", "Connecting");
+  if (status === "error") return tr("连接失败", "Connection failed");
+  return tr("未连接", "Not connected");
+}
+
+function PermissionHint() {
+  return (
+    <View class="rounded-lg border border-border bg-muted" style={{ padding: 10, gap: 4 }}>
+      <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600" }}>
+        {tr("接下来可能出现系统弹窗", "System prompts may appear next")}
+      </Text>
+      <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
+        {tr(
+          "请允许 VPN 配置；首次联网会请求无线数据权限，请选择“无线局域网与蜂窝网络”。",
+          "Allow VPN configuration. On first network use, choose WLAN & Cellular Data when asked about wireless data.",
+        )}
+      </Text>
+    </View>
+  );
+}
+
+function Row(props: { label: string; value: string }) {
+  return (
+    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 8, width: "100%", maxWidth: "100%" }}>
+      <Text class="text-muted-foreground" style={{ fontSize: 13, flexShrink: 0, maxWidth: "45%", lineHeight: 18 }}>{props.label}</Text>
+      <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "500", flex: 1, flexShrink: 1, textAlign: "right", lineHeight: 18 }}>
+        {compactMiddle(props.value)}
+      </Text>
+    </View>
+  );
+}
+
+function Section(props: { title: string; accessory?: any; children?: any }) {
   return (
     <View
       class="rounded-xl border border-border bg-card"
       style={{ padding: 14, gap: 10, width: "100%", maxWidth: "100%" }}
     >
-      <Text class="text-foreground" style={{ fontSize: 15, fontWeight: "600" }}>{props.title}</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <Text class="text-foreground" style={{ fontSize: 15, fontWeight: "600", flexShrink: 1, lineHeight: 20 }}>{props.title}</Text>
+        {props.accessory ?? null}
+      </View>
       {props.children}
     </View>
   );
@@ -440,9 +496,9 @@ function PrimaryButton(props: { label: string; onPress: () => void; disabled?: b
       disabled={props.disabled}
       onPress={props.onPress}
       class={`rounded-md ${bg}`}
-      style={{ paddingLeft: 12, paddingRight: 12, paddingTop: 7, paddingBottom: 7, opacity: props.disabled ? 0.5 : 1, maxWidth: "100%", flexShrink: 1 }}
+      style={{ paddingLeft: 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8, minHeight: 44, justifyContent: "center", opacity: props.disabled ? 0.5 : 1, maxWidth: "100%", flexShrink: 1 }}
     >
-      <Text class={fg} style={{ fontSize: 13, fontWeight: "500", flexShrink: 1 }}>{props.label}</Text>
+      <Text class={fg} style={{ fontSize: 14, fontWeight: "500", flexShrink: 1, textAlign: "center", lineHeight: 18 }}>{props.label}</Text>
     </Button>
   );
 }
@@ -472,7 +528,7 @@ function Field(props: {
         onSubmit={() => props.onSubmit?.()}
         onChange={(event) => props.onChange(event.value)}
         class="rounded-md border border-input bg-background text-foreground"
-        style={{ height: 32, paddingLeft: 8, paddingRight: 8, fontSize: 13, minWidth: 0, maxWidth: "100%" }}
+        style={{ height: 44, paddingLeft: 10, paddingRight: 10, fontSize: 15, minWidth: 0, maxWidth: "100%" }}
       />
     </View>
   );
@@ -1202,16 +1258,25 @@ function App() {
         style={{ paddingLeft: 20, paddingRight: 20, paddingTop: 14, paddingBottom: 12, gap: 8 }}
       >
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-          <View style={{ gap: 2 }}>
-            <Text class="text-foreground" style={{ fontSize: 22, fontWeight: "700" }}>EasyNet</Text>
+          <View style={{ gap: 3, flexShrink: 1 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <Text class="text-foreground" style={{ fontSize: 22, fontWeight: "700" }}>EasyNet</Text>
+              <Badge
+                testID="vpn-status-badge"
+                label={vpnBadgeLabel(vpn().status)}
+                tone={vpn().status === "connected" ? "success" : vpn().status === "error" ? "danger" : vpn().status === "connecting" ? "info" : "muted"}
+              />
+            </View>
             <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-              {tab() === "connect" ? `${tr("本机", "This device")} · ${vpnStatusText()}` : `${hostName()} · ${hostMode()}`}
+              {tab() === "connect" ? tr("本机", "This device") : `${compactMiddle(hostName(), 24)} · ${hostMode()}`}
             </Text>
           </View>
           <PrimaryButton testID="refresh" label={tr("刷新", "Refresh")} disabled={currentBusy()} onPress={() => refresh()} />
         </View>
-        {vpn().status === "error" && vpn().detail ? (
-          <Text class="text-destructive" style={{ fontSize: 11 }}>{vpn().detail}</Text>
+        {vpn().status === "error" ? (
+          <Text class="text-destructive" style={{ fontSize: 12, lineHeight: 17 }}>
+            {tr("未能建立 VPN 隧道。请确认已允许 VPN 配置，并检查当前网络能否访问服务器。", "Couldn't establish the VPN tunnel. Make sure VPN configuration is allowed and the server is reachable on this network.")}
+          </Text>
         ) : null}
         {busy() ? (
           <View style={{ gap: 2 }}>
@@ -1249,17 +1314,27 @@ function App() {
                 <Section title={tr("当前服务器", "Current server")}>
                   <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
                     {servers().map((server) => (
-                      <PrimaryButton
+                      <View
                         testID={`switch-server-${server.id}`}
-                        label={`${server.id} · ${server.profile_fetched ? tr("已就绪", "Ready") : tr("待配置", "Needs setup")}`}
-                        tone={selected() === server.id ? "primary" : "secondary"}
+                        role="button"
+                        accessibilityState={{ selected: selected() === server.id }}
                         onPress={() => {
+                          if (currentBusy()) return;
                           selected.set(server.id);
                           probe.set(null);
                           findings.set([]);
                         }}
-                        disabled={currentBusy()}
-                      />
+                        class={selected() === server.id ? "rounded-lg border border-primary bg-muted" : "rounded-lg border border-border"}
+                        style={{ paddingLeft: 10, paddingRight: 10, paddingTop: 8, paddingBottom: 8, gap: 6, minHeight: 44, flexGrow: 1, flexBasis: 130, maxWidth: "100%" }}
+                      >
+                        <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600", flexShrink: 1 }}>
+                          {compactMiddle(server.id, 22)}
+                        </Text>
+                        <View style={{ flexDirection: "row", gap: 4, flexWrap: "wrap" }}>
+                          <Badge label={server.profile_fetched ? tr("已就绪", "Ready") : tr("待配置", "Needs setup")} tone={server.profile_fetched ? "success" : "muted"} />
+                          {selected() === server.id ? <Badge label={tr("当前使用", "Active")} tone="info" /> : null}
+                        </View>
+                      </View>
                     ))}
                   </View>
                 </Section>
@@ -1339,9 +1414,10 @@ function App() {
                 </Section>
               ) : null}
               {wizardStep() === "created" || (wizardStep() === "idle" && simpleResumable()) ? (
-                <Section title={tr("配置域名并连接", "Configure domain & connect")}>
+                <Section title={tr("配置域名并连接", "Configure domain & connect")} accessory={<Badge label={tr("待完成", "To do")} tone="muted" />}>
                   <Row label={tr("服务器 IP", "Server IP")} value={wizardHost() || simpleResumable()?.host || ""} />
-                  <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                  <PermissionHint />
+                  <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
                     {tr("没有域名也能继续：使用免费临时域名（基于服务器 IP 自动解析），无需注册或配置 DNS。", "No domain? Continue with a free temporary domain that resolves from the server IP automatically. No signup or DNS setup needed.")}
                   </Text>
                   <Row label={tr("免费临时域名（无需注册）", "Free temporary domain (no signup)")} value={tempDomainPreview() || tr("等待服务器 IP", "Waiting for server IP")} />
@@ -1467,11 +1543,12 @@ function App() {
                 </Section>
               ) : null}
               {wizardStep() === "deployed" ? (
-                <Section title={tr("服务器已部署", "Server deployed")}>
+                <Section title={tr("服务器已部署", "Server deployed")} accessory={<Badge label={tr("待连接", "Ready to connect")} tone="info" />}>
                   <Row label={tr("服务器", "Server")} value={wizardServerId()} />
-                  <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                    {tr("部署完成，但 VPN 尚未连接。点击下方按钮重试连接；首次连接需要在系统弹窗中允许 VPN 配置。", "Deployment is complete, but VPN is not connected. Tap below to retry; on first connect, allow VPN configuration in the system prompt.")}
+                  <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
+                    {tr("部署完成，但 VPN 尚未连接。点击下方按钮重试连接。", "Deployment is complete, but VPN is not connected. Tap below to connect.")}
                   </Text>
+                  <PermissionHint />
                   <PrimaryButton
                     testID="wizard-connect"
                     label={tr("连接 VPN", "Connect VPN")}
@@ -1483,14 +1560,29 @@ function App() {
                 </Section>
               ) : null}
               {wizardStep() === "idle" && simpleReadyServer() ? (
-                <Section title={connected() ? tr("已连接", "Connected") : tr("服务器已就绪", "Server ready")}>
+                <Section
+                  title={connected() ? tr("已连接", "Connected") : vpn().status === "error" ? tr("连接失败", "Connection failed") : tr("服务器已就绪", "Server ready")}
+                  accessory={
+                    <Badge
+                      label={vpnBadgeLabel(vpn().status)}
+                      tone={connected() ? "success" : vpn().status === "error" ? "danger" : "muted"}
+                    />
+                  }
+                >
                   <Row label={tr("服务器", "Server")} value={simpleReadyServer()!.host} />
-                  <Row label="VPN" value={connected() ? tr("已连接", "Connected") : tr("未连接", "Not connected")} />
-                  <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                  <Row label="VPN" value={connected() ? tr("已连接", "Connected") : vpn().status === "error" ? tr("连接失败", "Connection failed") : tr("未连接", "Not connected")} />
+                  <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
                     {connected()
-                      ? tr("网络已就绪，可以正常使用；更多管理功能在“高级”。", "Connected. You are ready to go; more tools are in Servers.")
-                      : tr("服务器已部署并获取配置，点击下方按钮连接 VPN。", "Your server is ready. Tap below to connect VPN.")}
+                      ? tr("网络已就绪，可以正常使用；更多管理功能在服务器页。", "Connected. You are ready to go; more tools are on the Servers tab.")
+                      : vpn().status === "error"
+                        ? tr("未能建立 VPN 隧道。可能原因：未允许 VPN 配置，或当前网络无法访问服务器。请检查后重试。", "Couldn't establish the VPN tunnel. This may be because VPN permission wasn't granted or the server is unreachable. Check and try again.")
+                        : tr("服务器已部署并获取配置，点击下方按钮连接 VPN。", "Your server is ready. Tap below to connect VPN.")}
                   </Text>
+                  {!connected() ? (
+                    <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
+                      {tr("首次连接需要在系统弹窗中允许 VPN 配置。", "On first connect, allow VPN configuration in the system prompt.")}
+                    </Text>
+                  ) : null}
                   <PrimaryButton
                     testID="wizard-connect"
                     label={connected() ? tr("断开 VPN", "Disconnect VPN") : tr("连接 VPN", "Connect VPN")}
@@ -1502,7 +1594,10 @@ function App() {
                 </Section>
               ) : null}
               {wizardStep() === "done" ? (
-                <Section title={connected() ? tr("连接已就绪", "Connection ready") : tr("服务器已就绪", "Server ready")}>
+                <Section
+                  title={connected() ? tr("连接已就绪", "Connection ready") : tr("服务器已就绪", "Server ready")}
+                  accessory={<Badge label={vpnBadgeLabel(vpn().status)} tone={connected() ? "success" : "muted"} />}
+                >
                   <Text class="text-foreground" style={{ fontSize: 13 }}>
                     {connected()
                       ? tr("服务器已部署并连接，网络已就绪。", "Server deployed and connected. Your network is ready.")
@@ -1544,18 +1639,18 @@ function App() {
           ) : null}
           {tab() === "servers" ? (
             <View style={{ gap: 12 }}>
-          <Section title={tr("服务器", "Server")}>
+          <Section title={tr("服务器", "Servers")}>
             <PrimaryButton testID="add-vultr-server" label={tr("使用 Vultr 创建新服务器", "Create a new server with Vultr")} tone="primary" onPress={startAddWizard} disabled={currentBusy()} />
             {servers().length === 0 ? (
-              <View style={{ gap: 4 }}>
-                <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "500" }}>
+              <View class="rounded-lg border border-border bg-muted" style={{ padding: 14, gap: 6 }}>
+                <Text class="text-foreground" style={{ fontSize: 15, fontWeight: "600" }}>
                   {tr("还没有服务器", "No servers yet")}
                 </Text>
-                <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                  {tr("请先在下方“SSH 凭据”保存私钥，然后填写 VPS 名称、地址和 SSH 用户。", "Save a private key under SSH credentials in Settings first, then enter the VPS name, address and SSH user.")}
+                <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
+                  {tr("用 Vultr 一键创建，或在下方手动添加已有 VPS。SSH 私钥在“设置 → SSH 凭据”保存。", "Create one with Vultr in a few taps, or add an existing VPS below. Save your SSH key in Settings → SSH credentials.")}
                 </Text>
                 {!sshConfigured() ? (
-                  <Text class="text-destructive" style={{ fontSize: 11 }}>
+                  <Text class="text-destructive" style={{ fontSize: 11, lineHeight: 16 }}>
                     {tr("当前尚未配置 SSH 私钥；保存后即可探测主机指纹并部署。", "No SSH private key configured yet. Save one to probe the host key and deploy.")}
                   </Text>
                 ) : null}
@@ -1565,42 +1660,63 @@ function App() {
                 <View
                   testID={`server-${server.id}`}
                   role="button"
+                  accessibilityState={{ selected: selected() === server.id }}
                   onPress={() => {
+                    if (currentBusy()) return;
                     selected.set(server.id);
                     probe.set(null);
                     findings.set([]);
                   }}
                   class={selected() === server.id ? "rounded-lg border border-primary bg-muted" : "rounded-lg border border-border"}
-                  style={{ padding: 10, gap: 4 }}
+                  style={{ padding: 12, gap: 6 }}
                 >
-                  <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                    <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600" }}>{server.id}</Text>
-                    <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
-                      {server.profile_fetched ? "profile fetched" : "no profile"}
+                  <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                    <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600", flexShrink: 1 }}>
+                      {compactMiddle(server.id, 28)}
                     </Text>
+                    <View style={{ flexDirection: "row", gap: 4, flexShrink: 0 }}>
+                      {selected() === server.id ? <Badge label={tr("当前使用", "Active")} tone="info" /> : null}
+                      <Badge
+                        label={server.profile_fetched ? tr("已就绪", "Ready") : tr("待配置", "Needs setup")}
+                        tone={server.profile_fetched ? "success" : "muted"}
+                      />
+                    </View>
                   </View>
                   <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                    {server.user}@{server.host}:{server.port}
+                    {compactMiddle(`${server.user}@${server.host}:${server.port}`)}
                   </Text>
                 </View>
               ))
             )}
+          </Section>
+          <Section title={tr("手动添加已有 VPS", "Add an existing VPS manually")}>
+            <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
+              {tr("填写已有服务器的 SSH 信息；SSH 私钥在“设置 → SSH 凭据”保存。", "Enter SSH details for an existing server. Save your SSH key in Settings → SSH credentials.")}
+            </Text>
             <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
               <Field testID="input-name" label="NAME" value={newName()} onChange={newName.set} placeholder="test" grow />
               <Field testID="input-host" label="HOST" value={newHost()} onChange={newHost.set} placeholder="vps.example.com" grow />
-              <View style={{ width: 64 }}>
+              <View style={{ width: 72 }}>
                 <Field testID="input-port" label="PORT" value={newPort()} onChange={newPort.set} placeholder="22" />
               </View>
-              <View style={{ width: 90 }}>
+              <View style={{ width: 96 }}>
                 <Field testID="input-user" label="USER" value={newUser()} onChange={newUser.set} placeholder="root" />
               </View>
               <PrimaryButton testID="add-server" label="Add" onPress={addServer} disabled={currentBusy()} tone="primary" />
             </View>
           </Section>
           {current() ? (
-            <Section title={`Server ${current()!.id}`}>
+            <Section
+              title={`Server ${compactMiddle(current()!.id, 24)}`}
+              accessory={
+                <Badge
+                  label={current()!.profile_fetched ? tr("已就绪", "Ready") : tr("待配置", "Needs setup")}
+                  tone={current()!.profile_fetched ? "success" : "muted"}
+                />
+              }
+            >
               <Row label="Address" value={`${current()!.user}@${current()!.host}:${current()!.port}`} />
-              <Row label="Profile" value={current()!.profile_fetched ? "fetched" : "not fetched"} />
+              <Row label="Profile" value={current()!.profile_fetched ? tr("已获取", "Fetched") : tr("未获取", "Not fetched")} />
               <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
                 <PrimaryButton testID="probe-key" label="Probe host key" onPress={() => probeServer(current()!.id)} disabled={currentBusy()} />
                 <PrimaryButton
@@ -1682,7 +1798,7 @@ function App() {
               contentClass="p-3"
             >
               <Text class="text-foreground" style={{ fontSize: 11, fontFamily: "Menlo", flexShrink: 1 }}>
-                {log() || "No output yet."}
+                {log() || tr("暂无日志输出。", "No output yet.")}
               </Text>
             </Scroll>
           </Section>
@@ -1693,9 +1809,13 @@ function App() {
               <PrimaryButton testID="backup-load" label={tr("加载备份", "Load backups")} onPress={loadBackups} disabled={currentBusy()} />
               <PrimaryButton testID="backup-create" label={tr("创建备份", "Create backup")} tone="primary" onPress={createBackup} disabled={currentBusy() || !(backupSource().trim() || selected())} />
             </View>
-            {backups().map((item) => (
-              <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
-                {item.archive} · {item.size} bytes · sha {item.sha256.slice(0, 12)} · {item.created_unix}
+            {backups().length === 0 ? (
+              <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
+                {tr("还没有备份。加载备份或创建第一份备份。", "No backups yet. Load backups or create your first one.")}
+              </Text>
+            ) : backups().map((item) => (
+              <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
+                {compactMiddle(item.archive, 36)} · {item.size} bytes · sha {item.sha256.slice(0, 12)} · {item.created_unix}
               </Text>
             ))}
             <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
@@ -1877,7 +1997,7 @@ function App() {
 
         </View>
       </Scroll>
-      <View class="border-t border-border bg-background" style={{ flexDirection: "row", gap: 4, paddingTop: 8, paddingBottom: 8, paddingLeft: 12, paddingRight: 12 }}>
+      <View class="border-t border-border bg-background" style={{ flexDirection: "row", gap: 4, paddingTop: 6, paddingBottom: 6, paddingLeft: 12, paddingRight: 12 }}>
         {([
           ["connect", tr("连接", "Connect")],
           ["servers", tr("服务器", "Servers")],
@@ -1888,9 +2008,10 @@ function App() {
             role="tab"
             accessibilityState={{ selected: tab() === id }}
             onPress={() => tab.set(id)}
-            style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingTop: 8, paddingBottom: 8 }}
+            class={tab() === id ? "rounded-lg bg-muted" : ""}
+            style={{ flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center", paddingTop: 8, paddingBottom: 8 }}
           >
-            <Text class={tab() === id ? "text-primary" : "text-muted-foreground"} style={{ fontSize: 12, fontWeight: tab() === id ? "700" : "500" }}>
+            <Text class={tab() === id ? "text-primary" : "text-muted-foreground"} style={{ fontSize: 13, fontWeight: tab() === id ? "700" : "500" }}>
               {label}
             </Text>
           </View>
