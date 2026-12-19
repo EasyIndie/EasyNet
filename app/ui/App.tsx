@@ -1384,6 +1384,13 @@ function selectServer(id: string) {
   diagnosticsOpen.set(false);
   removeConfirm.set("");
   logsOpen.set(false);
+  log.set("");
+  deployNotice.set("");
+  deployNoticeError.set(false);
+  logsNotice.set("");
+  logsNoticeError.set(false);
+  backupNotice.set("");
+  backupNoticeError.set(false);
   void refreshBackups(id);
 }
 
@@ -3178,8 +3185,9 @@ function App() {
               </DisclosureSection>
 
               {current() ? (
-                <>
+                <View testID="server-detail-group" style={{ gap: 12 }}>
                   <Section
+                    prominent
                     icon={serversIcon}
                     title={tr(`服务器 ${compactMiddle(current()!.id, 24)}`, `Server ${compactMiddle(current()!.id, 24)}`)}
                     accessory={
@@ -3317,13 +3325,10 @@ function App() {
                     ) : null}
                   </DisclosureSection>
 
-                </>
-              ) : null}
-
               <DisclosureSection
                 icon={terminalIcon}
                 title={tr("日志", "Logs")}
-                subtitle={tr("查看部署日志或服务状态日志。", "View deploy logs or service logs.")}
+                subtitle={tr(`服务器 ${current()!.id} · 查看部署日志或服务状态日志。`, `Server ${current()!.id} · view deploy or service logs.`)}
                 open={logsOpen()}
                 onToggle={() => {
                   const next = !logsOpen();
@@ -3420,6 +3425,8 @@ function App() {
                   />
                 </View>
               </Section>
+                </View>
+              ) : null}
             </View>
           ) : null}
           {tab() === "settings" ? (

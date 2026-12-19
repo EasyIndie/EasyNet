@@ -141,6 +141,7 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   await app.waitFor("服务器 alpha");
   expect(app.layout("id:remove-toggle")).toBeNull();
   expect(app.texts()).toContain("移除 alpha（仅本机）");
+  expect(app.texts().some((text) => text.includes("服务器 alpha · 查看部署日志"))).toBe(true);
   expect(app.texts().some((text) => text.includes("探测主机密钥"))).toBe(false);
   await app.press("id:diagnostics-toggle");
   await app.waitFor("探测主机密钥");
@@ -834,6 +835,7 @@ test("three-tab navigation supports switching between multiple servers", async (
   await app.press("id:tab-servers");
   await app.waitFor("使用 Vultr 创建新服务器");
   expect(app.texts()).toContain("beta.example.com");
+  expect(app.texts().some((text) => text.includes("服务器 beta · 查看部署日志"))).toBe(true);
   await app.press("id:tab-settings");
   await app.waitFor("SSH 密钥");
   expect(app.texts()).toContain("关于 EasyNet");
@@ -1350,6 +1352,8 @@ test("compact screens stack form fields instead of squeezing two per row", async
   });
   await app.waitFor("开始使用");
   await app.press("id:tab-servers");
+  expect(app.layout("id:logs-toggle")).toBeNull();
+  expect(app.texts().some((text) => text.includes("备份 / 恢复"))).toBe(false);
   await app.press("id:manual-add-toggle");
   await app.waitFor("名称");
   const name = app.layout("id:input-name");
