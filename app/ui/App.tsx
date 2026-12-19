@@ -156,6 +156,7 @@ const diagnosticsOpen = signal(false);
 const deployOpen = signal(false);
 const removeOpen = signal(false);
 const logsOpen = signal(false);
+const logFontSize = signal(12);
 const cloudOpen = signal(false);
 const dnsOpen = signal(false);
 const costOpen = signal(false);
@@ -474,6 +475,7 @@ function parseTerminalLog(raw: string): LogSegment[] {
   let tone: LogTone = "default";
   let bold = false;
   let lineStart = 0;
+  let column = 0;
 
   const pushText = (text: string) => {
     if (!text) return;
@@ -559,11 +561,13 @@ function parseTerminalLog(raw: string): LogSegment[] {
     if (ch === "\r") {
       if (raw[i + 1] === "\n") continue;
       while (out.length > lineStart) out.pop();
+      column = 0;
       continue;
     }
     if (ch === "\n") {
       out.push({ text: "\n", tone: "default", bold: false });
       lineStart = out.length;
+      column = 0;
       continue;
     }
     if (ch === "\b") {
@@ -571,15 +575,19 @@ function parseTerminalLog(raw: string): LogSegment[] {
         const last = out[out.length - 1];
         if (last.text.length > 1) last.text = last.text.slice(0, -1);
         else out.pop();
+        column = Math.max(0, column - 1);
       }
       continue;
     }
     if (ch === "\t") {
-      pushText("    ");
+      const spaces = 8 - (column % 8);
+      pushText(" ".repeat(spaces));
+      column += spaces;
       continue;
     }
     if (code < 0x20 || code === 0x7f) continue;
     pushText(ch);
+    column += 1;
   }
   return out;
 }
@@ -604,12 +612,6 @@ function logLineText(line: LogSegment[]): string {
   return line.map((segment) => segment.text).join("");
 }
 
-function isQrBlockLine(line: LogSegment[]): boolean {
-  const text = logLineText(line);
-  const blocks = (text.match(/[█▀▄]/g) ?? []).length;
-  return blocks >= 1 && text.trim().length >= 8;
-}
-
 function renderLogLineSpans(line: LogSegment[]) {
   return line.map((segment) => (
     <Text class={logToneClass(segment.tone)} style={{ fontWeight: segment.bold ? "700" : "400" }}>
@@ -618,76 +620,62 @@ function renderLogLineSpans(line: LogSegment[]) {
   ));
 }
 
-function renderLogContent(raw: string) {
+function renderTerminalLog(raw: string, fontSize: number) {
   const lines = splitLogLines(parseTerminalLog(raw));
-  const groups: { kind: "text" | "qr"; lines: LogSegment[][] }[] = [];
-  for (const line of lines) {
-    const kind = isQrBlockLine(line) ? "qr" : "text";
-    const last = groups[groups.length - 1];
-    if (last && last.kind === kind) last.lines.push(line);
-    else groups.push({ kind, lines: [line] });
-  }
-  return groups.map((group) => {
-    if (group.kind === "text") {
-      const spans: any[] = [];
-      group.lines.forEach((line, index) => {
-        if (index > 0) spans.push("\n");
-        line.forEach((segment) => {
-          spans.push(
-            <Text class={logToneClass(segment.tone)} style={{ fontWeight: segment.bold ? "700" : "400" }}>
-              {segment.text}
-            </Text>,
-          );
-        });
-      });
-      return (
-        <Text class="text-foreground" style={{ fontSize: 12, lineHeight: 18, fontFamily: "Menlo", flexShrink: 1, userSelect: "text" }}>
-          {spans}
-        </Text>
-      );
-    }
-    const maxColumns = Math.max(...group.lines.map((line) => logLineText(line).length), 1);
-    const fittedSize = Math.max(4.5, Math.min(11, Math.floor((220 / (maxColumns * 0.62)) * 10) / 10));
-    const lineHeight = Math.round(fittedSize * 10.5) / 10;
-    return (
-      <Scroll
-        testID="log-qr-scroll"
-        horizontal
-        zoomable
-        minimumZoomScale={0.5}
-        maximumZoomScale={4}
-        bouncesZoom
-        scrollbar
-        style={{ width: "100%", maxWidth: "100%", height: Math.max(28, Math.ceil(group.lines.length * lineHeight + 8)) }}
-        contentStyle={{ padding: 2 }}
-      >
-        <View style={{ gap: 0 }}>
-          {group.lines.map((line) => (
-            <Text
-              class="text-foreground whitespace-nowrap"
-              style={{ fontSize: fittedSize, lineHeight, fontFamily: "Menlo", userSelect: "text" }}
-            >
-              {renderLogLineSpans(line)}
-            </Text>
-          ))}
-        </View>
-      </Scroll>
-    );
-  });
+  const lineHeight = Math.round(fontSize * 1.5 * 10) / 10;
+  const contentHeight = Math.max(32, Math.ceil(lines.length * lineHeight + 24));
+  return (
+    <Scroll
+      horizontal
+      scrollbar
+      style={{ width: "100%", maxWidth: "100%", height: contentHeight }}
+      contentStyle={{ paddingLeft: 12, paddingRight: 12, paddingTop: 10, paddingBottom: 10 }}
+    >
+      <View selectable style={{ gap: 0 }}>
+        {lines.map((line) => (
+          <Text
+            class="text-foreground whitespace-nowrap"
+            style={{ fontSize, lineHeight, fontFamily: "Menlo" }}
+          >
+            {renderLogLineSpans(line)}
+          </Text>
+        ))}
+      </View>
+    </Scroll>
+  );
 }
 
 function LogOutput(props: { text: string }) {
   return (
-    <Scroll
-      class="rounded-xl border border-border bg-muted"
-      style={{ height: 260, width: "100%", maxWidth: "100%" }}
-      contentStyle={{ width: "100%", maxWidth: "100%" }}
-      contentClass="p-3"
-    >
-      <View style={{ gap: 4, width: "100%", maxWidth: "100%" }}>
-        {renderLogContent(props.text)}
+    <View style={{ gap: 8 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
+        <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+          {tr("日志字号", "Log size")}
+        </Text>
+        <PrimaryButton
+          testID="log-font-smaller"
+          label="A−"
+          onPress={() => logFontSize.update((size) => Math.max(5, size - 1))}
+          disabled={logFontSize() <= 5}
+        />
+        <Text testID="log-font-value" class="text-foreground" style={{ fontSize: 13, fontWeight: "600", minWidth: 28, textAlign: "center" }}>
+          {logFontSize()}
+        </Text>
+        <PrimaryButton
+          testID="log-font-larger"
+          label="A+"
+          onPress={() => logFontSize.update((size) => Math.min(22, size + 1))}
+          disabled={logFontSize() >= 22}
+        />
       </View>
-    </Scroll>
+      <Scroll
+        class="rounded-xl border border-border bg-muted"
+        style={{ height: 260, width: "100%", maxWidth: "100%" }}
+        contentStyle={{ width: "100%", maxWidth: "100%" }}
+      >
+        {renderTerminalLog(props.text, logFontSize())}
+      </Scroll>
+    </View>
   );
 }
 

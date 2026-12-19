@@ -900,6 +900,13 @@ test("terminal log output strips ANSI and control sequences and renders readable
   expect(output).not.toContain("\u0007");
   expect(output).not.toContain("progress 10%");
   const qrLine = app.spanStyle("text:█▀▀▀▀▀█ ▀█ ▄▀ █▀▀▀▀▀█");
-  expect(qrLine.fontSize).toBeLessThan(12);
-  expect(app.viewStyle("id:log-qr-scroll")).not.toBeNull();
+  const regularLine = app.spanStyle("text:ERROR detail");
+  expect(qrLine.fontSize).toBe(12);
+  expect(regularLine.fontSize).toBe(12);
+  await app.press("id:log-font-smaller");
+  await app.press("id:log-font-smaller");
+  expect(app.spanStyle("text:█▀▀▀▀▀█ ▀█ ▄▀ █▀▀▀▀▀█").fontSize).toBe(10);
+  expect(app.spanStyle("text:ERROR detail").fontSize).toBe(10);
+  await app.press("id:log-font-larger");
+  expect(app.spanStyle("text:█▀▀▀▀▀█ ▀█ ▄▀ █▀▀▀▀▀█").fontSize).toBe(11);
 });
