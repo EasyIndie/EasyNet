@@ -528,11 +528,11 @@ mod tests {
   "inbounds": [{"type": "mixed", "tag": "mixed-in", "listen": "0.0.0.0", "listen_port": 7890}],
   "outbounds": [
     {"type": "selector", "tag": "Proxy", "outbounds": ["hy2", "reality", "DIRECT"]},
-    {"type": "hysteria2", "tag": "hy2", "server": "vpn.example.com", "server_port": 443, "password": "x",
-     "tls": {"enabled": true, "server_name": "vpn.example.com"}},
+    {"type": "hysteria2", "tag": "hy2", "server": "edge.example.com", "server_port": 443, "password": "x",
+     "tls": {"enabled": true, "server_name": "edge.example.com"}},
     {"type": "vless", "tag": "reality", "server": "203.0.113.7", "server_port": 8443,
      "uuid": "b831381d-6324-4d53-ad4f-8cda48b30811", "flow": "xtls-rprx-vision",
-     "tls": {"enabled": true, "server_name": "vpn.example.com", "utls": {"enabled": true, "fingerprint": "chrome"},
+     "tls": {"enabled": true, "server_name": "edge.example.com", "utls": {"enabled": true, "fingerprint": "chrome"},
              "reality": {"enabled": true, "public_key": "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0", "short_id": "0123abcd"}}},
     {"type": "direct", "tag": "DIRECT"}
   ],

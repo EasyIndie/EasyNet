@@ -82,6 +82,9 @@
   - 持久化访问域名：部署成功后在本机私有文件 `access-domains.json`（mode 600）记录每台服务器
     的访问域名；重启 App 后连接首页、服务器列表与服务器详情仍显示访问域名；移除/销毁服务器时
     同步清理；不修改 metadata v1 与现有清单格式。
+  - 域名默认值与防扫描：Cloudflare 自有域名向导默认子域名从 `vpn.<zone>` 改为中性的
+    `edge.<zone>`，域名输入框增加“避免 vpn/proxy 等敏感关键词”的提示；相关占位符、错误示例与
+    测试样例同步更新。Cloudflare OAuth 域名验证 TXT 记录内容改为带引号格式，DNS 实际 TXT 值不变。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 

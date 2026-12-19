@@ -239,7 +239,7 @@ pub fn quick_env(domain: &str, profile: &str) -> Result<Env, DeployError> {
         });
     if !valid_domain {
         return Err(DeployError::new(
-            "请输入有效的服务器域名（例如 vpn.example.com）",
+            "请输入有效的服务器域名（例如 edge.example.com）",
         ));
     }
     if !valid_profile(profile) {
@@ -462,9 +462,9 @@ mod tests {
 
     #[test]
     fn parse_env_and_with_profile() {
-        let src = "# comment\nexport EASYNET_DOMAIN=\"vpn.example.com\"\nEASYNET_PROFILE=balanced\nOTHER=x\nEASYNET_WEB_ROOT='/srv/www'\n";
+        let src = "# comment\nexport EASYNET_DOMAIN=\"edge.example.com\"\nEASYNET_PROFILE=balanced\nOTHER=x\nEASYNET_WEB_ROOT='/srv/www'\n";
         let env = parse_env(src.as_bytes());
-        assert_eq!(env.get("EASYNET_DOMAIN"), "vpn.example.com");
+        assert_eq!(env.get("EASYNET_DOMAIN"), "edge.example.com");
         assert_eq!(env.web_root(), "/srv/www");
         assert_eq!(env.get("OTHER"), "");
         assert_eq!(
@@ -642,15 +642,15 @@ mod tests {
 
     #[test]
     fn quick_env_validates_domain_and_profile() {
-        let env = quick_env("vpn.example.com", "balanced").unwrap();
-        assert_eq!(env.get("EASYNET_DOMAIN"), "vpn.example.com");
+        let env = quick_env("edge.example.com", "balanced").unwrap();
+        assert_eq!(env.get("EASYNET_DOMAIN"), "edge.example.com");
         assert_eq!(env.get("EASYNET_PROFILE"), "balanced");
         assert!(quick_env("", "balanced").is_err());
         assert!(quick_env("bad domain", "balanced").is_err());
         assert!(quick_env("vpn", "balanced").is_err());
         assert!(quick_env("-bad.example.com", "balanced").is_err());
         assert!(quick_env("bad..example.com", "balanced").is_err());
-        assert!(quick_env("vpn.example.com.", "balanced").is_err());
-        assert!(quick_env("vpn.example.com", "nope").is_err());
+        assert!(quick_env("edge.example.com.", "balanced").is_err());
+        assert!(quick_env("edge.example.com", "nope").is_err());
     }
 }

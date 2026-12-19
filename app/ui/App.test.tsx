@@ -349,11 +349,11 @@ test("first-run Vultr wizard generates SSH key, creates server and quick-deploys
   expect(app.texts()).toContain("203.0.113.10");
   await app.press("id:wizard-own-domain-toggle");
 
-  await app.type("id:wizard-domain", "vpn.example.com");
+  await app.type("id:wizard-domain", "edge.example.com");
   await app.press("id:wizard-deploy");
   await app.waitFor("连接已就绪");
   expect(calls.find((call) => call.name === "deploy.quick")?.data).toMatchObject({
-    domain: "vpn.example.com",
+    domain: "edge.example.com",
     profile: "balanced",
   });
   expect(calls.find((call) => call.name === "vpn.connect")?.data).toEqual({ id: createdId });
@@ -411,7 +411,7 @@ test("wizard resumes an unfetched server, retries deploy errors and connect with
   await app.waitFor("配置域名并连接");
   expect(app.texts()).toContain("203.0.113.20");
   await app.press("id:wizard-own-domain-toggle");
-  await app.type("id:wizard-domain", "vpn.example.com");
+  await app.type("id:wizard-domain", "edge.example.com");
   await app.press("id:wizard-deploy");
   await app.waitFor("服务器部署失败。请确认域名已解析到上面的服务器 IP、服务器网络正常，然后重试。");
   expect(app.texts()).toContain("配置域名并连接");
@@ -495,7 +495,7 @@ test("wizard auto-configures Cloudflare DNS and deploys with visible progress", 
     },
     "dns.set": (data: unknown) => {
       calls.push({ name: "dns.set", data });
-      return { message: "已设置 vpn.example.com -> 203.0.113.30" };
+      return { message: "已设置 edge.example.com -> 203.0.113.30" };
     },
     "deploy.quick": (data: unknown) => {
       calls.push({ name: "deploy.quick", data });
@@ -528,10 +528,10 @@ test("wizard auto-configures Cloudflare DNS and deploys with visible progress", 
   const auth = calls.find((call) => call.name === "dns.auth");
   expect(auth?.data).toMatchObject({ provider: "cloudflare", domain: "example.com", token: "test-dns-token" });
   expect(calls.find((call) => call.name === "dns.set")?.data).toEqual({
-    host: "vpn.example.com", ip: "203.0.113.30", confirmed: true,
+    host: "edge.example.com", ip: "203.0.113.30", confirmed: true,
   });
   expect(calls.find((call) => call.name === "deploy.quick")?.data).toMatchObject({
-    id: "beta", domain: "vpn.example.com", profile: "balanced",
+    id: "beta", domain: "edge.example.com", profile: "balanced",
   });
   expect(calls.find((call) => call.name === "vpn.connect")?.data).toEqual({ id: "beta" });
 });
@@ -657,10 +657,10 @@ test("wizard signs in with Cloudflare OAuth and configures DNS without an API to
   expect(calls.filter((call) => call.name === "dns.oauth_login")).toHaveLength(1);
   expect(calls.some((call) => call.name === "dns.auth")).toBe(false);
   expect(calls.find((call) => call.name === "dns.set")?.data).toEqual({
-    host: "vpn.example.com", ip: "203.0.113.50", confirmed: true,
+    host: "edge.example.com", ip: "203.0.113.50", confirmed: true,
   });
   expect(calls.find((call) => call.name === "deploy.quick")?.data).toMatchObject({
-    id: "beta", domain: "vpn.example.com", profile: "balanced",
+    id: "beta", domain: "edge.example.com", profile: "balanced",
   });
 });
 

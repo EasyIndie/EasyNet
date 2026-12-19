@@ -1480,10 +1480,10 @@ mod tests {
         let path = dir.to_string_lossy().to_string();
         let dirs = Dirs::resolve(Some(&path)).unwrap();
         dirs.ensure_root().unwrap();
-        record_access_domain(&dirs, "alpha", "vpn.example.com").unwrap();
+        record_access_domain(&dirs, "alpha", "edge.example.com").unwrap();
         assert_eq!(
             read_access_domains(&dirs).get("alpha").map(String::as_str),
-            Some("vpn.example.com")
+            Some("edge.example.com")
         );
         let metadata = fs::metadata(access_domains_path(&dirs)).unwrap();
         use std::os::unix::fs::PermissionsExt;

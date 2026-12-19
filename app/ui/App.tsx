@@ -92,7 +92,7 @@ function localizeMessage(raw: string): string {
   if (raw === "SSH 密钥已存在（仅本机保存）") return "SSH key already exists (stored locally).";
   if (raw === "已配置自定义 SSH 私钥但没有对应公钥文件；请在高级设置填写 SSH 公钥或重新导入密钥") return "A custom SSH key is configured without a matching public key. Enter the SSH public key in Settings or import the key again.";
   if (raw === "已生成 SSH 密钥（仅本机保存，mode 600）") return "SSH key generated (local only, mode 600).";
-  if (raw === "请输入有效的服务器域名（例如 vpn.example.com）") return "Enter a valid server domain (for example vpn.example.com).";
+  if (raw === "请输入有效的服务器域名（例如 edge.example.com）") return "Enter a valid server domain (for example edge.example.com).";
   return raw;
 }
 const hostName = signal(String(params.host ?? "unknown"));
@@ -340,7 +340,7 @@ async function refreshDns() {
     dnsZones.set(zones);
     if (status.configured && zones.length > 0) {
       if (!wizardZone().trim()) wizardZone.set(zones[0].domain);
-      if (!wizardDomain().trim()) wizardDomain.set(`vpn.${zones[0].domain}`);
+      if (!wizardDomain().trim()) wizardDomain.set(`edge.${zones[0].domain}`);
     }
   } catch {
     dnsConfigured.set(false);
@@ -1120,7 +1120,7 @@ function App() {
         if (!wizardZone().trim() && zones.length > 0) {
           handleWizardZone(zones[0].domain);
         } else if (zones.length === 1 && wizardZone().trim() === zones[0].domain && !wizardDomain().trim()) {
-          wizardDomain.set(`vpn.${zones[0].domain}`);
+          wizardDomain.set(`edge.${zones[0].domain}`);
         }
         message.set(status.message ?? tr("已通过 Cloudflare 登录，仅使用免费 DNS 权限", "Signed in with Cloudflare using free DNS permissions only"));
       } catch (err) {
@@ -1132,12 +1132,12 @@ function App() {
 
   const handleWizardZone = (value: string) => {
     const previousZone = wizardZone().trim().toLowerCase().replace(/^\.+|\.+$/g, "");
-    const previousAuto = previousZone ? `vpn.${previousZone}` : "";
+    const previousAuto = previousZone ? `edge.${previousZone}` : "";
     wizardZone.set(value);
     const clean = value.trim().toLowerCase().replace(/^\.+|\.+$/g, "");
     const currentDomain = wizardDomain().trim().toLowerCase();
     if (clean && (!currentDomain || currentDomain === previousAuto)) {
-      wizardDomain.set(`vpn.${clean}`);
+      wizardDomain.set(`edge.${clean}`);
     }
   };
 
@@ -1154,11 +1154,11 @@ function App() {
       }
       let fqdn = wizardDomain().trim().toLowerCase().replace(/^\.+|\.+$/g, "");
       if (!fqdn) {
-        fqdn = `vpn.${zone}`;
+        fqdn = `edge.${zone}`;
         wizardDomain.set(fqdn);
       }
       if (fqdn !== zone && !fqdn.endsWith(`.${zone}`)) {
-        throw new Error(english ? `The server domain must belong to ${zone} (for example vpn.${zone})` : `服务器域名需要属于根域名 ${zone}（例如 vpn.${zone}）`);
+        throw new Error(english ? `The server domain must belong to ${zone} (for example edge.${zone})` : `服务器域名需要属于根域名 ${zone}（例如 edge.${zone}）`);
       }
       if (!dnsConfigured()) {
         if (oauthAvailable() && !wizardTokenFallback()) {
@@ -1506,8 +1506,14 @@ function App() {
                         label={tr("服务器域名（自动生成，可修改）", "Server domain (auto-generated, editable)")}
                         value={wizardDomain()}
                         onChange={wizardDomain.set}
-                        placeholder="vpn.example.com"
+                        placeholder="edge.example.com"
                       />
+                      <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
+                        {tr(
+                          "建议使用中性子域名（例如 edge.example.com），避免 vpn、proxy 等容易被扫描和拦截的关键词。",
+                          "Use a neutral subdomain such as edge.example.com. Avoid words like vpn or proxy, which are commonly scanned and blocked.",
+                        )}
+                      </Text>
                       <PrimaryButton
                         testID="wizard-auto-dns"
                         label={tr("自动配置域名并部署", "Configure domain & deploy")}
