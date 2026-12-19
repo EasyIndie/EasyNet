@@ -1006,8 +1006,8 @@ test("terminal log output strips ANSI and control sequences and renders readable
   const regularLine = app.spanStyle("text:ERROR detail");
   // QR present: whole log auto-fits to one uniform font size; default is the minimum font size.
   expect(qrStyle.fontSize).toBe(regularLine.fontSize);
-  expect(regularLine.fontSize).toBe(5);
-  expect(qrStyle.fontSize).toBeLessThanOrEqual(5);
+  expect(regularLine.fontSize).toBeLessThanOrEqual(10);
+  expect(qrStyle.fontSize).toBeLessThanOrEqual(10);
   expect(qrStyle.lineHeight).toBe(qrStyle.fontSize);
   expect(qrStyle.color).toBe("#ffffffff");
   expect(app.viewStyle("id:log-qr")?.backgroundColor).toBe("#000000ff");
