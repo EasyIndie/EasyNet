@@ -5,6 +5,15 @@
 > - 支持页面：https://gist.github.com/wangzhizhou/2c7c9c4242d5f694127753aeb49067be
 
 ## 应用图标
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/easynet-logo-dark-rounded.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/branding/easynet-logo-light-rounded.png">
+    <img src="assets/branding/easynet-logo-light-rounded.png" alt="EasyNet Connect icon" width="140">
+  </picture>
+</p>
+
 - 源文件：`docs/assets/branding/easynet-logo-dark.png`
 - App Store / iOS 图标：`app/ios/EasyNetHost/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png`
   （1024×1024，不透明 RGB，无 alpha；系统负责圆角）

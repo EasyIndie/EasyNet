@@ -52,6 +52,9 @@
   - 开发热重载：iOS 宿主通过 `NshAppView.connectDevServer` 支持 `--easynet-dev-server`，
     新增 `app/ios/dev-hot.sh`（`nsh dev --server-only` + 手机连接局域网 dev server），
     仅修改 `app/ui/*.tsx` 时无需重新构建/安装 Rust 与 Swift 即可热更新。
+  - 品牌资产落地：合并 main 的 EasyNet 新 logo；更新 iOS AppIcon（1024 不透明 RGB）、
+    Android 各密度 launcher 图标、macOS 圆角 icns；新增文档用圆角浅色/深色 logo 与圆角
+    应用图标预览；README、品牌资产说明和 App Store 上架资料同步引用。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 
