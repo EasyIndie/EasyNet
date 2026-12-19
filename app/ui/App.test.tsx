@@ -1423,3 +1423,50 @@ test("dragging across the tab bar switches tabs and taps still work", async () =
   await app.press("id:tab-servers");
   await app.waitFor("使用 Vultr 创建新服务器");
 });
+
+
+test("cloud plan feedback stays contextual and clears when switching tabs", async () => {
+  const handlers = {
+    "servers.list": () => ({
+      servers: [{ id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true, domain: "edge.example.com" }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: true }),
+    "cloud.managed": () => ({ instances: [] }),
+    "cloud.plans": () => ({
+      provider: "vultr",
+      plans: [
+        { id: "vc2-1c-0.5gb", kind: "vc2", vcpu_count: 1, ram_mb: 512, disk_gb: 10, monthly_usd: 3.5, hourly_usd: 0.005, locations: ["sgp"], bandwidth_gb: 500, supports_ipv4: true },
+        { id: "vc2-1c-1gb", kind: "vc2", vcpu_count: 1, ram_mb: 1024, disk_gb: 25, monthly_usd: 5.0, hourly_usd: 0.007, locations: ["ewr"], bandwidth_gb: 1000, supports_ipv4: true },
+      ],
+    }),
+    "billing.fetch": () => ({
+      provider: "vultr",
+      account: { balance: "1.00", pending_charges: "0.00", last_payment_date: "", last_payment_amount: "0.00" },
+      pending: [],
+      history: [],
+      synced_unix: 1,
+    }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("服务器已就绪");
+  await app.press("id:tab-settings");
+  await app.press("id:cloud-toggle");
+  await app.waitFor("刷新受管实例");
+  await app.press("id:byoc-advanced-toggle");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已加载 2 个可用套餐")));
+  expect(app.layout("id:cloud-feedback")).not.toBeNull();
+  await app.press("id:cloud-plans-load");
+  await app.waitFor("已加载 2 个可用套餐");
+  await app.press("id:tab-servers");
+  expect(app.layout("id:cloud-feedback")).toBeNull();
+  expect(app.texts().some((text) => text.includes("已加载 2 个可用套餐"))).toBe(false);
+  await app.press("id:tab-settings");
+  expect(app.texts().some((text) => text.includes("已加载 2 个可用套餐"))).toBe(false);
+});

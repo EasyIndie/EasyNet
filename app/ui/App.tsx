@@ -214,6 +214,9 @@ const sshDetail = signal("");
 const sshKey = signal("");
 const sshPublicKey = signal("");
 const cloudConfigured = signal(false);
+const cloudNotice = signal("");
+const cloudNoticeError = signal(false);
+const cloudManagedNotice = signal("");
 const cloudKey = signal("");
 const cloudPlans = signal<CloudPlan[]>([]);
 const cloudManaged = signal<CloudManaged[]>([]);
@@ -284,6 +287,24 @@ const oauthAvailable = signal(String(params.cloudflare_oauth ?? "") === "1");
 const progressStart = signal(0);
 const progressNow = signal(0);
 const tabOrder = ["connect", "servers", "settings"] as const;
+type TabId = (typeof tabOrder)[number];
+
+function clearContextStatus() {
+  message.set("");
+  error.set("");
+  dnsNotice.set("");
+  dnsNoticeError.set(false);
+  cloudNotice.set("");
+  cloudNoticeError.set(false);
+  cloudManagedNotice.set("");
+}
+
+function switchTab(next: TabId) {
+  if (tab() === next) return;
+  Haptics.selection();
+  clearContextStatus();
+  tab.set(next);
+}
 
 function errorText(error: unknown): string {
   if (error instanceof Error) return error.message;
@@ -1409,10 +1430,7 @@ function Tabs(props: { variant: "desktop" | "landscape" | "floating" }) {
     const next = Math.max(0, Math.min(2, dragStart + Math.round(dx / step)));
     if (next === dragIndex && next === tabOrder.indexOf(tab())) return;
     dragIndex = next;
-    if (tabOrder[next] !== tab()) {
-      Haptics.selection();
-      tab.set(tabOrder[next]);
-    }
+    if (tabOrder[next] !== tab()) switchTab(tabOrder[next]);
   };
   const responder = PanResponder.create({
     onStartShouldSetPanResponder: () => false,
@@ -1420,10 +1438,7 @@ function Tabs(props: { variant: "desktop" | "landscape" | "floating" }) {
     onPanResponderGrant: () => {
       didDrag = true;
       dragIndex = dragStart;
-      if (tabOrder[dragStart] !== tab()) {
-        Haptics.selection();
-        tab.set(tabOrder[dragStart]);
-      }
+      if (tabOrder[dragStart] !== tab()) switchTab(tabOrder[dragStart]);
     },
     onPanResponderMove: (_e, g) => applyDrag(g.dx),
     onPanResponderRelease: (_e, g) => {
@@ -1455,8 +1470,7 @@ function Tabs(props: { variant: "desktop" | "landscape" | "floating" }) {
           }}
           onPress={() => {
             if (didDrag) return;
-            Haptics.selection();
-            tab.set(id);
+            switchTab(id);
           }}
           class={tab() === id ? activeClass : ""}
           style={{
@@ -1851,15 +1865,24 @@ function App() {
 
   const loadCloudPlans = () =>
     run("cloud-plans", async () => {
-      const result = await host.call<CloudPlansResult>(
-        "cloud.plans",
-        { provider: "vultr", ipv4: true, limit: 20 },
-        { timeout: 30000 },
-      );
-      const plans = result.plans ?? [];
-      cloudPlans.set(plans);
-      if (plans.length > 0) selectCloudPlan(plans[0]);
-      message.set(english ? `Loaded ${plans.length} plans` : `已加载 ${plans.length} 个可用套餐`);
+      cloudNotice.set("");
+      cloudNoticeError.set(false);
+      try {
+        const result = await host.call<CloudPlansResult>(
+          "cloud.plans",
+          { provider: "vultr", ipv4: true, limit: 20 },
+          { timeout: 30000 },
+        );
+        const plans = result.plans ?? [];
+        cloudPlans.set(plans);
+        if (plans.length > 0) selectCloudPlan(plans[0]);
+        cloudNotice.set(english ? `Loaded ${plans.length} plans` : `已加载 ${plans.length} 个可用套餐`);
+      } catch (err) {
+        const text = friendlyError(err);
+        cloudNotice.set(text);
+        cloudNoticeError.set(true);
+        throw err;
+      }
     });
 
   const createCloud = () =>
@@ -2346,7 +2369,8 @@ function App() {
     wizardDnsToken.set("");
     wizardTokenFallback.set(false);
     wizardRebuildConfirm.set(false);
-    tab.set("connect");
+    clearContextStatus();
+    switchTab("connect");
   };
 
   const rebuildWizardServer = () =>
@@ -2651,7 +2675,7 @@ function App() {
                   />
                     </View>
                   ) : null}
-                  <PrimaryButton testID="open-advanced-existing" label={tr("我已有 VPS，手动添加", "I already have a VPS")} onPress={() => { wizardAdd.set(false); tab.set("servers"); }} disabled={currentBusy()} />
+                  <PrimaryButton testID="open-advanced-existing" label={tr("我已有 VPS，手动添加", "I already have a VPS")} onPress={() => { wizardAdd.set(false); switchTab("servers"); }} disabled={currentBusy()} />
                 </Section>
               ) : null}
               {wizardStep() === "created" || (wizardStep() === "idle" && simpleResumable()) ? (
@@ -2793,7 +2817,7 @@ function App() {
                     busy={isBusyAction("wizard-rebuild")}
                   />
                   ) : null}
-                  <PrimaryButton testID="open-advanced-created" label={tr("稍后在“服务器”中继续", "Continue later in Servers")} onPress={() => tab.set("servers")} disabled={currentBusy()} />
+                  <PrimaryButton testID="open-advanced-created" label={tr("稍后在“服务器”中继续", "Continue later in Servers")} onPress={() => switchTab("servers")} disabled={currentBusy()} />
                 </Section>
               ) : null}
               {wizardStep() === "deployed" ? (
@@ -2811,7 +2835,7 @@ function App() {
                     disabled={currentBusy() || vpnTransitioning()}
                     busy={vpnConnecting() || isBusyAction("connect") || isBusyAction("disconnect")}
                   />
-                  <PrimaryButton testID="open-advanced-deployed" label={tr("打开服务器", "Open Servers")} onPress={() => tab.set("servers")} disabled={currentBusy()} />
+                  <PrimaryButton testID="open-advanced-deployed" label={tr("打开服务器", "Open Servers")} onPress={() => switchTab("servers")} disabled={currentBusy()} />
                 </Section>
               ) : null}
               {wizardStep() === "idle" && simpleReadyServer() ? (
@@ -2858,7 +2882,7 @@ function App() {
                     disabled={currentBusy() || vpnTransitioning()}
                     busy={vpnConnecting() || isBusyAction("connect") || isBusyAction("disconnect")}
                   />
-                  <PrimaryButton testID="open-advanced-manage" label={tr("管理服务器", "Manage servers")} onPress={() => tab.set("servers")} disabled={currentBusy()} />
+                  <PrimaryButton testID="open-advanced-manage" label={tr("管理服务器", "Manage servers")} onPress={() => switchTab("servers")} disabled={currentBusy()} />
                 </Section>
               ) : null}
               {wizardStep() === "done" ? (
@@ -2891,7 +2915,7 @@ function App() {
                     disabled={currentBusy() || vpnTransitioning()}
                     busy={vpnConnecting() || isBusyAction("connect") || isBusyAction("disconnect")}
                   />
-                  <PrimaryButton testID="open-advanced-done" label={tr("管理服务器", "Manage servers")} onPress={() => tab.set("servers")} disabled={currentBusy()} />
+                  <PrimaryButton testID="open-advanced-done" label={tr("管理服务器", "Manage servers")} onPress={() => switchTab("servers")} disabled={currentBusy()} />
                 </Section>
               ) : null}
               {wizardStep() === "idle" && servers().length > 0 && !simpleResumable() && !simpleReadyServer() ? (
@@ -2907,7 +2931,7 @@ function App() {
                       value={`${server.user}@${server.host}:${server.port}`}
                     />
                   ))}
-                  <PrimaryButton testID="open-advanced-manage" label={tr("打开服务器", "Open Servers")} onPress={() => tab.set("servers")} disabled={currentBusy()} />
+                  <PrimaryButton testID="open-advanced-manage" label={tr("打开服务器", "Open Servers")} onPress={() => switchTab("servers")} disabled={currentBusy()} />
                 </Section>
               ) : null}
             </View>
@@ -3060,7 +3084,7 @@ function App() {
                           disabled={currentBusy()}
                         />
                       )}
-                      <PrimaryButton testID="open-connect-tab" label={tr("前往连接页", "Open Connect")} onPress={() => tab.set("connect")} disabled={currentBusy()} />
+                      <PrimaryButton testID="open-connect-tab" label={tr("前往连接页", "Open Connect")} onPress={() => switchTab("connect")} disabled={currentBusy()} />
                     </View>
                   </Section>
 
@@ -3344,12 +3368,23 @@ function App() {
                   }}
                   disabled={currentBusy()}
                 />
+                {cloudManagedNotice() ? (
+                  <View
+                    testID="cloud-managed-feedback"
+                    class="rounded-xl border border-border bg-muted"
+                    style={{ padding: 10 }}
+                  >
+                    <Text class="text-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
+                      {cloudManagedNotice()}
+                    </Text>
+                  </View>
+                ) : null}
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
                   <PrimaryButton
                     testID="cloud-managed-refresh"
                     busy={isBusyAction("cloud-managed")}
                     label={tr("刷新受管实例", "Refresh managed instances")}
-                    onPress={() => run("cloud-managed", async () => { await refreshCloud(); message.set(tr("受管实例已刷新", "Managed instances refreshed")); })}
+                    onPress={() => run("cloud-managed", async () => { await refreshCloud(); cloudManagedNotice.set(tr("受管实例已刷新", "Managed instances refreshed")); cloudNoticeError.set(false); })}
                     disabled={currentBusy()}
                   />
                   <PrimaryButton
@@ -3403,7 +3438,7 @@ function App() {
                             label={tr("管理服务器", "Manage server")}
                             onPress={() => {
                               if (selected() !== item.server) selectServer(item.server);
-                              tab.set("servers");
+                              switchTab("servers");
                             }}
                             disabled={currentBusy()}
                           />
@@ -3512,6 +3547,17 @@ function App() {
                       ) : null}
                     </>
                   )}
+                  {cloudNotice() ? (
+                    <View
+                      testID="cloud-feedback"
+                      class={cloudNoticeError() ? "rounded-xl border border-destructive/40 bg-destructive/5" : "rounded-xl border border-border bg-muted"}
+                      style={{ padding: 10 }}
+                    >
+                      <Text class={cloudNoticeError() ? "text-destructive" : "text-foreground"} style={{ fontSize: 13, lineHeight: 19 }}>
+                        {cloudNotice()}
+                      </Text>
+                    </View>
+                  ) : null}
                 </DisclosureSection>
               </View>
             )}

@@ -196,6 +196,10 @@
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 
+  - 上下文状态清理与 Vultr 反馈内联：切换 Tab（点击或 Tab 条拖动）时清空上一页的临时消息、错误、
+    DNS 状态条与云账户反馈，避免沉浸式布局下切换页面后顶部残留无上下文状态文字；Vultr 套餐加载/
+    刷新结果改在「选择套餐创建实例」区域内就地显示（`cloud-feedback`），加载失败也在原处提示；
+    受管实例刷新反馈显示在云账户操作区（`cloud-managed-feedback`）。新增切换 Tab 清除套餐反馈测试。
   - DNS 设置分组重组：`目标服务器与域名` 卡片集中放置目标服务器选择、服务器信息、当前生效域名、
     主机名选择、检查/确认更新、回退临时域名、手动主机名/IP 设置；Cloudflare 区域选择和断开
     Cloudflare 连接留在卡片外部，明确区分「Cloudflare 账户/区域」与「具体服务器操作」。
