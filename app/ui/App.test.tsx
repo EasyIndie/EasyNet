@@ -1140,8 +1140,11 @@ test("DNS setup uses zone, hostname and server choices instead of manual fields"
   expect(app.texts()).toContain("203.0.113.20");
   await app.press("id:dns-prepare");
   await app.waitFor("确认更新 DNS");
+  await app.waitFor("id:dns-feedback");
+  expect(app.texts().some((text) => text.includes("请确认将 edge.alt.example.com 的 A 记录设为 203.0.113.20"))).toBe(true);
   await app.press("id:dns-apply");
   await app.waitFor("updated");
+  expect(app.layout("id:dns-feedback")).not.toBeNull();
   expect(calls.find((call) => call.name === "dns.set")?.data).toMatchObject({
     host: "edge.alt.example.com",
     ip: "203.0.113.20",
@@ -1273,14 +1276,14 @@ test("immersive shell uses the full viewport and compact top tabs in landscape",
   });
   await app.waitFor("服务器已就绪");
   const portraitScroll = app.layout("id:main-scroll");
-  expect(portraitScroll?.height ?? 0).toBeGreaterThanOrEqual(843);
+  expect(portraitScroll?.height ?? 0).toBeGreaterThanOrEqual(780);
   expect(app.layout("id:floating-tab-bar")).not.toBeNull();
   expect(app.layout("id:landscape-bar")).toBeNull();
 
   await app.setViewport(844, 390);
   await app.waitFor("EasyNet");
   const landscapeScroll = app.layout("id:main-scroll");
-  expect(landscapeScroll?.height ?? 0).toBeGreaterThanOrEqual(389);
+  expect(landscapeScroll?.height ?? 0).toBeGreaterThanOrEqual(330);
   expect(app.layout("id:landscape-bar")).not.toBeNull();
   expect(app.layout("id:floating-tab-bar")).toBeNull();
   expect(app.layout("id:tab-connect")?.height ?? 0).toBeGreaterThanOrEqual(44);
@@ -1292,7 +1295,7 @@ test("immersive shell uses the full viewport and compact top tabs in landscape",
 
   await app.setViewport(768, 1024);
   await app.waitFor("EasyNet");
-  expect(app.layout("id:main-scroll")?.height ?? 0).toBeGreaterThanOrEqual(1023);
+  expect(app.layout("id:main-scroll")?.height ?? 0).toBeGreaterThanOrEqual(960);
   expect(app.layout("id:landscape-bar")).not.toBeNull();
   expect(app.layout("id:floating-tab-bar")).toBeNull();
   expect(app.layout("id:main-content")?.width ?? 0).toBeLessThanOrEqual(761);

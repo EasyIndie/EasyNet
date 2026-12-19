@@ -233,6 +233,8 @@ const dnsToken = signal("");
 const dnsHost = signal("");
 const dnsIp = signal("");
 const dnsPending = signal(false);
+const dnsNotice = signal("");
+const dnsNoticeError = signal(false);
 const dnsTokenFallback = signal(false);
 const dnsManualOpen = signal(false);
 const billing = signal<BillingData | null>(null);
@@ -1264,7 +1266,14 @@ function dnsHostOptions(): string[] {
   return options;
 }
 
+function resetDnsNotice() {
+  dnsPending.set(false);
+  dnsNotice.set("");
+  dnsNoticeError.set(false);
+}
+
 function selectDnsZone(domain: string) {
+  resetDnsNotice();
   dnsDomain.set(domain);
   const server = dnsTargetServer();
   const current = dnsHost().trim();
@@ -1283,6 +1292,7 @@ function selectDnsZone(domain: string) {
 function selectDnsTarget(id: string) {
   const server = servers().find((item) => item.id === id);
   if (!server) return;
+  resetDnsNotice();
   if (selected() !== id) selectServer(id);
   if (/^\d+\.\d+\.\d+\.\d+$/.test(server.host)) dnsIp.set(server.host);
   const zone = dnsDomain().trim().toLowerCase();
@@ -1462,20 +1472,15 @@ function LandscapeBar() {
     <View
       testID="landscape-bar"
       style={{
-        position: "fixed",
-        top: 0,
-        left: 0,
-        right: 0,
-        zIndex: 20,
         paddingTop: "env(safe-area-inset-top)",
         paddingLeft: "env(safe-area-inset-left)",
         paddingRight: "env(safe-area-inset-right)",
       }}
     >
-      <View style={{ width: "100%", alignItems: "center", paddingLeft: 10, paddingRight: 10, paddingTop: 4 }}>
+      <View style={{ width: "100%", alignItems: "center", paddingLeft: 10, paddingRight: 10, paddingTop: 4, paddingBottom: 4 }}>
         <View
-          class="border border-border/50"
-          ios={{ backdropMaterial: "regular" }}
+          class="border border-border/50 bg-background/35"
+          ios={{ backdropMaterial: "thick" }}
           style={{
             width: "100%",
             maxWidth: 760,
@@ -1514,22 +1519,17 @@ function FloatingTabBar() {
     <View
       testID="floating-tab-bar"
       style={{
-        position: "fixed",
-        left: 0,
-        right: 0,
-        bottom: 0,
-        zIndex: 20,
+        width: "100%",
         alignItems: "center",
-        pointerEvents: "box-none",
         paddingBottom: "env(safe-area-inset-bottom)",
         paddingLeft: "env(safe-area-inset-left)",
         paddingRight: "env(safe-area-inset-right)",
       }}
     >
-      <View style={{ width: "100%", alignItems: "center", paddingLeft: 16, paddingRight: 16, paddingBottom: 8, pointerEvents: "box-none" }}>
+      <View style={{ width: "100%", alignItems: "center", paddingLeft: 16, paddingRight: 16, paddingBottom: 8 }}>
         <View
-          class="border border-border/50"
-          ios={{ backdropMaterial: "regular" }}
+          class="border border-border/50 bg-background/35"
+          ios={{ backdropMaterial: "thick" }}
           style={{
             width: "100%",
             maxWidth: 360,
@@ -1782,6 +1782,8 @@ function App() {
       dnsHost.set("");
       dnsIp.set("");
       dnsPending.set(null);
+      dnsNotice.set("");
+      dnsNoticeError.set(false);
       dnsLogoutConfirm.set("");
       dnsTokenFallback.set(false);
       message.set(tr("已断开 Cloudflare 连接（仅移除本机配置，不删除 DNS 记录）", "Disconnected Cloudflare (local settings removed; DNS records unchanged)"));
@@ -1865,20 +1867,46 @@ function App() {
 
   const prepareDns = () =>
     run("dns-prepare", async () => {
-      if (!dnsHost().trim() || !dnsIp().trim()) throw new Error(tr("请输入主机名和 IPv4", "Enter a hostname and IPv4 address"));
+      const host = dnsHost().trim();
+      const ip = dnsIp().trim();
+      if (!host || !ip) {
+        const text = !host
+          ? tr("请先选择或填写主机名", "Choose or enter a hostname first")
+          : tr("当前服务器缺少 IPv4，请展开下方“手动设置主机名 / IPv4”填写", "This server has no IPv4; expand \"Set hostname / IPv4 manually\" below and fill it in");
+        dnsPending.set(false);
+        dnsNotice.set(text);
+        dnsNoticeError.set(true);
+        message.set(text);
+        return;
+      }
+      const text = english
+        ? `Confirm setting A ${host} -> ${ip} (DNS-only; AAAA for this host will be removed)`
+        : `请确认将 ${host} 的 A 记录设为 ${ip}（DNS-only，删除该主机 AAAA）`;
       dnsPending.set(true);
-      message.set(english ? `Confirm setting the A record for ${dnsHost().trim()} to ${dnsIp().trim()} (DNS-only, remove AAAA for this host)` : `请确认将 ${dnsHost().trim()} 的 A 记录设为 ${dnsIp().trim()}（DNS-only，删除该主机 AAAA）`);
+      dnsNotice.set(text);
+      dnsNoticeError.set(false);
+      message.set(text);
     });
 
   const applyDns = () =>
     run("dns-set", async () => {
-      const result = await host.call<DnsResult>(
-        "dns.set",
-        { host: dnsHost().trim(), ip: dnsIp().trim(), server: selected() || undefined, confirmed: true },
-        { timeout: 30000 },
-      );
-      dnsPending.set(false);
-      message.set(result.message ?? tr("DNS 已更新", "DNS updated"));
+      try {
+        const result = await host.call<DnsResult>(
+          "dns.set",
+          { host: dnsHost().trim(), ip: dnsIp().trim(), server: selected() || undefined, confirmed: true },
+          { timeout: 30000 },
+        );
+        dnsPending.set(false);
+        const text = localizeMessage(result.message ?? tr("DNS 已更新", "DNS updated"));
+        dnsNotice.set(text);
+        dnsNoticeError.set(false);
+        message.set(text);
+      } catch (err) {
+        const text = friendlyError(err);
+        dnsNotice.set(text);
+        dnsNoticeError.set(true);
+        throw err;
+      }
     });
 
   const loadBackups = () =>
@@ -2250,8 +2278,6 @@ function App() {
         class="flex-1"
         style={{ flex: 1, width: "100%", maxWidth: "100%" }}
         contentStyle={{ width: "100%", maxWidth: "100%" }}
-        contentInset={{ bottom: floatingTabs() ? 88 : 0 }}
-        scrollbarInset={{ bottom: floatingTabs() ? 88 : 0 }}
         contentClass={platform.desktop ? "px-7 py-4" : ""}
       >
         <View
@@ -2271,8 +2297,8 @@ function App() {
               maxWidth: "100%",
               paddingLeft: platform.desktop ? 0 : (isAndroid ? 16 : 18),
               paddingRight: platform.desktop ? 0 : (isAndroid ? 16 : 18),
-              paddingTop: platform.desktop ? 0 : topTabBar() ? "calc(env(safe-area-inset-top) + 64px)" : "calc(env(safe-area-inset-top) + 8px)",
-              paddingBottom: platform.desktop ? 0 : topTabBar() ? "calc(env(safe-area-inset-bottom) + 24px)" : "calc(env(safe-area-inset-bottom) + 96px)",
+              paddingTop: platform.desktop ? 0 : topTabBar() ? 12 : "calc(env(safe-area-inset-top) + 8px)",
+              paddingBottom: platform.desktop ? 0 : 24,
             }}
           >
             {floatingTabs() ? <AppHeader layout="embedded" /> : null}
@@ -3284,6 +3310,8 @@ function App() {
               if (dnsOpen()) {
                 dnsOpen.set(false);
                 dnsPending.set(null);
+                dnsNotice.set("");
+                dnsNoticeError.set(false);
                 dnsLogoutConfirm.set("");
               } else {
                 dnsOpen.set(true);
@@ -3381,7 +3409,10 @@ function App() {
                           role="button"
                           accessibilityState={{ selected: dnsHost() === host }}
                           android={{ ripple: { color: "rgba(0,0,0,0.12)" } }}
-                          onPress={() => dnsHost.set(host)}
+                          onPress={() => {
+                            resetDnsNotice();
+                            dnsHost.set(host);
+                          }}
                           class={dnsHost() === host ? "rounded-xl border border-primary bg-background" : "rounded-xl border border-border bg-background"}
                           style={{ paddingLeft: 10, paddingRight: 10, paddingTop: 8, paddingBottom: 8, gap: 4, minHeight: 44, justifyContent: "center" }}
                         >
@@ -3397,6 +3428,22 @@ function App() {
                   </View>
                 </View>
 
+                {dnsNotice() ? (
+                  <View
+                    testID="dns-feedback"
+                    class={dnsNoticeError() ? "rounded-xl border border-destructive/40 bg-destructive/5" : "rounded-xl border border-border bg-muted"}
+                    style={{ padding: 10 }}
+                  >
+                    <Text class={dnsNoticeError() ? "text-destructive" : "text-foreground"} style={{ fontSize: 13, lineHeight: 19 }}>
+                      {dnsNotice()}
+                    </Text>
+                  </View>
+                ) : null}
+                {!dnsIp().trim() ? (
+                  <Text testID="dns-missing-ip" class="text-warning" style={{ fontSize: 12, lineHeight: 17 }}>
+                    {tr("未找到服务器 IPv4，请展开下方“手动设置主机名 / IPv4”填写。", "No server IPv4 found; expand “Set hostname / IPv4 manually” below.")}
+                  </Text>
+                ) : null}
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
                   <PrimaryButton testID="dns-prepare" label={tr("检查并准备更新", "Check & prepare update")} onPress={prepareDns} disabled={currentBusy() || !dnsHost().trim() || !dnsIp().trim()}  busy={isBusyAction("dns-prepare")} />
                   {dnsPending() ? (
@@ -3420,8 +3467,8 @@ function App() {
                   testID="dns-manual-toggle"
                 >
                   <View style={formRowStyle()}>
-                    <Field testID="dns-host" label={tr("主机名", "HOST")} value={dnsHost()} onChange={dnsHost.set} placeholder="edge.example.com" grow />
-                    <Field testID="dns-ip" label="IPv4" value={dnsIp()} onChange={dnsIp.set} placeholder="203.0.113.10" grow />
+                    <Field testID="dns-host" label={tr("主机名", "HOST")} value={dnsHost()} onChange={(value) => { resetDnsNotice(); dnsHost.set(value); }} placeholder="edge.example.com" grow />
+                    <Field testID="dns-ip" label="IPv4" value={dnsIp()} onChange={(value) => { resetDnsNotice(); dnsIp.set(value); }} placeholder="203.0.113.10" grow />
                   </View>
                 </DisclosureSection>
               </View>

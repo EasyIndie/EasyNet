@@ -196,6 +196,12 @@
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 
+  - 修复设置页 DNS 操作按钮点击无反应：原因之一是悬浮玻璃 Tab 栏覆盖在内容上方，拦截了位于其下方的按钮点击；
+    顶栏/底栏改为布局流内保留胶囊区域，Scroll 视口不再延伸到可点击胶囊下，同时保留玻璃外观与悬浮间距；
+    DNS 区域新增就地反馈条（`dns-feedback`），「检查并准备更新」立即显示确认 host→IP 文案，
+    「确认更新 DNS」成功/失败（含 OAuth 刷新失败、Cloudflare API 错误、缺失 IPv4）均在按钮上方可见；
+    选择主机名/区域/目标或编辑手动字段时自动清除旧确认状态；缺少 IPv4 时显示明确提示。
+
 ### 文档
 - 确认并说明 HTTP/3 / QUIC 代理能力：EasyNet 四个协议（Xray+Reality、Hysteria2、
   Shadowsocks 2022、AmneziaWG）均支持 UDP 转发，Clash/sing-box 订阅均启用 UDP 且无 QUIC
