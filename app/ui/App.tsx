@@ -291,7 +291,9 @@ const diagnosticsNoticeError = signal(false);
 const deployOpen = signal(false);
 const removeOpen = signal(false);
 const logsOpen = signal(false);
-const logFontSize = signal(12);
+const LOG_MIN_FONT_SIZE = 5;
+const LOG_MAX_FONT_SIZE = 22;
+const logFontSize = signal(LOG_MIN_FONT_SIZE);
 const logManualSize = signal(false);
 const cloudOpen = signal(false);
 const dnsOpen = signal(false);
@@ -956,9 +958,9 @@ function LogOutput(props: { text: string }) {
             label="A−"
             onPress={() => {
               logManualSize.set(true);
-              logFontSize.update((size) => Math.max(5, size - 1));
+              logFontSize.update((size) => Math.max(LOG_MIN_FONT_SIZE, size - 1));
             }}
-            disabled={logFontSize() <= 5}
+            disabled={logFontSize() <= LOG_MIN_FONT_SIZE}
           />
           <Text testID="log-font-value" class="text-foreground" style={{ fontSize: 13, fontWeight: "600", minWidth: 28, textAlign: "center" }}>
             {logFontSize()}
@@ -968,9 +970,9 @@ function LogOutput(props: { text: string }) {
             label="A+"
             onPress={() => {
               logManualSize.set(true);
-              logFontSize.update((size) => Math.min(22, size + 1));
+              logFontSize.update((size) => Math.min(LOG_MAX_FONT_SIZE, size + 1));
             }}
-            disabled={logFontSize() >= 22}
+            disabled={logFontSize() >= LOG_MAX_FONT_SIZE}
           />
         </View>
       ) : null}
