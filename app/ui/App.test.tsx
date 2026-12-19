@@ -1216,7 +1216,7 @@ test("DNS redeploy failure can fall back to the temporary domain without keeping
   await app.waitFor("服务器已就绪");
   await app.press("id:tab-settings");
   await app.press("id:dns-toggle");
-  await app.waitFor("正在生效的域名");
+  await app.waitFor("当前生效域名");
   await app.press("id:dns-prepare");
   await app.waitFor("确认更新 DNS");
   await app.press("id:dns-apply");
@@ -1229,7 +1229,7 @@ test("DNS redeploy failure can fall back to the temporary domain without keeping
   const domains = calls.filter((call) => call.name === "deploy.quick").map((call) => (call.data as { domain: string }).domain);
   expect(domains).toEqual(["edge.alt.example.com", "203-0-113-20.sslip.io"]);
   expect(state.activeDomain).toBe("203-0-113-20.sslip.io");
-  expect(app.texts().some((text) => text.includes("正在生效的域名"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("当前生效域名"))).toBe(true);
   expect(app.layout("id:dns-fallback-temp")).toBeNull();
 });
 

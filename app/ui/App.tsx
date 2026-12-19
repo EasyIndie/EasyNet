@@ -3538,15 +3538,6 @@ function App() {
             testID="dns-toggle"
           >
             <Row label={tr("状态", "Status")} value={dnsConfigured() ? `${tr("已配置", "Configured")} (${dnsZones().map((z) => z.domain).join(", ")})` : tr("未配置", "Not configured")} />
-            <View testID="dns-active-domain" class="rounded-xl border border-success/50 bg-success/5" style={{ padding: 10, gap: 5 }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                <Badge testID="dns-active-domain-badge" label={tr("当前生效", "Active")} tone="success" dot />
-                <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{tr("正在生效的域名", "Active domain")}</Text>
-              </View>
-              <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600", lineHeight: 19 }}>
-                {dnsTargetServer()?.domain || tr("尚未部署", "Not deployed")}
-              </Text>
-            </View>
             {dnsConfigured() ? (
               <View style={{ gap: 10 }}>
                 {dnsZones().length > 0 ? (
@@ -3625,6 +3616,19 @@ function App() {
                 <View class="rounded-xl border border-border bg-muted" style={{ padding: 12, gap: 8 }}>
                   <Row label={tr("目标服务器", "Target server")} value={dnsTargetServer()?.id || "—"} />
                   <Row label="IPv4" value={dnsIp() || "—"} />
+                  <View testID="dns-active-domain" style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 8, width: "100%", maxWidth: "100%" }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0, maxWidth: "45%" }}>
+                      <Text class="text-muted-foreground" style={{ fontSize: 14, lineHeight: 19 }}>{tr("当前生效域名", "Active domain")}</Text>
+                    </View>
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 6, flexWrap: "wrap", flex: 1, flexShrink: 1 }}>
+                      {dnsTargetServer()?.domain ? (
+                        <Badge testID="dns-active-domain-badge" label={tr("当前生效", "Active")} tone="success" dot />
+                      ) : null}
+                      <Text testID="dns-active-domain-value" class="text-foreground" style={{ fontSize: 14, fontWeight: "500", lineHeight: 19, textAlign: "right", flexShrink: 1 }}>
+                        {compactMiddle(dnsTargetServer()?.domain || tr("尚未部署", "Not deployed"))}
+                      </Text>
+                    </View>
+                  </View>
                   <View style={{ gap: 6 }}>
                     <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>
                       {tr("选择主机名", "Choose hostname")}
