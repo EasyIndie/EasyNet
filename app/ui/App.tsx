@@ -26,6 +26,7 @@ type ServersResult = {
   mode?: string;
   state_dir?: string;
   message?: string;
+  dns_cleanup?: { host?: string; removed?: number | null; error?: string | null } | null;
 };
 
 type ProbeResult = {
@@ -1324,6 +1325,18 @@ function selectDnsTarget(id: string) {
   }
 }
 
+function dnsCleanupSuffix(cleanup: ServersResult["dns_cleanup"]): string {
+  if (!cleanup?.host) return "";
+  if (cleanup.error) {
+    return english
+      ? ` Old DNS record cleanup failed for ${cleanup.host}: ${cleanup.error}`
+      : `；旧域名 ${cleanup.host} 的 Cloudflare 记录清理失败：${cleanup.error}`;
+  }
+  return english
+    ? ` Removed ${cleanup.removed ?? 0} old DNS record(s) for ${cleanup.host}.`
+    : `；已清理旧域名 ${cleanup.host} 的 ${cleanup.removed ?? 0} 条 Cloudflare DNS 记录。`;
+}
+
 function phoneLandscape(): boolean {
   return !platform.desktop && windowSize().width > windowSize().height && windowSize().height < 540;
 }
@@ -1950,7 +1963,7 @@ function App() {
         applyServers(deployed);
         selected.set(id);
         appendLog(deployed.log ?? "");
-        const done = tr(`DNS 已更新，并已使用新域名 ${domain} 完成重新部署；VPS 当前仅使用该域名。`, `${dnsText}; redeployed with ${domain}. This is now the only active server domain.`);
+        const done = tr(`DNS 已更新，并已使用新域名 ${domain} 完成重新部署；VPS 当前仅使用该域名。`, `${dnsText}; redeployed with ${domain}. This is now the only active server domain.`) + dnsCleanupSuffix(deployed.dns_cleanup);
         dnsNotice.set(done);
         dnsNoticeError.set(false);
         message.set(done);
@@ -1988,7 +2001,7 @@ function App() {
         applyServers(deployed);
         selected.set(id);
         appendLog(deployed.log ?? "");
-        const done = tr(`已回退到临时域名 ${temp} 并完成部署；VPS 当前仅使用临时域名，自定义域名不再生效。`, `Fell back to temporary domain ${temp} and redeployed. Only the temporary domain is active on the server; the custom domain is no longer served.`);
+        const done = tr(`已回退到临时域名 ${temp} 并完成部署；VPS 当前仅使用临时域名，自定义域名不再生效。`, `Fell back to temporary domain ${temp} and redeployed. Only the temporary domain is active on the server; the custom domain is no longer served.`) + dnsCleanupSuffix(deployed.dns_cleanup);
         dnsNotice.set(done);
         dnsNoticeError.set(false);
         message.set(done);
@@ -3650,8 +3663,8 @@ function App() {
                     />
                     <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
                       {tr(
-                        "回退后 VPS 只使用临时域名，自定义域名不再生效；Cloudflare 上的解析记录会保留，方便之后切回。",
-                        "After falling back, only the temporary domain is served; the custom domain stops serving. Its Cloudflare record is kept so you can switch back later.",
+                        "回退后 VPS 只使用临时域名，自定义域名不再生效，并会清理旧域名的 Cloudflare A/AAAA 记录，避免记录越积越多。",
+                        "After falling back, only the temporary domain is served and the old domain's Cloudflare A/AAAA records are removed to avoid accumulating stale records.",
                       )}
                     </Text>
                   </View>

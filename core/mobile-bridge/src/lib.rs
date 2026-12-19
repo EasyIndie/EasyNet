@@ -702,6 +702,7 @@ fn deploy_quick(dirs: &Dirs, data: &Value) -> Result<Value, String> {
 
 fn deploy_with_env(dirs: &Dirs, data: &Value, env: deploy::Env) -> Result<Value, String> {
     let id = string_field(data, "id")?;
+    let previous_domain = read_access_domains(dirs).get(&id).cloned();
     let profile_name = data
         .get("profile")
         .and_then(Value::as_str)
@@ -807,9 +808,37 @@ fn deploy_with_env(dirs: &Dirs, data: &Value, env: deploy::Env) -> Result<Value,
     if !domain.is_empty() {
         let _ = record_access_domain(dirs, &id, &domain);
     }
+    let mut dns_cleanup: Option<Value> = None;
+    if let Some(old) = previous_domain {
+        let old = old.trim().to_string();
+        if !old.is_empty()
+            && !domain.is_empty()
+            && !old.eq_ignore_ascii_case(&domain)
+            && !old.to_ascii_lowercase().ends_with(".sslip.io")
+        {
+            let info = match dns::delete_host_records(dirs, &old) {
+                Ok(removed) => {
+                    let note = format!("; DNS {old}: removed {removed} old record(s)");
+                    log.extend_from_slice(note.as_bytes());
+                    log.push(b'\n');
+                    json!({"host": old, "removed": removed, "error": null})
+                }
+                Err(error) => {
+                    let note = format!("; DNS cleanup skipped for {old}: {error}");
+                    log.extend_from_slice(note.as_bytes());
+                    log.push(b'\n');
+                    json!({"host": old, "removed": null, "error": error.to_string()})
+                }
+            };
+            dns_cleanup = Some(info);
+        }
+    }
     let mut value = servers_value(dirs)?;
     value["message"] = json!(fetched);
     value["log"] = json!(String::from_utf8_lossy(&log));
+    if let Some(cleanup) = dns_cleanup {
+        value["dns_cleanup"] = cleanup;
+    }
     Ok(value)
 }
 

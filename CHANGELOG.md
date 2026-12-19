@@ -196,6 +196,10 @@
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 
+  - 域名切换/回退自动清理旧 DNS 记录：`deploy.quick`/部署成功切换访问域名后，若旧访问域名与新域名不同
+    且不是 `*.sslip.io` 临时域名，自动调用 Cloudflare 精确删除旧主机的 A/AAAA 记录；清理结果通过
+    `dns_cleanup` 返回并显示在顶部状态条与 DNS 反馈中（失败仅提示不影响部署）；避免回退临时域名或切换
+    自定义域名后 Cloudflare 记录累积。
   - 修复回退/重新部署时 SSH 握手失败（`Failed getting banner`）：
     - TUN 配置新增服务器地址/域名直连旁路规则（`inbound: tun-in → direct`），VPN 已连接时应用自身
       的 SSH/管理流量不再进入代理隧道造成握手循环；
