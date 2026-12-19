@@ -452,3 +452,75 @@ test("wizard explains network permission errors and allows retry", async () => {
   await app.press("id:wizard-price");
   await app.waitFor("确认创建 $3.50/月");
 });
+
+test("wizard auto-configures Cloudflare DNS and deploys with visible progress", async () => {
+  let dnsReady = false;
+  const calls: { name: string; data: unknown }[] = [];
+  const server: Server = {
+    id: "beta", host: "203.0.113.30", port: 22, user: "root", profile_fetched: false,
+  };
+  const handlers = {
+    "servers.list": () => ({
+      servers: [{ ...server }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: true, detail: "应用私钥：id_ed25519" }),
+    "server.probe": (data: unknown) => {
+      calls.push({ name: "server.probe", data });
+      return {
+        id: "beta", address: "203.0.113.30:22", algorithm: "ssh-ed25519",
+        fingerprint: "SHA256:test", trust: "trusted", user_known_hosts: "",
+      };
+    },
+    "server.trust": () => ({ message: "trusted" }),
+    "dns.status": () => ({
+      configured: dnsReady,
+      provider: "cloudflare",
+      zones: dnsReady ? [{ domain: "example.com", zone_id: "zone-1" }] : [],
+    }),
+    "dns.auth": (data: unknown) => {
+      calls.push({ name: "dns.auth", data });
+      dnsReady = true;
+      return { message: "Cloudflare DNS 已配置" };
+    },
+    "dns.set": (data: unknown) => {
+      calls.push({ name: "dns.set", data });
+      return { message: "已设置 vpn.example.com -> 203.0.113.30" };
+    },
+    "deploy.quick": (data: unknown) => {
+      calls.push({ name: "deploy.quick", data });
+      server.profile_fetched = true;
+      return {
+        servers: [{ ...server }],
+        vpn: { status: "disconnected", mode: "tun", server: null },
+        message: "deployed",
+      };
+    },
+    "vpn.connect": (data: unknown) => {
+      calls.push({ name: "vpn.connect", data });
+      return { status: "connected", mode: "tun", server: "beta", detail: "connected" };
+    },
+    "vpn.disconnect": () => ({ status: "disconnected", mode: "tun", server: null }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("配置域名并连接");
+  await app.type("id:wizard-zone", "example.com");
+  await app.type("id:wizard-dns-token", "test-dns-token");
+  await app.press("id:wizard-auto-dns");
+  await app.waitFor("配置 DNS 并部署");
+  await app.waitFor("连接已就绪");
+  const auth = calls.find((call) => call.name === "dns.auth");
+  expect(auth?.data).toMatchObject({ provider: "cloudflare", domain: "example.com", token: "test-dns-token" });
+  expect(calls.find((call) => call.name === "dns.set")?.data).toEqual({
+    host: "vpn.example.com", ip: "203.0.113.30", confirmed: true,
+  });
+  expect(calls.find((call) => call.name === "deploy.quick")?.data).toMatchObject({
+    id: "beta", domain: "vpn.example.com", profile: "balanced",
+  });
+  expect(calls.find((call) => call.name === "vpn.connect")?.data).toEqual({ id: "beta" });
+});

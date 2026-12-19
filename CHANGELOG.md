@@ -28,6 +28,11 @@
     注册 `ssh.generate_key`/`deploy.quick` 并清理生成公钥。
   - 新手首页明确“保存 Key 并查询套餐”按钮与已填写提示，API Key 默认隐藏输入；键盘“完成”
     可直接触发查询，步骤状态随 Key/价格状态更新，避免小屏键盘遮挡时误以为无响应。
+  - 长耗时操作（创建/部署/自动 DNS）显示当前阶段与已等待秒数，避免盲目等待；主按钮背景
+    样式修复（之前主按钮白底白字不可见）。
+  - 创建服务器后提供 Cloudflare 免费 DNS 自动解析：填写根域名与 Zone:Read + DNS:Edit Token
+    即自动添加/更新 A 记录（DNS-only、清理 AAAA）、等待解析后自动部署并连接；仍保留手动
+    解析入口。仅使用 Cloudflare 免费 DNS 功能，不开启任何付费功能。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 

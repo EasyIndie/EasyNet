@@ -137,6 +137,10 @@ const wizardRegion = signal("");
 const wizardServerId = signal("");
 const wizardHost = signal("");
 const wizardDomain = signal("");
+const wizardZone = signal("");
+const wizardDnsToken = signal("");
+const progressStart = signal(0);
+const progressNow = signal(0);
 
 function errorText(error: unknown): string {
   if (error instanceof Error) return error.message;
@@ -145,6 +149,9 @@ function errorText(error: unknown): string {
 
 function friendlyError(error: unknown): string {
   const raw = errorText(error);
+  if (/cloudflare|zone.*not found|dns.*record/i.test(raw) && /\b(401|403|404)\b|unauthorized|forbidden|invalid|not found/i.test(raw)) {
+    return "Cloudflare 域名配置失败：请确认域名已托管在 Cloudflare 免费版，且 API Token 拥有 Zone:Read 和 DNS:Edit 权限。";
+  }
   if (/\b(401|403)\b|unauthorized|forbidden|invalid api|invalid key|api key.*invalid/i.test(raw)) {
     return "Vultr API Key 无效或权限不足，请检查 Key 后重试。";
   }
@@ -186,6 +193,7 @@ function busyText(key: string): string {
     "wizard-price": "查询推荐套餐",
     "wizard-create": "创建 Vultr 服务器",
     "wizard-deploy": "部署并连接",
+    "wizard-dns": "配置 DNS 并部署",
     "cloud-price": "查询套餐价格",
     "cloud-create": "创建 Vultr 服务器",
     "cloud-key": "保存 Vultr API Key",
@@ -199,6 +207,42 @@ function busyText(key: string): string {
     "cost-add": "添加成本记录",
   };
   return labels[key] ?? key;
+}
+
+const LONG_BUSY_KEYS = new Set([
+  "wizard-create",
+  "cloud-create",
+  "wizard-deploy",
+  "deploy",
+  "wizard-dns",
+]);
+
+let progressTimer: number | undefined;
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof setTimeout !== "function") {
+      resolve();
+      return;
+    }
+    setTimeout(() => resolve(), ms);
+  });
+}
+
+function startProgressTimer() {
+  stopProgressTimer();
+  progressStart.set(Date.now());
+  progressNow.set(Date.now());
+  progressTimer = setInterval(() => progressNow.set(Date.now()), 1000);
+}
+
+function stopProgressTimer() {
+  if (progressTimer !== undefined) {
+    clearInterval(progressTimer);
+    progressTimer = undefined;
+  }
+  progressStart.set(0);
+  progressNow.set(0);
 }
 
 function applyServers(result: ServersResult) {
@@ -255,7 +299,12 @@ async function refreshDns() {
   try {
     const status = await host.call<DnsStatus>("dns.status", null, { timeout: 15000 });
     dnsConfigured.set(Boolean(status.configured));
-    dnsZones.set(status.zones ?? []);
+    const zones = status.zones ?? [];
+    dnsZones.set(zones);
+    if (status.configured && zones.length > 0) {
+      if (!wizardZone().trim()) wizardZone.set(zones[0].domain);
+      if (!wizardDomain().trim()) wizardDomain.set(`vpn.${zones[0].domain}`);
+    }
   } catch {
     dnsConfigured.set(false);
     dnsZones.set([]);
@@ -304,12 +353,14 @@ async function run(label: string, action: () => Promise<void>) {
   busy.set(label);
   message.set("");
   error.set("");
+  if (LONG_BUSY_KEYS.has(label)) startProgressTimer();
   try {
     await action();
   } catch (err) {
     error.set(friendlyError(err));
   } finally {
     busy.set("");
+    stopProgressTimer();
   }
 }
 
@@ -395,6 +446,32 @@ const current = computed(() => selectedServer());
 const probeValue = computed(() => probe());
 const connected = computed(() => vpn().status === "connected");
 const currentBusy = computed(() => busy() !== "");
+const waitElapsed = computed(() => {
+  const start = progressStart();
+  if (!start) return 0;
+  return Math.max(0, Math.floor((progressNow() - start) / 1000));
+});
+const waitPhase = computed(() => {
+  const key = busy();
+  const elapsed = waitElapsed();
+  if (key === "wizard-create" || key === "cloud-create") {
+    if (elapsed < 5) return "正在向 Vultr 提交创建请求…";
+    if (elapsed < 18) return "Vultr 正在分配服务器并启动系统…";
+    return "正在等待系统启动并完成 SSH 主机信任（通常 1–3 分钟）…";
+  }
+  if (key === "wizard-deploy" || key === "deploy") {
+    if (elapsed < 5) return "正在检查服务器连接并准备部署…";
+    if (elapsed < 25) return "正在上传部署脚本并安装服务…";
+    return "正在启动服务并拉取客户端配置（通常 1–3 分钟）…";
+  }
+  if (key === "wizard-dns") {
+    if (elapsed < 2) return "正在保存 Cloudflare 配置并添加 A 记录…";
+    if (elapsed < 5) return "DNS 已提交，等待解析生效…";
+    if (elapsed < 25) return "正在上传部署脚本并安装服务…";
+    return "正在启动服务、拉取客户端配置并连接…";
+  }
+  return "";
+});
 const vpnStatusText = computed(() => {
   const status = vpn().status;
   if (status === "connected") return "已连接";
@@ -862,6 +939,43 @@ function App() {
       await refreshCloud();
     });
 
+  const deployWizardAction = async (id: string, domain: string) => {
+    const server = servers().find((item) => item.id === id);
+    if (!server) throw new Error("找不到新服务器，请在高级设置中检查后重试");
+    if (!wizardHost()) wizardHost.set(server.host);
+    if (!server.profile_fetched) {
+      message.set("正在确认服务器连接…");
+      const probe = await host.call<ProbeResult>("server.probe", { id }, { timeout: 30000 });
+      if (probe.trust !== "trusted") {
+        await host.call<SshResult>(
+          "server.trust",
+          { id, fingerprint: probe.fingerprint },
+          { timeout: 15000 },
+        );
+      }
+      message.set("正在部署服务器，请保持应用在前台和网络连接…");
+      const result = await host.call<CloudResult>(
+        "deploy.quick",
+        { id, domain, profile: "balanced", source: sourcePath() },
+        { timeout: 0 },
+      );
+      applyServers(result);
+      selected.set(id);
+      appendLog(result.log ?? "");
+      wizardStep.set("deployed");
+    }
+    message.set("服务器已部署，正在连接…");
+    const payload = await host.call<VPN>("vpn.connect", { id }, { timeout: 0 });
+    vpn.set(payload);
+    if (payload.status === "connected") {
+      wizardStep.set("done");
+      message.set("已连接，网络已就绪");
+    } else {
+      wizardStep.set("deployed");
+      message.set(payload.detail ?? "服务器已部署，请点击“连接 VPN”");
+    }
+  };
+
   const deployWizard = () =>
     run("wizard-deploy", async () => {
       const id = wizardServerId() || simpleResumable()?.id || "";
@@ -869,40 +983,63 @@ function App() {
       wizardServerId.set(id);
       const domain = wizardDomain().trim();
       if (!domain) throw new Error("请输入已解析到服务器的域名");
+      await deployWizardAction(id, domain);
+    });
+
+  const handleWizardZone = (value: string) => {
+    const previousZone = wizardZone().trim().toLowerCase().replace(/^\.+|\.+$/g, "");
+    const previousAuto = previousZone ? `vpn.${previousZone}` : "";
+    wizardZone.set(value);
+    const clean = value.trim().toLowerCase().replace(/^\.+|\.+$/g, "");
+    const currentDomain = wizardDomain().trim().toLowerCase();
+    if (clean && (!currentDomain || currentDomain === previousAuto)) {
+      wizardDomain.set(`vpn.${clean}`);
+    }
+  };
+
+  const autoDnsAndDeploy = () =>
+    run("wizard-dns", async () => {
+      const id = wizardServerId() || simpleResumable()?.id || "";
+      if (!id) throw new Error("缺少服务器信息，请打开高级设置继续");
+      wizardServerId.set(id);
       const server = servers().find((item) => item.id === id);
-      if (!server) throw new Error("找不到新服务器，请在高级设置中检查后重试");
-      if (!wizardHost()) wizardHost.set(server.host);
-      if (!server.profile_fetched) {
-        message.set("正在确认服务器连接…");
-        const probe = await host.call<ProbeResult>("server.probe", { id }, { timeout: 30000 });
-        if (probe.trust !== "trusted") {
-          await host.call<SshResult>(
-            "server.trust",
-            { id, fingerprint: probe.fingerprint },
-            { timeout: 15000 },
-          );
-        }
-        message.set("正在部署服务器，请保持应用在前台和网络连接…");
-        const result = await host.call<CloudResult>(
-          "deploy.quick",
-          { id, domain, profile: "balanced", source: sourcePath() },
-          { timeout: 0 },
+      if (!server) throw new Error("找不到新服务器，请打开高级设置检查");
+      const zone = wizardZone().trim().toLowerCase().replace(/^\.+|\.+$/g, "");
+      if (!zone || !zone.includes(".") || zone.startsWith(".") || zone.endsWith(".")) {
+        throw new Error("请输入有效的根域名（例如 example.com）");
+      }
+      let fqdn = wizardDomain().trim().toLowerCase().replace(/^\.+|\.+$/g, "");
+      if (!fqdn) {
+        fqdn = `vpn.${zone}`;
+        wizardDomain.set(fqdn);
+      }
+      if (fqdn !== zone && !fqdn.endsWith(`.${zone}`)) {
+        throw new Error(`服务器域名需要属于根域名 ${zone}（例如 vpn.${zone}）`);
+      }
+      if (!dnsConfigured()) {
+        const token = wizardDnsToken().trim();
+        if (!token) throw new Error("请输入 Cloudflare API Token");
+        await host.call<SshResult>(
+          "dns.auth",
+          { provider: "cloudflare", domain: zone, token },
+          { timeout: 30000 },
         );
-        applyServers(result);
-        selected.set(id);
-        appendLog(result.log ?? "");
-        wizardStep.set("deployed");
+        wizardDnsToken.set("");
+        await refreshDns();
+      } else if (dnsZones().length > 0 && !dnsZones().some((item) => item.domain.toLowerCase() === zone)) {
+        throw new Error(`已配置的 Cloudflare 域名为 ${dnsZones().map((item) => item.domain).join("、")}；请使用该域名，或到高级设置更新 DNS 配置`);
       }
-      message.set("服务器已部署，正在连接…");
-      const payload = await host.call<VPN>("vpn.connect", { id }, { timeout: 0 });
-      vpn.set(payload);
-      if (payload.status === "connected") {
-        wizardStep.set("done");
-        message.set("已连接，网络已就绪");
-      } else {
-        wizardStep.set("deployed");
-        message.set(payload.detail ?? "服务器已部署，请点击“连接 VPN”");
-      }
+      const ip = wizardHost() || server.host;
+      if (!ip) throw new Error("缺少服务器 IP，请刷新后重试");
+      message.set("正在通过 Cloudflare 添加域名 A 记录…");
+      const applied = await host.call<DnsResult>(
+        "dns.set",
+        { host: fqdn, ip, confirmed: true },
+        { timeout: 30000 },
+      );
+      message.set(applied.message ? `${applied.message}；等待解析生效后自动部署…` : "DNS 已更新，等待解析生效后自动部署…");
+      await delay(2500);
+      await deployWizardAction(id, fqdn);
     });
 
   const connectWizard = () =>
@@ -958,7 +1095,14 @@ function App() {
           <Text class="text-muted-foreground" style={{ fontSize: 11 }}>{vpn().detail}</Text>
         ) : null}
         {busy() ? (
-          <Text class="text-muted-foreground" style={{ fontSize: 12 }}>正在执行：{busyText(busy())}…</Text>
+          <View style={{ gap: 2 }}>
+            <Text class="text-foreground" style={{ fontSize: 12, fontWeight: "500" }}>
+              正在执行：{busyText(busy())}…{waitElapsed() > 0 ? ` 已等待 ${waitElapsed()} 秒` : ""}
+            </Text>
+            {waitPhase() ? (
+              <Text class="text-muted-foreground" style={{ fontSize: 11 }}>{waitPhase()}</Text>
+            ) : null}
+          </View>
         ) : null}
         {message() ? (
           <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{message()}</Text>
@@ -970,6 +1114,14 @@ function App() {
 
       <Scroll class="flex-1" contentClass="p-5">
         <View style={{ gap: 12 }}>
+          {!advancedOpen() && busy() && waitPhase() ? (
+            <Section title={busyText(busy())}>
+              <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "500" }}>{waitPhase()}</Text>
+              <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                已等待 {waitElapsed()} 秒。通常需要 1–3 分钟，请保持应用在前台和网络连接，不要重复点击或退出。
+              </Text>
+            </Section>
+          ) : null}
           {!advancedOpen() ? (
             <View style={{ gap: 12 }}>
               {wizardStep() === "idle" && servers().length === 0 && !simpleResumable() ? (
@@ -1048,13 +1200,58 @@ function App() {
                 <Section title="配置域名并连接">
                   <Row label="服务器 IP" value={wizardHost() || simpleResumable()?.host || ""} />
                   <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                    请在域名服务商处添加 A 记录，把域名指向上面的服务器 IP。首次连接时系统会请求 VPN 权限；中国区首次联网会请求无线数据权限，请选择允许。
+                    需要把域名指向上面的服务器 IP。推荐用 Cloudflare 免费 DNS 自动完成；如果域名不在 Cloudflare，也可以手动添加 A 记录。
                   </Text>
-                  <Field testID="wizard-domain" label="你的域名（例如 vpn.example.com）" value={wizardDomain()} onChange={wizardDomain.set} placeholder="vpn.example.com" />
+                  <Field
+                    testID="wizard-zone"
+                    label="根域名（Cloudflare 托管，例如 example.com）"
+                    value={wizardZone()}
+                    onChange={handleWizardZone}
+                    placeholder="example.com"
+                  />
+                  {!dnsConfigured() ? (
+                    <Field
+                      testID="wizard-dns-token"
+                      label="CLOUDFLARE API TOKEN（Zone:Read + DNS:Edit）"
+                      value={wizardDnsToken()}
+                      onChange={wizardDnsToken.set}
+                      placeholder="只保存在本机，不会上传"
+                      masked
+                    />
+                  ) : (
+                    <Row
+                      label="Cloudflare DNS"
+                      value={dnsZones().map((item) => item.domain).join(", ") || "已配置"}
+                    />
+                  )}
+                  <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                    自动解析只使用 Cloudflare 免费 DNS 功能，不会开启付费服务。Token 可在 Cloudflare 控制台 → My Profile → API Tokens 创建，只保存在本机。
+                  </Text>
+                  <Field
+                    testID="wizard-domain"
+                    label="服务器域名（自动生成，可修改）"
+                    value={wizardDomain()}
+                    onChange={wizardDomain.set}
+                    placeholder="vpn.example.com"
+                  />
+                  <PrimaryButton
+                    testID="wizard-auto-dns"
+                    label="自动配置域名并部署"
+                    tone="primary"
+                    onPress={autoDnsAndDeploy}
+                    disabled={
+                      currentBusy() ||
+                      !wizardZone().trim() ||
+                      (!dnsConfigured() && !wizardDnsToken().trim()) ||
+                      !wizardDomain().trim()
+                    }
+                  />
+                  <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                    首次连接时系统会请求 VPN 权限；中国区首次联网会请求无线数据权限，请选择允许。若域名不在 Cloudflare：请在域名服务商手动添加 A 记录，把域名指向上面的服务器 IP，然后点下方手动部署。
+                  </Text>
                   <PrimaryButton
                     testID="wizard-deploy"
-                    label="域名已解析，部署并连接"
-                    tone="primary"
+                    label="我已手动配置解析，部署并连接"
                     onPress={deployWizard}
                     disabled={currentBusy() || !wizardDomain().trim()}
                   />
