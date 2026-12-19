@@ -1,6 +1,9 @@
-import { computed, host, mount, PanResponder, platform, Scroll, signal, Text, View, windowSize } from "nsh";
+import { computed, host, Image, mount, PanResponder, platform, Scroll, signal, Text, token, View, windowSize } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Haptics } from "nsh/mobile";
+import connectIcon from "./icons/connect.svg";
+import serversIcon from "./icons/servers.svg";
+import settingsIcon from "./icons/settings.svg";
 
 type VPN = {
   status: string;
@@ -1417,9 +1420,9 @@ function StatusBlock() {
 
 function Tabs(props: { variant: "desktop" | "landscape" | "floating" }) {
   const items = [
-    ["connect", tr("连接", "Connect")],
-    ["servers", tr("服务器", "Servers")],
-    ["settings", tr("设置", "Settings")],
+    ["connect", tr("连接", "Connect"), connectIcon],
+    ["servers", tr("服务器", "Servers"), serversIcon],
+    ["settings", tr("设置", "Settings"), settingsIcon],
   ] as const;
   let barWidth = 0;
   let dragStart = 0;
@@ -1457,7 +1460,7 @@ function Tabs(props: { variant: "desktop" | "landscape" | "floating" }) {
       onLayout={(e) => { barWidth = e.bounds.width; }}
       style={{ flexDirection: "row", gap: props.variant === "desktop" ? 4 : 2, flex: 1, minWidth: 0, alignSelf: "stretch" }}
     >
-      {items.map(([id, label], index) => (
+      {items.map(([id, label, icon], index) => (
         <View
           testID={`tab-${id}`}
           role="tab"
@@ -1476,16 +1479,30 @@ function Tabs(props: { variant: "desktop" | "landscape" | "floating" }) {
           style={{
             flex: 1,
             minHeight: props.variant === "desktop" ? 32 : (isAndroid ? 48 : 44),
+            flexDirection: props.variant === "desktop" ? "row" : "column",
             alignItems: "center",
             justifyContent: "center",
-            paddingTop: props.variant === "floating" ? 8 : 4,
-            paddingBottom: props.variant === "floating" ? 8 : 4,
+            gap: props.variant === "desktop" ? 6 : 2,
+            paddingTop: props.variant === "desktop" ? 4 : (props.variant === "floating" ? 5 : 3),
+            paddingBottom: props.variant === "desktop" ? 4 : (props.variant === "floating" ? 5 : 3),
+            paddingLeft: props.variant === "desktop" ? 8 : 4,
+            paddingRight: props.variant === "desktop" ? 8 : 4,
             borderRadius: props.variant === "desktop" ? 8 : 999,
           }}
         >
+          <Image
+            testID={`tab-icon-${id}`}
+            src={icon}
+            accessible={false}
+            style={{
+              width: props.variant === "desktop" ? 16 : (props.variant === "landscape" ? 18 : 20),
+              height: props.variant === "desktop" ? 16 : (props.variant === "landscape" ? 18 : 20),
+              tintColor: tab() === id ? token("primary") : token("muted-foreground"),
+            }}
+          />
           <Text
             class={tab() === id ? "text-primary" : "text-muted-foreground"}
-            style={{ fontSize: props.variant === "desktop" ? 13 : 12, fontWeight: tab() === id ? "700" : "500", lineHeight: 16 }}
+            style={{ fontSize: props.variant === "desktop" ? 13 : 11, fontWeight: tab() === id ? "700" : "500", lineHeight: props.variant === "desktop" ? 16 : 13 }}
           >
             {label}
           </Text>

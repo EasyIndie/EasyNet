@@ -115,6 +115,9 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
     },
   });
   expect(app.texts()).toContain("EasyNet");
+  expect(app.layout("id:tab-icon-connect")?.width ?? 0).toBeGreaterThanOrEqual(16);
+  expect(app.layout("id:tab-icon-servers")?.width ?? 0).toBeGreaterThanOrEqual(16);
+  expect(app.layout("id:tab-icon-settings")?.width ?? 0).toBeGreaterThanOrEqual(16);
   await app.waitFor("配置域名并连接");
   await app.press("id:tab-servers");
   await app.waitFor("使用 Vultr 创建新服务器");

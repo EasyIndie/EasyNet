@@ -196,6 +196,10 @@
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 
+  - Tab 图标：连接 / 服务器 / 设置分别加入 Lucide 开源 SVG 图标（power / server / settings，ISC 许可，
+    见 `app/ui/icons/LICENSE.md`），通过 NSH `<Image>` 导入 SVG 资源并使用语义色 `tintColor` 随选中状态
+    着色（primary / muted-foreground），全平台统一矢量渲染；桌面端横排图标+文字，移动端竖排图标+文字，
+    保持 44pt 触控高度与胶囊布局。
   - SSH 密钥简化：移除手动粘贴私钥 / 编辑公钥入口（`ssh-manual-toggle`、`ssh-key`、`ssh-import`），
     仅保留自动生成 Ed25519 密钥、公钥展示与移除重置；设置项标题简化为「SSH 密钥」。
   - 费用与账单用量明细可读性：不再中部省略描述；用量项完整换行显示描述，明细以
