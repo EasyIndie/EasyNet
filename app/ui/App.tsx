@@ -352,7 +352,7 @@ function PrimaryButton(props: { label: string; onPress: () => void; disabled?: b
       testID={props.testID}
       disabled={props.disabled}
       onPress={props.onPress}
-      class="rounded-md"
+      class={`rounded-md ${bg}`}
       style={{ paddingLeft: 12, paddingRight: 12, paddingTop: 7, paddingBottom: 7, opacity: props.disabled ? 0.5 : 1 }}
     >
       <Text class={fg} style={{ fontSize: 13, fontWeight: "500" }}>{props.label}</Text>
