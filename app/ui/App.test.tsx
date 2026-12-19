@@ -759,3 +759,41 @@ test("English locale localizes navigation, onboarding and settings", async () =>
   expect(app.texts()).toContain("Local-first · no EasyNet account");
   expect(app.texts()).toContain("Not configured");
 });
+
+
+test("connect progress does not leave raw Packet Tunnel detail after VPN connects", async () => {
+  const handlers = {
+    "servers.list": () => ({
+      servers: [{ id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "vpn.connect": () => ({
+      status: "connecting",
+      mode: "tun",
+      server: "alpha",
+      detail: "Packet Tunnel connecting",
+    }),
+    "vpn.disconnect": () => ({ status: "disconnected", mode: "tun", server: null, detail: "" }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("服务器已就绪");
+  await app.press("id:wizard-connect");
+  await app.waitFor("正在启动 VPN 隧道…");
+  expect(app.texts().some((text) => text.includes("Packet Tunnel"))).toBe(false);
+  await app.host.send("vpn.status", {
+    status: "connected",
+    mode: "tun",
+    server: "alpha",
+    detail: "Packet Tunnel connected",
+  });
+  await app.waitFor("已连接到 alpha（tun）");
+  expect(app.texts()).toContain("已连接");
+  expect(app.texts().some((text) => text.includes("Packet Tunnel"))).toBe(false);
+});

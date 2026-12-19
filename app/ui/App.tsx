@@ -298,7 +298,23 @@ function appendLog(text: string) {
 }
 
 host.on<VPN>("vpn.status", (payload) => {
+  const previous = vpn().status;
   vpn.set(payload);
+  if (payload.status === "connected" && previous !== "connected") {
+    const id = payload.server ?? selected() ?? wizardServerId();
+    message.set(
+      id
+        ? (english
+            ? `Connected to ${id} (${payload.mode ?? hostMode()})`
+            : `已连接到 ${id}（${payload.mode ?? hostMode()}）`)
+        : tr("已连接，网络已就绪", "Connected. Your network is ready."),
+    );
+    if (wizardStep() === "deployed") wizardStep.set("done");
+  } else if (payload.status === "error" && previous !== "error") {
+    message.set(tr("VPN 连接失败，请检查 VPN 权限或网络后重试。", "VPN connection failed. Check VPN permission or network and try again."));
+  } else if (payload.status === "disconnected" && (previous === "connected" || previous === "disconnecting")) {
+    message.set(tr("已断开连接", "Disconnected"));
+  }
 });
 
 host.on<DeployLog>("deploy.log", (payload) => {
@@ -601,6 +617,30 @@ const wizardDnsReady = computed(() => {
   return wizardDnsToken().trim() !== "";
 });
 
+function connectionProgressMessage(payload: VPN, fallbackId = ""): string {
+  const id = payload.server ?? fallbackId;
+  if (payload.status === "connected") {
+    return id
+      ? (english
+          ? `Connected to ${id} (${payload.mode ?? hostMode()})`
+          : `已连接到 ${id}（${payload.mode ?? hostMode()}）`)
+      : tr("已连接，网络已就绪", "Connected. Your network is ready.");
+  }
+  if (payload.status === "error") {
+    return tr("VPN 连接失败，请检查 VPN 权限或网络后重试。", "VPN connection failed. Check VPN permission or network and try again.");
+  }
+  if (payload.status === "disconnecting") return tr("正在断开 VPN…", "Disconnecting VPN…");
+  return tr("正在启动 VPN 隧道…", "Starting the VPN tunnel…");
+}
+
+function applyConnectSnapshot(payload: VPN) {
+  if (payload.status === "error" || payload.status === "connected") {
+    vpn.set(payload);
+    return;
+  }
+  if (vpn().status === "disconnected") vpn.set(payload);
+}
+
 function App() {
   const addServer = () =>
     run("add", async () => {
@@ -703,13 +743,10 @@ function App() {
 
   const connect = (id: string) =>
     run("connect", async () => {
+      message.set(tr("正在启动 VPN 隧道…", "Starting the VPN tunnel…"));
       const payload = await host.call<VPN>("vpn.connect", { id }, { timeout: 0 });
-      vpn.set(payload);
-      message.set(
-        payload.status === "connected"
-          ? (english ? `Connected to ${payload.server ?? id} (${payload.mode ?? hostMode()})` : `已连接到 ${payload.server ?? id}（${payload.mode ?? hostMode()}）`)
-          : payload.detail ?? `VPN status: ${payload.status}`,
-      );
+      applyConnectSnapshot(payload);
+      message.set(connectionProgressMessage(payload, id));
     });
 
   const disconnect = () =>
@@ -1077,13 +1114,13 @@ function App() {
     }
     message.set(tr("服务器已部署，正在连接…", "Server deployed. Connecting…"));
     const payload = await host.call<VPN>("vpn.connect", { id }, { timeout: 0 });
-    vpn.set(payload);
+    applyConnectSnapshot(payload);
     if (payload.status === "connected") {
       wizardStep.set("done");
       message.set(tr("已连接，网络已就绪", "Connected. Your network is ready."));
     } else {
       wizardStep.set("deployed");
-      message.set(payload.detail ?? tr("服务器已部署，请点击“连接 VPN”", "Server deployed. Tap “Connect VPN”."));
+      message.set(connectionProgressMessage(payload, id));
     }
   };
 
@@ -1232,12 +1269,13 @@ function App() {
       if (!id) throw new Error(tr("缺少服务器信息，请打开高级设置", "Server information is missing. Open Servers."));
       wizardServerId.set(id);
       const payload = await host.call<VPN>("vpn.connect", { id }, { timeout: 0 });
-      vpn.set(payload);
+      applyConnectSnapshot(payload);
       if (payload.status === "connected") {
         wizardStep.set("done");
         message.set(tr("已连接，网络已就绪", "Connected. Your network is ready."));
       } else {
-        message.set(payload.detail ?? tr("请点击“连接 VPN”重试", "Tap “Connect VPN” to try again"));
+        wizardStep.set("deployed");
+        message.set(connectionProgressMessage(payload, id));
       }
     });
 

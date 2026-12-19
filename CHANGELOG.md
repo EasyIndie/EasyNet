@@ -85,6 +85,9 @@
   - 域名默认值与防扫描：Cloudflare 自有域名向导默认子域名从 `vpn.<zone>` 改为中性的
     `edge.<zone>`，域名输入框增加“避免 vpn/proxy 等敏感关键词”的提示；相关占位符、错误示例与
     测试样例同步更新。Cloudflare OAuth 域名验证 TXT 记录内容改为带引号格式，DNS 实际 TXT 值不变。
+  - 修复连接成功后顶部仍显示原始 `Packet Tunnel disconnected` 的问题：连接流程不再把系统
+    即时状态 detail 当作提示文案，改为“正在启动 VPN 隧道…”；收到连接成功事件后自动更新为
+    “已连接到 …”并清除旧状态，同时修复部署后自动连接在异步事件完成时未切换到已连接状态。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 
