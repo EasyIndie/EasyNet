@@ -150,6 +150,7 @@ const backupArchive = signal("latest");
 const backupPending = signal(false);
 const tab = signal<"connect" | "servers" | "settings">("connect");
 const wizardAdd = signal(false);
+const removeConfirm = signal("");
 const wizardStep = signal<"idle" | "created" | "deployed" | "done">("idle");
 const wizardPlan = signal<CloudPlan | null>(null);
 const wizardRegion = signal("");
@@ -554,6 +555,8 @@ function Field(props: {
 const current = computed(() => selectedServer());
 const probeValue = computed(() => probe());
 const connected = computed(() => vpn().status === "connected");
+const vpnConnecting = computed(() => vpn().status === "connecting");
+const vpnTransitioning = computed(() => vpn().status === "connecting" || vpn().status === "disconnecting");
 const currentBusy = computed(() => busy() !== "");
 const waitElapsed = computed(() => {
   const start = progressStart();
@@ -757,6 +760,7 @@ function App() {
     });
 
   const toggleVpn = () => {
+    if (vpnTransitioning()) return;
     if (connected()) {
       void disconnect();
       return;
@@ -1380,9 +1384,14 @@ function App() {
               ) : null}
               {wizardStep() === "idle" && (wizardAdd() || (servers().length === 0 && !simpleResumable())) ? (
                 <Section title={tr("开始使用", "Get started")}>
-                  <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                    {tr("用自己的 VPS 连上网。不需要学习 SSH，按步骤完成即可；所有密钥、配置和备份只保存在本机。", "Get online with your own VPS. No SSH knowledge needed — just follow the steps. Keys, configs and backups stay on this device.")}
-                  </Text>
+                  <View class="rounded-lg border border-border bg-muted" style={{ padding: 12, gap: 4 }}>
+                    <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600" }}>
+                      {tr("自己的 VPS，一键连上", "Your own VPS, one tap to connect")}
+                    </Text>
+                    <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
+                      {tr("不用学习 SSH 或域名解析，按 3 步完成即可；密钥、配置和备份只保存在这台设备。", "No SSH or DNS setup needed — just 3 steps. Keys, configs and backups stay on this device.")}
+                    </Text>
+                  </View>
                   <Row
                     label={tr("1. 创建服务器", "1. Create server")}
                     value={
@@ -1596,10 +1605,10 @@ function App() {
                   <PermissionHint />
                   <PrimaryButton
                     testID="wizard-connect"
-                    label={tr("连接 VPN", "Connect VPN")}
+                    label={vpnConnecting() ? tr("正在连接…", "Connecting…") : tr("连接 VPN", "Connect VPN")}
                     tone="primary"
                     onPress={connectWizard}
-                    disabled={currentBusy()}
+                    disabled={currentBusy() || vpnTransitioning()}
                   />
                   <PrimaryButton testID="open-advanced-deployed" label={tr("打开服务器", "Open Servers")} onPress={() => tab.set("servers")} disabled={currentBusy()} />
                 </Section>
@@ -1633,10 +1642,18 @@ function App() {
                   ) : null}
                   <PrimaryButton
                     testID="wizard-connect"
-                    label={connected() ? tr("断开 VPN", "Disconnect VPN") : tr("连接 VPN", "Connect VPN")}
+                    label={
+                      connected()
+                        ? tr("断开 VPN", "Disconnect VPN")
+                        : vpnConnecting()
+                          ? tr("正在连接…", "Connecting…")
+                          : vpn().status === "error"
+                            ? tr("重试连接", "Retry connection")
+                            : tr("连接 VPN", "Connect VPN")
+                    }
                     tone={connected() ? "danger" : "primary"}
                     onPress={toggleVpn}
-                    disabled={currentBusy()}
+                    disabled={currentBusy() || vpnTransitioning()}
                   />
                   <PrimaryButton testID="open-advanced-manage" label={tr("管理服务器", "Manage servers")} onPress={() => tab.set("servers")} disabled={currentBusy()} />
                 </Section>
@@ -1659,10 +1676,16 @@ function App() {
                   ) : null}
                   <PrimaryButton
                     testID="wizard-connect"
-                    label={connected() ? tr("断开 VPN", "Disconnect VPN") : tr("连接 VPN", "Connect VPN")}
+                    label={
+                      connected()
+                        ? tr("断开 VPN", "Disconnect VPN")
+                        : vpnConnecting()
+                          ? tr("正在连接…", "Connecting…")
+                          : tr("连接 VPN", "Connect VPN")
+                    }
                     tone={connected() ? "danger" : "primary"}
                     onPress={toggleVpn}
-                    disabled={currentBusy()}
+                    disabled={currentBusy() || vpnTransitioning()}
                   />
                   <PrimaryButton testID="open-advanced-done" label={tr("管理服务器", "Manage servers")} onPress={() => tab.set("servers")} disabled={currentBusy()} />
                 </Section>
@@ -1747,20 +1770,20 @@ function App() {
               {tr("填写已有服务器的 SSH 信息；SSH 私钥在“设置 → SSH 凭据”保存。", "Enter SSH details for an existing server. Save your SSH key in Settings → SSH credentials.")}
             </Text>
             <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
-              <Field testID="input-name" label="NAME" value={newName()} onChange={newName.set} placeholder="test" grow />
-              <Field testID="input-host" label="HOST" value={newHost()} onChange={newHost.set} placeholder="vps.example.com" grow />
+              <Field testID="input-name" label={tr("名称", "NAME")} value={newName()} onChange={newName.set} placeholder="test" grow />
+              <Field testID="input-host" label={tr("地址", "HOST")} value={newHost()} onChange={newHost.set} placeholder="server.example.com" grow />
               <View style={{ width: 72 }}>
-                <Field testID="input-port" label="PORT" value={newPort()} onChange={newPort.set} placeholder="22" />
+                <Field testID="input-port" label={tr("端口", "PORT")} value={newPort()} onChange={newPort.set} placeholder="22" />
               </View>
               <View style={{ width: 96 }}>
-                <Field testID="input-user" label="USER" value={newUser()} onChange={newUser.set} placeholder="root" />
+                <Field testID="input-user" label={tr("用户", "USER")} value={newUser()} onChange={newUser.set} placeholder="root" />
               </View>
-              <PrimaryButton testID="add-server" label="Add" onPress={addServer} disabled={currentBusy()} tone="primary" />
+              <PrimaryButton testID="add-server" label={tr("添加", "Add")} onPress={addServer} disabled={currentBusy()} tone="primary" />
             </View>
           </Section>
           {current() ? (
             <Section
-              title={`Server ${compactMiddle(current()!.id, 24)}`}
+              title={tr(`服务器 ${compactMiddle(current()!.id, 24)}`, `Server ${compactMiddle(current()!.id, 24)}`)}
               accessory={
                 <Badge
                   label={current()!.profile_fetched ? tr("已就绪", "Ready") : tr("待配置", "Needs setup")}
@@ -1769,28 +1792,27 @@ function App() {
               }
             >
               {current()!.domain ? <Row label={tr("访问域名", "Access domain")} value={current()!.domain ?? ""} /> : null}
-              <Row label="Address" value={`${current()!.user}@${current()!.host}:${current()!.port}`} />
-              <Row label="Profile" value={current()!.profile_fetched ? tr("已获取", "Fetched") : tr("未获取", "Not fetched")} />
+              <Row label={tr("地址", "Address")} value={`${current()!.user}@${current()!.host}:${current()!.port}`} />
+              <Row label={tr("客户端配置", "Profile")} value={current()!.profile_fetched ? tr("已获取", "Fetched") : tr("未获取", "Not fetched")} />
               <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                <PrimaryButton testID="probe-key" label="Probe host key" onPress={() => probeServer(current()!.id)} disabled={currentBusy()} />
+                <PrimaryButton testID="probe-key" label={tr("探测主机密钥", "Probe host key")} onPress={() => probeServer(current()!.id)} disabled={currentBusy()} />
                 <PrimaryButton
                   testID="trust-key"
-                  label="Trust key"
+                  label={tr("信任密钥", "Trust key")}
                   onPress={() => trustServer(current()!.id)}
                   disabled={currentBusy() || !probeValue() || probeValue()!.id !== current()!.id || probeValue()!.trust === "trusted" || probeValue()!.trust === "changed"}
                 />
-                <PrimaryButton testID="check-server" label="Check" onPress={() => checkServer(current()!.id)} disabled={currentBusy()} />
-                <PrimaryButton testID="fetch-profile" label="Fetch profile" onPress={() => fetchProfile(current()!.id)} disabled={currentBusy()} />
-                <PrimaryButton testID="status-server" label="Status" onPress={() => statusServer(current()!.id)} disabled={currentBusy()} />
-                <PrimaryButton testID="remove-server" label="Remove" tone="danger" onPress={() => removeServer(current()!.id)} disabled={currentBusy()} />
+                <PrimaryButton testID="check-server" label={tr("预检查", "Check")} onPress={() => checkServer(current()!.id)} disabled={currentBusy()} />
+                <PrimaryButton testID="fetch-profile" label={tr("获取配置", "Fetch profile")} onPress={() => fetchProfile(current()!.id)} disabled={currentBusy()} />
+                <PrimaryButton testID="status-server" label={tr("服务状态", "Status")} onPress={() => statusServer(current()!.id)} disabled={currentBusy()} />
               </View>
 
               {probeValue() && probeValue()!.id === current()!.id ? (
                 <View class="rounded-lg border border-border" style={{ padding: 10, gap: 4 }}>
-                  <Row label="Fingerprint" value={probeValue()!.fingerprint} />
-                  <Row label="Key" value={probeValue()!.algorithm} />
-                  <Row label="Trust" value={probeValue()!.trust} />
-                  <Row label="~/.ssh/known_hosts" value={probeValue()!.user_known_hosts} />
+                  <Row label={tr("主机指纹", "Fingerprint")} value={probeValue()!.fingerprint} />
+                  <Row label={tr("算法", "Key")} value={probeValue()!.algorithm} />
+                  <Row label={tr("信任状态", "Trust")} value={probeValue()!.trust} />
+                  <Row label="known_hosts" value={probeValue()!.user_known_hosts} />
                   {probeValue()!.trust_detail ? (
                     <Text class="text-destructive" style={{ fontSize: 12 }}>{probeValue()!.trust_detail}</Text>
                   ) : null}
@@ -1807,9 +1829,10 @@ function App() {
                 </View>
               ) : null}
 
-              <View style={{ gap: 6 }}>
-                <Text class="text-muted-foreground" style={{ fontSize: 12 }}>Profile for deploy</Text>
-                <View style={{ flexDirection: "row", gap: 6 }}>
+              <View class="rounded-lg border border-border" style={{ padding: 10, gap: 8 }}>
+                <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600" }}>{tr("部署与配置", "Deployment & config")}</Text>
+                <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{tr("部署配置（客户端策略）", "Profile for deploy")}</Text>
+                <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
                   {["compat", "balanced", "strict"].map((name) => (
                     <PrimaryButton
                       testID={`profile-${name}`}
@@ -1821,18 +1844,39 @@ function App() {
                   ))}
                 </View>
                 <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
-                  <Field testID="env-path" label=".env FILE (chmod 600)" value={envPath()} onChange={envPath.set} placeholder="~/easynet/.env" grow />
-                  <Field testID="source-path" label="SOURCE DIR" value={sourcePath()} onChange={sourcePath.set} placeholder="EasyNet checkout" grow />
-                  <PrimaryButton testID="deploy-server" label="Deploy" tone="primary" onPress={() => deployServer(current()!.id)} disabled={currentBusy()} />
+                  <Field testID="env-path" label={tr(".env 文件（chmod 600）", ".env FILE (chmod 600)")} value={envPath()} onChange={envPath.set} placeholder="~/easynet/.env" grow />
+                  <Field testID="source-path" label={tr("源码目录", "SOURCE DIR")} value={sourcePath()} onChange={sourcePath.set} placeholder="EasyNet checkout" grow />
+                  <PrimaryButton testID="deploy-server" label={tr("部署服务器", "Deploy")} tone="primary" onPress={() => deployServer(current()!.id)} disabled={currentBusy()} />
                 </View>
+              </View>
+              <View class="rounded-lg border border-border" style={{ padding: 10, gap: 6 }}>
+                <Text class="text-destructive" style={{ fontSize: 13, fontWeight: "600" }}>{tr("移除服务器", "Remove server")}</Text>
+                <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
+                  {tr("只删除本机记录，不会删除远端服务器或 VPS 实例。", "Removes the local record only. The remote server or VPS instance is not deleted.")}
+                </Text>
+                <PrimaryButton
+                  testID="remove-server"
+                  label={removeConfirm() === current()!.id ? tr("确认移除（仅本机）", "Confirm remove (local only)") : tr("移除服务器", "Remove server")}
+                  tone="danger"
+                  onPress={() => {
+                    if (currentBusy()) return;
+                    if (removeConfirm() === current()!.id) {
+                      removeConfirm.set("");
+                      removeServer(current()!.id);
+                    } else {
+                      removeConfirm.set(current()!.id);
+                    }
+                  }}
+                  disabled={currentBusy()}
+                />
               </View>
             </Section>
           ) : null}
-          <Section title="Logs / Output">
+          <Section title={tr("日志与输出", "Logs / Output")}>
             <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end" }}>
               <Field
                 testID="log-service"
-                label="SERVICE (empty = deploy log)"
+                label={tr("服务名（留空 = 部署日志）", "SERVICE (empty = deploy log)")}
                 value={logService()}
                 onChange={logService.set}
                 placeholder="deploy / nginx / xray / hysteria2"
@@ -1840,7 +1884,7 @@ function App() {
               />
               <PrimaryButton
                 testID="load-logs"
-                label="Load logs"
+                label={tr("加载日志", "Load logs")}
                 onPress={() => current() && logsServer(current()!.id)}
                 disabled={currentBusy() || !current()}
               />
@@ -1859,7 +1903,7 @@ function App() {
           <Section title={tr("备份 / 恢复", "Backup / Restore")}>
             <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
               <Field testID="backup-source" label={tr("备份所属服务器", "Backup source server")} value={backupSource()} onChange={backupSource.set} placeholder={selected() || "test"} grow />
-              <Field testID="backup-archive" label="ARCHIVE" value={backupArchive()} onChange={backupArchive.set} placeholder="latest" grow />
+              <Field testID="backup-archive" label={tr("归档名", "ARCHIVE")} value={backupArchive()} onChange={backupArchive.set} placeholder="latest" grow />
               <PrimaryButton testID="backup-load" label={tr("加载备份", "Load backups")} onPress={loadBackups} disabled={currentBusy()} />
               <PrimaryButton testID="backup-create" label={tr("创建备份", "Create backup")} tone="primary" onPress={createBackup} disabled={currentBusy() || !(backupSource().trim() || selected())} />
             </View>
@@ -1896,7 +1940,7 @@ function App() {
             {sshDetail() ? (
               <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{localizeMessage(sshDetail())}</Text>
             ) : null}
-            <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+            <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
               {tr("粘贴未加密的 OpenSSH/PEM 私钥；私钥只保存在本机应用状态目录（mode 600），不会上传或写入日志。", "Paste an unencrypted OpenSSH/PEM private key. It is stored only in the local app state directory (mode 600) and is never uploaded or logged.")}
             </Text>
             <Input
@@ -1949,13 +1993,13 @@ function App() {
                   </View>
                 ) : null}
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                  <Field testID="cloud-name" label="NAME" value={cloudName()} onChange={cloudName.set} placeholder="byoc" grow />
-                  <Field testID="cloud-plan" label="PLAN" value={cloudPlan()} onChange={cloudPlan.set} placeholder="vc2-1c-0.5gb" grow />
-                  <Field testID="cloud-region" label="REGION" value={cloudRegion()} onChange={cloudRegion.set} placeholder="ewr" grow />
+                  <Field testID="cloud-name" label={tr("名称", "NAME")} value={cloudName()} onChange={cloudName.set} placeholder="byoc" grow />
+                  <Field testID="cloud-plan" label={tr("套餐 ID", "PLAN")} value={cloudPlan()} onChange={cloudPlan.set} placeholder="vc2-1c-0.5gb" grow />
+                  <Field testID="cloud-region" label={tr("地区", "REGION")} value={cloudRegion()} onChange={cloudRegion.set} placeholder="ewr" grow />
                 </View>
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                  <Field testID="cloud-os" label="OS" value={cloudOs()} onChange={cloudOs.set} placeholder="Debian 13 x64 (trixie)" grow />
-                  <Field testID="cloud-label" label="LABEL" value={cloudLabel()} onChange={cloudLabel.set} placeholder="EasyNet-BYOC" grow />
+                  <Field testID="cloud-os" label={tr("系统", "OS")} value={cloudOs()} onChange={cloudOs.set} placeholder="Debian 13 x64 (trixie)" grow />
+                  <Field testID="cloud-label" label={tr("实例标签", "LABEL")} value={cloudLabel()} onChange={cloudLabel.set} placeholder="EasyNet-BYOC" grow />
                 </View>
                 <Field testID="cloud-public-key" label={tr("SSH 公钥（留空用 ~/.ssh/id_ed25519.pub）", "SSH public key (leave empty to use ~/.ssh/id_ed25519.pub)")} value={cloudPublicKey()} onChange={cloudPublicKey.set} placeholder="ssh-ed25519 AAAA..." />
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
@@ -1983,7 +2027,7 @@ function App() {
             {dnsConfigured() ? (
               <View style={{ gap: 8 }}>
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                  <Field testID="dns-host" label="HOST" value={dnsHost()} onChange={dnsHost.set} placeholder="test.example.com" grow />
+                  <Field testID="dns-host" label={tr("主机名", "HOST")} value={dnsHost()} onChange={dnsHost.set} placeholder="edge.example.com" grow />
                   <Field testID="dns-ip" label="IPv4" value={dnsIp()} onChange={dnsIp.set} placeholder="203.0.113.10" grow />
                 </View>
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
@@ -1995,7 +2039,7 @@ function App() {
               </View>
             ) : null}
             <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-              <Field testID="dns-domain" label="CLOUDFLARE ZONE" value={dnsDomain()} onChange={dnsDomain.set} placeholder="example.com" grow />
+              <Field testID="dns-domain" label={tr("Cloudflare 根域名", "CLOUDFLARE ZONE")} value={dnsDomain()} onChange={dnsDomain.set} placeholder="example.com" grow />
               <Field testID="dns-zone-id" label={tr("ZONE ID（可选）", "ZONE ID (optional)")} value={dnsZoneId()} onChange={dnsZoneId.set} placeholder={tr("留空自动查询", "Leave empty to look up")} grow />
             </View>
             {oauthAvailable() ? (
@@ -2036,13 +2080,13 @@ function App() {
               </Text>
             ) : null}
             <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-              <Field testID="cost-server" label="SERVER" value={costServer()} onChange={costServer.set} placeholder={selected() || "byoc"} grow />
-              <View style={{ width: 80 }}><Field testID="cost-amount" label="AMOUNT" value={costAmount()} onChange={costAmount.set} placeholder="3.50" /></View>
-              <View style={{ width: 60 }}><Field testID="cost-currency" label="CUR" value={costCurrency()} onChange={costCurrency.set} placeholder="USD" /></View>
-              <Field testID="cost-date" label={tr("DATE（可空）", "DATE (optional)")} value={costDate()} onChange={costDate.set} placeholder="2026-12-18" grow />
+              <Field testID="cost-server" label={tr("服务器", "SERVER")} value={costServer()} onChange={costServer.set} placeholder={selected() || "byoc"} grow />
+              <View style={{ width: 80 }}><Field testID="cost-amount" label={tr("金额", "AMOUNT")} value={costAmount()} onChange={costAmount.set} placeholder="3.50" /></View>
+              <View style={{ width: 68 }}><Field testID="cost-currency" label={tr("币种", "CUR")} value={costCurrency()} onChange={costCurrency.set} placeholder="USD" /></View>
+              <Field testID="cost-date" label={tr("日期（可空）", "DATE (optional)")} value={costDate()} onChange={costDate.set} placeholder="2026-12-18" grow />
             </View>
             <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
-              <Field testID="cost-note" label="NOTE" value={costNote()} onChange={costNote.set} placeholder="VPS note" grow />
+              <Field testID="cost-note" label={tr("备注", "NOTE")} value={costNote()} onChange={costNote.set} placeholder="VPS note" grow />
               <PrimaryButton testID="cost-add" label={tr("添加成本", "Add cost")} tone="primary" onPress={addCost} disabled={currentBusy() || !costAmount().trim()} />
             </View>
           </Section>

@@ -127,7 +127,7 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
 
   // Select alpha and run probe/trust/check/fetch.
   await app.press("id:server-alpha");
-  await app.waitFor("Server alpha");
+  await app.waitFor("服务器 alpha");
   await app.press("id:probe-key");
   await app.waitFor("SHA256:testfingerprint");
   await app.press("id:trust-key");
@@ -183,7 +183,7 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
 
   // Load logs and status from the Servers tab.
   await app.press("id:tab-servers");
-  await app.waitFor("Logs / Output");
+  await app.waitFor("日志与输出");
   await app.press("id:load-logs");
   await app.waitFor("deploy log line");
   await app.press("id:status-server");
@@ -786,6 +786,7 @@ test("connect progress does not leave raw Packet Tunnel detail after VPN connect
   await app.waitFor("服务器已就绪");
   await app.press("id:wizard-connect");
   await app.waitFor("正在启动 VPN 隧道…");
+  expect(app.texts()).toContain("正在连接…");
   expect(app.texts().some((text) => text.includes("Packet Tunnel"))).toBe(false);
   await app.host.send("vpn.status", {
     status: "connected",
