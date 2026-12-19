@@ -196,6 +196,9 @@
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 
+  - DNS 设置分组重组：`目标服务器与域名` 卡片集中放置目标服务器选择、服务器信息、当前生效域名、
+    主机名选择、检查/确认更新、回退临时域名、手动主机名/IP 设置；Cloudflare 区域选择和断开
+    Cloudflare 连接留在卡片外部，明确区分「Cloudflare 账户/区域」与「具体服务器操作」。
   - 生效域名标签强化：当前生效域名与「当前生效 / Active」绿色徽标放入「目标服务器」卡片内，
     不再在 DNS 区域顶部单独展示；主机名候选中当前生效项使用 2px success 边框与「当前生效」dot
     徽标，选中项使用「已选择」标签，不再只依赖弱高亮边框。

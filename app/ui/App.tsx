@@ -3539,7 +3539,7 @@ function App() {
           >
             <Row label={tr("状态", "Status")} value={dnsConfigured() ? `${tr("已配置", "Configured")} (${dnsZones().map((z) => z.domain).join(", ")})` : tr("未配置", "Not configured")} />
             {dnsConfigured() ? (
-              <View style={{ gap: 10 }}>
+              <View style={{ gap: 12 }}>
                 {dnsZones().length > 0 ? (
                   <View style={{ gap: 6 }}>
                     <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>
@@ -3577,7 +3577,10 @@ function App() {
                     ) : null}
                   </View>
                 ) : null}
-
+                <View testID="dns-target-card" class="rounded-xl border border-border bg-muted" style={{ padding: 12, gap: 10 }}>
+                  <Text class="text-foreground" style={{ fontSize: 15, fontWeight: "700" }}>
+                    {tr("目标服务器与域名", "Target server & domain")}
+                  </Text>
                 {servers().filter((server) => /^\d+\.\d+\.\d+\.\d+$/.test(server.host)).length > 1 ? (
                   <View style={{ gap: 6 }}>
                     <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>
@@ -3612,8 +3615,7 @@ function App() {
                     ) : null}
                   </View>
                 ) : null}
-
-                <View class="rounded-xl border border-border bg-muted" style={{ padding: 12, gap: 8 }}>
+                  <View style={{ gap: 8 }}>
                   <Row label={tr("目标服务器", "Target server")} value={dnsTargetServer()?.id || "—"} />
                   <Row label="IPv4" value={dnsIp() || "—"} />
                   <View testID="dns-active-domain" style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 8, width: "100%", maxWidth: "100%" }}>
@@ -3665,8 +3667,7 @@ function App() {
                       ))}
                     </View>
                   </View>
-                </View>
-
+                  </View>
                 {dnsNotice() ? (
                   <View
                     testID="dns-feedback"
@@ -3688,14 +3689,6 @@ function App() {
                   {dnsPending() ? (
                     <PrimaryButton testID="dns-apply" label={tr("确认更新 DNS", "Confirm DNS update")} tone="primary" onPress={applyDns} disabled={currentBusy()}  busy={isBusyAction("dns-set")} />
                   ) : null}
-                  <PrimaryButton
-                    testID="dns-logout"
-                    label={dnsLogoutConfirm() === "cloudflare" ? tr("确认断开 Cloudflare", "Confirm Cloudflare disconnect") : tr("断开 Cloudflare 连接", "Disconnect Cloudflare")}
-                    tone="danger"
-                    onPress={logoutDns}
-                    disabled={currentBusy()}
-                    busy={isBusyAction("dns-logout")}
-                  />
                 </View>
                 {tempDomainForTarget() && !(isTemporaryDomain(dnsTargetServer()?.domain) && (dnsTargetServer()?.domain ?? "").trim().toLowerCase() === tempDomainForTarget()) ? (
                   <View style={{ gap: 6 }}>
@@ -3727,6 +3720,16 @@ function App() {
                     <Field testID="dns-ip" label="IPv4" value={dnsIp()} onChange={(value) => { resetDnsNotice(); dnsIp.set(value); }} placeholder="203.0.113.10" grow />
                   </View>
                 </DisclosureSection>
+              
+                </View>
+                <PrimaryButton
+                  testID="dns-logout"
+                  label={dnsLogoutConfirm() === "cloudflare" ? tr("确认断开 Cloudflare", "Confirm Cloudflare disconnect") : tr("断开 Cloudflare 连接", "Disconnect Cloudflare")}
+                  tone="danger"
+                  onPress={logoutDns}
+                  disabled={currentBusy()}
+                  busy={isBusyAction("dns-logout")}
+                />
               </View>
             ) : (
               <View style={{ gap: 10 }}>

@@ -1150,6 +1150,17 @@ test("DNS setup uses zone, hostname and server choices, then redeploys with the 
   expect(app.layout("id:dns-active-domain")).not.toBeNull();
   expect(app.layout("id:dns-host-active-badge")).not.toBeNull();
   expect(app.texts()).toContain("当前生效");
+  const findNode = (nodes: any[], id: string): any =>
+    nodes.find((node) => node.testID === id) ?? nodes.map((node) => findNode(node.children ?? [], id)).find(Boolean);
+  const hasTestID = (node: any, id: string): boolean =>
+    Boolean(node) && (node.testID === id || (node.children ?? []).some((child: any) => hasTestID(child, id)));
+  const targetCard = findNode(app.layoutTree(), "dns-target-card");
+  expect(hasTestID(targetCard, "dns-target-beta")).toBe(true);
+  expect(hasTestID(targetCard, "dns-prepare")).toBe(true);
+  expect(hasTestID(targetCard, "dns-manual-toggle")).toBe(true);
+  expect(hasTestID(targetCard, "dns-fallback-temp")).toBe(true);
+  expect(hasTestID(targetCard, "dns-zone-alt.example.com")).toBe(false);
+  expect(hasTestID(targetCard, "dns-logout")).toBe(false);
   await app.press("id:dns-prepare");
   await app.waitFor("确认更新 DNS");
   await app.waitFor("id:dns-feedback");
