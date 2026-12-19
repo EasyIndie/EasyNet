@@ -1,4 +1,4 @@
-import { computed, host, mount, platform, Scroll, signal, Text, View, windowSize } from "nsh";
+import { computed, host, keyboardFrame, mount, platform, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Haptics } from "nsh/mobile";
 
@@ -1429,7 +1429,7 @@ function LandscapeBar() {
     >
       <View style={{ width: "100%", alignItems: "center", paddingLeft: 10, paddingRight: 10, paddingTop: 4 }}>
         <View
-          class="border border-border/60 bg-background/80"
+          class="border border-border/50"
           ios={{ backdropMaterial: "regular" }}
           style={{
             width: "100%",
@@ -1442,9 +1442,10 @@ function LandscapeBar() {
             paddingTop: 2,
             paddingBottom: 2,
             borderRadius: 999,
-            backdropFilter: "blur(22px)",
-            glassEffect: "regular",
-            boxShadow: "0 4px 18px rgba(0,0,0,0.10)",
+            backdropFilter: "blur(24px)",
+            backgroundImage: "linear-gradient(180deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.03) 48%, rgba(255,255,255,0.08) 100%)",
+            glassEffect: "regular interactive",
+            boxShadow: "0 6px 24px rgba(0,0,0,0.18), inset 0 1px 0 rgba(255,255,255,0.24)",
           }}
         >
           <Text class="text-foreground" style={{ fontSize: 16, fontWeight: "700" }}>EasyNet</Text>
@@ -1482,7 +1483,7 @@ function FloatingTabBar() {
     >
       <View style={{ width: "100%", alignItems: "center", paddingLeft: 16, paddingRight: 16, paddingBottom: 8, pointerEvents: "box-none" }}>
         <View
-          class="border border-border/60 bg-background/80"
+          class="border border-border/50"
           ios={{ backdropMaterial: "regular" }}
           style={{
             width: "100%",
@@ -1491,9 +1492,10 @@ function FloatingTabBar() {
             gap: 2,
             padding: 4,
             borderRadius: 999,
-            backdropFilter: "blur(22px)",
-            glassEffect: "regular",
-            boxShadow: "0 6px 24px rgba(0,0,0,0.14)",
+            backdropFilter: "blur(24px)",
+            backgroundImage: "linear-gradient(180deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.03) 48%, rgba(255,255,255,0.08) 100%)",
+            glassEffect: "regular interactive",
+            boxShadow: "0 8px 28px rgba(0,0,0,0.20), inset 0 1px 0 rgba(255,255,255,0.24)",
           }}
         >
           <Tabs variant="floating" />
@@ -2186,6 +2188,21 @@ function App() {
   return (
     <View
       class="flex-1 bg-background"
+      panActivation={keyboardFrame().height > 0 ? undefined : { activeOffsetX: 28, failOffsetY: 18 }}
+      onPanEnd={(e) => {
+        if (platform.desktop || e.cancelled || keyboardFrame().height > 0) return;
+        const dx = e.translation.x;
+        const dy = e.translation.y;
+        if (Math.abs(dx) < 28 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+        const strong = Math.abs(dx) >= 56 || (Math.abs(e.velocity.x) >= 450 && Math.abs(dx) >= 24);
+        if (!strong) return;
+        const order = ["connect", "servers", "settings"] as const;
+        const index = order.indexOf(tab());
+        const next = dx < 0 ? index + 1 : index - 1;
+        if (next < 0 || next >= order.length) return;
+        Haptics.selection();
+        tab.set(order[next]);
+      }}
       style={{
         flex: 1,
         width: "100%",
