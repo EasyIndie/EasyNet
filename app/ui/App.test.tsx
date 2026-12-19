@@ -122,6 +122,7 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   await app.waitFor("配置域名并连接");
   await app.press("id:tab-servers");
   await app.waitFor("使用 Vultr 创建新服务器");
+  expect(app.layout("id:add-vultr-server")?.width ?? 0).toBeGreaterThan(280);
   expect(app.texts()).toContain("alpha");
   expect(app.texts()).toContain("root@vps.example.com:22");
   expect(app.host.posts().some((post) => post.name === "bridge.ready")).toBe(true);
@@ -1182,6 +1183,11 @@ test("DNS setup uses zone, hostname and server choices, then redeploys with the 
   expect(hasTestID(targetCard, "dns-logout")).toBe(false);
   await app.press("id:dns-prepare");
   await app.waitFor("确认更新 DNS");
+  const prepareButton = app.layout("id:dns-prepare");
+  const applyButton = app.layout("id:dns-apply");
+  expect(prepareButton?.width ?? 0).toBeGreaterThan(200);
+  expect(applyButton?.width ?? 0).toBeGreaterThan(200);
+  expect(Math.abs((prepareButton?.x ?? 0) - (applyButton?.x ?? 1))).toBeLessThan(1);
   await app.waitFor("id:dns-feedback");
   expect(app.texts().some((text) => text.includes("请确认将 edge.alt.example.com 的 A 记录设为 203.0.113.20"))).toBe(true);
   await app.press("id:dns-apply");

@@ -1033,6 +1033,7 @@ function LogOutput(props: { text: string }) {
           </Text>
           <PrimaryButton
             testID="log-font-smaller"
+            compact
             label="A−"
             onPress={() => {
               logManualSize.set(true);
@@ -1045,6 +1046,7 @@ function LogOutput(props: { text: string }) {
           </Text>
           <PrimaryButton
             testID="log-font-larger"
+            compact
             label="A+"
             onPress={() => {
               logManualSize.set(true);
@@ -1276,7 +1278,7 @@ function buttonSpinner(tone: ButtonTone): string {
   return "border-primary/30 border-t-primary";
 }
 
-function PrimaryButton(props: { label: string; onPress: () => void; disabled?: boolean; tone?: ButtonTone; testID?: string; large?: boolean; busy?: boolean }) {
+function PrimaryButton(props: { label: string; onPress: () => void; disabled?: boolean; tone?: ButtonTone; testID?: string; large?: boolean; busy?: boolean; compact?: boolean }) {
   return (
     <Button
       testID={props.testID}
@@ -1293,8 +1295,9 @@ function PrimaryButton(props: { label: string; onPress: () => void; disabled?: b
         minHeight: platform.desktop ? (props.large ? 40 : 36) : (props.large ? 50 : 44),
         justifyContent: "center",
         opacity: props.busy ? 0.92 : props.disabled ? 0.5 : 1,
+        width: props.compact ? undefined : "100%",
         maxWidth: "100%",
-        flexShrink: 1,
+        flexShrink: props.compact ? 0 : 1,
         borderRadius: controlRadius,
       }}
     >
@@ -3491,7 +3494,7 @@ function App() {
                     {current()!.domain ? <Row label={tr("访问域名", "Access domain")} value={current()!.domain ?? ""} /> : null}
                     <Row label={tr("地址", "Address")} value={`${current()!.user}@${current()!.host}:${current()!.port}`} />
                     <Row label={tr("客户端配置", "Profile")} value={current()!.profile_fetched ? tr("已获取", "Fetched") : tr("未获取", "Not fetched")} />
-                    <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                    <View style={{ gap: 8 }}>
                       {current()!.profile_fetched ? (
                         <PrimaryButton
                           testID="server-quick-connect"
@@ -3718,7 +3721,7 @@ function App() {
                     {tr("未找到服务器 IPv4，请展开下方“手动设置主机名 / IPv4”填写。", "No server IPv4 found; expand “Set hostname / IPv4 manually” below.")}
                   </Text>
                 ) : null}
-                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                <View style={{ gap: 8 }}>
                   <PrimaryButton testID="dns-prepare" label={tr("检查并准备更新", "Check & prepare update")} onPress={prepareDns} disabled={currentBusy() || !dnsHost().trim() || !dnsIp().trim()}  busy={isBusyAction("dns-prepare")} />
                   {dnsPending() ? (
                     <PrimaryButton testID="dns-apply" label={tr("确认更新 DNS", "Confirm DNS update")} tone="primary" onPress={applyDns} disabled={currentBusy()}  busy={isBusyAction("dns-set")} />
@@ -3797,7 +3800,7 @@ function App() {
                     onToggle={() => diagnosticsOpen.set(!diagnosticsOpen())}
                     testID="diagnostics-toggle"
                   >
-                    <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                    <View style={{ gap: 8 }}>
                       <PrimaryButton testID="probe-key" label={tr("探测主机密钥", "Probe host key")} onPress={() => probeServer(current()!.id)} busy={isBusyAction("probe")} disabled={currentBusy()} />
                       <PrimaryButton
                         testID="trust-key"
@@ -3910,7 +3913,7 @@ function App() {
                     `Automatically uses the current server ${selected() || "—"} and its latest backup.`,
                   )}
                 </Text>
-                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                <View style={{ gap: 8 }}>
                   <PrimaryButton testID="backup-create" label={tr("创建备份", "Create backup")} tone="primary" onPress={createBackup} disabled={currentBusy() || !selected()}  busy={isBusyAction("backup-create")} />
                   <PrimaryButton testID="backup-load" label={tr("加载备份", "Load backups")} onPress={loadBackups} disabled={currentBusy()}  busy={isBusyAction("backup-list")} />
                 </View>
@@ -3932,7 +3935,7 @@ function App() {
                     onToggle={() => backupsExpanded.set(!backupsExpanded())}
                   />
                 ) : null}
-                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                <View style={{ gap: 8 }}>
                   <PrimaryButton
                     testID="backup-restore"
                     label={backupPending() ? tr("确认恢复（覆盖远端状态）", "Confirm restore (overwrites server)") : tr("恢复到当前服务器最新备份", "Restore latest backup to current server")}
@@ -4080,7 +4083,7 @@ function App() {
                     </Text>
                   </View>
                 ) : null}
-                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                <View style={{ gap: 8 }}>
                   <PrimaryButton
                     testID="cloud-managed-refresh"
                     busy={isBusyAction("cloud-managed")}
@@ -4132,7 +4135,7 @@ function App() {
                         <Row label={tr("套餐", "Plan")} value={item.plan || "—"} />
                         <Row label={tr("IPv4", "IPv4")} value={item.host || "—"} />
                       </View>
-                      <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                      <View style={{ gap: 8 }}>
                         {servers().some((server) => server.id === item.server) ? (
                           <PrimaryButton
                             testID={`cloud-open-${item.server}`}
@@ -4190,7 +4193,7 @@ function App() {
                         <Text class="text-muted-foreground" style={{ fontSize: 13 }}>
                           {tr("选择一个套餐", "Choose a plan")}
                         </Text>
-                        <PrimaryButton testID="cloud-plans-load" label={tr("刷新套餐", "Refresh plans")} onPress={loadCloudPlans} disabled={currentBusy()}  busy={isBusyAction("cloud-plans")} />
+                        <PrimaryButton testID="cloud-plans-load" compact label={tr("刷新套餐", "Refresh plans")} onPress={loadCloudPlans} disabled={currentBusy()}  busy={isBusyAction("cloud-plans")} />
                       </View>
                       <View style={{ gap: 8 }}>
                         {(plansExpanded() ? cloudPlans() : cloudPlans().slice(0, 4)).map((plan, index) => (
@@ -4493,6 +4496,7 @@ function App() {
                   </Text>
                   <PrimaryButton
                     testID="billing-refresh"
+                    compact
                     busy={billingLoading()}
                     label={billingLoading() ? tr("同步中…", "Syncing…") : tr("同步账单", "Sync billing")}
                     onPress={() => void refreshBilling()}
