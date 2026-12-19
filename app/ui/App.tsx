@@ -288,7 +288,6 @@ const sshOpen = signal(false);
 const diagnosticsOpen = signal(false);
 const diagnosticsNotice = signal("");
 const diagnosticsNoticeError = signal(false);
-const deployOpen = signal(false);
 const logsOpen = signal(false);
 const LOG_MIN_FONT_SIZE = 5;
 const LOG_MAX_FONT_SIZE = 22;
@@ -1383,7 +1382,6 @@ function selectServer(id: string) {
   diagnosticsNotice.set("");
   diagnosticsNoticeError.set(false);
   diagnosticsOpen.set(false);
-  deployOpen.set(false);
   removeConfirm.set("");
   logsOpen.set(false);
   void refreshBackups(id);
@@ -3215,14 +3213,28 @@ function App() {
                           testID="server-start-setup"
                           label={tr("开始配置", "Start setup")}
                           tone="primary"
-                          onPress={() => {
-                            diagnosticsOpen.set(true);
-                            deployOpen.set(true);
-                          }}
+                          onPress={() => diagnosticsOpen.set(true)}
                           disabled={currentBusy()}
                         />
                       )}
                       <PrimaryButton testID="open-connect-tab" label={tr("前往连接页", "Open Connect")} onPress={() => switchTab("connect")} disabled={currentBusy()} />
+                    </View>
+                    <View style={{ borderTopWidth: 1, borderTopColor: token("border"), paddingTop: 10, gap: 8 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                        <Image src={rocketIcon} accessible={false} style={{ width: 16, height: 16, flexShrink: 0, tintColor: token("primary") }} />
+                        <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600" }}>{tr("部署与更新", "Deploy & update")}</Text>
+                      </View>
+                      <InlineNotice testID="deploy-feedback" text={deployNotice()} error={deployNoticeError()} />
+                      {!current()?.domain ? (
+                        <Text testID="deploy-missing-domain" class="text-warning" style={{ fontSize: 12, lineHeight: 17 }}>
+                          {tr("请先在连接页或设置 → 域名解析中配置并部署域名，再进行重新部署。", "Configure and deploy a domain from Connect or Settings → DNS before redeploying.")}
+                        </Text>
+                      ) : (
+                        <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                          {tr("将保留当前域名与服务器配置，重新上传脚本/应用更新并刷新客户端配置。", "Keeps the active domain and server settings, re-uploads scripts/app updates and refreshes client configs.")}
+                        </Text>
+                      )}
+                      <PrimaryButton testID="deploy-server" label={tr(`重新部署 ${current()!.id}`, `Redeploy ${current()!.id}`)} tone="primary" onPress={() => deployServer(current()!.id)} busy={isBusyAction("deploy")} disabled={currentBusy() || !current()?.domain} />
                     </View>
                     <View style={{ borderTopWidth: 1, borderTopColor: token("border"), paddingTop: 10, gap: 6 }}>
                       <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
@@ -3303,30 +3315,6 @@ function App() {
                         ))}
                       </View>
                     ) : null}
-                  </DisclosureSection>
-
-                  <DisclosureSection
-                    icon={rocketIcon}
-                    title={tr("部署服务器", "Deploy server")}
-                    subtitle={tr("使用当前生效域名与推荐配置重新部署，无需填写路径或策略。", "Redeploy with the active domain and recommended settings; no paths or profile setup needed.")}
-                    open={deployOpen()}
-                    onToggle={() => deployOpen.set(!deployOpen())}
-                    testID="deploy-toggle"
-                  >
-                    <View style={{ gap: 8 }}>
-                      <Row label={tr("当前生效域名", "Active domain")} value={current()?.domain || tr("尚未配置", "Not configured")} />
-                      <InlineNotice testID="deploy-feedback" text={deployNotice()} error={deployNoticeError()} />
-                      {!current()?.domain ? (
-                        <Text testID="deploy-missing-domain" class="text-warning" style={{ fontSize: 12, lineHeight: 17 }}>
-                          {tr("请先在连接页或设置 → 域名解析中配置并部署域名，再进行重新部署。", "Configure and deploy a domain from Connect or Settings → DNS before redeploying.")}
-                        </Text>
-                      ) : (
-                        <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
-                          {tr("将保留当前域名与服务器配置，重新上传脚本/应用更新并刷新客户端配置。", "Keeps the active domain and server settings, re-uploads scripts/app updates and refreshes client configs.")}
-                        </Text>
-                      )}
-                      <PrimaryButton testID="deploy-server" label={tr("重新部署服务器", "Redeploy server")} tone="primary" onPress={() => current() && deployServer(current()!.id)} busy={isBusyAction("deploy")} disabled={currentBusy() || !current()?.domain} />
-                    </View>
                   </DisclosureSection>
 
                 </>

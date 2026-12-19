@@ -158,9 +158,9 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   await app.waitFor("fetched singbox, clash, sub");
   expect(app.layout("id:diagnostics-feedback")).not.toBeNull();
 
-  // Deploy redeploys with the active domain; no env path or profile inputs.
-  await app.press("id:deploy-toggle");
-  await app.waitFor("重新部署服务器");
+  // Deploy is inside the server card and redeploys with the active domain.
+  expect(app.layout("id:deploy-toggle")).toBeNull();
+  expect(app.texts()).toContain("重新部署 alpha");
   expect(app.layout("id:env-path")).toBeNull();
   expect(app.layout("id:source-path")).toBeNull();
   expect(app.layout("id:profile-balanced")).toBeNull();
