@@ -1,10 +1,10 @@
 # EasyNet brand assets
 
-Two standalone SVG wordmarks for light and dark interfaces.
+This directory contains the EasyNet brand logo in PNG format for light and dark interfaces.
 
-- `easynet-logo-light.svg`: white canvas, navy “Easy”, blue “Net”.
-- `easynet-logo-dark.svg`: deep navy canvas, white “Easy”, blue “Net”.
+- `easynet-logo-light.png`: logo variant intended for light surfaces.
+- `easynet-logo-dark.png`: logo variant intended for dark surfaces.
 
-Both variants share the same globe, network-node, orbital-trajectory and paper-plane motif. The SVG viewBox is 1024 × 1024 and scales without rasterization.
+Both files are 1254 × 1254 pixel PNG images and share the globe, network-node, orbital-trajectory, and paper-plane motif.
 
 Use the light variant on light surfaces and the dark variant on dark surfaces.
