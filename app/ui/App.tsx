@@ -126,6 +126,41 @@ function formatSyncedTime(unixSeconds: number): string {
   const pad = (value: number) => String(value).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
+
+function formatBillingUnit(unit: string): string {
+  const value = unit.trim().toLowerCase();
+  if (value === "hours" || value === "hour" || value === "hr") return tr("小时", "hour");
+  if (value === "gb" || value === "gb_month") return "GB";
+  if (value === "months" || value === "month") return tr("月", "month");
+  return unit.trim() || tr("单位", "unit");
+}
+
+function formatBillingNumber(value: number): string {
+  if (!Number.isFinite(value)) return "0";
+  return Number.isInteger(value) ? String(value) : String(Math.round(value * 100) / 100);
+}
+
+function billingTypeLabel(kind: string): string {
+  const value = kind.trim().toLowerCase();
+  if (value === "invoice") return tr("账单", "Invoice");
+  if (value === "payment") return tr("付款", "Payment");
+  if (value === "credit") return tr("退款/抵扣", "Credit");
+  if (value === "charge" || value === "debit") return tr("扣费", "Charge");
+  return kind || tr("记录", "Entry");
+}
+
+function billingItemDetail(item: BillingItem): string {
+  const parts: string[] = [];
+  if (item.units > 0) {
+    const unit = formatBillingUnit(item.unit_type);
+    parts.push(`${formatBillingNumber(item.units)} ${unit}`);
+    if (Number(item.unit_price) > 0) parts.push(`${formatUsd(item.unit_price)}/${unit}`);
+  }
+  if (item.start_date && item.end_date) parts.push(`${item.start_date} ~ ${item.end_date}`);
+  else if (item.start_date) parts.push(item.start_date);
+  if (item.product && item.product !== item.description) parts.push(item.product);
+  return parts.join(" · ");
+}
 function localizeMessage(raw: string): string {
   if (!english || !raw) return raw;
   if (/^应用私钥：/.test(raw)) return `App key: ${raw.replace(/^应用私钥：/, "")}`;
@@ -3072,7 +3107,7 @@ function App() {
                   : billingError()
                     ? tr("同步失败 · 点击重试", "Sync failed · tap to retry")
                     : billing()?.account
-                      ? `${formatUsd(billing()!.account!.pending_charges)} ${tr("待结算", "pending")} · ${formatUsd(billing()!.account!.balance)} ${tr("余额", "balance")}`
+                      ? `${tr("本期待结算", "Unbilled")} ${formatUsd(billing()!.account!.pending_charges)} · ${tr("账户余额", "Balance")} ${formatUsd(billing()!.account!.balance)}`
                       : tr("实时同步服务商账单", "Live provider billing")
             }
             open={costOpen()}
@@ -3125,70 +3160,118 @@ function App() {
                 ) : null}
                 {billing()?.account ? (
                   <>
-                    <View class="rounded-xl border border-border bg-muted" style={{ padding: 12, gap: 6 }}>
-                      <Row label={tr("待结算费用", "Pending charges")} value={formatUsd(billing()!.account!.pending_charges)} />
-                      <Row label={tr("账户余额", "Account balance")} value={formatUsd(billing()!.account!.balance)} />
-                      <Row
-                        label={tr("上次付款", "Last payment")}
-                        value={
-                          billing()!.account!.last_payment_date
-                            ? `${billing()!.account!.last_payment_date} · ${formatUsd(billing()!.account!.last_payment_amount)}`
-                            : "—"
-                        }
-                      />
+                    <View style={{ flexDirection: "row", gap: 10 }}>
+                      <View class="rounded-xl border border-border bg-muted" style={{ flex: 1, padding: 12, gap: 4 }}>
+                        <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{tr("本期待结算", "Unbilled")}</Text>
+                        <Text class="text-foreground" style={{ fontSize: 20, fontWeight: "700", lineHeight: 26 }}>
+                          {formatUsd(billing()!.account!.pending_charges)}
+                        </Text>
+                        <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 15 }}>
+                          {tr("尚未出账的当前用量", "Current usage not yet invoiced")}
+                        </Text>
+                      </View>
+                      <View class="rounded-xl border border-border bg-muted" style={{ flex: 1, padding: 12, gap: 4 }}>
+                        <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{tr("账户余额", "Balance")}</Text>
+                        <Text class="text-foreground" style={{ fontSize: 20, fontWeight: "700", lineHeight: 26 }}>
+                          {formatUsd(billing()!.account!.balance)}
+                        </Text>
+                        <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 15 }}>
+                          {tr("Vultr 账户可用余额", "Available Vultr balance")}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <View class="rounded-xl border border-border" style={{ padding: 12, gap: 3 }}>
+                      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                        <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{tr("上次付款", "Last payment")}</Text>
+                        <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "700" }}>
+                          {billing()!.account!.last_payment_date ? formatUsd(billing()!.account!.last_payment_amount) : "—"}
+                        </Text>
+                      </View>
                       <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
-                        {tr("单位：USD · 数据来自 Vultr 账户账单", "USD · live from your Vultr account")}
+                        {billing()!.account!.last_payment_date
+                          ? `${tr("付款日期", "Paid on")}：${billing()!.account!.last_payment_date}`
+                          : tr("暂无付款记录", "No payment records yet")}
                       </Text>
                     </View>
-                    <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600" }}>
-                      {tr("当前待结算明细", "Pending charges")}
+
+                    <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
+                      {tr("金额单位为 USD；数据实时来自 Vultr 账户，最终以 Vultr 发票为准。", "Amounts in USD; live from your Vultr account. Final charges follow Vultr invoices.")}
                     </Text>
-                    {(billing()!.pending ?? []).length === 0 ? (
-                      <Text class="text-muted-foreground" style={{ fontSize: 13 }}>
-                        {tr("当前没有待结算费用", "No pending charges")}
+
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                      <Text class="text-foreground" style={{ fontSize: 15, fontWeight: "700" }}>
+                        {tr("本期用量明细", "Current usage")}
                       </Text>
+                      <Badge label={`${(billing()!.pending ?? []).length}`} tone="muted" />
+                    </View>
+                    {(billing()!.pending ?? []).length === 0 ? (
+                      <View class="rounded-xl border border-border bg-muted" style={{ padding: 12, gap: 4 }}>
+                        <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600" }}>
+                          {tr("本期暂无待结算用量", "No usage to bill yet")}
+                        </Text>
+                        <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                          {tr("新建实例的用量可能需要几分钟才会出现在这里。", "New instances may take a few minutes to appear here.")}
+                        </Text>
+                      </View>
                     ) : (billing()!.pending ?? []).map((item) => (
-                      <View class="rounded-xl border border-border" style={{ padding: 10, gap: 3 }}>
+                      <View class="rounded-xl border border-border" style={{ padding: 12, gap: 4 }}>
                         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                          <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600", flexShrink: 1 }}>
-                            {compactMiddle(item.description || item.product, 30)}
+                          <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600", flexShrink: 1 }}>
+                            {compactMiddle(item.description || item.product || tr("用量项", "Usage"), 30)}
                           </Text>
-                          <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600", flexShrink: 0 }}>
+                          <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "700", flexShrink: 0 }}>
                             {formatUsd(item.total)}
                           </Text>
                         </View>
                         <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
-                          {[
-                            item.product,
-                            item.start_date && item.end_date ? `${item.start_date} ~ ${item.end_date}` : "",
-                            item.units ? `${item.units} ${item.unit_type}` : "",
-                            item.unit_price ? `${formatUsd(item.unit_price)}/${item.unit_type || "unit"}` : "",
-                          ].filter(Boolean).join(" · ")}
+                          {billingItemDetail(item) || tr("尚无更多明细", "No extra details")}
                         </Text>
                       </View>
                     ))}
-                    <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600" }}>
-                      {tr("最近账单记录", "Recent billing history")}
-                    </Text>
-                    {(billing()!.history ?? []).length === 0 ? (
-                      <Text class="text-muted-foreground" style={{ fontSize: 13 }}>
-                        {tr("暂无账单历史", "No billing history")}
+
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                      <Text class="text-foreground" style={{ fontSize: 15, fontWeight: "700" }}>
+                        {tr("历史账单与付款", "Billing history")}
                       </Text>
-                    ) : (billing()!.history ?? []).map((entry) => (
-                      <View style={{ gap: 2 }}>
-                        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                          <Text class="text-foreground" style={{ fontSize: 13, flexShrink: 1 }}>
-                            {compactMiddle(entry.description || entry.type, 34)}
-                          </Text>
-                          <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600", flexShrink: 0 }}>
-                            {formatUsd(entry.amount)}
-                          </Text>
-                        </View>
-                        <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
-                          {entry.date} · {entry.type} · {tr("余额", "Balance")} {formatUsd(entry.balance)}
+                      <Badge label={`${(billing()!.history ?? []).length}`} tone="muted" />
+                    </View>
+                    {(billing()!.history ?? []).length === 0 ? (
+                      <View class="rounded-xl border border-border bg-muted" style={{ padding: 12 }}>
+                        <Text class="text-muted-foreground" style={{ fontSize: 13 }}>
+                          {tr("暂无历史账单与付款记录", "No billing or payment history yet")}
                         </Text>
                       </View>
-                    ))}
+                    ) : (
+                      <View class="rounded-xl border border-border" style={{ overflow: "hidden" }}>
+                        {(billing()!.history ?? []).map((entry, index) => (
+                          <View
+                            class={index > 0 ? "border-t border-border" : ""}
+                            style={{ padding: 12, gap: 4 }}
+                          >
+                            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+                              <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600", flexShrink: 1 }}>
+                                {compactMiddle(entry.description || billingTypeLabel(entry.type), 32)}
+                              </Text>
+                              <Text
+                                class={entry.amount.trim().startsWith("-") ? "text-success" : "text-foreground"}
+                                style={{ fontSize: 13, fontWeight: "700", flexShrink: 0 }}
+                              >
+                                {formatUsd(entry.amount)}
+                              </Text>
+                            </View>
+                            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                              <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                                {entry.date} · {billingTypeLabel(entry.type)}
+                              </Text>
+                              <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                                {tr("余额", "Balance")} {formatUsd(entry.balance)}
+                              </Text>
+                            </View>
+                          </View>
+                        ))}
+                      </View>
+                    )}
                   </>
                 ) : null}
               </>

@@ -320,17 +320,21 @@ test("cloud key, provider billing and backup actions flow through the new ops br
   expect(app.texts().some((text) => text.includes("1 vCPU · 1024 MB"))).toBe(false);
 
   await app.press("id:cost-toggle");
-  await app.waitFor("待结算费用");
+  await app.waitFor("本期用量明细");
   const settingsText = app.texts().join(" ");
+  expect(settingsText).toContain("本期待结算");
+  expect(settingsText).toContain("账户余额");
   expect(settingsText).toContain("$0.56");
   expect(settingsText).toContain("$12.34");
   expect(settingsText).toContain("vc2-1c-0.5gb");
+  expect(settingsText).toContain("24 小时");
+  expect(settingsText).toContain("历史账单与付款");
   expect(settingsText).toContain("Payment");
   expect(settingsText).toContain("-$5.00");
   expect(app.texts().some((text) => text.includes("添加成本"))).toBe(false);
   const fetchesBefore = calls.filter((call) => call.name === "billing.fetch").length;
   await app.press("id:billing-refresh");
-  await app.waitFor("待结算费用");
+  await app.waitFor("本期用量明细");
   expect(calls.filter((call) => call.name === "billing.fetch").length).toBeGreaterThan(fetchesBefore);
 
   await app.press("id:tab-servers");
