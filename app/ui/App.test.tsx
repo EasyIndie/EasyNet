@@ -122,6 +122,7 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   await app.waitFor("配置域名并连接");
   await app.press("id:tab-servers");
   await app.waitFor("使用 Vultr 创建新服务器");
+  expect(app.layout("id:add-server-toggle")).not.toBeNull();
   expect(app.layout("id:add-vultr-server")?.width ?? 0).toBeGreaterThan(280);
   expect(app.texts()).toContain("alpha");
   expect(app.texts()).toContain("root@vps.example.com:22");

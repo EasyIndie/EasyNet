@@ -299,6 +299,7 @@ const backupPending = signal(false);
 const tab = signal<"connect" | "servers" | "settings">("connect");
 const wizardAdd = signal(false);
 const removeConfirm = signal("");
+const addServerOpen = signal(true);
 const manualAddOpen = signal(false);
 const manualAdvancedOpen = signal(false);
 const sshOpen = signal(false);
@@ -3368,7 +3369,6 @@ function App() {
           {tab() === "servers" ? (
             <View style={{ gap: 12 }}>
               <Section icon={serversIcon} title={tr("服务器", "Servers")}>
-                <PrimaryButton testID="add-vultr-server" label={tr("使用 Vultr 创建新服务器", "Create a new server with Vultr")} tone="primary" onPress={startAddWizard} disabled={currentBusy()} />
                 <InlineNotice testID="server-feedback" text={serverNotice()} error={serverNoticeError()} />
                 {servers().length === 0 ? (
                   <View class="rounded-lg border border-border bg-muted" style={{ padding: 14, gap: 6 }}>
@@ -3433,6 +3433,15 @@ function App() {
 
               <DisclosureSection
                 icon={plusIcon}
+                title={tr("添加服务器", "Add server")}
+                subtitle={tr("通过云服务商自动创建，或手动添加已有 VPS。", "Create automatically with a cloud provider, or add an existing VPS manually.")}
+                open={addServerOpen()}
+                onToggle={() => addServerOpen.set(!addServerOpen())}
+                testID="add-server-toggle"
+              >
+                  <PrimaryButton testID="add-vultr-server" label={tr("使用 Vultr 创建新服务器", "Create a new server with Vultr")} tone="primary" onPress={startAddWizard} disabled={currentBusy()} />
+              <DisclosureSection
+                icon={plusIcon}
                 title={tr("我已有 VPS（手动添加）", "I already have a VPS")}
                 subtitle={tr("填写服务器地址即可；SSH 密钥可在设置中一键生成。", "Just enter the server address; generate an SSH key in Settings if needed.")}
                 open={manualAddOpen()}
@@ -3473,6 +3482,7 @@ function App() {
                     </View>
                   ) : null}
                 </View>
+              </DisclosureSection>
               </DisclosureSection>
 
               {current() ? (
