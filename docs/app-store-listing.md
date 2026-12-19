@@ -1,8 +1,14 @@
 # App Store Connect 上架资料（v0.8 / EasyNet Connect）
 
-> 仓库已公开（运行标识与凭据已从历史和当前树清理）；公开页面使用以下 Gist：
-> - 隐私政策：https://gist.github.com/wangzhizhou/231506f066f463d098b0b86bf63fc372
-> - 支持页面：https://gist.github.com/wangzhizhou/2c7c9c4242d5f694127753aeb49067be
+> 仓库已公开（运行标识与凭据已从历史和当前树清理）；公开页面由仓库 `gh-pages` 分支发布到
+> 自定义域名（GitHub Pages，免费）：
+> - 主页 / OAuth Client URL：https://easynet.jokerhub.cn/
+> - Logo：https://easynet.jokerhub.cn/assets/logo.png
+> - 隐私政策：https://easynet.jokerhub.cn/privacy.html
+> - 支持页面：https://easynet.jokerhub.cn/support.html
+> - 使用条款：https://easynet.jokerhub.cn/terms.html
+>
+> 旧 Gist 仍保留作备份；后续 App Store 元数据可统一切换到以上 GitHub Pages 地址。
 
 ## 应用图标
 
