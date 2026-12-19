@@ -5,7 +5,7 @@ final class EmbedViewController: UIViewController {
     private let appView = NshAppView()
     private let core = CoreBridge.shared
     private lazy var cloudflareOAuth = CloudflareOAuth(anchorProvider: { [weak self] in
-        self?.view.window ?? UIWindow()
+        self?.view.window
     })
     private lazy var vpn: VPNControlling = {
         #if targetEnvironment(simulator)

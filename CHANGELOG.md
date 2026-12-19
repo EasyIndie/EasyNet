@@ -8,6 +8,11 @@
 ## [Unreleased]
 
 ### 变更
+- **Cloudflare OAuth 登录流程修复（iOS）**：
+  - 首次通过 OAuth Client 登录时，如果 Cloudflare 登录成功后落到 Dashboard 而不是继续授权页面，
+    应用内登录页（`WKWebView`）会自动重新加载原授权地址并在同一次弹层中完成授权（最多重试 2 次），
+    不再需要退出页面后再次点击「通过Cloudflare登录」；授权回调直接在 WebView 内拦截，成功后自动关闭，
+    取消或网络失败仍按原逻辑回退 API Token。
 - **新手快速搭建向导（v0.9 Beta，iOS 优先）**：
   - 核心新增本机 Ed25519 SSH 密钥生成（`ssh.generate_key`）和无需 `.env` 文件路径的快速部署
     （`deploy.quick`，默认 `balanced`，域名校验）；Vultr BYOC 创建自动使用应用本机生成的公钥。
