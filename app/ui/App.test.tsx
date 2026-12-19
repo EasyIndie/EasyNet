@@ -252,7 +252,19 @@ test("cloud key, provider billing and backup actions flow through the new ops br
       cloudConfigured = true;
       return { configured: true, message: "API key saved" };
     },
-    "cloud.managed": () => ({ instances: [] }),
+    "cloud.managed": () => ({
+      instances: [{
+        server: "alpha",
+        provider: "vultr",
+        instance_id: "i-1",
+        label: "EasyNet-alpha",
+        host: "203.0.113.10",
+        region: "sgp",
+        plan: "vc2-1c-0.5gb",
+        monthly_usd: 3.5,
+        hourly_usd: 0.005,
+      }],
+    }),
     "billing.fetch": (data: unknown) => {
       calls.push({ name: "billing.fetch", data });
       return billing;
@@ -284,6 +296,11 @@ test("cloud key, provider billing and backup actions flow through the new ops br
   expect(calls.find((call) => call.name === "cloud.auth")?.data).toMatchObject({ provider: "vultr", key: "test-key" });
   expect(calls.find((call) => call.name === "billing.fetch")?.data).toMatchObject({ provider: "vultr" });
   expect(app.texts()).toContain("在连接页一键创建新服务器");
+  expect(app.texts()).toContain("管理服务器");
+  expect(app.texts().some((text) => text.includes("受管实例"))).toBe(true);
+  expect(app.texts()).toContain("EasyNet-alpha");
+  expect(app.texts()).toContain("SGP");
+  expect(app.texts()).toContain("$3.50/月");
   expect(app.texts().some((text) => text.includes("套餐 ID"))).toBe(false);
   await app.press("id:byoc-advanced-toggle");
   await app.waitFor("套餐 ID");

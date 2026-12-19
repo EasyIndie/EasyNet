@@ -2710,19 +2710,65 @@ function App() {
                     disabled={currentBusy()}
                   />
                 </View>
-                {cloudManaged().map((item) => (
-                  <View class="rounded-xl border border-border" style={{ padding: 10, gap: 4 }}>
-                    <Row label={`${item.server} / ${item.label}`} value={`${item.region} · ${item.plan} · $${item.monthly_usd.toFixed(2)}/mo`} />
-                    <Row label="IP" value={item.host} />
-                    <PrimaryButton
-                      testID={`cloud-destroy-${item.server}`}
-                      label={cloudDestroyConfirm() === item.server ? tr("确认销毁（不可恢复）", "Confirm destroy (irreversible)") : tr("销毁实例", "Destroy instance")}
-                      tone="danger"
-                      onPress={() => destroyCloud(item.server)}
-                      disabled={currentBusy()}
-                    />
-                  </View>
-                ))}
+
+                <View style={{ gap: 8 }}>
+                  <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>
+                    {tr("受管实例", "Managed instances")}
+                  </Text>
+                  {cloudManaged().length === 0 ? (
+                    <View class="rounded-xl border border-border bg-muted" style={{ padding: 12, gap: 4 }}>
+                      <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600" }}>
+                        {tr("还没有受管实例", "No managed instances yet")}
+                      </Text>
+                      <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                        {tr("使用连接页向导创建服务器后，会在这里显示实例、地区、配置与 IP。", "Instances created from the Connect wizard appear here with region, plan and IP.")}
+                      </Text>
+                    </View>
+                  ) : cloudManaged().map((item) => (
+                    <View class="rounded-xl border border-border bg-muted" style={{ padding: 14, gap: 10 }}>
+                      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+                        <View style={{ gap: 3, flexShrink: 1 }}>
+                          <Text class="text-foreground" style={{ fontSize: 15, fontWeight: "700" }}>
+                            {compactMiddle(item.label || item.server, 28)}
+                          </Text>
+                          <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                            {tr("服务器", "Server")}：{compactMiddle(item.server, 24)}
+                          </Text>
+                        </View>
+                        <Badge
+                          label={`$${item.monthly_usd.toFixed(2)}${tr("/月", "/mo")}`}
+                          tone="info"
+                        />
+                      </View>
+                      <View class="rounded-lg border border-border bg-background" style={{ padding: 10, gap: 6 }}>
+                        <Row label={tr("地区", "Region")} value={item.region ? item.region.toUpperCase() : "—"} />
+                        <Row label={tr("套餐", "Plan")} value={item.plan || "—"} />
+                        <Row label={tr("IPv4", "IPv4")} value={item.host || "—"} />
+                      </View>
+                      <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                        {servers().some((server) => server.id === item.server) ? (
+                          <PrimaryButton
+                            testID={`cloud-open-${item.server}`}
+                            label={tr("管理服务器", "Manage server")}
+                            onPress={() => {
+                              if (selected() !== item.server) selectServer(item.server);
+                              tab.set("servers");
+                            }}
+                            disabled={currentBusy()}
+                          />
+                        ) : null}
+                        <PrimaryButton
+                          testID={`cloud-destroy-${item.server}`}
+                          label={cloudDestroyConfirm() === item.server ? tr("确认销毁（不可恢复）", "Confirm destroy (irreversible)") : tr("销毁实例", "Destroy instance")}
+                          tone="danger"
+                          onPress={() => destroyCloud(item.server)}
+                          disabled={currentBusy()}
+                        />
+                      </View>
+                    </View>
+                  ))}
+                </View>
+
                 <DisclosureSection
                   title={tr("高级：手动创建实例", "Advanced: create instance manually")}
                   subtitle={tr("通常无需填写；推荐使用连接页向导自动选择套餐与系统。", "Usually unnecessary; use the Connect wizard to pick a plan and OS automatically.")}
