@@ -1300,14 +1300,12 @@ test("immersive shell uses the full viewport and compact top tabs in landscape",
   await app.waitFor("Vultr 云账户");
 });
 
-test("horizontal swipe switches tabs without breaking vertical scroll or inner horizontal scroll", async () => {
+test("dragging across the tab bar switches tabs and taps still work", async () => {
   const handlers = {
     "servers.list": () => ({
       servers: [
         { id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true, domain: "edge.example.com" },
         { id: "beta", host: "203.0.113.11", port: 22, user: "root", profile_fetched: true },
-        { id: "gamma", host: "203.0.113.12", port: 22, user: "root", profile_fetched: true },
-        { id: "delta", host: "203.0.113.13", port: 22, user: "root", profile_fetched: true },
       ],
       vpn: { status: "disconnected", mode: "tun", server: null },
     }),
@@ -1321,20 +1319,14 @@ test("horizontal swipe switches tabs without breaking vertical scroll or inner h
     host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
   });
   await app.waitFor("服务器已就绪");
-  await app.drag("id:main-content", { x: -150, y: 0 });
+  await app.drag("id:tab-connect", { x: 120, y: 0 });
   await app.waitFor("使用 Vultr 创建新服务器");
-  await app.drag("id:main-content", { x: -150, y: 0 });
+  await app.drag("id:tab-servers", { x: 120, y: 0 });
   await app.waitFor("Vultr 云账户");
-  await app.drag("id:main-content", { x: 150, y: 0 });
-  await app.waitFor("使用 Vultr 创建新服务器");
-  await app.drag("id:main-content", { x: 150, y: 0 });
+  await app.drag("id:tab-settings", { x: 120, y: 0 });
+  expect(app.texts()).toContain("Vultr 云账户");
+  await app.drag("id:tab-settings", { x: -240, y: 0 });
   await app.waitFor("服务器已就绪");
-
-  const beforeX = app.layout("id:switch-server-beta")?.x ?? 0;
-  await app.drag("id:switch-server-beta", { x: -80, y: 0 });
-  expect(app.layout("id:switch-server-beta")?.x ?? 0).toBeLessThan(beforeX - 10);
-  expect(app.texts()).toContain("服务器已就绪");
-
-  await app.drag("id:main-content", { x: 0, y: -140 });
-  expect(app.texts()).toContain("服务器已就绪");
+  await app.press("id:tab-servers");
+  await app.waitFor("使用 Vultr 创建新服务器");
 });

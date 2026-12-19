@@ -1,4 +1,4 @@
-import { computed, createAnimatedValue, host, keyboardFrame, mount, platform, Scroll, signal, Text, View, windowSize } from "nsh";
+import { computed, host, mount, PanResponder, platform, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Haptics } from "nsh/mobile";
 
@@ -281,26 +281,6 @@ const oauthAvailable = signal(String(params.cloudflare_oauth ?? "") === "1");
 const progressStart = signal(0);
 const progressNow = signal(0);
 const tabOrder = ["connect", "servers", "settings"] as const;
-const swipeOffset = createAnimatedValue(0);
-const swipeLocked = signal(false);
-const swipeTranslate = computed(() => {
-  const index = tabOrder.indexOf(tab());
-  if (index === 0) {
-    return swipeOffset.interpolate({
-      inputRange: [-1200, 0, 30, 80, 160, 320, 600],
-      outputRange: [-1200, 0, 30, 62, 92, 118, 138],
-      extrapolate: "clamp",
-    });
-  }
-  if (index === 2) {
-    return swipeOffset.interpolate({
-      inputRange: [-600, -320, -160, -80, -30, 0, 1200],
-      outputRange: [-138, -118, -92, -62, -30, 0, 1200],
-      extrapolate: "clamp",
-    });
-  }
-  return swipeOffset;
-});
 
 function errorText(error: unknown): string {
   if (error instanceof Error) return error.message;
@@ -1358,16 +1338,61 @@ function Tabs(props: { variant: "desktop" | "landscape" | "floating" }) {
     ["servers", tr("服务器", "Servers")],
     ["settings", tr("设置", "Settings")],
   ] as const;
+  let barWidth = 0;
+  let dragStart = 0;
+  let dragIndex = 0;
+  let didDrag = false;
+  const applyDrag = (dx: number) => {
+    const step = barWidth > 0 ? barWidth / 3 : 110;
+    const next = Math.max(0, Math.min(2, dragStart + Math.round(dx / step)));
+    if (next === dragIndex && next === tabOrder.indexOf(tab())) return;
+    dragIndex = next;
+    if (tabOrder[next] !== tab()) {
+      Haptics.selection();
+      tab.set(tabOrder[next]);
+    }
+  };
+  const responder = PanResponder.create({
+    onStartShouldSetPanResponder: () => false,
+    onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.2,
+    onPanResponderGrant: () => {
+      didDrag = true;
+      dragIndex = dragStart;
+      if (tabOrder[dragStart] !== tab()) {
+        Haptics.selection();
+        tab.set(tabOrder[dragStart]);
+      }
+    },
+    onPanResponderMove: (_e, g) => applyDrag(g.dx),
+    onPanResponderRelease: (_e, g) => {
+      applyDrag(g.dx);
+    },
+    onPanResponderTerminate: () => {
+      didDrag = false;
+    },
+    onPanResponderTerminationRequest: () => false,
+    onShouldBlockNativeResponder: () => true,
+  });
   const activeClass = props.variant === "desktop" ? "bg-primary/10" : props.variant === "landscape" ? "bg-primary/15" : (isAndroid ? "bg-primary/15" : "bg-primary/10");
   return (
-    <>
-      {items.map(([id, label]) => (
+    <View
+      {...responder.panHandlers}
+      onLayout={(e) => { barWidth = e.bounds.width; }}
+      style={{ flexDirection: "row", gap: props.variant === "desktop" ? 4 : 2, flex: 1, minWidth: 0, alignSelf: "stretch" }}
+    >
+      {items.map(([id, label], index) => (
         <View
           testID={`tab-${id}`}
           role="tab"
           accessibilityState={{ selected: tab() === id }}
           android={props.variant === "floating" ? { ripple: { color: "rgba(0,0,0,0.12)", borderless: false } } : undefined}
+          onPressDown={() => {
+            didDrag = false;
+            dragStart = index;
+            dragIndex = index;
+          }}
           onPress={() => {
+            if (didDrag) return;
             Haptics.selection();
             tab.set(id);
           }}
@@ -1390,10 +1415,9 @@ function Tabs(props: { variant: "desktop" | "landscape" | "floating" }) {
           </Text>
         </View>
       ))}
-    </>
+    </View>
   );
 }
-
 function AppHeader(props: { layout: "desktop" | "embedded" }) {
   if (props.layout === "desktop") {
     return (
@@ -2209,36 +2233,6 @@ function App() {
   return (
     <View
       class="flex-1 bg-background"
-      panActivation={keyboardFrame().height > 0 || swipeLocked() ? undefined : { activeOffsetX: 28, failOffsetY: 18 }}
-      onPanEnd={(e) => {
-        if (platform.desktop || e.cancelled || keyboardFrame().height > 0 || swipeLocked()) return;
-        const dx = e.translation.x;
-        const dy = e.translation.y;
-        if (Math.abs(dx) < 28 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
-        const strong = Math.abs(dx) >= 56 || (Math.abs(e.velocity.x) >= 450 && Math.abs(dx) >= 24);
-        const index = tabOrder.indexOf(tab());
-        const next = dx < 0 ? index + 1 : index - 1;
-        swipeLocked.set(true);
-        if (!strong || next < 0 || next >= tabOrder.length) {
-          void swipeOffset.spring(0, { stiffness: 240, damping: 28, mass: 1 }).then(() => {
-            swipeOffset.set(0);
-            swipeLocked.set(false);
-          });
-          return;
-        }
-        const width = Math.max(320, windowSize().width);
-        const outX = dx < 0 ? -width : width;
-        const inX = dx < 0 ? width : -width;
-        void swipeOffset.timing(outX, { duration: 130 }).then(() => {
-          tab.set(tabOrder[next]);
-          Haptics.selection();
-          swipeOffset.set(inX);
-          return swipeOffset.timing(0, { duration: 210 });
-        }).then(() => {
-          swipeOffset.set(0);
-          swipeLocked.set(false);
-        });
-      }}
       style={{
         flex: 1,
         width: "100%",
@@ -2275,7 +2269,6 @@ function App() {
               gap: 12,
               width: "100%",
               maxWidth: "100%",
-              transform: [{ translateX: swipeTranslate() }],
               paddingLeft: platform.desktop ? 0 : (isAndroid ? 16 : 18),
               paddingRight: platform.desktop ? 0 : (isAndroid ? 16 : 18),
               paddingTop: platform.desktop ? 0 : topTabBar() ? "calc(env(safe-area-inset-top) + 64px)" : "calc(env(safe-area-inset-top) + 8px)",
