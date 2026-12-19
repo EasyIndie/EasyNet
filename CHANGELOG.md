@@ -196,6 +196,9 @@
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 
+  - Cloudflare A 记录创建/更新改为 `ttl: 1`（自动 TTL）并写入注释 `Managed by EasyNet`；已有记录若 IP
+    相同但 TTL/注释非预期仍会 PATCH 修正，写入后同时校验 A 记录内容、DNS-only、自动 TTL 与注释。
+    重新执行「确认更新 DNS」即可把旧记录从固定 TTL 升级为自动 TTL 并补上注释。
   - 修复设置页 DNS 操作按钮点击无反应：原因之一是悬浮玻璃 Tab 栏覆盖在内容上方，拦截了位于其下方的按钮点击；
     顶栏/底栏改为布局流内保留胶囊区域，Scroll 视口不再延伸到可点击胶囊下，同时保留玻璃外观与悬浮间距；
     DNS 区域新增就地反馈条（`dns-feedback`），「检查并准备更新」立即显示确认 host→IP 文案，

@@ -18,6 +18,8 @@ use crate::state::{self, Dirs, StateError};
 const CF_BASE: &str = "https://api.cloudflare.com/client/v4";
 const CF_OAUTH_TOKEN_URL: &str = "https://dash.cloudflare.com/oauth2/token";
 const CONFIG_FILE: &str = "cloudflare.json";
+const AUTO_TTL: u32 = 1;
+const RECORD_COMMENT: &str = "Managed by EasyNet";
 
 fn cf_base() -> String {
     std::env::var("EASYNET_CLOUDFLARE_API_BASE").unwrap_or_else(|_| CF_BASE.to_string())
@@ -99,6 +101,27 @@ pub struct DnsRecord {
     pub content: String,
     pub proxied: bool,
     pub ttl: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+}
+
+fn a_record_payload(host: &str, ip: &str) -> Value {
+    json!({
+        "type": "A",
+        "name": host,
+        "content": ip,
+        "proxied": false,
+        "ttl": AUTO_TTL,
+        "comment": RECORD_COMMENT,
+    })
+}
+
+fn a_record_is_current(record: &DnsRecord, ip: &str) -> bool {
+    record.rtype == "A"
+        && record.content == ip
+        && !record.proxied
+        && record.ttl == AUTO_TTL
+        && record.comment.as_deref() == Some(RECORD_COMMENT)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -562,13 +585,7 @@ pub fn set_a(
             "a CNAME record exists for {host}; refusing to replace it automatically"
         )));
     }
-    let payload = json!({
-        "type": "A",
-        "name": host,
-        "content": ip,
-        "proxied": false,
-        "ttl": 120,
-    });
+    let payload = a_record_payload(&host, &ip);
     let mut a_records: Vec<DnsRecord> = existing
         .iter()
         .filter(|record| record.rtype == "A")
@@ -594,7 +611,7 @@ pub fn set_a(
                 None,
             )?;
         }
-        if primary.content == ip && !primary.proxied {
+        if a_record_is_current(primary, &ip) {
             "unchanged".to_string()
         } else {
             cf_request(
@@ -617,9 +634,7 @@ pub fn set_a(
     a_records.clear();
     // Verify the resulting exact record.
     let after = records(dirs, &host)?;
-    let matches = after
-        .iter()
-        .any(|record| record.rtype == "A" && record.content == ip && !record.proxied);
+    let matches = after.iter().any(|record| a_record_is_current(record, &ip));
     if !matches {
         return Err(message(format!(
             "Cloudflare did not confirm A {host} -> {ip}"
@@ -637,6 +652,38 @@ pub fn set_a(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_record_uses_auto_ttl_and_comment() {
+        let payload = a_record_payload("edge.example.com", "203.0.113.10");
+        assert_eq!(payload["type"], "A");
+        assert_eq!(payload["name"], "edge.example.com");
+        assert_eq!(payload["content"], "203.0.113.10");
+        assert_eq!(payload["proxied"], false);
+        assert_eq!(payload["ttl"], AUTO_TTL);
+        assert_eq!(payload["comment"], RECORD_COMMENT);
+        let record: DnsRecord = serde_json::from_value(json!({
+            "id": "r1",
+            "type": "A",
+            "name": "edge.example.com",
+            "content": "203.0.113.10",
+            "proxied": false,
+            "ttl": 1,
+            "comment": "Managed by EasyNet"
+        }))
+        .unwrap();
+        assert!(a_record_is_current(&record, "203.0.113.10"));
+        let old_ttl: DnsRecord = serde_json::from_value(json!({
+            "id": "r1",
+            "type": "A",
+            "name": "edge.example.com",
+            "content": "203.0.113.10",
+            "proxied": false,
+            "ttl": 120
+        }))
+        .unwrap();
+        assert!(!a_record_is_current(&old_ttl, "203.0.113.10"));
+    }
 
     #[test]
     fn validates_ipv4_and_hosts() {
