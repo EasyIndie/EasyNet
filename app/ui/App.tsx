@@ -584,21 +584,109 @@ function parseTerminalLog(raw: string): LogSegment[] {
   return out;
 }
 
+function splitLogLines(segments: LogSegment[]): LogSegment[][] {
+  const lines: LogSegment[][] = [[]];
+  for (const segment of segments) {
+    if (segment.text === "\n") {
+      lines.push([]);
+      continue;
+    }
+    const parts = segment.text.split("\n");
+    parts.forEach((part, index) => {
+      if (index > 0) lines.push([]);
+      if (part) lines[lines.length - 1].push({ ...segment, text: part });
+    });
+  }
+  return lines;
+}
+
+function logLineText(line: LogSegment[]): string {
+  return line.map((segment) => segment.text).join("");
+}
+
+function isQrBlockLine(line: LogSegment[]): boolean {
+  const text = logLineText(line);
+  const blocks = (text.match(/[█▀▄]/g) ?? []).length;
+  return blocks >= 1 && text.trim().length >= 8;
+}
+
+function renderLogLineSpans(line: LogSegment[]) {
+  return line.map((segment) => (
+    <Text class={logToneClass(segment.tone)} style={{ fontWeight: segment.bold ? "700" : "400" }}>
+      {segment.text}
+    </Text>
+  ));
+}
+
+function renderLogContent(raw: string) {
+  const lines = splitLogLines(parseTerminalLog(raw));
+  const groups: { kind: "text" | "qr"; lines: LogSegment[][] }[] = [];
+  for (const line of lines) {
+    const kind = isQrBlockLine(line) ? "qr" : "text";
+    const last = groups[groups.length - 1];
+    if (last && last.kind === kind) last.lines.push(line);
+    else groups.push({ kind, lines: [line] });
+  }
+  return groups.map((group) => {
+    if (group.kind === "text") {
+      const spans: any[] = [];
+      group.lines.forEach((line, index) => {
+        if (index > 0) spans.push("\n");
+        line.forEach((segment) => {
+          spans.push(
+            <Text class={logToneClass(segment.tone)} style={{ fontWeight: segment.bold ? "700" : "400" }}>
+              {segment.text}
+            </Text>,
+          );
+        });
+      });
+      return (
+        <Text class="text-foreground" style={{ fontSize: 12, lineHeight: 18, fontFamily: "Menlo", flexShrink: 1, userSelect: "text" }}>
+          {spans}
+        </Text>
+      );
+    }
+    const maxColumns = Math.max(...group.lines.map((line) => logLineText(line).length), 1);
+    const fittedSize = Math.max(4.5, Math.min(11, Math.floor((220 / (maxColumns * 0.62)) * 10) / 10));
+    const lineHeight = Math.round(fittedSize * 10.5) / 10;
+    return (
+      <Scroll
+        testID="log-qr-scroll"
+        horizontal
+        zoomable
+        minimumZoomScale={0.5}
+        maximumZoomScale={4}
+        bouncesZoom
+        scrollbar
+        style={{ width: "100%", maxWidth: "100%", height: Math.max(28, Math.ceil(group.lines.length * lineHeight + 8)) }}
+        contentStyle={{ padding: 2 }}
+      >
+        <View style={{ gap: 0 }}>
+          {group.lines.map((line) => (
+            <Text
+              class="text-foreground whitespace-nowrap"
+              style={{ fontSize: fittedSize, lineHeight, fontFamily: "Menlo", userSelect: "text" }}
+            >
+              {renderLogLineSpans(line)}
+            </Text>
+          ))}
+        </View>
+      </Scroll>
+    );
+  });
+}
+
 function LogOutput(props: { text: string }) {
   return (
     <Scroll
       class="rounded-xl border border-border bg-muted"
-      style={{ height: 220, width: "100%", maxWidth: "100%" }}
+      style={{ height: 260, width: "100%", maxWidth: "100%" }}
       contentStyle={{ width: "100%", maxWidth: "100%" }}
       contentClass="p-3"
     >
-      <Text class="text-foreground" style={{ fontSize: 12, lineHeight: 18, fontFamily: "Menlo", flexShrink: 1, userSelect: "text" }}>
-        {parseTerminalLog(props.text).map((segment) => (
-          <Text class={logToneClass(segment.tone)} style={{ fontWeight: segment.bold ? "700" : "400" }}>
-            {segment.text}
-          </Text>
-        ))}
-      </Text>
+      <View style={{ gap: 4, width: "100%", maxWidth: "100%" }}>
+        {renderLogContent(props.text)}
+      </View>
     </Scroll>
   );
 }

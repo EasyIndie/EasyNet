@@ -869,7 +869,7 @@ test("terminal log output strips ANSI and control sequences and renders readable
     }),
     "server.logs": () => ({
       id: "alpha",
-      text: "\u001b[32mPASS\u001b[0m systemd\r\n\u001b[31;1mERROR\u001b[0m detail\n\u001b]0;title\u0007\u0007bell\nprogress 10%\rprogress 100%\nab\bcd\n",
+      text: "\u001b[32mPASS\u001b[0m systemd\r\n\u001b[31;1mERROR\u001b[0m detail\n\u001b]0;title\u0007\u0007bell\nprogress 10%\rprogress 100%\nab\bcd\n配置二维码:\n█▀▀▀▀▀█ ▀█ ▄▀ █▀▀▀▀▀█\n█ ███ █ ▀▄█▄▀ █ ███ █\n█ ▀▀▀ █ █▀▄▀█ █ ▀▀▀ █\n▀▀▀▀▀▀▀ ▀ ▀ ▀ ▀▀▀▀▀▀▀\n",
     }),
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
@@ -892,8 +892,14 @@ test("terminal log output strips ANSI and control sequences and renders readable
   expect(output).toContain("ERROR");
   expect(output).toContain("progress 100%");
   expect(output).toContain("acd");
+  expect(output).toContain("配置二维码:");
+  expect(output).toContain("█▀▀▀▀▀█ ▀█ ▄▀ █▀▀▀▀▀█");
+  expect(output).toContain("▀▀▀▀▀▀▀ ▀ ▀ ▀ ▀▀▀▀▀▀▀");
   expect(output).not.toContain("\u001b");
   expect(output).not.toContain("[32m");
   expect(output).not.toContain("\u0007");
   expect(output).not.toContain("progress 10%");
+  const qrLine = app.spanStyle("text:█▀▀▀▀▀█ ▀█ ▄▀ █▀▀▀▀▀█");
+  expect(qrLine.fontSize).toBeLessThan(12);
+  expect(app.viewStyle("id:log-qr-scroll")).not.toBeNull();
 });
