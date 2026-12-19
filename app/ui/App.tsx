@@ -1761,24 +1761,16 @@ function App() {
     >
       <View
         class="border-b border-border"
-        style={{ paddingLeft: platform.desktop ? 28 : 20, paddingRight: platform.desktop ? 28 : 20, paddingTop: platform.desktop ? 12 : 14, paddingBottom: 12, gap: 8 }}
+        style={{ paddingLeft: platform.desktop ? 28 : 20, paddingRight: platform.desktop ? 28 : 20, paddingTop: platform.desktop ? 12 : 12, paddingBottom: 10, gap: 8 }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-          <View style={{ gap: 3, flexShrink: 1 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <Text class="text-foreground" style={{ fontSize: 22, fontWeight: "700" }}>EasyNet</Text>
-              <Badge
-                testID="vpn-status-badge"
-                dot
-                label={vpnBadgeLabel(vpn().status)}
-                tone={vpn().status === "connected" ? "success" : vpn().status === "error" ? "danger" : vpn().status === "connecting" ? "info" : "muted"}
-              />
-            </View>
-            <Text class="text-muted-foreground" style={{ fontSize: 13 }}>
-              {tr("本机", "This device")}
-            </Text>
-          </View>
-          <PrimaryButton testID="refresh" label={tr("刷新", "Refresh")} disabled={currentBusy()} onPress={() => refresh()} />
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap", minHeight: 34 }}>
+          <Text class="text-foreground" style={{ fontSize: 22, fontWeight: "700" }}>EasyNet</Text>
+          <Badge
+            testID="vpn-status-badge"
+            dot
+            label={vpnBadgeLabel(vpn().status)}
+            tone={vpn().status === "connected" ? "success" : vpn().status === "error" ? "danger" : vpn().status === "connecting" ? "info" : "muted"}
+          />
         </View>
         {platform.desktop ? (
           <View class="rounded-xl border border-border bg-muted" style={{ flexDirection: "row", gap: 4, padding: 3 }}>

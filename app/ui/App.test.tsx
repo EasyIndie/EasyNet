@@ -797,7 +797,7 @@ test("English locale localizes navigation, onboarding and settings", async () =>
     host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo", locale: "en-US" }, handlers },
   });
   await app.waitFor("Get started");
-  expect(app.texts()).toContain("This device");
+  expect(app.texts()).toContain("EasyNet");
   expect(app.texts()).toContain("Not connected");
   expect(app.texts()).toContain("Connect");
   expect(app.texts()).toContain("Servers");

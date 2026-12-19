@@ -136,6 +136,8 @@
     760pt 内容宽度、更紧凑的 36pt 控件与 8/12pt 圆角；继续使用系统字体与语义主题令牌。
   - 顶栏副标题统一：服务器/设置页不再显示 `ios-swift · tun` 之类宿主调试信息，所有标签页
     统一显示“本机 / This device”。
+  - 顶栏精简：移除「刷新」按钮与冗余副标题，仅保留 EasyNet 标题 + 连接状态徽标；状态同步继续
+    在启动/切换服务器/展开成本/保存 Key 时自动进行。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 
