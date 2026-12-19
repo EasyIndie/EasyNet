@@ -48,5 +48,23 @@
       "dns.set",
       "dns.oauth_login"
     ]
+  },
+  "theme": {
+    "cssVars": {
+      "light": {
+        "primary": "#0066CC",
+        "primary-foreground": "#FFFFFF",
+        "success": "#1B7F4B",
+        "warning": "#8A5A00",
+        "ring": "#0066CC"
+      },
+      "dark": {
+        "primary": "#4DA3FF",
+        "primary-foreground": "#061426",
+        "success": "#5BD68A",
+        "warning": "#FFB84D",
+        "ring": "#4DA3FF"
+      }
+    }
   }
 }

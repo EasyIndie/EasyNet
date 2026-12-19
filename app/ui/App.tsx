@@ -498,7 +498,8 @@ type LogSegment = { text: string; tone: LogTone; bold: boolean };
 
 function logToneClass(tone: LogTone): string {
   if (tone === "error") return "text-destructive";
-  if (tone === "accent" || tone === "warning") return "text-primary";
+  if (tone === "accent") return "text-primary";
+  if (tone === "warning") return "text-warning";
   if (tone === "muted") return "text-muted-foreground";
   return "text-foreground";
 }
@@ -797,24 +798,34 @@ function compactMiddle(value: string, max = 44): string {
 type BadgeTone = "success" | "muted" | "danger" | "info";
 
 function badgeBorder(tone: BadgeTone): string {
-  if (tone === "success" || tone === "info") return "border border-primary";
+  if (tone === "success") return "border border-success";
+  if (tone === "info") return "border border-primary";
   if (tone === "danger") return "border border-destructive";
   return "border border-border bg-muted";
 }
 
 function badgeText(tone: BadgeTone): string {
-  if (tone === "success" || tone === "info") return "text-primary";
+  if (tone === "success") return "text-success";
+  if (tone === "info") return "text-primary";
   if (tone === "danger") return "text-destructive";
   return "text-muted-foreground";
 }
 
-function Badge(props: { label: string; tone?: BadgeTone; testID?: string }) {
+function badgeDot(tone: BadgeTone): string {
+  if (tone === "success") return "bg-success";
+  if (tone === "info") return "bg-primary";
+  if (tone === "danger") return "bg-destructive";
+  return "bg-muted-foreground";
+}
+
+function Badge(props: { label: string; tone?: BadgeTone; testID?: string; dot?: boolean }) {
   return (
     <View
       testID={props.testID}
       class={badgeBorder(props.tone ?? "muted")}
-      style={{ paddingLeft: 8, paddingRight: 8, paddingTop: 3, paddingBottom: 3, borderRadius: 999, flexShrink: 0 }}
+      style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingLeft: 8, paddingRight: 8, paddingTop: 3, paddingBottom: 3, borderRadius: 999, flexShrink: 0 }}
     >
+      {props.dot ? <View class={badgeDot(props.tone ?? "muted")} style={{ width: 6, height: 6, borderRadius: 3 }} /> : null}
       <Text class={badgeText(props.tone ?? "muted")} style={{ fontSize: 11, fontWeight: "600" }}>{props.label}</Text>
     </View>
   );
@@ -854,14 +865,14 @@ function Row(props: { label: string; value: string }) {
   );
 }
 
-function Section(props: { title: string; accessory?: any; children?: any }) {
+function Section(props: { title: string; accessory?: any; children?: any; prominent?: boolean }) {
   return (
     <View
       class="rounded-2xl border border-border bg-card"
-      style={{ padding: 16, gap: 12, width: "100%", maxWidth: "100%" }}
+      style={{ padding: props.prominent ? 18 : 16, gap: 12, width: "100%", maxWidth: "100%" }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <Text class="text-foreground" style={{ fontSize: 16, fontWeight: "600", flexShrink: 1, lineHeight: 22 }}>{props.title}</Text>
+        <Text class="text-foreground" style={{ fontSize: props.prominent ? 19 : 16, fontWeight: "700", flexShrink: 1, lineHeight: props.prominent ? 25 : 22 }}>{props.title}</Text>
         {props.accessory ?? null}
       </View>
       {props.children}
@@ -878,7 +889,9 @@ function buttonBackground(tone: ButtonTone): string {
 }
 
 function buttonText(tone: ButtonTone): string {
-  return tone === "primary" || tone === "danger" ? "text-primary-foreground" : "text-foreground";
+  if (tone === "primary") return "text-primary-foreground";
+  if (tone === "danger") return "text-white";
+  return "text-foreground";
 }
 
 function DisclosureSection(props: {
@@ -924,16 +937,26 @@ function DisclosureSection(props: {
   );
 }
 
-function PrimaryButton(props: { label: string; onPress: () => void; disabled?: boolean; tone?: ButtonTone; testID?: string }) {
+function PrimaryButton(props: { label: string; onPress: () => void; disabled?: boolean; tone?: ButtonTone; testID?: string; large?: boolean }) {
   return (
     <Button
       testID={props.testID}
       disabled={props.disabled}
       onPress={props.onPress}
       class={`rounded-xl ${buttonBackground(props.tone ?? "secondary")}`}
-      style={{ paddingLeft: 14, paddingRight: 14, paddingTop: 8, paddingBottom: 8, minHeight: 44, justifyContent: "center", opacity: props.disabled ? 0.5 : 1, maxWidth: "100%", flexShrink: 1 }}
+      style={{
+        paddingLeft: props.large ? 18 : 14,
+        paddingRight: props.large ? 18 : 14,
+        paddingTop: 8,
+        paddingBottom: 8,
+        minHeight: props.large ? 50 : 44,
+        justifyContent: "center",
+        opacity: props.disabled ? 0.5 : 1,
+        maxWidth: "100%",
+        flexShrink: 1,
+      }}
     >
-      <Text class={buttonText(props.tone ?? "secondary")} style={{ fontSize: 15, fontWeight: props.tone === "primary" || props.tone === "danger" ? "600" : "500", flexShrink: 1, textAlign: "center", lineHeight: 20 }}>{props.label}</Text>
+      <Text class={buttonText(props.tone ?? "secondary")} style={{ fontSize: props.large ? 16 : 15, fontWeight: props.tone === "primary" || props.tone === "danger" ? "600" : "500", flexShrink: 1, textAlign: "center", lineHeight: 21 }}>{props.label}</Text>
     </Button>
   );
 }
@@ -1724,6 +1747,7 @@ function App() {
               <Text class="text-foreground" style={{ fontSize: 22, fontWeight: "700" }}>EasyNet</Text>
               <Badge
                 testID="vpn-status-badge"
+                dot
                 label={vpnBadgeLabel(vpn().status)}
                 tone={vpn().status === "connected" ? "success" : vpn().status === "error" ? "danger" : vpn().status === "connecting" ? "info" : "muted"}
               />
@@ -1760,8 +1784,17 @@ function App() {
       <Scroll class="flex-1" style={{ flex: 1, width: "100%", maxWidth: "100%" }} contentStyle={{ width: "100%", maxWidth: "100%" }} contentClass="p-5">
         <View style={{ gap: 12, width: "100%", maxWidth: "100%" }}>
           {busy() && waitPhase() ? (
-            <Section title={busyText(busy())}>
-              <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "500" }}>{waitPhase()}</Text>
+            <Section
+              title={busyText(busy())}
+              accessory={
+                <Badge
+                  dot
+                  tone="info"
+                  label={waitElapsed() > 0 ? (english ? `${waitElapsed()}s` : `已等待 ${waitElapsed()} 秒`) : tr("进行中", "In progress")}
+                />
+              }
+            >
+              <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", lineHeight: 20 }}>{waitPhase()}</Text>
               <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
                 {english
                   ? `Waiting ${waitElapsed()}s. This usually takes 1–3 minutes. Keep the app open and connected, and do not tap again or exit.`
@@ -2035,6 +2068,7 @@ function App() {
               ) : null}
               {wizardStep() === "idle" && simpleReadyServer() ? (
                 <Section
+                  prominent
                   title={connected() ? tr("已连接", "Connected") : vpn().status === "error" ? tr("连接失败", "Connection failed") : tr("服务器已就绪", "Server ready")}
                   accessory={
                     <Badge
@@ -2061,6 +2095,7 @@ function App() {
                   ) : null}
                   <PrimaryButton
                     testID="wizard-connect"
+                    large
                     label={
                       connected()
                         ? tr("断开 VPN", "Disconnect VPN")
@@ -2791,7 +2826,7 @@ function App() {
             role="tab"
             accessibilityState={{ selected: tab() === id }}
             onPress={() => tab.set(id)}
-            class={tab() === id ? "rounded-xl bg-muted" : ""}
+            class={tab() === id ? "rounded-xl bg-primary/10" : ""}
             style={{ flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center", paddingTop: 8, paddingBottom: 8 }}
           >
             <Text class={tab() === id ? "text-primary" : "text-muted-foreground"} style={{ fontSize: 13, fontWeight: tab() === id ? "700" : "500" }}>
