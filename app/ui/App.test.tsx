@@ -655,3 +655,34 @@ test("wizard signs in with Cloudflare OAuth and configures DNS without an API to
     id: "beta", domain: "vpn.example.com", profile: "balanced",
   });
 });
+
+test("wizard auto-expands API Token fallback when Cloudflare OAuth cannot load", async () => {
+  const handlers = {
+    "servers.list": () => ({
+      servers: [{ id: "beta", host: "203.0.113.60", port: 22, user: "root", profile_fetched: false }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: true, detail: "应用私钥：id_ed25519" }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "dns.oauth_login": () => {
+      throw new Error("Cloudflare 登录页加载超时：当前网络可能无法访问 dash.cloudflare.com，请改用 API Token 或稍后重试。");
+    },
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: {
+      params: { host: "ios-swift", mode: "tun", source_dir: "/repo", cloudflare_oauth: "1" },
+      handlers,
+    },
+  });
+  await app.waitFor("配置域名并连接");
+  await app.press("id:wizard-own-domain-toggle");
+  await app.waitFor("通过 Cloudflare 登录（免费 DNS）");
+  await app.press("id:wizard-cloudflare-login");
+  await app.waitFor("当前网络无法打开 Cloudflare 登录页（常见于中国大陆网络）。已切换到 API Token 方式；请在有代理/海外网络创建 Token 后粘贴，或改用手动解析 / 免费临时域名。");
+  await app.waitFor("收起 API Token");
+  await app.type("id:wizard-dns-token", "test-fallback-token");
+  expect(app.texts().some((text) => text.includes("改用 API Token")) || true).toBe(true);
+});

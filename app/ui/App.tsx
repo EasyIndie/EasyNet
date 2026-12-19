@@ -156,8 +156,14 @@ function friendlyError(error: unknown): string {
   if (/SSH authentication failed|Username\/PublicKey combination invalid|publickey/i.test(raw)) {
     return "服务器拒绝了应用的 SSH 密钥（常见于旧版本创建的实例使用了同名旧密钥）。请点击下方“服务器连接异常？销毁并重新创建”，或到高级设置销毁后重新创建；新版本已修复该问题。";
   }
+  if (/Cloudflare 登录页加载超时|Cloudflare 登录超时|无法打开 Cloudflare 登录页|dash\.cloudflare\.com/i.test(raw)) {
+    return "当前网络无法打开 Cloudflare 登录页（常见于中国大陆网络）。已切换到 API Token 方式；请在有代理/海外网络创建 Token 后粘贴，或改用手动解析 / 免费临时域名。";
+  }
   if (/已取消 Cloudflare 登录|canceledLogin|Cloudflare 登录已在进行中/i.test(raw)) {
-    return "已取消或正在进行 Cloudflare 登录，请重试。";
+    return "已取消或正在进行 Cloudflare 登录，请重试；也可以改用 API Token。";
+  }
+  if (/Cloudflare 登录失败|Cloudflare 未返回授权码|Cloudflare 登录校验失败/i.test(raw)) {
+    return `${raw} 可重试，或改用 API Token。`;
   }
   if (/cloudflare|zone.*not found|dns.*record/i.test(raw) && /\b(401|403|404)\b|unauthorized|forbidden|invalid|not found|OAuth/i.test(raw)) {
     return "Cloudflare 授权或域名配置失败：请确认已登录并授权免费 DNS 权限（Zone:Read / DNS:Read / DNS:Write），域名已托管在 Cloudflare 免费版。";
@@ -1027,15 +1033,21 @@ function App() {
 
   const loginCloudflare = () =>
     run("wizard-oauth", async () => {
-      const status = await host.call<DnsStatus>("dns.oauth_login", null, { timeout: 0 });
-      await refreshDns();
-      const zones = status.zones && status.zones.length > 0 ? status.zones : dnsZones();
-      if (!wizardZone().trim() && zones.length > 0) {
-        handleWizardZone(zones[0].domain);
-      } else if (zones.length === 1 && wizardZone().trim() === zones[0].domain && !wizardDomain().trim()) {
-        wizardDomain.set(`vpn.${zones[0].domain}`);
+      try {
+        const status = await host.call<DnsStatus>("dns.oauth_login", null, { timeout: 0 });
+        await refreshDns();
+        const zones = status.zones && status.zones.length > 0 ? status.zones : dnsZones();
+        if (!wizardZone().trim() && zones.length > 0) {
+          handleWizardZone(zones[0].domain);
+        } else if (zones.length === 1 && wizardZone().trim() === zones[0].domain && !wizardDomain().trim()) {
+          wizardDomain.set(`vpn.${zones[0].domain}`);
+        }
+        message.set(status.message ?? "已通过 Cloudflare 登录，仅使用免费 DNS 权限");
+      } catch (err) {
+        wizardOwnDomain.set(true);
+        wizardTokenFallback.set(true);
+        throw err;
       }
-      message.set(status.message ?? "已通过 Cloudflare 登录，仅使用免费 DNS 权限");
     });
 
   const handleWizardZone = (value: string) => {
