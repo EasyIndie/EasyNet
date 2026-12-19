@@ -313,11 +313,21 @@ const wizardDomain = signal("");
 const wizardZone = signal("");
 const wizardDnsToken = signal("");
 const wizardOwnDomain = signal(false);
+const wizardCustomDomain = signal(false);
 const wizardRebuildConfirm = signal(false);
 const wizardTokenFallback = signal(false);
 const oauthAvailable = signal(String(params.cloudflare_oauth ?? "") === "1");
 const progressStart = signal(0);
 const progressNow = signal(0);
+const LOG_SERVICE_OPTIONS = [
+  ["", tr("部署日志", "Deploy log")],
+  ["xray", "Xray"],
+  ["hysteria2", "Hysteria2"],
+  ["shadowsocks", "Shadowsocks"],
+  ["wireguard", "AmneziaWG"],
+  ["nginx", "Nginx"],
+  ["fail2ban", "fail2ban"],
+] as const;
 const tabOrder = ["connect", "servers", "settings"] as const;
 type TabId = (typeof tabOrder)[number];
 
@@ -2505,6 +2515,7 @@ function App() {
     wizardZone.set("");
     wizardDnsToken.set("");
     wizardTokenFallback.set(false);
+    wizardCustomDomain.set(false);
     wizardRebuildConfirm.set(false);
     clearContextStatus();
     switchTab("connect");
@@ -2530,6 +2541,7 @@ function App() {
       wizardDnsToken.set("");
       wizardPlan.set(null);
       wizardOwnDomain.set(false);
+      wizardCustomDomain.set(false);
       wizardStep.set("idle");
       connectNoticeError.set(false);
       connectNotice.set(tr("旧服务器已销毁；请重新查询套餐并创建（API Key 已保存）", "Old server destroyed. Check plans and create a new one (API Key is saved)."));
@@ -2765,26 +2777,41 @@ function App() {
                       <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
                         {tr("推荐用 Cloudflare 免费 DNS 自动完成；如果域名不在 Cloudflare，也可以手动添加 A 记录。", "Recommended: finish automatically with Cloudflare free DNS. If your domain is not on Cloudflare, you can add an A record manually.")}
                       </Text>
-                      <Field
-                        testID="wizard-zone"
-                        label={tr("根域名（Cloudflare 托管，例如 example.com）", "Root domain (hosted on Cloudflare, e.g. example.com)")}
-                        value={wizardZone()}
-                        onChange={handleWizardZone}
-                        placeholder="example.com"
-                      />
-                      {dnsConfigured() && dnsZones().length > 1 ? (
-                        <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
-                          {dnsZones().map((zone) => (
-                            <PrimaryButton
-                              testID={`wizard-zone-${zone.domain}`}
-                              label={zone.domain}
-                              tone={wizardZone().trim().toLowerCase() === zone.domain.toLowerCase() ? "primary" : "secondary"}
-                              onPress={() => handleWizardZone(zone.domain)}
-                              disabled={currentBusy()}
-                            />
-                          ))}
+                      {dnsConfigured() && dnsZones().length > 0 ? (
+                        <View style={{ gap: 6 }}>
+                          <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>
+                            {tr("选择 Cloudflare 根域名", "Choose Cloudflare root domain")}
+                          </Text>
+                          <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
+                            {dnsZones().map((zone) => (
+                              <View
+                                testID={`wizard-zone-${zone.domain}`}
+                                role="button"
+                                accessibilityState={{ selected: wizardZone().trim().toLowerCase() === zone.domain.toLowerCase() }}
+                                android={{ ripple: { color: "rgba(0,0,0,0.12)" } }}
+                                onPress={() => {
+                                  if (currentBusy()) return;
+                                  handleWizardZone(zone.domain);
+                                }}
+                                class={wizardZone().trim().toLowerCase() === zone.domain.toLowerCase() ? "rounded-xl border-2 border-primary bg-muted" : "rounded-xl border border-border bg-background"}
+                                style={{ minHeight: 44, paddingLeft: 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8, justifyContent: "center" }}
+                              >
+                                <Text class="text-foreground" style={{ fontSize: 13, fontWeight: wizardZone().trim().toLowerCase() === zone.domain.toLowerCase() ? "600" : "500" }}>
+                                  {zone.domain}
+                                </Text>
+                              </View>
+                            ))}
+                          </View>
                         </View>
-                      ) : null}
+                      ) : (
+                        <Field
+                          testID="wizard-zone"
+                          label={tr("根域名（Cloudflare 托管，例如 example.com）", "Root domain (hosted on Cloudflare, e.g. example.com)")}
+                          value={wizardZone()}
+                          onChange={handleWizardZone}
+                          placeholder="example.com"
+                        />
+                      )}
                       {oauthAvailable() && !dnsConfigured() ? (
                         <View style={{ gap: 8 }}>
                           <PrimaryButton
@@ -2824,19 +2851,42 @@ function App() {
                           ? tr("只申请免费 DNS 权限，不开启付费功能。若登录页无法加载，可改用 API Token 或手动解析。", "Requests free DNS permissions only. If the sign-in page won't load, use an API Token or manual DNS instead.")
                           : tr("只使用 Cloudflare 免费 DNS。Token 可在 My Profile → API Tokens 创建，只保存在本机。", "Uses Cloudflare free DNS only. Create a token in My Profile → API Tokens; stored only on this device.")}
                       </Text>
-                      <Field
-                        testID="wizard-domain"
-                        label={tr("服务器域名（自动生成，可修改）", "Server domain (auto-generated, editable)")}
-                        value={wizardDomain()}
-                        onChange={wizardDomain.set}
-                        placeholder="edge.example.com"
-                      />
-                      <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
-                        {tr(
-                          "建议使用中性子域名（例如 edge.example.com），避免 vpn、proxy 等容易被扫描和拦截的关键词。",
-                          "Use a neutral subdomain such as edge.example.com. Avoid words like vpn or proxy, which are commonly scanned and blocked.",
+                      <View style={{ gap: 6 }}>
+                        <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>
+                          {tr("服务器域名", "Server domain")}
+                        </Text>
+                        {wizardDomain().trim() ? (
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                            <Badge label={wizardCustomDomain() ? tr("自定义", "Custom") : tr("自动推荐", "Recommended")} tone="info" />
+                            <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600" }}>{wizardDomain().trim()}</Text>
+                          </View>
+                        ) : (
+                          <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                            {tr("选择根域名后会自动生成，例如 edge.example.com。", "Generated automatically after choosing a root domain, e.g. edge.example.com.")}
+                          </Text>
                         )}
-                      </Text>
+                        <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                          {tr(
+                            "建议使用中性子域名（例如 edge.example.com），避免 vpn、proxy 等容易被扫描和拦截的关键词。",
+                            "Use a neutral subdomain such as edge.example.com. Avoid words like vpn or proxy, which are commonly scanned and blocked.",
+                          )}
+                        </Text>
+                        <PrimaryButton
+                          testID="wizard-custom-domain-toggle"
+                          label={wizardCustomDomain() ? tr("收起自定义域名", "Hide custom domain") : tr("自定义子域名", "Custom subdomain")}
+                          onPress={() => wizardCustomDomain.set(!wizardCustomDomain())}
+                          disabled={currentBusy()}
+                        />
+                        {wizardCustomDomain() ? (
+                          <Field
+                            testID="wizard-domain"
+                            label={tr("自定义服务器域名", "Custom server domain")}
+                            value={wizardDomain()}
+                            onChange={wizardDomain.set}
+                            placeholder="edge.example.com"
+                          />
+                        ) : null}
+                      </View>
                       <PrimaryButton
                         testID="wizard-auto-dns"
                         label={tr("自动配置域名并部署", "Configure domain & deploy")}
@@ -3278,15 +3328,28 @@ function App() {
                 onToggle={() => logsOpen.set(!logsOpen())}
                 testID="logs-toggle"
               >
-                <View style={formRowStyle()}>
-                  <Field
-                    testID="log-service"
-                    label={tr("服务名（留空 = 部署日志）", "SERVICE (empty = deploy log)")}
-                    value={logService()}
-                    onChange={logService.set}
-                    placeholder="deploy / nginx / xray / hysteria2"
-                    grow
-                  />
+                <View style={{ gap: 8 }}>
+                  <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>
+                    {tr("选择日志类型", "Choose log source")}
+                  </Text>
+                  <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
+                    {LOG_SERVICE_OPTIONS.map(([value, label]) => {
+                      const selected = logService() === value || (value === "" && logService() === "deploy");
+                      return (
+                        <View
+                          testID={`log-service-${value || "deploy"}`}
+                          role="button"
+                          accessibilityState={{ selected }}
+                          android={{ ripple: { color: "rgba(0,0,0,0.12)" } }}
+                          onPress={() => logService.set(value)}
+                          class={selected ? "rounded-xl border-2 border-primary bg-muted" : "rounded-xl border border-border bg-background"}
+                          style={{ minHeight: 44, paddingLeft: 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8, justifyContent: "center" }}
+                        >
+                          <Text class="text-foreground" style={{ fontSize: 13, fontWeight: selected ? "600" : "500" }}>{label}</Text>
+                        </View>
+                      );
+                    })}
+                  </View>
                   <PrimaryButton
                     testID="load-logs"
                     busy={isBusyAction("logs")}

@@ -449,7 +449,7 @@ test("first-run Vultr wizard generates SSH key, creates server and quick-deploys
   expect(calls.some((call) => call.name === "ssh.generate_key")).toBe(true);
   expect(app.texts()).toContain("203.0.113.10");
   await app.press("id:wizard-own-domain-toggle");
-
+  await app.press("id:wizard-custom-domain-toggle");
   await app.type("id:wizard-domain", "edge.example.com");
   await app.press("id:wizard-deploy");
   await app.waitFor("连接已就绪");
@@ -512,6 +512,7 @@ test("wizard resumes an unfetched server, retries deploy errors and connect with
   await app.waitFor("配置域名并连接");
   expect(app.texts()).toContain("203.0.113.20");
   await app.press("id:wizard-own-domain-toggle");
+  await app.press("id:wizard-custom-domain-toggle");
   await app.type("id:wizard-domain", "edge.example.com");
   await app.press("id:wizard-deploy");
   await app.waitFor("服务器部署失败。请确认域名已解析到上面的服务器 IP、服务器网络正常，然后重试。");
@@ -955,15 +956,19 @@ test("collapsible modules hide safely, preserve reachability and reset on server
 test("terminal log output strips ANSI and control sequences and renders readable lines", async () => {
   const qrLine1 = "█".repeat(49);
   const qrLine2 = "█▀".repeat(24) + "█";
+  let logServiceChoice = "";
   const handlers = {
     "servers.list": () => ({
       servers: [{ id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true }],
       vpn: { status: "disconnected", mode: "tun", server: null },
     }),
-    "server.logs": () => ({
-      id: "alpha",
-      text: `\u001b[32mPASS\u001b[0m systemd\r\n\u001b[31;1mERROR\u001b[0m detail\n\u001b]0;title\u0007\u0007bell\nprogress 10%\rprogress 100%\nab\bcd\n配置二维码:\n${qrLine1}\n${qrLine2}\n`,
-    }),
+    "server.logs": (data: unknown) => {
+      logServiceChoice = String((data as { service?: string })?.service ?? "");
+      return {
+        id: "alpha",
+        text: `\u001b[32mPASS\u001b[0m systemd\r\n\u001b[31;1mERROR\u001b[0m detail\n\u001b]0;title\u0007\u0007bell\nprogress 10%\rprogress 100%\nab\bcd\n配置二维码:\n${qrLine1}\n${qrLine2}\n`,
+      };
+    },
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
@@ -979,8 +984,11 @@ test("terminal log output strips ANSI and control sequences and renders readable
   await app.scroll("id:main-scroll", 160);
   await app.press("id:logs-toggle");
   await app.waitFor("加载日志");
+  expect(app.layout("id:log-service")).toBeNull();
+  await app.press("id:log-service-nginx");
   await app.press("id:load-logs");
   await app.waitFor("配置二维码:");
+  expect(logServiceChoice).toBe("nginx");
   const output = app.texts().join("\n");
   expect(output).toContain("PASS");
   expect(output).toContain("ERROR");
