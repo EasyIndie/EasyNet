@@ -123,6 +123,10 @@
     刷新时自动加载备份列表；DNS 自动解析 Cloudflare Zone ID，并按当前服务器自动填入域名、IPv4
     与主机名；云厂商页默认引导“在连接页一键创建”，手动 BYOC 参数折叠到“高级”；SSH 凭据支持
     一键生成密钥并显示可复制公钥。
+  - 降低理解门槛与卡点：设置页改为“SSH 密钥 / Vultr 云账户 / 域名解析 / 费用与账单”；
+    手动粘贴私钥折叠为“已有私钥？手动粘贴”，未配置时只需点“自动生成 SSH 密钥”；服务器摘要
+    增加“连接 VPN / 开始配置 / 前往连接页”直达操作；手动添加默认只填名称与地址，端口/用户
+    折叠到自定义；Vultr Key 提示补充权限选择 All APIs。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 

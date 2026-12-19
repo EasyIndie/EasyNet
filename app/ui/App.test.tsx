@@ -175,8 +175,10 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
 
   // SSH key management through Settings.
   await app.press("id:tab-settings");
-  await app.waitFor("SSH 凭据");
+  await app.waitFor("SSH 密钥");
   expect(app.texts()).toContain("未配置");
+  await app.press("id:ssh-manual-toggle");
+  await app.waitFor("保存 SSH 私钥");
   await app.type("id:ssh-key", "-----BEGIN PRIVATE KEY-----FAKE");
   await app.press("id:ssh-import");
   await app.waitFor("SSH 私钥已保存");
@@ -192,7 +194,7 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
 
   // Load logs and status from the Servers tab.
   await app.press("id:tab-servers");
-  await app.waitFor("日志与输出");
+  await app.waitFor("日志");
   await app.press("id:load-logs");
   await app.waitFor("deploy log line");
   await app.press("id:status-server");
@@ -266,7 +268,7 @@ test("cloud key, provider billing and backup actions flow through the new ops br
   });
   await app.waitFor("配置域名并连接");
   await app.press("id:tab-settings");
-  await app.waitFor("云厂商 / BYOC（Vultr）");
+  await app.waitFor("Vultr 云账户");
   await app.press("id:cloud-toggle");
   await app.waitFor("VULTR API KEY");
   await app.type("id:cloud-key", "test-key");
@@ -777,7 +779,7 @@ test("three-tab navigation supports switching between multiple servers", async (
   await app.waitFor("使用 Vultr 创建新服务器");
   expect(app.texts()).toContain("beta.example.com");
   await app.press("id:tab-settings");
-  await app.waitFor("SSH 凭据");
+  await app.waitFor("SSH 密钥");
   expect(app.texts()).toContain("关于 EasyNet");
 });
 
@@ -802,7 +804,7 @@ test("English locale localizes navigation, onboarding and settings", async () =>
   await app.press("id:tab-servers");
   await app.waitFor("No servers yet");
   await app.press("id:tab-settings");
-  await app.waitFor("SSH credentials");
+  await app.waitFor("SSH key");
   expect(app.texts()).toContain("About EasyNet");
   expect(app.texts()).toContain("Local-first · no EasyNet account");
   expect(app.texts()).toContain("Not configured");
@@ -871,7 +873,7 @@ test("collapsible modules hide safely, preserve reachability and reset on server
   });
   await app.waitFor("服务器已就绪");
   await app.press("id:tab-servers");
-  await app.waitFor("手动添加已有 VPS");
+  await app.waitFor("我已有 VPS（手动添加）");
   // Expanded summary can be collapsed again; technical actions are hidden.
   await app.press("id:diagnostics-toggle");
   await app.waitFor("探测主机密钥");
@@ -884,7 +886,7 @@ test("collapsible modules hide safely, preserve reachability and reset on server
   expect(app.texts().some((text) => text.includes("探测主机密钥"))).toBe(false);
   // Settings advanced sections are collapsed by default and open on demand.
   await app.press("id:tab-settings");
-  await app.waitFor("SSH 凭据");
+  await app.waitFor("SSH 密钥");
   expect(app.texts().some((text) => text.includes("保存 API Key"))).toBe(false);
   await app.press("id:cloud-toggle");
   await app.waitFor("VULTR API KEY");
@@ -918,7 +920,7 @@ test("terminal log output strips ANSI and control sequences and renders readable
   });
   await app.waitFor("服务器已就绪");
   await app.press("id:tab-servers");
-  await app.waitFor("日志与输出");
+  await app.waitFor("日志");
   await app.press("id:logs-toggle");
   await app.waitFor("加载日志");
   await app.press("id:load-logs");
@@ -967,7 +969,7 @@ test("manual VPS setup can generate an SSH key without pasting one", async () =>
   });
   await app.waitFor("开始使用");
   await app.press("id:tab-settings");
-  await app.waitFor("SSH 凭据");
+  await app.waitFor("SSH 密钥");
   await app.press("id:ssh-generate");
   await app.waitFor("ssh-ed25519 AAAATEST user@easynet");
   expect(app.texts()).toContain("已配置");

@@ -186,6 +186,8 @@ const tab = signal<"connect" | "servers" | "settings">("connect");
 const wizardAdd = signal(false);
 const removeConfirm = signal("");
 const manualAddOpen = signal(false);
+const manualAdvancedOpen = signal(false);
+const sshManualOpen = signal(false);
 const diagnosticsOpen = signal(false);
 const deployOpen = signal(false);
 const removeOpen = signal(false);
@@ -1216,6 +1218,7 @@ function App() {
       if (!key.trim()) throw new Error(tr("请粘贴未加密的 SSH 私钥", "Paste an unencrypted SSH private key"));
       const result = await host.call<SshResult>("ssh.import_key", { key }, { timeout: 15000 });
       sshKey.set("");
+      sshPublicKey.set("");
       await refreshSsh();
       message.set(result.message ?? tr("SSH 私钥已保存", "SSH private key saved"));
     });
@@ -1223,6 +1226,7 @@ function App() {
   const removeSshKey = () =>
     run("ssh", async () => {
       const result = await host.call<SshResult>("ssh.remove_key", null, { timeout: 15000 });
+      sshPublicKey.set("");
       await refreshSsh();
       message.set(result.message ?? tr("SSH 私钥已删除", "SSH private key deleted"));
     });
@@ -1829,7 +1833,7 @@ function App() {
                         }}
                       />
                       <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
-                        {tr("在 Vultr 控制台创建后粘贴；只保存在本机，不会上传。", "Create one in the Vultr console and paste it here. Stored only on this device.")}
+                        {tr("在 Vultr 控制台创建 API Key（权限选 All APIs）后粘贴；只保存在本机。", "Create an API Key in the Vultr console (All APIs) and paste it here. Stored only on this device.")}
                       </Text>
                     </View>
                   ) : (
@@ -2179,8 +2183,8 @@ function App() {
               </Section>
 
               <DisclosureSection
-                title={tr("手动添加已有 VPS", "Add an existing VPS manually")}
-                subtitle={tr("已有 VPS？填写 SSH 信息并添加；SSH 私钥在“设置 → SSH 凭据”保存。", "Already have a VPS? Enter SSH details. Save your SSH key in Settings → SSH credentials.")}
+                title={tr("我已有 VPS（手动添加）", "I already have a VPS")}
+                subtitle={tr("填写服务器地址即可；SSH 密钥可在设置中一键生成。", "Just enter the server address; generate an SSH key in Settings if needed.")}
                 open={manualAddOpen()}
                 onToggle={() => manualAddOpen.set(!manualAddOpen())}
                 testID="manual-add-toggle"
@@ -2189,14 +2193,24 @@ function App() {
                   <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
                     <Field testID="input-name" label={tr("名称", "NAME")} value={newName()} onChange={newName.set} placeholder="test" grow />
                     <Field testID="input-host" label={tr("地址", "HOST")} value={newHost()} onChange={newHost.set} placeholder="server.example.com" grow />
-                    <View style={{ width: 72 }}>
-                      <Field testID="input-port" label={tr("端口", "PORT")} value={newPort()} onChange={newPort.set} placeholder="22" />
-                    </View>
-                    <View style={{ width: 96 }}>
-                      <Field testID="input-user" label={tr("用户", "USER")} value={newUser()} onChange={newUser.set} placeholder="root" />
-                    </View>
                     <PrimaryButton testID="add-server" label={tr("添加", "Add")} onPress={addServer} disabled={currentBusy()} tone="primary" />
                   </View>
+                  <DisclosureSection
+                    title={tr("自定义端口 / 用户", "Custom port / user")}
+                    subtitle={tr("默认使用端口 22、用户 root；一般无需修改。", "Defaults to port 22 and user root; usually no change needed.")}
+                    open={manualAdvancedOpen()}
+                    onToggle={() => manualAdvancedOpen.set(!manualAdvancedOpen())}
+                    testID="manual-advanced-toggle"
+                  >
+                    <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+                      <View style={{ width: 88 }}>
+                        <Field testID="input-port" label={tr("端口", "PORT")} value={newPort()} onChange={newPort.set} placeholder="22" />
+                      </View>
+                      <View style={{ width: 112 }}>
+                        <Field testID="input-user" label={tr("用户", "USER")} value={newUser()} onChange={newUser.set} placeholder="root" />
+                      </View>
+                    </View>
+                  </DisclosureSection>
                 </View>
               </DisclosureSection>
 
@@ -2214,10 +2228,39 @@ function App() {
                     {current()!.domain ? <Row label={tr("访问域名", "Access domain")} value={current()!.domain ?? ""} /> : null}
                     <Row label={tr("地址", "Address")} value={`${current()!.user}@${current()!.host}:${current()!.port}`} />
                     <Row label={tr("客户端配置", "Profile")} value={current()!.profile_fetched ? tr("已获取", "Fetched") : tr("未获取", "Not fetched")} />
+                    <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                      {current()!.profile_fetched ? (
+                        <PrimaryButton
+                          testID="server-quick-connect"
+                          label={
+                            connected()
+                              ? tr("断开 VPN", "Disconnect VPN")
+                              : vpnConnecting()
+                                ? tr("正在连接…", "Connecting…")
+                                : tr("连接 VPN", "Connect VPN")
+                          }
+                          tone={connected() ? "danger" : "primary"}
+                          onPress={toggleVpn}
+                          disabled={currentBusy() || vpnTransitioning()}
+                        />
+                      ) : (
+                        <PrimaryButton
+                          testID="server-start-setup"
+                          label={tr("开始配置", "Start setup")}
+                          tone="primary"
+                          onPress={() => {
+                            diagnosticsOpen.set(true);
+                            deployOpen.set(true);
+                          }}
+                          disabled={currentBusy()}
+                        />
+                      )}
+                      <PrimaryButton testID="open-connect-tab" label={tr("前往连接页", "Open Connect")} onPress={() => tab.set("connect")} disabled={currentBusy()} />
+                    </View>
                   </Section>
 
                   <DisclosureSection
-                    title={tr("连接与诊断", "Connection & diagnostics")}
+                    title={tr("连接与检查", "Connection & checks")}
                     subtitle={tr("探测主机指纹、信任密钥、预检查和获取客户端配置。", "Probe the host key, trust it, run checks and fetch the client config.")}
                     open={diagnosticsOpen()}
                     onToggle={() => diagnosticsOpen.set(!diagnosticsOpen())}
@@ -2258,7 +2301,7 @@ function App() {
                   </DisclosureSection>
 
                   <DisclosureSection
-                    title={tr("部署与配置", "Deployment & config")}
+                    title={tr("部署服务器", "Deploy server")}
                     subtitle={tr(`按需重新部署或更新服务器脚本；当前策略：${profile()}。`, `Deploy or update server scripts; current profile: ${profile()}.`)}
                     open={deployOpen()}
                     onToggle={() => deployOpen.set(!deployOpen())}
@@ -2323,7 +2366,7 @@ function App() {
               ) : null}
 
               <DisclosureSection
-                title={tr("日志与输出", "Logs / Output")}
+                title={tr("日志", "Logs")}
                 subtitle={tr("查看部署日志或服务状态日志。", "View deploy logs or service logs.")}
                 open={logsOpen()}
                 onToggle={() => logsOpen.set(!logsOpen())}
@@ -2390,23 +2433,11 @@ function App() {
           ) : null}
           {tab() === "settings" ? (
             <View style={{ gap: 12 }}>
-          <Section title={tr("SSH 凭据", "SSH credentials")}>
+          <Section title={tr("SSH 密钥", "SSH key")}>
             <Row label={tr("状态", "Status")} value={sshConfigured() ? tr("已配置", "Configured") : tr("未配置", "Not configured")} />
             {sshDetail() ? (
               <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{localizeMessage(sshDetail())}</Text>
             ) : null}
-            <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
-              {tr("粘贴未加密的 OpenSSH/PEM 私钥；私钥只保存在本机应用状态目录（mode 600），不会上传或写入日志。", "Paste an unencrypted OpenSSH/PEM private key. It is stored only in the local app state directory (mode 600) and is never uploaded or logged.")}
-            </Text>
-            <Input
-              testID="ssh-key"
-              multiline
-              value={sshKey()}
-              onChange={(event) => sshKey.set(event.value)}
-              placeholder="-----BEGIN OPENSSH PRIVATE KEY----- ..."
-              class="rounded-md border border-input bg-background text-foreground"
-              style={{ height: 110, paddingLeft: 8, paddingRight: 8, paddingTop: 6, paddingBottom: 6, fontSize: 11 }}
-            />
             {!sshConfigured() ? (
               <PrimaryButton
                 testID="ssh-generate"
@@ -2426,17 +2457,34 @@ function App() {
                 </Text>
               </View>
             ) : null}
-            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-              <PrimaryButton testID="ssh-import" label={tr("保存 SSH 私钥", "Save SSH private key")} tone={sshConfigured() ? "primary" : "secondary"} onPress={importSshKey} disabled={currentBusy() || !sshKey().trim()} />
-              <PrimaryButton testID="ssh-remove" label={tr("删除应用私钥", "Remove app key")} tone="danger" onPress={removeSshKey} disabled={currentBusy() || !sshConfigured()} />
-            </View>
+            <DisclosureSection
+              title={tr("已有私钥？手动粘贴", "Already have a key? Paste manually")}
+              subtitle={tr("仅支持未加密 OpenSSH/PEM 私钥；只保存在本机 mode 600。", "Unencrypted OpenSSH/PEM keys only; stored locally with mode 600.")}
+              open={sshManualOpen()}
+              onToggle={() => sshManualOpen.set(!sshManualOpen())}
+              testID="ssh-manual-toggle"
+            >
+              <Input
+                testID="ssh-key"
+                multiline
+                value={sshKey()}
+                onChange={(event) => sshKey.set(event.value)}
+                placeholder="-----BEGIN OPENSSH PRIVATE KEY----- ..."
+                class="rounded-xl border border-input bg-background text-foreground"
+                style={{ height: 110, paddingLeft: 8, paddingRight: 8, paddingTop: 6, paddingBottom: 6, fontSize: 11 }}
+              />
+              <PrimaryButton testID="ssh-import" label={tr("保存 SSH 私钥", "Save SSH private key")} tone="primary" onPress={importSshKey} disabled={currentBusy() || !sshKey().trim()} />
+            </DisclosureSection>
+            {sshConfigured() ? (
+              <PrimaryButton testID="ssh-remove" label={tr("删除应用私钥", "Remove app key")} tone="danger" onPress={removeSshKey} disabled={currentBusy()} />
+            ) : null}
           </Section>
           <DisclosureSection
-            title={tr("云厂商 / BYOC（Vultr）", "Cloud / BYOC (Vultr)")}
+            title={tr("Vultr 云账户", "Vultr account")}
             subtitle={
               cloudConfigured()
                 ? tr("API Key 已配置", "API Key configured")
-                : tr("未配置 · 用于创建 Vultr 服务器", "Not configured · create Vultr servers")
+                : tr("未配置 · 用于一键创建服务器", "Not configured · create servers")
             }
             open={cloudOpen()}
             onToggle={() => {
@@ -2535,7 +2583,7 @@ function App() {
             )}
           </DisclosureSection>
           <DisclosureSection
-            title={tr("DNS 自动化（Cloudflare）", "DNS automation (Cloudflare)")}
+            title={tr("域名解析（Cloudflare）", "DNS (Cloudflare)")}
             subtitle={
               dnsConfigured()
                 ? `${tr("已配置", "Configured")} · ${dnsZones().map((z) => z.domain).join(", ")}`
@@ -2591,7 +2639,7 @@ function App() {
             </View>
           </DisclosureSection>
           <DisclosureSection
-            title={tr("成本记录", "Cost ledger")}
+            title={tr("费用与账单", "Billing & usage")}
             subtitle={
               !cloudConfigured()
                 ? tr("配置 Vultr API Key 后同步账单", "Add a Vultr API Key to sync billing")
