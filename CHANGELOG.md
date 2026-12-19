@@ -193,6 +193,9 @@
   - 液态玻璃 Tab 栏：顶部/底部胶囊使用 iOS 26+ `glassEffect: "regular interactive"`（旧系统
     blurred material 回退），移除高不透明度底色并增加玻璃高光渐变、内高光描边与阴影，内容滚过时
     可见透底模糊与高光；面板仍保持可读对比。
+  - 手势拖动交互升级：根视图绑定 `createAnimatedValue` + `pan.x`，拖动时页面内容 1:1 跟随手指
+    水平位移，首/尾 Tab 边缘带阻尼回弹；松手未达阈值弹簧归位，达到位移或速度阈值后当前页滑出、
+    目标页从反方向滑入并带选择震动；动画期间锁定手势，输入法/纵向滚动/横向子滚动不受影响。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 
