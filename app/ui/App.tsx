@@ -963,7 +963,7 @@ function App() {
       if (probe.trust !== "trusted") {
         await host.call<SshResult>(
           "server.trust",
-          { id, fingerprint: probe.fingerprint },
+          { id, fingerprint: probe.fingerprint, replace: probe.trust === "changed" },
           { timeout: 15000 },
         );
       }

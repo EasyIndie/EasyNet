@@ -182,6 +182,73 @@ impl Trust {
     pub fn check(&self, ep: &Endpoint, key: &HostKey) -> Result<(), RemoteError> {
         check_known_hosts(&self.path, ep, key)
     }
+
+    fn rewrite_without_host(
+        &self,
+        ep: &Endpoint,
+        replacement: Option<&HostKey>,
+    ) -> Result<(), RemoteError> {
+        let host = normalize_host(ep);
+        let existing = match fs::read_to_string(&self.path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(RemoteError::message(error.to_string())),
+        };
+        let mut out = String::new();
+        for line in existing.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                out.push_str(line);
+                out.push('\n');
+                continue;
+            }
+            let field = trimmed.split_whitespace().next().unwrap_or("");
+            if field == host {
+                continue;
+            }
+            out.push_str(line);
+            out.push('\n');
+        }
+        if let Some(key) = replacement {
+            out.push_str(&key.known_hosts_line(ep));
+        }
+        if out.is_empty() {
+            if fs::remove_file(&self.path).is_err() {
+                // Missing file is already the desired state.
+            }
+            return Ok(());
+        }
+        if let Some(parent) = self.path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(parent)
+                .map_err(|error| RemoteError::message(error.to_string()))?;
+        }
+        let mut file = OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .write(true)
+            .mode(0o600)
+            .open(&self.path)
+            .map_err(|error| RemoteError::message(error.to_string()))?;
+        file.write_all(out.as_bytes())
+            .and_then(|()| file.flush())
+            .map_err(|error| RemoteError::message(error.to_string()))
+    }
+
+    /// Replaces any existing host key for ep with key (used for newly-created
+    /// managed instances whose provider reuses a previously used IP).
+    pub fn replace(&self, ep: &Endpoint, key: &HostKey) -> Result<(), RemoteError> {
+        self.rewrite_without_host(ep, Some(key))
+    }
+
+    /// Removes all trusted host keys for ep.
+    pub fn forget(&self, ep: &Endpoint) -> Result<(), RemoteError> {
+        self.rewrite_without_host(ep, None)
+    }
 }
 
 /// Checks ~/.ssh/known_hosts; advisory only (shown to the user).

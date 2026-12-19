@@ -367,6 +367,18 @@ fn trust_server(dirs: &Dirs, data: &Value) -> Result<Value, String> {
             key.fingerprint
         ));
     }
+    let replace = bool_field(data, "replace", false);
+    if replace {
+        let Some(meta) = cloud::load_meta(dirs, &id).map_err(|e| e.to_string())? else {
+            return Err(
+                "refusing to replace host key: server is not a managed EasyNet cloud instance"
+                    .into(),
+            );
+        };
+        if meta.host != target.ssh.host {
+            return Err("refusing to replace host key: host does not match cloud metadata".into());
+        }
+    }
     let trust = Trust::new(dirs.known_hosts());
     match trust.check(&ep, &key) {
         Ok(()) => {
@@ -374,15 +386,23 @@ fn trust_server(dirs: &Dirs, data: &Value) -> Result<Value, String> {
                 json!({"message": format!("{id} is already trusted"), "servers": servers_value(dirs)?["servers"].clone()}),
             );
         }
-        Err(RemoteError::HostKeyChanged) => return Err(
-            "HOST KEY CHANGED: the server key differs from the trusted one; refusing to connect"
-                .into(),
-        ),
+        Err(RemoteError::HostKeyChanged) => {
+            if !replace {
+                return Err(
+                    "HOST KEY CHANGED: the server key differs from the trusted one; refusing to connect"
+                        .into(),
+                );
+            }
+        }
         Err(RemoteError::Untrusted) => {}
         Err(error) => return Err(error.to_string()),
     }
     dirs.ensure_root().map_err(|e| e.to_string())?;
-    trust.add(&ep, &key).map_err(|e| e.to_string())?;
+    if replace {
+        trust.replace(&ep, &key).map_err(|e| e.to_string())?;
+    } else {
+        trust.add(&ep, &key).map_err(|e| e.to_string())?;
+    }
     Ok(json!({
         "message": format!("trusted {id} ({})", key.fingerprint),
         "servers": servers_value(dirs)?["servers"].clone(),
@@ -824,18 +844,9 @@ fn trust_new_host(dirs: &Dirs, id: &str, host: &str) -> Result<String, String> {
         .map_err(|e| format!("could not read host key from {}: {e}", ep.addr()))?;
     dirs.ensure_root().map_err(|e| e.to_string())?;
     let trust = Trust::new(dirs.known_hosts());
-    match trust.check(&ep, &key) {
-        Ok(()) => {}
-        Err(RemoteError::HostKeyChanged) => {
-            return Err(
-                "HOST KEY CHANGED: the server key differs from the trusted one; refusing".into(),
-            );
-        }
-        Err(RemoteError::Untrusted) => {
-            trust.add(&ep, &key).map_err(|e| e.to_string())?;
-        }
-        Err(error) => return Err(error.to_string()),
-    }
+    // Newly-created managed instances can reuse an IP from a destroyed instance;
+    // replace any stale host key for this endpoint with the fresh one.
+    trust.replace(&ep, &key).map_err(|e| e.to_string())?;
     Ok(format!("trusted {id} ({})", key.fingerprint))
 }
 
@@ -1135,6 +1146,11 @@ fn cloud_destroy(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     {
         None => {
             cloud::remove_meta(dirs, &name).map_err(|e| e.to_string())?;
+            let _ = Trust::new(dirs.known_hosts()).forget(&Endpoint::new(
+                meta.host.clone(),
+                22,
+                "root",
+            ));
             let _ = remove_server_if_present(dirs, &name);
             return Ok(
                 json!({"message": format!("instance {} already absent; metadata removed", meta.instance_id)}),
@@ -1150,6 +1166,11 @@ fn cloud_destroy(dirs: &Dirs, data: &Value) -> Result<Value, String> {
                 .delete_instance(&meta.instance_id)
                 .map_err(|e| e.to_string())?;
             cloud::remove_meta(dirs, &name).map_err(|e| e.to_string())?;
+            let _ = Trust::new(dirs.known_hosts()).forget(&Endpoint::new(
+                meta.host.clone(),
+                22,
+                "root",
+            ));
             let _ = remove_server_if_present(dirs, &name);
             Ok(
                 json!({"message": format!("destroy requested for {} ({})", meta.instance_id, meta.label)}),
