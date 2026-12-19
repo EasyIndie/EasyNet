@@ -3811,20 +3811,24 @@ function App() {
                     testID="diagnostics-toggle"
                   >
                     <View style={{ gap: 8 }}>
-                      <View style={{ flexDirection: "row", gap: 8, width: "100%" }}>
-                        <View style={{ flex: 1, minWidth: 0 }}>
-                          <PrimaryButton testID="probe-key" label={tr("探测主机密钥", "Probe host key")} onPress={() => probeServer(current()!.id)} busy={isBusyAction("probe")} disabled={currentBusy()} />
+                      {probeValue() && current() && probeValue()!.id === current()!.id && probeValue()!.trust === "untrusted" ? (
+                        <View style={{ flexDirection: "row", gap: 8, width: "100%" }}>
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <PrimaryButton testID="probe-key" label={tr("探测主机密钥", "Probe host key")} onPress={() => probeServer(current()!.id)} busy={isBusyAction("probe")} disabled={currentBusy()} />
+                          </View>
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <PrimaryButton
+                              testID="trust-key"
+                              busy={isBusyAction("trust")}
+                              label={tr("信任密钥", "Trust key")}
+                              onPress={() => trustServer(current()!.id)}
+                              disabled={currentBusy()}
+                            />
+                          </View>
                         </View>
-                        <View style={{ flex: 1, minWidth: 0 }}>
-                          <PrimaryButton
-                            testID="trust-key"
-                            busy={isBusyAction("trust")}
-                            label={tr("信任密钥", "Trust key")}
-                            onPress={() => trustServer(current()!.id)}
-                            disabled={currentBusy() || !probeValue() || probeValue()!.id !== current()!.id || probeValue()!.trust === "trusted" || probeValue()!.trust === "changed"}
-                          />
-                        </View>
-                      </View>
+                      ) : (
+                        <PrimaryButton testID="probe-key" label={tr("探测主机密钥", "Probe host key")} onPress={() => probeServer(current()!.id)} busy={isBusyAction("probe")} disabled={currentBusy()} />
+                      )}
                       <View style={{ flexDirection: "row", gap: 8, width: "100%" }}>
                         <View style={{ flex: 1, minWidth: 0 }}>
                           <PrimaryButton testID="check-server" label={tr("预检查", "Check")} onPress={() => checkServer(current()!.id)} busy={isBusyAction("check")} disabled={currentBusy()} />
