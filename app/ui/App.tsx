@@ -1,5 +1,5 @@
 import { computed, host, Image, mount, PanResponder, platform, Scroll, signal, Text, token, View, windowSize } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Button, Input, Select } from "nsh/base";
 import { Haptics } from "nsh/mobile";
 import connectIcon from "./icons/connect.svg";
 import serversIcon from "./icons/servers.svg";
@@ -20,6 +20,7 @@ import infoIcon from "./icons/info.svg";
 import clockIcon from "./icons/clock.svg";
 import plusIcon from "./icons/plus.svg";
 import slidersIcon from "./icons/sliders-horizontal.svg";
+import chevronDownIcon from "./icons/chevron-down.svg";
 
 type VPN = {
   status: string;
@@ -302,8 +303,6 @@ const pendingExpanded = signal(false);
 const historyExpanded = signal(false);
 const backupsExpanded = signal(false);
 const managedExpanded = signal(false);
-const dnsZonesExpanded = signal(false);
-const dnsTargetsExpanded = signal(false);
 const wizardStep = signal<"idle" | "created" | "deployed" | "done">("idle");
 const wizardPlan = signal<CloudPlan | null>(null);
 const wizardRegion = signal("");
@@ -1503,6 +1502,21 @@ function topTabBar(): boolean {
 
 function floatingTabs(): boolean {
   return !platform.desktop && !topTabBar();
+}
+
+function logServiceLabel(value: string): string {
+  const found = LOG_SERVICE_OPTIONS.find(([option]) => option === value || (value === "deploy" && option === ""));
+  return found?.[1] ?? value;
+}
+
+function SelectChevron() {
+  return (
+    <Image
+      src={chevronDownIcon}
+      accessible={false}
+      style={{ width: 16, height: 16, flexShrink: 0, tintColor: token("muted-foreground") }}
+    />
+  );
 }
 
 function InlineNotice(props: { text: string; error?: boolean; testID?: string }) {
@@ -2780,28 +2794,27 @@ function App() {
                       {dnsConfigured() && dnsZones().length > 0 ? (
                         <View style={{ gap: 6 }}>
                           <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>
-                            {tr("选择 Cloudflare 根域名", "Choose Cloudflare root domain")}
+                            {tr("Cloudflare 根域名", "Cloudflare root domain")}
                           </Text>
-                          <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
-                            {dnsZones().map((zone) => (
-                              <View
-                                testID={`wizard-zone-${zone.domain}`}
-                                role="button"
-                                accessibilityState={{ selected: wizardZone().trim().toLowerCase() === zone.domain.toLowerCase() }}
-                                android={{ ripple: { color: "rgba(0,0,0,0.12)" } }}
-                                onPress={() => {
-                                  if (currentBusy()) return;
-                                  handleWizardZone(zone.domain);
-                                }}
-                                class={wizardZone().trim().toLowerCase() === zone.domain.toLowerCase() ? "rounded-xl border-2 border-primary bg-muted" : "rounded-xl border border-border bg-background"}
-                                style={{ minHeight: 44, paddingLeft: 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8, justifyContent: "center" }}
-                              >
-                                <Text class="text-foreground" style={{ fontSize: 13, fontWeight: wizardZone().trim().toLowerCase() === zone.domain.toLowerCase() ? "600" : "500" }}>
-                                  {zone.domain}
+                          <Select
+                            testID="wizard-zone-select"
+                            items={dnsZones().map((zone) => ({ value: zone.domain, title: zone.domain }))}
+                            value={dnsZones().find((zone) => zone.domain.toLowerCase() === wizardZone().trim().toLowerCase())?.domain ?? null}
+                            onChange={(event) => {
+                              if (event.value && !currentBusy()) handleWizardZone(event.value);
+                            }}
+                            accessibilityLabel={tr("Cloudflare 根域名", "Cloudflare root domain")}
+                            popupClass="rounded-xl border border-border bg-card"
+                            itemClass="rounded-lg px-3 py-2 text-foreground selected:bg-muted"
+                            trigger={
+                              <View class="rounded-xl border border-input bg-background" style={{ minHeight: 44, paddingLeft: 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                                <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
+                                  {wizardZone().trim() || tr("选择根域名", "Choose root domain")}
                                 </Text>
+                                <SelectChevron />
                               </View>
-                            ))}
-                          </View>
+                            }
+                          />
                         </View>
                       ) : (
                         <Field
@@ -3330,26 +3343,25 @@ function App() {
               >
                 <View style={{ gap: 8 }}>
                   <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>
-                    {tr("选择日志类型", "Choose log source")}
+                    {tr("日志类型", "Log source")}
                   </Text>
-                  <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
-                    {LOG_SERVICE_OPTIONS.map(([value, label]) => {
-                      const selected = logService() === value || (value === "" && logService() === "deploy");
-                      return (
-                        <View
-                          testID={`log-service-${value || "deploy"}`}
-                          role="button"
-                          accessibilityState={{ selected }}
-                          android={{ ripple: { color: "rgba(0,0,0,0.12)" } }}
-                          onPress={() => logService.set(value)}
-                          class={selected ? "rounded-xl border-2 border-primary bg-muted" : "rounded-xl border border-border bg-background"}
-                          style={{ minHeight: 44, paddingLeft: 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8, justifyContent: "center" }}
-                        >
-                          <Text class="text-foreground" style={{ fontSize: 13, fontWeight: selected ? "600" : "500" }}>{label}</Text>
-                        </View>
-                      );
-                    })}
-                  </View>
+                  <Select
+                    testID="log-service-select"
+                    items={LOG_SERVICE_OPTIONS.map(([value, label]) => ({ value, title: label }))}
+                    value={logService() === "" || logService() === "deploy" ? "" : logService()}
+                    onChange={(event) => logService.set(event.value ?? "")}
+                    accessibilityLabel={tr("日志类型", "Log source")}
+                    popupClass="rounded-xl border border-border bg-card"
+                    itemClass="rounded-lg px-3 py-2 text-foreground"
+                    trigger={
+                      <View class="rounded-xl border border-input bg-background" style={{ minHeight: 44, paddingLeft: 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                        <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
+                          {logServiceLabel(logService())}
+                        </Text>
+                        <SelectChevron />
+                      </View>
+                    }
+                  />
                   <PrimaryButton
                     testID="load-logs"
                     busy={isBusyAction("logs")}
@@ -3722,38 +3734,29 @@ function App() {
                 {dnsZones().length > 0 ? (
                   <View style={{ gap: 6 }}>
                     <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>
-                      {tr("选择域名（Cloudflare 区域）", "Choose a Cloudflare zone")}
+                      {tr("Cloudflare 区域", "Cloudflare zone")}
                     </Text>
-                    <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                      {(dnsZonesExpanded() ? dnsZones() : dnsZones().slice(0, 4)).map((zone) => (
-                        <View
-                          testID={`dns-zone-${zone.domain}`}
-                          role="button"
-                          accessibilityState={{ selected: dnsDomain() === zone.domain }}
-                          android={{ ripple: { color: "rgba(0,0,0,0.12)" } }}
-                          onPress={() => selectDnsZone(zone.domain)}
-                          class={dnsDomain() === zone.domain ? "rounded-xl border border-primary bg-muted" : "rounded-xl border border-border"}
-                          style={{ paddingLeft: 12, paddingRight: 12, paddingTop: 10, paddingBottom: 10, gap: 2, minWidth: 130, minHeight: 44, justifyContent: "center" }}
-                        >
-                          <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600" }}>
-                            {compactMiddle(zone.domain, 30)}
+                    <Select
+                      testID="dns-zone-select"
+                      items={dnsZones().map((zone) => ({ value: zone.domain, title: zone.domain }))}
+                      value={dnsZones().find((zone) => zone.domain.toLowerCase() === dnsDomain().trim().toLowerCase())?.domain ?? null}
+                      onChange={(event) => {
+                        if (event.value) selectDnsZone(event.value);
+                      }}
+                      accessibilityLabel={tr("Cloudflare 区域", "Cloudflare zone")}
+                      searchable
+                      searchPlaceholder={tr("搜索域名", "Search zones")}
+                      popupClass="rounded-xl border border-border bg-card"
+                      itemClass="rounded-lg px-3 py-2 text-foreground selected:bg-muted"
+                      trigger={
+                        <View class="rounded-xl border border-input bg-background" style={{ minHeight: 44, paddingLeft: 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                          <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
+                            {dnsDomain().trim() || tr("选择 Cloudflare 区域", "Choose Cloudflare zone")}
                           </Text>
-                          {dnsDomain() === zone.domain ? (
-                            <Text class="text-primary" style={{ fontSize: 11, fontWeight: "600" }}>
-                              {tr("已选择", "Selected")}
-                            </Text>
-                          ) : null}
+                          <SelectChevron />
                         </View>
-                      ))}
-                    </View>
-                    {dnsZones().length > 4 ? (
-                      <ListToggle
-                        testID="dns-zones-toggle"
-                        expanded={dnsZonesExpanded()}
-                        total={dnsZones().length}
-                        onToggle={() => dnsZonesExpanded.set(!dnsZonesExpanded())}
-                      />
-                    ) : null}
+                      }
+                    />
                   </View>
                 ) : null}
                 <View testID="dns-target-card" class="rounded-xl border border-border bg-muted" style={{ padding: 12, gap: 10 }}>
@@ -3766,35 +3769,32 @@ function App() {
                 {servers().filter((server) => /^\d+\.\d+\.\d+\.\d+$/.test(server.host)).length > 1 ? (
                   <View style={{ gap: 6 }}>
                     <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>
-                      {tr("选择目标服务器", "Choose target server")}
+                      {tr("目标服务器", "Target server")}
                     </Text>
-                    <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                      {(dnsTargetsExpanded()
-                        ? servers().filter((server) => /^\d+\.\d+\.\d+\.\d+$/.test(server.host))
-                        : servers().filter((server) => /^\d+\.\d+\.\d+\.\d+$/.test(server.host)).slice(0, 4)
-                      ).map((server) => (
-                        <View
-                          testID={`dns-target-${server.id}`}
-                          role="button"
-                          accessibilityState={{ selected: dnsTargetServer()?.id === server.id }}
-                          android={{ ripple: { color: "rgba(0,0,0,0.12)" } }}
-                          onPress={() => selectDnsTarget(server.id)}
-                          class={dnsTargetServer()?.id === server.id ? "rounded-xl border border-primary bg-muted" : "rounded-xl border border-border"}
-                          style={{ paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, gap: 2, minHeight: 44, justifyContent: "center" }}
-                        >
-                          <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600" }}>{compactMiddle(server.id, 20)}</Text>
-                          <Text class="text-muted-foreground" style={{ fontSize: 11 }}>{server.host}</Text>
+                    <Select
+                      testID="dns-target-select"
+                      items={servers().filter((server) => /^\d+\.\d+\.\d+\.\d+$/.test(server.host)).map((server) => ({ value: server.id, title: server.id }))}
+                      value={dnsTargetServer()?.id ?? null}
+                      onChange={(event) => {
+                        if (event.value) selectDnsTarget(event.value);
+                      }}
+                      accessibilityLabel={tr("目标服务器", "Target server")}
+                      popupClass="rounded-xl border border-border bg-card"
+                      itemClass="rounded-lg px-3 py-2 text-foreground selected:bg-muted"
+                      trigger={
+                        <View class="rounded-xl border border-input bg-background" style={{ minHeight: 44, paddingLeft: 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                          <View style={{ flex: 1, gap: 1, minWidth: 0 }}>
+                            <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
+                              {dnsTargetServer()?.id || tr("选择目标服务器", "Choose target server")}
+                            </Text>
+                            <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                              {dnsTargetServer()?.host || ""}
+                            </Text>
+                          </View>
+                          <SelectChevron />
                         </View>
-                      ))}
-                    </View>
-                    {servers().filter((server) => /^\d+\.\d+\.\d+\.\d+$/.test(server.host)).length > 4 ? (
-                      <ListToggle
-                        testID="dns-targets-toggle"
-                        expanded={dnsTargetsExpanded()}
-                        total={servers().filter((server) => /^\d+\.\d+\.\d+\.\d+$/.test(server.host)).length}
-                        onToggle={() => dnsTargetsExpanded.set(!dnsTargetsExpanded())}
-                      />
-                    ) : null}
+                      }
+                    />
                   </View>
                 ) : null}
                   <View style={{ gap: 8 }}>
@@ -3815,39 +3815,45 @@ function App() {
                   </View>
                   <View style={{ gap: 6 }}>
                     <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>
-                      {tr("选择主机名", "Choose hostname")}
+                      {tr("主机名", "Hostname")}
                     </Text>
-                    <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
-                      {dnsHostOptions().map((host, index) => (
-                        <View
-                          testID={`dns-host-${host}`}
-                          role="button"
-                          accessibilityState={{ selected: isSelectedHostOption(host) }}
-                          android={{ ripple: { color: "rgba(0,0,0,0.12)" } }}
-                          onPress={() => {
-                            resetDnsNotice();
-                            dnsHost.set(host);
-                          }}
-                          class={isActiveHostOption(host) ? "rounded-xl border-2 border-success bg-success/5" : (isSelectedHostOption(host) ? "rounded-xl border border-primary bg-background" : "rounded-xl border border-border bg-background")}
-                          style={{ paddingLeft: 10, paddingRight: 10, paddingTop: 8, paddingBottom: 8, gap: 4, minHeight: 44, justifyContent: "center", maxWidth: "100%" }}
-                        >
-                          <Text class="text-foreground" style={{ fontSize: 12, fontWeight: isSelectedHostOption(host) || isActiveHostOption(host) ? "600" : "400" }}>
-                            {compactMiddle(host, 32)}
-                          </Text>
-                          <View style={{ flexDirection: "row", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
-                            {isActiveHostOption(host) ? (
-                              <Badge testID="dns-host-active-badge" label={tr("当前生效", "Active")} tone="success" dot />
-                            ) : null}
-                            {isSelectedHostOption(host) && !isActiveHostOption(host) ? (
-                              <Badge label={tr("已选择", "Selected")} tone="info" />
-                            ) : null}
-                            {index === 0 && host.startsWith("edge.") && !isActiveHostOption(host) ? (
-                              <Badge label={tr("推荐", "Recommended")} tone="info" />
+                    <Select
+                      testID="dns-host-select"
+                      items={dnsHostOptions().map((host) => ({ value: host, title: host }))}
+                      value={dnsHostOptions().find((host) => isSelectedHostOption(host)) ?? null}
+                      onChange={(event) => {
+                        if (event.value) {
+                          resetDnsNotice();
+                          dnsHost.set(event.value);
+                        }
+                      }}
+                      accessibilityLabel={tr("主机名", "Hostname")}
+                      popupClass="rounded-xl border border-border bg-card"
+                      itemClass="rounded-lg px-3 py-2 text-foreground selected:bg-muted"
+                      trigger={
+                        <View class="rounded-xl border border-input bg-background" style={{ minHeight: 44, paddingLeft: 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                          <View style={{ flex: 1, gap: 3, minWidth: 0 }}>
+                            <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
+                              {dnsHost().trim() || tr("选择主机名", "Choose hostname")}
+                            </Text>
+                            {dnsHost().trim() ? (
+                              <View style={{ flexDirection: "row", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
+                                {isActiveHostOption(dnsHost()) ? (
+                                  <Badge testID="dns-host-active-badge" label={tr("当前生效", "Active")} tone="success" dot />
+                                ) : null}
+                                {!isActiveHostOption(dnsHost()) ? (
+                                  <Badge label={tr("已选择", "Selected")} tone="info" />
+                                ) : null}
+                                {dnsHostOptions()[0]?.toLowerCase() === dnsHost().trim().toLowerCase() && dnsHost().trim().toLowerCase().startsWith("edge.") && !isActiveHostOption(dnsHost()) ? (
+                                  <Badge label={tr("推荐", "Recommended")} tone="info" />
+                                ) : null}
+                              </View>
                             ) : null}
                           </View>
+                          <SelectChevron />
                         </View>
-                      ))}
-                    </View>
+                      }
+                    />
                   </View>
                   </View>
                 {dnsNotice() ? (

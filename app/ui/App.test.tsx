@@ -985,7 +985,9 @@ test("terminal log output strips ANSI and control sequences and renders readable
   await app.press("id:logs-toggle");
   await app.waitFor("加载日志");
   expect(app.layout("id:log-service")).toBeNull();
-  await app.press("id:log-service-nginx");
+  await app.press("id:log-service-select");
+  await app.waitFor("Nginx");
+  await app.press("text:Nginx");
   await app.press("id:load-logs");
   await app.waitFor("配置二维码:");
   expect(logServiceChoice).toBe("nginx");
@@ -1146,20 +1148,20 @@ test("DNS setup uses zone, hostname and server choices, then redeploys with the 
   await app.waitFor("服务器已就绪");
   await app.press("id:tab-settings");
   await app.press("id:dns-toggle");
-  await app.waitFor("选择域名（Cloudflare 区域）");
-  expect(app.layout("id:dns-zone-alt.example.com")?.height ?? 0).toBeGreaterThanOrEqual(44);
-  expect(app.layout("id:dns-target-beta")?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await app.waitFor("Cloudflare 区域");
+  expect(app.layout("id:dns-zone-select")).not.toBeNull();
+  expect(app.layout("id:dns-target-select")).not.toBeNull();
   expect(app.texts().some((text) => text.includes("Cloudflare 根域名"))).toBe(false);
   expect(app.texts().some((text) => text.includes("ZONE ID"))).toBe(false);
-  await app.press("id:dns-zone-alt.example.com");
+  await app.press("id:dns-zone-select");
+  await app.waitFor("alt.example.com");
+  await app.press("text:alt.example.com");
   await app.waitFor("edge.alt.example.com");
-  expect(app.layout("id:dns-host-edge.alt.example.com")?.height ?? 0).toBeGreaterThanOrEqual(44);
-  await app.press("id:dns-host-edge.alt.example.com");
-  await app.press("id:dns-target-beta");
+  expect(app.layout("id:dns-host-select")).not.toBeNull();
+  await app.press("id:dns-target-select");
+  await app.waitFor("beta");
+  await app.press("text:beta");
   expect(app.texts()).toContain("203.0.113.20");
-  const countTestID = (nodes: any[], id: string): number =>
-    nodes.reduce((sum, node) => sum + (node.testID === id ? 1 : 0) + countTestID(node.children ?? [], id), 0);
-  expect(countTestID(app.layoutTree(), "dns-host-edge.alt.example.com")).toBe(1);
   expect(app.layout("id:dns-active-domain")).not.toBeNull();
   expect(app.layout("id:dns-host-active-badge")).not.toBeNull();
   expect(app.texts()).toContain("当前生效");
@@ -1168,11 +1170,12 @@ test("DNS setup uses zone, hostname and server choices, then redeploys with the 
   const hasTestID = (node: any, id: string): boolean =>
     Boolean(node) && (node.testID === id || (node.children ?? []).some((child: any) => hasTestID(child, id)));
   const targetCard = findNode(app.layoutTree(), "dns-target-card");
-  expect(hasTestID(targetCard, "dns-target-beta")).toBe(true);
+  expect(hasTestID(targetCard, "dns-target-select")).toBe(true);
+  expect(hasTestID(targetCard, "dns-host-select")).toBe(true);
   expect(hasTestID(targetCard, "dns-prepare")).toBe(true);
   expect(hasTestID(targetCard, "dns-manual-toggle")).toBe(true);
   expect(hasTestID(targetCard, "dns-fallback-temp")).toBe(true);
-  expect(hasTestID(targetCard, "dns-zone-alt.example.com")).toBe(false);
+  expect(hasTestID(targetCard, "dns-zone-select")).toBe(false);
   expect(hasTestID(targetCard, "dns-logout")).toBe(false);
   await app.press("id:dns-prepare");
   await app.waitFor("确认更新 DNS");

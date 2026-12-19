@@ -202,6 +202,10 @@
     支持可选 `icon` 并在标题左侧以语义色（primary / danger / muted）矢量显示；覆盖连接页状态与向导、
     服务器列表/详情/诊断/部署/移除/日志/备份、设置页 SSH/Vultr/套餐/DNS/手动 IP/账单/关于及
     DNS 目标服务器卡片标题。
+  - 使用原生下拉选择器 `Select` 替代堆叠按钮/卡片：日志类型、向导 Cloudflare 根域名、DNS Cloudflare 区域、
+    目标服务器与主机名改为 `nsh/base` 的 `Select`（移动端底部原生 sheet、桌面/平板 popover，区域支持搜索，
+    触发器 44pt + chevron 图标）；DNS 主机名触发器保留当前生效/已选择/推荐徽标；移除
+    `dnsZonesExpanded` / `dnsTargetsExpanded` 与对应折叠按钮；新增 chevron-down SVG 图标。
   - 选择优先于输入：日志版块的服务名文本框改为「选择日志类型」芯片（部署日志 / Xray / Hysteria2 /
     Shadowsocks / AmneziaWG / Nginx / fail2ban，44pt 触控高度，当前项 2px 主色边框）；向导中已配置
     Cloudflare 时根域名改为区域芯片选择（不再显示文本框）；服务器域名默认自动生成 `edge.<根域名>`，
