@@ -130,7 +130,8 @@ const backups = signal<BackupItem[]>([]);
 const backupSource = signal("");
 const backupArchive = signal("latest");
 const backupPending = signal(false);
-const advancedOpen = signal(false);
+const tab = signal<"connect" | "servers" | "settings">("connect");
+const wizardAdd = signal(false);
 const wizardStep = signal<"idle" | "created" | "deployed" | "done">("idle");
 const wizardPlan = signal<CloudPlan | null>(null);
 const wizardRegion = signal("");
@@ -499,16 +500,18 @@ const vpnStatusText = computed(() => {
 });
 const simpleResumable = computed(() => {
   if (wizardStep() !== "idle" && wizardStep() !== "created") return undefined;
-  const id = wizardServerId();
   const list = servers();
-  const byId = list.find((server) => server.id === id && !server.profile_fetched);
+  const byId =
+    list.find((server) => server.id === wizardServerId() && !server.profile_fetched) ??
+    list.find((server) => server.id === selected() && !server.profile_fetched);
   if (byId) return byId;
   return list.length === 1 && !list[0].profile_fetched ? list[0] : undefined;
 });
 const simpleReadyServer = computed(() => {
-  if (servers().length !== 1) return undefined;
-  const server = servers()[0];
-  return server.profile_fetched ? server : undefined;
+  const server =
+    servers().find((item) => item.id === selected()) ??
+    (servers().length === 1 ? servers()[0] : undefined);
+  return server && server.profile_fetched ? server : undefined;
 });
 const tempDomainPreview = computed(() => {
   const host = wizardHost().trim() || simpleResumable()?.host?.trim() || "";
@@ -965,6 +968,7 @@ function App() {
       wizardServerId.set(id);
       wizardHost.set(result.ip ?? result.servers?.find((item) => item.id === id)?.host ?? "");
       wizardPlan.set(null);
+      wizardAdd.set(false);
       wizardStep.set("created");
       message.set(result.message ?? "服务器已创建，请配置域名解析");
       await refreshCloud();
@@ -1109,6 +1113,20 @@ function App() {
       await deployWizardAction(id, fqdn);
     });
 
+  const startAddWizard = () => {
+    wizardAdd.set(true);
+    wizardStep.set("idle");
+    wizardPlan.set(null);
+    wizardServerId.set("");
+    wizardHost.set("");
+    wizardDomain.set("");
+    wizardZone.set("");
+    wizardDnsToken.set("");
+    wizardTokenFallback.set(false);
+    wizardRebuildConfirm.set(false);
+    tab.set("connect");
+  };
+
   const rebuildWizardServer = () =>
     run("wizard-rebuild", async () => {
       const id = wizardManagedName();
@@ -1168,29 +1186,12 @@ function App() {
           <View style={{ gap: 2 }}>
             <Text class="text-foreground" style={{ fontSize: 22, fontWeight: "700" }}>EasyNet</Text>
             <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-              {advancedOpen() ? `${hostName()} · ${hostMode()} · ${vpn().status}` : `本机 · ${vpnStatusText()}`}
+              {tab() === "connect" ? `本机 · ${vpnStatusText()}` : `${hostName()} · ${hostMode()}`}
             </Text>
           </View>
-          <View style={{ flexDirection: "row", gap: 6, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
-            <PrimaryButton testID="advanced-toggle" label={advancedOpen() ? "完成" : "高级"} onPress={() => advancedOpen.set(!advancedOpen())} disabled={currentBusy()} />
-            {advancedOpen() ? (
-              <>
-                <PrimaryButton
-                  testID="vpn-toggle"
-                  label={currentBusy() ? "处理中…" : connected() ? "断开" : "连接"}
-                  tone={connected() ? "danger" : "primary"}
-                  disabled={currentBusy() || (!connected() && !current())}
-                  onPress={toggleVpn}
-                />
-                <PrimaryButton testID="refresh" label="刷新" disabled={currentBusy()} onPress={() => refresh()} />
-              </>
-            ) : null}
-          </View>
+          <PrimaryButton testID="refresh" label="刷新" disabled={currentBusy()} onPress={() => refresh()} />
         </View>
-        {advancedOpen() && vpn().detail ? (
-          <Text class="text-muted-foreground" style={{ fontSize: 11 }}>{vpn().detail}</Text>
-        ) : null}
-        {!advancedOpen() && vpn().status === "error" && vpn().detail ? (
+        {vpn().status === "error" && vpn().detail ? (
           <Text class="text-destructive" style={{ fontSize: 11 }}>{vpn().detail}</Text>
         ) : null}
         {busy() ? (
@@ -1213,7 +1214,7 @@ function App() {
 
       <Scroll class="flex-1" style={{ flex: 1, width: "100%", maxWidth: "100%" }} contentStyle={{ width: "100%", maxWidth: "100%" }} contentClass="p-5">
         <View style={{ gap: 12, width: "100%", maxWidth: "100%" }}>
-          {!advancedOpen() && busy() && waitPhase() ? (
+          {busy() && waitPhase() ? (
             <Section title={busyText(busy())}>
               <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "500" }}>{waitPhase()}</Text>
               <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
@@ -1221,9 +1222,28 @@ function App() {
               </Text>
             </Section>
           ) : null}
-          {!advancedOpen() ? (
+          {tab() === "connect" ? (
             <View style={{ gap: 12 }}>
-              {wizardStep() === "idle" && servers().length === 0 && !simpleResumable() ? (
+              {servers().length > 1 ? (
+                <Section title="当前服务器">
+                  <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                    {servers().map((server) => (
+                      <PrimaryButton
+                        testID={`switch-server-${server.id}`}
+                        label={`${server.id} · ${server.profile_fetched ? "已就绪" : "待配置"}`}
+                        tone={selected() === server.id ? "primary" : "secondary"}
+                        onPress={() => {
+                          selected.set(server.id);
+                          probe.set(null);
+                          findings.set([]);
+                        }}
+                        disabled={currentBusy()}
+                      />
+                    ))}
+                  </View>
+                </Section>
+              ) : null}
+              {wizardStep() === "idle" && (wizardAdd() || (servers().length === 0 && !simpleResumable())) ? (
                 <Section title="开始使用">
                   <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
                     用自己的 VPS 连上网。不需要学习 SSH，按步骤完成即可；所有密钥、配置和备份只保存在本机。
@@ -1292,7 +1312,7 @@ function App() {
                       />
                     </View>
                   ) : null}
-                  <PrimaryButton testID="open-advanced-existing" label="我已有 VPS / 高级设置" onPress={() => advancedOpen.set(true)} disabled={currentBusy()} />
+                  <PrimaryButton testID="open-advanced-existing" label="我已有 VPS，手动添加" onPress={() => { wizardAdd.set(false); tab.set("servers"); }} disabled={currentBusy()} />
                 </Section>
               ) : null}
               {wizardStep() === "created" || (wizardStep() === "idle" && simpleResumable()) ? (
@@ -1334,7 +1354,6 @@ function App() {
                         <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
                           {dnsZones().map((zone) => (
                             <PrimaryButton
-                              key={zone.domain}
                               testID={`wizard-zone-${zone.domain}`}
                               label={zone.domain}
                               tone={wizardZone().trim().toLowerCase() === zone.domain.toLowerCase() ? "primary" : "secondary"}
@@ -1421,7 +1440,7 @@ function App() {
                       disabled={currentBusy()}
                     />
                   ) : null}
-                  <PrimaryButton testID="open-advanced-created" label="稍后在高级设置继续" onPress={() => advancedOpen.set(true)} disabled={currentBusy()} />
+                  <PrimaryButton testID="open-advanced-created" label="稍后在“服务器”中继续" onPress={() => tab.set("servers")} disabled={currentBusy()} />
                 </Section>
               ) : null}
               {wizardStep() === "deployed" ? (
@@ -1437,7 +1456,7 @@ function App() {
                     onPress={connectWizard}
                     disabled={currentBusy()}
                   />
-                  <PrimaryButton testID="open-advanced-deployed" label="打开高级设置" onPress={() => advancedOpen.set(true)} disabled={currentBusy()} />
+                  <PrimaryButton testID="open-advanced-deployed" label="打开服务器" onPress={() => tab.set("servers")} disabled={currentBusy()} />
                 </Section>
               ) : null}
               {wizardStep() === "idle" && simpleReadyServer() ? (
@@ -1456,7 +1475,7 @@ function App() {
                     onPress={toggleVpn}
                     disabled={currentBusy()}
                   />
-                  <PrimaryButton testID="open-advanced-manage" label="管理服务器" onPress={() => advancedOpen.set(true)} disabled={currentBusy()} />
+                  <PrimaryButton testID="open-advanced-manage" label="管理服务器" onPress={() => tab.set("servers")} disabled={currentBusy()} />
                 </Section>
               ) : null}
               {wizardStep() === "done" ? (
@@ -1479,7 +1498,7 @@ function App() {
                     onPress={toggleVpn}
                     disabled={currentBusy()}
                   />
-                  <PrimaryButton testID="open-advanced-done" label="管理服务器" onPress={() => advancedOpen.set(true)} disabled={currentBusy()} />
+                  <PrimaryButton testID="open-advanced-done" label="管理服务器" onPress={() => tab.set("servers")} disabled={currentBusy()} />
                 </Section>
               ) : null}
               {wizardStep() === "idle" && servers().length > 0 && !simpleResumable() && !simpleReadyServer() ? (
@@ -1493,13 +1512,15 @@ function App() {
                       value={`${server.user}@${server.host}:${server.port}`}
                     />
                   ))}
-                  <PrimaryButton testID="open-advanced-manage" label="打开高级设置" onPress={() => advancedOpen.set(true)} disabled={currentBusy()} />
+                  <PrimaryButton testID="open-advanced-manage" label="打开服务器" onPress={() => tab.set("servers")} disabled={currentBusy()} />
                 </Section>
               ) : null}
             </View>
-          ) : (
+          ) : null}
+          {tab() === "servers" ? (
             <View style={{ gap: 12 }}>
-          <Section title="Servers">
+          <Section title="服务器">
+            <PrimaryButton testID="add-vultr-server" label="使用 Vultr 创建新服务器" tone="primary" onPress={startAddWizard} disabled={currentBusy()} />
             {servers().length === 0 ? (
               <View style={{ gap: 4 }}>
                 <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "500" }}>
@@ -1551,7 +1572,6 @@ function App() {
               <PrimaryButton testID="add-server" label="Add" onPress={addServer} disabled={currentBusy()} tone="primary" />
             </View>
           </Section>
-
           {current() ? (
             <Section title={`Server ${current()!.id}`}>
               <Row label="Address" value={`${current()!.user}@${current()!.host}:${current()!.port}`} />
@@ -1613,30 +1633,6 @@ function App() {
               </View>
             </Section>
           ) : null}
-
-          <Section title="SSH 凭据">
-            <Row label="状态" value={sshConfigured() ? "已配置" : "未配置"} />
-            {sshDetail() ? (
-              <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{sshDetail()}</Text>
-            ) : null}
-            <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
-              粘贴未加密的 OpenSSH/PEM 私钥；私钥只保存在本机应用状态目录（mode 600），不会上传或写入日志。
-            </Text>
-            <Input
-              testID="ssh-key"
-              multiline
-              value={sshKey()}
-              onChange={(event) => sshKey.set(event.value)}
-              placeholder="-----BEGIN OPENSSH PRIVATE KEY----- ..."
-              class="rounded-md border border-input bg-background text-foreground"
-              style={{ height: 110, paddingLeft: 8, paddingRight: 8, paddingTop: 6, paddingBottom: 6, fontSize: 11 }}
-            />
-            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-              <PrimaryButton testID="ssh-import" label="保存 SSH 私钥" tone="primary" onPress={importSshKey} disabled={currentBusy() || !sshKey().trim()} />
-              <PrimaryButton testID="ssh-remove" label="删除应用私钥" tone="danger" onPress={removeSshKey} disabled={currentBusy() || !sshConfigured()} />
-            </View>
-          </Section>
-
           <Section title="Logs / Output">
             <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end" }}>
               <Field
@@ -1665,7 +1661,59 @@ function App() {
               </Text>
             </Scroll>
           </Section>
-
+          <Section title="备份 / 恢复">
+            <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+              <Field testID="backup-source" label="备份所属服务器" value={backupSource()} onChange={backupSource.set} placeholder={selected() || "test"} grow />
+              <Field testID="backup-archive" label="ARCHIVE" value={backupArchive()} onChange={backupArchive.set} placeholder="latest" grow />
+              <PrimaryButton testID="backup-load" label="加载备份" onPress={loadBackups} disabled={currentBusy()} />
+              <PrimaryButton testID="backup-create" label="创建备份" tone="primary" onPress={createBackup} disabled={currentBusy() || !(backupSource().trim() || selected())} />
+            </View>
+            {backups().map((item) => (
+              <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                {item.archive} · {item.size} bytes · sha {item.sha256.slice(0, 12)} · {item.created_unix}
+              </Text>
+            ))}
+            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+              <PrimaryButton
+                testID="backup-restore"
+                label={backupPending() ? "确认恢复（覆盖远端状态）" : "恢复到当前服务器最新备份"}
+                tone="danger"
+                onPress={restoreBackup}
+                disabled={currentBusy() || !current()}
+              />
+            </View>
+          </Section>
+            </View>
+          ) : null}
+          {tab() === "settings" ? (
+            <View style={{ gap: 12 }}>
+              <Section title="关于 EasyNet">
+                <Row label="模式" value="本地优先 · 无 EasyNet 账号" />
+                <Row label="隐私" value="密钥与配置只保存在本机" />
+                <Row label="版本" value="0.9 Beta" />
+              </Section>
+          <Section title="SSH 凭据">
+            <Row label="状态" value={sshConfigured() ? "已配置" : "未配置"} />
+            {sshDetail() ? (
+              <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{sshDetail()}</Text>
+            ) : null}
+            <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+              粘贴未加密的 OpenSSH/PEM 私钥；私钥只保存在本机应用状态目录（mode 600），不会上传或写入日志。
+            </Text>
+            <Input
+              testID="ssh-key"
+              multiline
+              value={sshKey()}
+              onChange={(event) => sshKey.set(event.value)}
+              placeholder="-----BEGIN OPENSSH PRIVATE KEY----- ..."
+              class="rounded-md border border-input bg-background text-foreground"
+              style={{ height: 110, paddingLeft: 8, paddingRight: 8, paddingTop: 6, paddingBottom: 6, fontSize: 11 }}
+            />
+            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+              <PrimaryButton testID="ssh-import" label="保存 SSH 私钥" tone="primary" onPress={importSshKey} disabled={currentBusy() || !sshKey().trim()} />
+              <PrimaryButton testID="ssh-remove" label="删除应用私钥" tone="danger" onPress={removeSshKey} disabled={currentBusy() || !sshConfigured()} />
+            </View>
+          </Section>
           <Section title="云厂商 / BYOC（Vultr）">
             <Row label="Vultr API Key" value={cloudConfigured() ? "已配置" : "未配置"} />
             {!cloudConfigured() ? (
@@ -1731,7 +1779,6 @@ function App() {
               </View>
             )}
           </Section>
-
           <Section title="DNS 自动化（Cloudflare）">
             <Row label="状态" value={dnsConfigured() ? `已配置（${dnsZones().map((z) => z.domain).join(", ")}）` : "未配置"} />
             {dnsConfigured() ? (
@@ -1771,7 +1818,6 @@ function App() {
               <PrimaryButton testID="dns-auth-save" label="保存 DNS 配置" tone="primary" onPress={saveDnsConfig} disabled={currentBusy() || !dnsDomain().trim() || !dnsToken().trim()} />
             </View>
           </Section>
-
           <Section title="成本记录">
             {costs().length === 0 ? (
               <Text class="text-muted-foreground" style={{ fontSize: 12 }}>暂无成本记录</Text>
@@ -1801,33 +1847,30 @@ function App() {
               <PrimaryButton testID="cost-add" label="添加成本" tone="primary" onPress={addCost} disabled={currentBusy() || !costAmount().trim()} />
             </View>
           </Section>
+            </View>
+          ) : null}
 
-          <Section title="备份 / 恢复">
-            <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
-              <Field testID="backup-source" label="备份所属服务器" value={backupSource()} onChange={backupSource.set} placeholder={selected() || "test"} grow />
-              <Field testID="backup-archive" label="ARCHIVE" value={backupArchive()} onChange={backupArchive.set} placeholder="latest" grow />
-              <PrimaryButton testID="backup-load" label="加载备份" onPress={loadBackups} disabled={currentBusy()} />
-              <PrimaryButton testID="backup-create" label="创建备份" tone="primary" onPress={createBackup} disabled={currentBusy() || !(backupSource().trim() || selected())} />
-            </View>
-            {backups().map((item) => (
-              <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
-                {item.archive} · {item.size} bytes · sha {item.sha256.slice(0, 12)} · {item.created_unix}
-              </Text>
-            ))}
-            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-              <PrimaryButton
-                testID="backup-restore"
-                label={backupPending() ? "确认恢复（覆盖远端状态）" : "恢复到当前服务器最新备份"}
-                tone="danger"
-                onPress={restoreBackup}
-                disabled={currentBusy() || !current()}
-              />
-            </View>
-          </Section>
-            </View>
-          )}
         </View>
       </Scroll>
+      <View class="border-t border-border bg-background" style={{ flexDirection: "row", gap: 4, paddingTop: 8, paddingBottom: 8, paddingLeft: 12, paddingRight: 12 }}>
+        {([
+          ["connect", "连接"],
+          ["servers", "服务器"],
+          ["settings", "设置"],
+        ] as const).map(([id, label]) => (
+          <View
+            testID={`tab-${id}`}
+            role="tab"
+            accessibilityState={{ selected: tab() === id }}
+            onPress={() => tab.set(id)}
+            style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingTop: 8, paddingBottom: 8 }}
+          >
+            <Text class={tab() === id ? "text-primary" : "text-muted-foreground"} style={{ fontSize: 12, fontWeight: tab() === id ? "700" : "500" }}>
+              {label}
+            </Text>
+          </View>
+        ))}
+      </View>
     </View>
   );
 }

@@ -111,8 +111,8 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   });
   expect(app.texts()).toContain("EasyNet");
   await app.waitFor("配置域名并连接");
-  await app.press("id:advanced-toggle");
-  await app.waitFor("Servers");
+  await app.press("id:tab-servers");
+  await app.waitFor("使用 Vultr 创建新服务器");
   expect(app.texts()).toContain("alpha");
   expect(app.texts()).toContain("root@vps.example.com:22");
   expect(app.host.posts().some((post) => post.name === "bridge.ready")).toBe(true);
@@ -152,17 +152,20 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
     source: "/repo",
   });
 
-  // VPN connect/disconnect toggles through the top button.
-  await app.press("id:vpn-toggle");
+  // VPN connect/disconnect from the Connect tab primary action.
+  await app.press("id:tab-connect");
+  await app.waitFor("服务器已就绪");
+  await app.press("id:wizard-connect");
   await app.waitFor("已连接到 alpha（tun）");
-  expect(app.texts()).toContain("断开");
+  expect(app.texts().some((text) => text.includes("断开 VPN"))).toBe(true);
   expect(state.calls.find((call) => call.name === "vpn.connect")?.data).toEqual({ id: "alpha" });
-  await app.press("id:vpn-toggle");
+  await app.press("id:wizard-connect");
   await app.waitFor("已断开连接");
-  expect(app.texts()).toContain("连接");
+  expect(app.texts().some((text) => text.includes("连接 VPN"))).toBe(true);
   expect(state.calls.some((call) => call.name === "vpn.disconnect")).toBe(true);
 
-  // SSH key management through the bridge.
+  // SSH key management through Settings.
+  await app.press("id:tab-settings");
   await app.waitFor("SSH 凭据");
   expect(app.texts()).toContain("未配置");
   await app.type("id:ssh-key", "-----BEGIN PRIVATE KEY-----FAKE");
@@ -178,7 +181,9 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   expect(state.sshKey).toBe("");
   expect(app.texts()).toContain("未配置");
 
-  // Load logs and status.
+  // Load logs and status from the Servers tab.
+  await app.press("id:tab-servers");
+  await app.waitFor("Logs / Output");
   await app.press("id:load-logs");
   await app.waitFor("deploy log line");
   await app.press("id:status-server");
@@ -227,7 +232,7 @@ test("cloud key, cost and backup actions flow through the new ops bridge", async
     host: { params: { host: "macos-rust", mode: "tun", source_dir: "/repo" }, handlers },
   });
   await app.waitFor("配置域名并连接");
-  await app.press("id:advanced-toggle");
+  await app.press("id:tab-settings");
   await app.waitFor("云厂商 / BYOC（Vultr）");
   await app.type("id:cloud-key", "test-key");
   await app.press("id:cloud-key-save");
@@ -243,6 +248,8 @@ test("cloud key, cost and backup actions flow through the new ops bridge", async
   await app.waitFor("cost #1 added");
   expect(calls.find((call) => call.name === "cost.add")?.data).toMatchObject({ server: "alpha", amount: "3.50", currency: "USD" });
 
+  await app.press("id:tab-servers");
+  await app.waitFor("备份 / 恢复");
   await app.type("id:backup-source", "alpha");
   await app.press("id:backup-load");
   await app.waitFor("已加载 1 个备份");
@@ -685,4 +692,40 @@ test("wizard auto-expands API Token fallback when Cloudflare OAuth cannot load",
   await app.waitFor("收起 API Token");
   await app.type("id:wizard-dns-token", "test-fallback-token");
   expect(app.texts().some((text) => text.includes("改用 API Token")) || true).toBe(true);
+});
+
+test("three-tab navigation supports switching between multiple servers", async () => {
+  const calls: { name: string; data: unknown }[] = [];
+  const handlers = {
+    "servers.list": () => ({
+      servers: [
+        { id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true },
+        { id: "beta", host: "203.0.113.20", port: 22, user: "root", profile_fetched: true },
+      ],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "vpn.connect": (data: unknown) => {
+      calls.push({ name: "vpn.connect", data });
+      return { status: "connected", mode: "tun", server: "beta", detail: "connected" };
+    },
+    "vpn.disconnect": () => ({ status: "disconnected", mode: "tun", server: null }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("当前服务器");
+  await app.press("id:switch-server-beta");
+  await app.press("id:wizard-connect");
+  await app.waitFor("已连接到 beta（tun）");
+  expect(calls.find((call) => call.name === "vpn.connect")?.data).toEqual({ id: "beta" });
+  await app.press("id:tab-servers");
+  await app.waitFor("使用 Vultr 创建新服务器");
+  await app.press("id:tab-settings");
+  await app.waitFor("SSH 凭据");
+  expect(app.texts()).toContain("关于 EasyNet");
 });
