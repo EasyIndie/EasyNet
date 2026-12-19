@@ -139,6 +139,7 @@ const wizardHost = signal("");
 const wizardDomain = signal("");
 const wizardZone = signal("");
 const wizardDnsToken = signal("");
+const wizardOwnDomain = signal(false);
 const progressStart = signal(0);
 const progressNow = signal(0);
 
@@ -491,6 +492,10 @@ const simpleReadyServer = computed(() => {
   if (servers().length !== 1) return undefined;
   const server = servers()[0];
   return server.profile_fetched ? server : undefined;
+});
+const tempDomainPreview = computed(() => {
+  const host = wizardHost().trim() || simpleResumable()?.host?.trim() || "";
+  return host ? `${host.replace(/\./g, "-")}.sslip.io` : "";
 });
 
 function App() {
@@ -986,6 +991,20 @@ function App() {
       await deployWizardAction(id, domain);
     });
 
+  const useTempDomainAndDeploy = () =>
+    run("wizard-deploy", async () => {
+      const id = wizardServerId() || simpleResumable()?.id || "";
+      if (!id) throw new Error("缺少服务器信息，请打开高级设置继续");
+      wizardServerId.set(id);
+      const server = servers().find((item) => item.id === id);
+      const host = wizardHost().trim() || server?.host?.trim() || "";
+      if (!host) throw new Error("缺少服务器 IP，请刷新后重试");
+      const domain = `${host.replace(/\./g, "-")}.sslip.io`;
+      wizardDomain.set(domain);
+      message.set(`正在使用免费临时域名 ${domain}…`);
+      await deployWizardAction(id, domain);
+    });
+
   const handleWizardZone = (value: string) => {
     const previousZone = wizardZone().trim().toLowerCase().replace(/^\.+|\.+$/g, "");
     const previousAuto = previousZone ? `vpn.${previousZone}` : "";
@@ -1200,61 +1219,85 @@ function App() {
                 <Section title="配置域名并连接">
                   <Row label="服务器 IP" value={wizardHost() || simpleResumable()?.host || ""} />
                   <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                    需要把域名指向上面的服务器 IP。推荐用 Cloudflare 免费 DNS 自动完成；如果域名不在 Cloudflare，也可以手动添加 A 记录。
+                    没有域名也能继续：使用免费临时域名（基于服务器 IP 自动解析），无需注册或配置 DNS。
                   </Text>
-                  <Field
-                    testID="wizard-zone"
-                    label="根域名（Cloudflare 托管，例如 example.com）"
-                    value={wizardZone()}
-                    onChange={handleWizardZone}
-                    placeholder="example.com"
-                  />
-                  {!dnsConfigured() ? (
-                    <Field
-                      testID="wizard-dns-token"
-                      label="CLOUDFLARE API TOKEN（Zone:Read + DNS:Edit）"
-                      value={wizardDnsToken()}
-                      onChange={wizardDnsToken.set}
-                      placeholder="只保存在本机，不会上传"
-                      masked
-                    />
-                  ) : (
-                    <Row
-                      label="Cloudflare DNS"
-                      value={dnsZones().map((item) => item.domain).join(", ") || "已配置"}
-                    />
-                  )}
-                  <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
-                    自动解析只使用 Cloudflare 免费 DNS 功能，不会开启付费服务。Token 可在 Cloudflare 控制台 → My Profile → API Tokens 创建，只保存在本机。
-                  </Text>
-                  <Field
-                    testID="wizard-domain"
-                    label="服务器域名（自动生成，可修改）"
-                    value={wizardDomain()}
-                    onChange={wizardDomain.set}
-                    placeholder="vpn.example.com"
-                  />
+                  <Row label="免费临时域名（无需注册）" value={tempDomainPreview() || "等待服务器 IP"} />
                   <PrimaryButton
-                    testID="wizard-auto-dns"
-                    label="自动配置域名并部署"
+                    testID="wizard-temp-domain"
+                    label="使用免费临时域名并连接"
                     tone="primary"
-                    onPress={autoDnsAndDeploy}
-                    disabled={
-                      currentBusy() ||
-                      !wizardZone().trim() ||
-                      (!dnsConfigured() && !wizardDnsToken().trim()) ||
-                      !wizardDomain().trim()
-                    }
+                    onPress={useTempDomainAndDeploy}
+                    disabled={currentBusy() || !tempDomainPreview()}
                   />
-                  <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                    首次连接时系统会请求 VPN 权限；中国区首次联网会请求无线数据权限，请选择允许。若域名不在 Cloudflare：请在域名服务商手动添加 A 记录，把域名指向上面的服务器 IP，然后点下方手动部署。
+                  <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                    临时域名由 sslip.io 免费提供，会自动指向服务器 IP 并签发 HTTPS 证书；长期使用建议绑定自己的域名。
                   </Text>
                   <PrimaryButton
-                    testID="wizard-deploy"
-                    label="我已手动配置解析，部署并连接"
-                    onPress={deployWizard}
-                    disabled={currentBusy() || !wizardDomain().trim()}
+                    testID="wizard-own-domain-toggle"
+                    label={wizardOwnDomain() ? "收起自己的域名设置" : "我已有域名（Cloudflare 自动解析 / 手动解析）"}
+                    onPress={() => wizardOwnDomain.set(!wizardOwnDomain())}
+                    disabled={currentBusy()}
                   />
+                  {wizardOwnDomain() ? (
+                    <View style={{ gap: 10 }}>
+                      <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                        推荐用 Cloudflare 免费 DNS 自动完成；如果域名不在 Cloudflare，也可以手动添加 A 记录。
+                      </Text>
+                      <Field
+                        testID="wizard-zone"
+                        label="根域名（Cloudflare 托管，例如 example.com）"
+                        value={wizardZone()}
+                        onChange={handleWizardZone}
+                        placeholder="example.com"
+                      />
+                      {!dnsConfigured() ? (
+                        <Field
+                          testID="wizard-dns-token"
+                          label="CLOUDFLARE API TOKEN（Zone:Read + DNS:Edit）"
+                          value={wizardDnsToken()}
+                          onChange={wizardDnsToken.set}
+                          placeholder="只保存在本机，不会上传"
+                          masked
+                        />
+                      ) : (
+                        <Row
+                          label="Cloudflare DNS"
+                          value={dnsZones().map((item) => item.domain).join(", ") || "已配置"}
+                        />
+                      )}
+                      <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                        自动解析只使用 Cloudflare 免费 DNS 功能，不会开启付费服务。Token 可在 Cloudflare 控制台 → My Profile → API Tokens 创建，只保存在本机。
+                      </Text>
+                      <Field
+                        testID="wizard-domain"
+                        label="服务器域名（自动生成，可修改）"
+                        value={wizardDomain()}
+                        onChange={wizardDomain.set}
+                        placeholder="vpn.example.com"
+                      />
+                      <PrimaryButton
+                        testID="wizard-auto-dns"
+                        label="自动配置域名并部署"
+                        tone="primary"
+                        onPress={autoDnsAndDeploy}
+                        disabled={
+                          currentBusy() ||
+                          !wizardZone().trim() ||
+                          (!dnsConfigured() && !wizardDnsToken().trim()) ||
+                          !wizardDomain().trim()
+                        }
+                      />
+                      <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                        首次连接时系统会请求 VPN 权限；中国区首次联网会请求无线数据权限，请选择允许。若域名不在 Cloudflare：请在域名服务商手动添加 A 记录，把域名指向上面的服务器 IP，然后点下方手动部署。
+                      </Text>
+                      <PrimaryButton
+                        testID="wizard-deploy"
+                        label="我已手动配置解析，部署并连接"
+                        onPress={deployWizard}
+                        disabled={currentBusy() || !wizardDomain().trim()}
+                      />
+                    </View>
+                  ) : null}
                   <PrimaryButton testID="open-advanced-created" label="稍后在高级设置继续" onPress={() => advancedOpen.set(true)} disabled={currentBusy()} />
                 </Section>
               ) : null}
@@ -1293,6 +1336,12 @@ function App() {
                   <Text class="text-foreground" style={{ fontSize: 13 }}>
                     服务器 {wizardServerId()} 已部署并连接。可以用顶部按钮断开或重新连接；更多管理功能在“高级”。
                   </Text>
+                  {wizardDomain() ? <Row label="访问域名" value={wizardDomain()} /> : null}
+                  {wizardDomain().endsWith(".sslip.io") ? (
+                    <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                      当前使用免费临时域名；长期使用可在“高级”设置中绑定自己的域名并重新部署。
+                    </Text>
+                  ) : null}
                   <PrimaryButton testID="open-advanced-done" label="打开高级设置" onPress={() => advancedOpen.set(true)} disabled={currentBusy()} />
                 </Section>
               ) : null}

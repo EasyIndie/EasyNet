@@ -339,6 +339,7 @@ test("first-run Vultr wizard generates SSH key, creates server and quick-deploys
   expect((cloudCreate?.data as { public_key?: string })?.public_key).toBeUndefined();
   expect(calls.some((call) => call.name === "ssh.generate_key")).toBe(true);
   expect(app.texts()).toContain("203.0.113.10");
+  await app.press("id:wizard-own-domain-toggle");
 
   await app.type("id:wizard-domain", "vpn.example.com");
   await app.press("id:wizard-deploy");
@@ -401,6 +402,7 @@ test("wizard resumes an unfetched server, retries deploy errors and connect with
   });
   await app.waitFor("配置域名并连接");
   expect(app.texts()).toContain("203.0.113.20");
+  await app.press("id:wizard-own-domain-toggle");
   await app.type("id:wizard-domain", "vpn.example.com");
   await app.press("id:wizard-deploy");
   await app.waitFor("服务器部署失败。请确认域名已解析到上面的服务器 IP、服务器网络正常，然后重试。");
@@ -509,6 +511,7 @@ test("wizard auto-configures Cloudflare DNS and deploys with visible progress", 
     host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
   });
   await app.waitFor("配置域名并连接");
+  await app.press("id:wizard-own-domain-toggle");
   await app.type("id:wizard-zone", "example.com");
   await app.type("id:wizard-dns-token", "test-dns-token");
   await app.press("id:wizard-auto-dns");
@@ -523,4 +526,53 @@ test("wizard auto-configures Cloudflare DNS and deploys with visible progress", 
     id: "beta", domain: "vpn.example.com", profile: "balanced",
   });
   expect(calls.find((call) => call.name === "vpn.connect")?.data).toEqual({ id: "beta" });
+});
+
+test("wizard can deploy without a domain using a free sslip.io temporary domain", async () => {
+  const calls: { name: string; data: unknown }[] = [];
+  const server: Server = {
+    id: "beta", host: "203.0.113.40", port: 22, user: "root", profile_fetched: false,
+  };
+  const handlers = {
+    "servers.list": () => ({
+      servers: [{ ...server }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: true, detail: "应用私钥：id_ed25519" }),
+    "server.probe": () => ({
+      id: "beta", address: "203.0.113.40:22", algorithm: "ssh-ed25519",
+      fingerprint: "SHA256:test", trust: "trusted", user_known_hosts: "",
+    }),
+    "server.trust": () => ({ message: "trusted" }),
+    "deploy.quick": (data: unknown) => {
+      calls.push({ name: "deploy.quick", data });
+      server.profile_fetched = true;
+      return {
+        servers: [{ ...server }],
+        vpn: { status: "disconnected", mode: "tun", server: null },
+        message: "deployed",
+      };
+    },
+    "vpn.connect": (data: unknown) => {
+      calls.push({ name: "vpn.connect", data });
+      return { status: "connected", mode: "tun", server: "beta", detail: "connected" };
+    },
+    "vpn.disconnect": () => ({ status: "disconnected", mode: "tun", server: null }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("配置域名并连接");
+  await app.waitFor("203-0-113-40.sslip.io");
+  await app.press("id:wizard-temp-domain");
+  await app.waitFor("连接已就绪");
+  expect(calls.find((call) => call.name === "deploy.quick")?.data).toMatchObject({
+    id: "beta", domain: "203-0-113-40.sslip.io", profile: "balanced",
+  });
+  expect(app.texts()).toContain("203-0-113-40.sslip.io");
+  expect(app.texts().some((text) => text.includes("免费临时域名"))).toBe(true);
 });

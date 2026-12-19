@@ -251,5 +251,8 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 core/（已迁移；现有 Go v0.
   测试约 3 分钟结束即销毁实例、删除测试 DNS/本地 Key/测试 App，生产实例未受影响。
 - TestFlight：0.9.0 (8) 已上传并处理为 VALID，内部测试员已加入“内测”组，写入中文/英文 What to Test；
   仓库已转为公开（新公开仓库历史已清理敏感运行标识/个人邮箱，旧私有仓库仅作为本地备份保留）。
-- 仍需：TestFlight Build 8 真机 UI 走查（首次无线数据/VPN 权限）、Android/macOS 复用验证、
-  Beta 用户反馈迭代。
+- 无域名兜底：域名步骤默认提供基于服务器 IP 的 `sslip.io` 免费临时域名（无需注册/DNS），
+  自动部署并签发 HTTPS 证书；自己的域名（Cloudflare 自动解析/手动）收在可展开区域，长期
+  使用建议绑定自有域名。
+- 仍需：TestFlight 新 Build/真机 UI 走查（首次无线数据/VPN 权限）、Cloudflare OAuth
+  （需先在 Cloudflare 创建 OAuth client）、Android/macOS 复用验证、Beta 用户反馈迭代。

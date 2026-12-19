@@ -33,6 +33,10 @@
   - 创建服务器后提供 Cloudflare 免费 DNS 自动解析：填写根域名与 Zone:Read + DNS:Edit Token
     即自动添加/更新 A 记录（DNS-only、清理 AAAA）、等待解析后自动部署并连接；仍保留手动
     解析入口。仅使用 Cloudflare 免费 DNS 功能，不开启任何付费功能。
+  - 支持无域名用户：在域名步骤可直接使用基于服务器 IP 生成的免费临时域名
+    （`<ip-点号转横线>.sslip.io`），自动解析、自动签发 HTTPS 证书并部署连接；临时域名入口
+    默认展示，自己的域名（Cloudflare 自动解析/手动解析）收纳在可展开区域；完成后提示长期
+    使用建议绑定自己的域名。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 
