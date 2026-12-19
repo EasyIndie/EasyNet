@@ -185,6 +185,8 @@
     - 费用汇总两张指标卡在小屏（< 480pt）改为单列全宽；
     - DNS 区域/目标/主机名可选芯片与横屏顶栏 Tab 统一为 ≥ 44pt 触控高度；
     - 横屏顶栏胶囊高度与内容顶部留白同步收紧，8 个视口 × 中英文页面无非预期横向溢出。
+  - 横屏顶栏右侧 Tabs 修复：容器改用 flexGrow + flexBasis 0 + maxWidth 440 + marginLeft auto，
+    避免在自动宽度行内每个 Tab 被压缩到 16pt 并换行；重新分配后每个 Tab 约 145pt，文字单行完整显示。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 

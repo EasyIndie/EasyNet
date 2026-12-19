@@ -1284,6 +1284,9 @@ test("immersive shell uses the full viewport and compact top tabs in landscape",
   expect(app.layout("id:landscape-bar")).not.toBeNull();
   expect(app.layout("id:floating-tab-bar")).toBeNull();
   expect(app.layout("id:tab-connect")?.height ?? 0).toBeGreaterThanOrEqual(44);
+  expect(app.layout("id:tab-connect")?.width ?? 0).toBeGreaterThan(60);
+  expect(app.layout("id:tab-servers")?.width ?? 0).toBeGreaterThan(60);
+  expect(app.layout("id:tab-settings")?.width ?? 0).toBeGreaterThan(60);
   await app.press("id:tab-servers");
   await app.waitFor("使用 Vultr 创建新服务器");
 

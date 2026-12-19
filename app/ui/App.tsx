@@ -1454,8 +1454,7 @@ function LandscapeBar() {
             label={vpnBadgeLabel(vpn().status)}
             tone={vpn().status === "connected" ? "success" : vpn().status === "error" ? "danger" : vpn().status === "connecting" ? "info" : "muted"}
           />
-          <View style={{ flex: 1, minWidth: 8 }} />
-          <View style={{ flexDirection: "row", gap: 2, flexShrink: 1, maxWidth: 440 }}>
+          <View style={{ flexDirection: "row", gap: 2, flexGrow: 1, flexShrink: 1, flexBasis: 0, maxWidth: 440, marginLeft: "auto" }}>
             <Tabs variant="landscape" />
           </View>
         </View>
