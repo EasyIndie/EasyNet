@@ -105,6 +105,9 @@
     连接页去重状态行；首次引导增加分组价格卡/临时域名卡；服务器与设置页统一使用可展开行
     （状态摘要、默认折叠、52pt 触控高度、disclosure 语义）；设置页 Cloud/DNS/成本折叠展示；
     详见 `docs/design/ux-ui/README.md` 第 10 节（含 HIG 核验日期与证据边界）。
+  - 逐 Tab 审查与收口：折叠行增加分隔线，折叠/切换服务器时清除危险确认与临时 pending，
+    账户/成本摘要与引导说明压缩为短句，关于移至设置底部；新增折叠/展开/切换服务器回归测试，
+    审查矩阵见 `docs/design/ux-ui/README.md` 第 11 节。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 

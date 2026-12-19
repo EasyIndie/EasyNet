@@ -563,7 +563,10 @@ function DisclosureSection(props: {
         ) : null}
       </View>
       {props.open ? (
-        <View style={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 16, gap: 10 }}>{props.children}</View>
+        <>
+          <View class="border-t border-border" style={{ height: 1, marginLeft: 16, marginRight: 16 }} />
+          <View style={{ paddingLeft: 16, paddingRight: 16, paddingTop: 12, paddingBottom: 16, gap: 10 }}>{props.children}</View>
+        </>
       ) : null}
     </View>
   );
@@ -704,6 +707,18 @@ function applyConnectSnapshot(payload: VPN) {
     return;
   }
   if (vpn().status === "disconnected") vpn.set(payload);
+}
+
+function selectServer(id: string) {
+  if (currentBusy() || selected() === id) return;
+  selected.set(id);
+  probe.set(null);
+  findings.set([]);
+  diagnosticsOpen.set(false);
+  deployOpen.set(false);
+  removeOpen.set(false);
+  removeConfirm.set("");
+  logsOpen.set(false);
 }
 
 function App() {
@@ -1423,12 +1438,7 @@ function App() {
                         testID={`switch-server-${server.id}`}
                         role="button"
                         accessibilityState={{ selected: selected() === server.id }}
-                        onPress={() => {
-                          if (currentBusy()) return;
-                          selected.set(server.id);
-                          probe.set(null);
-                          findings.set([]);
-                        }}
+                        onPress={() => selectServer(server.id)}
                         class={selected() === server.id ? "rounded-lg border border-primary bg-muted" : "rounded-lg border border-border"}
                         style={{ paddingLeft: 10, paddingRight: 10, paddingTop: 8, paddingBottom: 8, gap: 6, minHeight: 44, flexGrow: 1, flexBasis: 130, maxWidth: "100%" }}
                       >
@@ -1482,7 +1492,7 @@ function App() {
                         }}
                       />
                       <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
-                        {tr("在 Vultr 控制台创建 API Key 后粘贴到这里；只保存在本机，不会上传到 EasyNet。", "Create an API Key in the Vultr console and paste it here. It stays on this device and is never sent to EasyNet.")}
+                        {tr("在 Vultr 控制台创建后粘贴；只保存在本机，不会上传。", "Create one in the Vultr console and paste it here. Stored only on this device.")}
                       </Text>
                     </View>
                   ) : (
@@ -1497,12 +1507,12 @@ function App() {
                   />
                   {!cloudConfigured() && cloudKey().trim() ? (
                     <Text testID="cloud-key-hint" class="text-foreground" style={{ fontSize: 12 }}>
-                      {tr("已填写 API Key。若键盘挡住了按钮，请点键盘“完成”或收起键盘后点击“保存 Key 并查询套餐”。", "API Key entered. If the keyboard covers the button, tap Done or dismiss the keyboard, then tap Save key & view plans.")}
+                      {tr("已填写 API Key。若键盘遮挡按钮，请点键盘“完成”或收起键盘。", "API Key entered. If the keyboard covers the button, tap Done or dismiss it.")}
                     </Text>
                   ) : null}
                   <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                    {tr("推荐套餐约 $3.50/月，默认关闭 Vultr 自动备份；查询价格并确认后才会创建。", "Recommended plan is about $3.50/month with Vultr automatic backups off. Nothing is created until you check the price and confirm.")}
-                    {tr("首次联网若出现“允许 EasyNet 使用无线数据”，请选择“无线局域网与蜂窝网络”。", "If asked whether EasyNet may use wireless data, choose WLAN & Cellular Data.")}
+                    {tr("推荐约 $3.50/月，自动备份已关闭；确认价格后才会创建。", "Recommended plan is about $3.50/month with backups off. Nothing is created until you confirm.")}
+                    {tr("首次联网请允许“无线局域网与蜂窝网络”。", " Allow WLAN & Cellular Data when asked on first use.")}
                   </Text>
                   {wizardPlan() ? (
                     <View class="rounded-xl border border-border bg-muted" style={{ padding: 12, gap: 8 }}>
@@ -1614,8 +1624,8 @@ function App() {
                       ) : null}
                       <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
                         {oauthAvailable()
-                          ? tr("Cloudflare 登录只申请免费 DNS 权限（Zone:Read / DNS:Read / DNS:Write），不开启任何付费功能。登录过程不会自动超时；若登录页无法加载，请确认网络可访问 dash.cloudflare.com（可先连接 VPN），或关闭页面后改用 API Token / 手动解析。", "Cloudflare sign-in requests free DNS permissions only (Zone:Read / DNS:Read / DNS:Write) and never enables paid features. Sign-in does not time out automatically. If the page cannot load, make sure dash.cloudflare.com is reachable (you can connect VPN first), or close the page and use an API Token / manual DNS.")
-                          : tr("自动解析只使用 Cloudflare 免费 DNS 功能，不会开启付费服务。Token 可在 Cloudflare 控制台 → My Profile → API Tokens 创建，只保存在本机。", "Automatic DNS uses Cloudflare’s free DNS features only and never enables paid services. Create a token in Cloudflare Dashboard → My Profile → API Tokens; it is stored only on this device.")}
+                          ? tr("只申请免费 DNS 权限，不开启付费功能。若登录页无法加载，可改用 API Token 或手动解析。", "Requests free DNS permissions only. If the sign-in page won't load, use an API Token or manual DNS instead.")
+                          : tr("只使用 Cloudflare 免费 DNS。Token 可在 My Profile → API Tokens 创建，只保存在本机。", "Uses Cloudflare free DNS only. Create a token in My Profile → API Tokens; stored only on this device.")}
                       </Text>
                       <Field
                         testID="wizard-domain"
@@ -1643,7 +1653,7 @@ function App() {
                         }
                       />
                       <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                        {tr("首次连接时系统会请求 VPN 权限；中国区首次联网会请求无线数据权限，请选择允许。若域名不在 Cloudflare：请在域名服务商手动添加 A 记录，把域名指向上面的服务器 IP，然后点下方手动部署。", "The system will ask for VPN permission on first connect. In mainland China it may also ask for wireless data access — allow it. If your domain is not on Cloudflare, add an A record at your DNS provider pointing to the server IP above, then tap manual deploy below.")}
+                        {tr("首次连接会请求 VPN 权限；中国区请允许“无线局域网与蜂窝网络”。若域名不在 Cloudflare，请在服务商添加 A 记录指向服务器 IP，再点下方手动部署。", "Allow VPN permission on first connect. In mainland China, allow WLAN & Cellular Data. If your domain is not on Cloudflare, add an A record pointing to the server IP, then deploy below.")}
                       </Text>
                       <PrimaryButton
                         testID="wizard-deploy"
@@ -1800,12 +1810,7 @@ function App() {
                       testID={`server-${server.id}`}
                       role="button"
                       accessibilityState={{ selected: selected() === server.id }}
-                      onPress={() => {
-                        if (currentBusy()) return;
-                        selected.set(server.id);
-                        probe.set(null);
-                        findings.set([]);
-                      }}
+                      onPress={() => selectServer(server.id)}
                       class={selected() === server.id ? "rounded-xl border border-primary bg-muted" : "rounded-xl border border-border"}
                       style={{ padding: 12, gap: 4 }}
                     >
@@ -1947,7 +1952,14 @@ function App() {
                     title={tr("移除服务器", "Remove server")}
                     subtitle={tr("只删除本机记录，不影响远端服务器。", "Removes the local record only; the remote server is untouched.")}
                     open={removeOpen()}
-                    onToggle={() => removeOpen.set(!removeOpen())}
+                    onToggle={() => {
+                      if (removeOpen()) {
+                        removeOpen.set(false);
+                        removeConfirm.set("");
+                      } else {
+                        removeOpen.set(true);
+                      }
+                    }}
                     testID="remove-toggle"
                     tone="danger"
                   >
@@ -2038,11 +2050,6 @@ function App() {
           ) : null}
           {tab() === "settings" ? (
             <View style={{ gap: 12 }}>
-              <Section title={tr("关于 EasyNet", "About EasyNet")}>
-                <Row label={tr("模式", "Mode")} value={tr("本地优先 · 无 EasyNet 账号", "Local-first · no EasyNet account")} />
-                <Row label={tr("隐私", "Privacy")} value={tr("密钥与配置只保存在本机", "Keys and configs stay on this device")} />
-                <Row label={tr("版本", "Version")} value="0.9 Beta" />
-              </Section>
           <Section title={tr("SSH 凭据", "SSH credentials")}>
             <Row label={tr("状态", "Status")} value={sshConfigured() ? tr("已配置", "Configured") : tr("未配置", "Not configured")} />
             {sshDetail() ? (
@@ -2069,11 +2076,18 @@ function App() {
             title={tr("云厂商 / BYOC（Vultr）", "Cloud / BYOC (Vultr)")}
             subtitle={
               cloudConfigured()
-                ? tr("API Key 已配置，可创建或管理实例", "API Key configured; create or manage instances")
-                : tr("使用 Vultr API Key 创建和管理服务器", "Use a Vultr API Key to create and manage servers")
+                ? tr("API Key 已配置", "API Key configured")
+                : tr("未配置 · 用于创建 Vultr 服务器", "Not configured · create Vultr servers")
             }
             open={cloudOpen()}
-            onToggle={() => cloudOpen.set(!cloudOpen())}
+            onToggle={() => {
+              if (cloudOpen()) {
+                cloudOpen.set(false);
+                cloudDestroyConfirm.set("");
+              } else {
+                cloudOpen.set(true);
+              }
+            }}
             testID="cloud-toggle"
           >
             <Row label="Vultr API Key" value={cloudConfigured() ? tr("已配置", "Configured") : tr("未配置", "Not configured")} />
@@ -2145,10 +2159,17 @@ function App() {
             subtitle={
               dnsConfigured()
                 ? `${tr("已配置", "Configured")} · ${dnsZones().map((z) => z.domain).join(", ")}`
-                : tr("未配置 · 用于自动写入域名 A 记录", "Not configured · sets domain A records automatically")
+                : tr("未配置 · 自动写入域名 A 记录", "Not configured · sets domain A records")
             }
             open={dnsOpen()}
-            onToggle={() => dnsOpen.set(!dnsOpen())}
+            onToggle={() => {
+              if (dnsOpen()) {
+                dnsOpen.set(false);
+                dnsPending.set(null);
+              } else {
+                dnsOpen.set(true);
+              }
+            }}
             testID="dns-toggle"
           >
             <Row label={tr("状态", "Status")} value={dnsConfigured() ? `${tr("已配置", "Configured")} (${dnsZones().map((z) => z.domain).join(", ")})` : tr("未配置", "Not configured")} />
@@ -2180,7 +2201,7 @@ function App() {
                   disabled={currentBusy()}
                 />
                 <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
-                  {tr("登录过程不会自动超时；若 Cloudflare 登录页无法加载，请确认网络可访问 dash.cloudflare.com（可先连接 VPN），或直接使用下方 API Token。", "Sign-in does not time out automatically. If the Cloudflare sign-in page cannot load, make sure dash.cloudflare.com is reachable (you can connect VPN first), or use the API Token below.")}
+                  {tr("若登录页无法加载，可先连接 VPN，或使用下方 API Token。", "If the sign-in page won't load, connect VPN first or use the API Token below.")}
                 </Text>
               </View>
             ) : null}
@@ -2228,6 +2249,11 @@ function App() {
               <PrimaryButton testID="cost-add" label={tr("添加成本", "Add cost")} tone="primary" onPress={addCost} disabled={currentBusy() || !costAmount().trim()} />
             </View>
           </DisclosureSection>
+              <Section title={tr("关于 EasyNet", "About EasyNet")}>
+                <Row label={tr("模式", "Mode")} value={tr("本地优先 · 无 EasyNet 账号", "Local-first · no EasyNet account")} />
+                <Row label={tr("隐私", "Privacy")} value={tr("密钥与配置只保存在本机", "Keys and configs stay on this device")} />
+                <Row label={tr("版本", "Version")} value="0.9 Beta" />
+              </Section>
             </View>
           ) : null}
 

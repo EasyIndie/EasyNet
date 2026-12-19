@@ -815,3 +815,47 @@ test("connect progress does not leave raw Packet Tunnel detail after VPN connect
   const connectedButtonStyle = app.viewStyle("id:wizard-connect");
   expect(connectedButtonStyle?.backgroundColor).not.toEqual(idleButtonStyle?.backgroundColor);
 });
+
+
+test("collapsible modules hide safely, preserve reachability and reset on server switch", async () => {
+  const handlers = {
+    "servers.list": () => ({
+      servers: [
+        { id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true, domain: "alpha.example.com" },
+        { id: "beta", host: "203.0.113.20", port: 22, user: "root", profile_fetched: true },
+      ],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: true, detail: "应用私钥：id_ed25519" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("服务器已就绪");
+  await app.press("id:tab-servers");
+  await app.waitFor("手动添加已有 VPS");
+  // Expanded summary can be collapsed again; technical actions are hidden.
+  await app.press("id:diagnostics-toggle");
+  await app.waitFor("探测主机密钥");
+  await app.press("id:diagnostics-toggle");
+  expect(app.texts().some((text) => text.includes("探测主机密钥"))).toBe(false);
+  // Server switch resets server-specific disclosures.
+  await app.press("id:diagnostics-toggle");
+  await app.waitFor("探测主机密钥");
+  await app.press("id:server-beta");
+  expect(app.texts().some((text) => text.includes("探测主机密钥"))).toBe(false);
+  // Settings advanced sections are collapsed by default and open on demand.
+  await app.press("id:tab-settings");
+  await app.waitFor("SSH 凭据");
+  expect(app.texts().some((text) => text.includes("保存 API Key"))).toBe(false);
+  await app.press("id:cloud-toggle");
+  await app.waitFor("VULTR API KEY");
+  await app.press("id:cloud-toggle");
+  expect(app.texts().some((text) => text.includes("VULTR API KEY"))).toBe(false);
+  await app.press("id:cost-toggle");
+  await app.waitFor("金额");
+});
