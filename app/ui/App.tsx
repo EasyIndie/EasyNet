@@ -16,6 +16,7 @@ type ServerInfo = {
   port: number;
   user: string;
   profile_fetched: boolean;
+  domain?: string | null;
 };
 
 type ServersResult = {
@@ -1569,6 +1570,9 @@ function App() {
                     />
                   }
                 >
+                  {simpleReadyServer()!.domain || wizardDomain() ? (
+                    <Row label={tr("访问域名", "Access domain")} value={simpleReadyServer()!.domain || wizardDomain()} />
+                  ) : null}
                   <Row label={tr("服务器", "Server")} value={simpleReadyServer()!.host} />
                   <Row label="VPN" value={connected() ? tr("已连接", "Connected") : vpn().status === "error" ? tr("连接失败", "Connection failed") : tr("未连接", "Not connected")} />
                   <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
@@ -1682,6 +1686,11 @@ function App() {
                       />
                     </View>
                   </View>
+                  {server.domain ? (
+                    <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                      {compactMiddle(server.domain, 40)}
+                    </Text>
+                  ) : null}
                   <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
                     {compactMiddle(`${server.user}@${server.host}:${server.port}`)}
                   </Text>
@@ -1715,6 +1724,7 @@ function App() {
                 />
               }
             >
+              {current()!.domain ? <Row label={tr("访问域名", "Access domain")} value={current()!.domain ?? ""} /> : null}
               <Row label="Address" value={`${current()!.user}@${current()!.host}:${current()!.port}`} />
               <Row label="Profile" value={current()!.profile_fetched ? tr("已获取", "Fetched") : tr("未获取", "Not fetched")} />
               <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>

@@ -79,6 +79,9 @@
     长 ID/地址/域名中间省略并限制换行，服务器空列表/日志空/备份空状态更明确；按钮与输入框
     触控高度提升到 44pt，底部标签增加选中底色；创建域名与部署后步骤增加 VPN/无线数据权限引导，
     连接失败显示可行动原因提示。
+  - 持久化访问域名：部署成功后在本机私有文件 `access-domains.json`（mode 600）记录每台服务器
+    的访问域名；重启 App 后连接首页、服务器列表与服务器详情仍显示访问域名；移除/销毁服务器时
+    同步清理；不修改 metadata v1 与现有清单格式。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 

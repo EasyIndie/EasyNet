@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 
-type Server = { id: string; host: string; port: number; user: string; profile_fetched: boolean };
+type Server = { id: string; host: string; port: number; user: string; profile_fetched: boolean; domain?: string };
 
 const initialServer: Server = {
   id: "alpha",
@@ -700,8 +700,8 @@ test("three-tab navigation supports switching between multiple servers", async (
   const handlers = {
     "servers.list": () => ({
       servers: [
-        { id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true },
-        { id: "beta", host: "203.0.113.20", port: 22, user: "root", profile_fetched: true },
+        { id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true, domain: "alpha.example.com" },
+        { id: "beta", host: "203.0.113.20", port: 22, user: "root", profile_fetched: true, domain: "beta.example.com" },
       ],
       vpn: { status: "disconnected", mode: "tun", server: null },
     }),
@@ -721,6 +721,8 @@ test("three-tab navigation supports switching between multiple servers", async (
   });
   await app.waitFor("当前服务器");
   await app.press("id:switch-server-beta");
+  await app.waitFor("beta.example.com");
+  expect(app.texts()).toContain("访问域名");
   await app.press("id:wizard-connect");
   await app.waitFor("已连接到 beta（tun）");
   expect(calls.find((call) => call.name === "vpn.connect")?.data).toEqual({ id: "beta" });

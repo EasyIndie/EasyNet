@@ -3,6 +3,7 @@
 //! The Swift/Kotlin hosts and the shared NSH UI only speak one entry point:
 //! `call_json(method, args_json, state_dir) -> {"ok":...}`.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -212,8 +213,42 @@ fn target(dirs: &Dirs, id: &str) -> Result<Target, String> {
         .ok_or_else(|| format!("no server named {id:?}"))
 }
 
+fn access_domains_path(dirs: &Dirs) -> PathBuf {
+    dirs.root.join("access-domains.json")
+}
+
+fn read_access_domains(dirs: &Dirs) -> BTreeMap<String, String> {
+    fs::read_to_string(access_domains_path(dirs))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+fn write_access_domains(dirs: &Dirs, domains: &BTreeMap<String, String>) -> Result<(), String> {
+    let data = serde_json::to_vec_pretty(domains).map_err(|e| e.to_string())?;
+    state::write_private(&access_domains_path(dirs), &data).map_err(|e| e.to_string())
+}
+
+fn record_access_domain(dirs: &Dirs, id: &str, domain: &str) -> Result<(), String> {
+    let domain = domain.trim();
+    if domain.is_empty() {
+        return Ok(());
+    }
+    let mut domains = read_access_domains(dirs);
+    domains.insert(id.to_string(), domain.to_string());
+    write_access_domains(dirs, &domains)
+}
+
+fn forget_access_domain(dirs: &Dirs, id: &str) {
+    let mut domains = read_access_domains(dirs);
+    if domains.remove(id).is_some() {
+        let _ = write_access_domains(dirs, &domains);
+    }
+}
+
 fn servers_value(dirs: &Dirs) -> Result<Value, String> {
     let snapshot = desktop_dirs(dirs)?;
+    let domains = read_access_domains(dirs);
     let mut servers = Vec::new();
     for target in &snapshot.targets {
         let profile = Profile::new(dirs.profile(&target.id));
@@ -223,6 +258,7 @@ fn servers_value(dirs: &Dirs) -> Result<Value, String> {
             "port": target.ssh.port,
             "user": target.ssh.user,
             "profile_fetched": profile.has(engine::Format::SingBox),
+            "domain": domains.get(&target.id),
         }));
     }
     Ok(json!({"servers": servers}))
@@ -284,6 +320,7 @@ fn remove_server(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         snapshot.generation,
     )
     .map_err(describe_inventory)?;
+    forget_access_domain(dirs, &id);
     servers_value(dirs)
 }
 
@@ -690,6 +727,10 @@ fn deploy_with_env(dirs: &Dirs, data: &Value, env: deploy::Env) -> Result<Value,
     let _ = client.close();
     let fetched = fetched?;
     log.extend_from_slice(format!("{fetched}\n").as_bytes());
+    let domain = env.get("EASYNET_DOMAIN").trim().to_string();
+    if !domain.is_empty() {
+        let _ = record_access_domain(dirs, &id, &domain);
+    }
     let mut value = servers_value(dirs)?;
     value["message"] = json!(fetched);
     value["log"] = json!(String::from_utf8_lossy(&log));
@@ -1128,8 +1169,9 @@ fn remove_server_if_present(dirs: &Dirs, id: &str) -> Result<(), String> {
         empty_target(),
         snapshot.generation,
     )
-    .map(|_| ())
-    .map_err(describe_inventory)
+    .map_err(describe_inventory)?;
+    forget_access_domain(dirs, id);
+    Ok(())
 }
 
 fn cloud_destroy(dirs: &Dirs, data: &Value) -> Result<Value, String> {
@@ -1428,6 +1470,26 @@ mod tests {
         let out = call_json("ssh.remove_key", "{}", &path);
         let removed: Value = serde_json::from_str(&out).unwrap();
         assert_eq!(removed["ok"], true);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn access_domains_are_private_and_removed_with_server() {
+        let dir =
+            std::env::temp_dir().join(format!("easynet-mobile-domains-{}", std::process::id()));
+        let path = dir.to_string_lossy().to_string();
+        let dirs = Dirs::resolve(Some(&path)).unwrap();
+        dirs.ensure_root().unwrap();
+        record_access_domain(&dirs, "alpha", "vpn.example.com").unwrap();
+        assert_eq!(
+            read_access_domains(&dirs).get("alpha").map(String::as_str),
+            Some("vpn.example.com")
+        );
+        let metadata = fs::metadata(access_domains_path(&dirs)).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
+        forget_access_domain(&dirs, "alpha");
+        assert!(read_access_domains(&dirs).is_empty());
         let _ = fs::remove_dir_all(&dir);
     }
 
