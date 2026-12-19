@@ -1295,6 +1295,14 @@ function phoneLandscape(): boolean {
   return !platform.desktop && windowSize().width > windowSize().height && windowSize().height < 540;
 }
 
+function topTabBar(): boolean {
+  return !platform.desktop && (phoneLandscape() || windowSize().width >= 700);
+}
+
+function floatingTabs(): boolean {
+  return !platform.desktop && !topTabBar();
+}
+
 function StatusBlock() {
   return (
     <>
@@ -1345,7 +1353,7 @@ function Tabs(props: { variant: "desktop" | "landscape" | "floating" }) {
           class={tab() === id ? activeClass : ""}
           style={{
             flex: 1,
-            minHeight: props.variant === "desktop" ? 32 : props.variant === "landscape" ? 34 : (isAndroid ? 48 : 44),
+            minHeight: props.variant === "desktop" ? 32 : (isAndroid ? 48 : 44),
             alignItems: "center",
             justifyContent: "center",
             paddingTop: props.variant === "floating" ? 8 : 4,
@@ -1419,18 +1427,20 @@ function LandscapeBar() {
         paddingRight: "env(safe-area-inset-right)",
       }}
     >
-      <View style={{ paddingLeft: 10, paddingRight: 10, paddingTop: 6 }}>
+      <View style={{ width: "100%", alignItems: "center", paddingLeft: 10, paddingRight: 10, paddingTop: 4 }}>
         <View
           class="border border-border/60 bg-background/80"
           ios={{ backdropMaterial: "regular" }}
           style={{
+            width: "100%",
+            maxWidth: 760,
             flexDirection: "row",
             alignItems: "center",
             gap: 8,
             paddingLeft: 12,
             paddingRight: 4,
-            paddingTop: 3,
-            paddingBottom: 3,
+            paddingTop: 2,
+            paddingBottom: 2,
             borderRadius: 999,
             backdropFilter: "blur(22px)",
             glassEffect: "regular",
@@ -1445,7 +1455,7 @@ function LandscapeBar() {
             tone={vpn().status === "connected" ? "success" : vpn().status === "error" ? "danger" : vpn().status === "connecting" ? "info" : "muted"}
           />
           <View style={{ flex: 1, minWidth: 8 }} />
-          <View style={{ flexDirection: "row", gap: 2, flexShrink: 1, maxWidth: "62%" }}>
+          <View style={{ flexDirection: "row", gap: 2, flexShrink: 1, maxWidth: 440 }}>
             <Tabs variant="landscape" />
           </View>
         </View>
@@ -2187,21 +2197,21 @@ function App() {
         paddingRight: platform.desktop ? "env(safe-area-inset-right)" : 0,
       }}
     >
-      {platform.desktop ? <AppHeader layout="desktop" /> : phoneLandscape() ? <LandscapeBar /> : null}
+      {platform.desktop ? <AppHeader layout="desktop" /> : topTabBar() ? <LandscapeBar /> : null}
 
       <Scroll
         testID="main-scroll"
         class="flex-1"
         style={{ flex: 1, width: "100%", maxWidth: "100%" }}
         contentStyle={{ width: "100%", maxWidth: "100%" }}
-        contentInset={{ bottom: platform.desktop || phoneLandscape() ? 0 : 88 }}
-        scrollbarInset={{ bottom: platform.desktop || phoneLandscape() ? 0 : 88 }}
+        contentInset={{ bottom: floatingTabs() ? 88 : 0 }}
+        scrollbarInset={{ bottom: floatingTabs() ? 88 : 0 }}
         contentClass={platform.desktop ? "px-7 py-4" : ""}
       >
         <View
           style={{
             width: "100%",
-            maxWidth: platform.desktop ? 760 : "100%",
+            maxWidth: 760,
             alignSelf: "center",
             paddingLeft: platform.desktop ? 0 : "env(safe-area-inset-left)",
             paddingRight: platform.desktop ? 0 : "env(safe-area-inset-right)",
@@ -2215,12 +2225,12 @@ function App() {
               maxWidth: "100%",
               paddingLeft: platform.desktop ? 0 : (isAndroid ? 16 : 18),
               paddingRight: platform.desktop ? 0 : (isAndroid ? 16 : 18),
-              paddingTop: platform.desktop ? 0 : phoneLandscape() ? "calc(env(safe-area-inset-top) + 62px)" : "calc(env(safe-area-inset-top) + 8px)",
-              paddingBottom: platform.desktop ? 0 : phoneLandscape() ? "calc(env(safe-area-inset-bottom) + 24px)" : "calc(env(safe-area-inset-bottom) + 96px)",
+              paddingTop: platform.desktop ? 0 : topTabBar() ? "calc(env(safe-area-inset-top) + 64px)" : "calc(env(safe-area-inset-top) + 8px)",
+              paddingBottom: platform.desktop ? 0 : topTabBar() ? "calc(env(safe-area-inset-bottom) + 24px)" : "calc(env(safe-area-inset-bottom) + 96px)",
             }}
           >
-            {!platform.desktop && !phoneLandscape() ? <AppHeader layout="embedded" /> : null}
-            {!platform.desktop && phoneLandscape() ? <StatusBlock /> : null}
+            {floatingTabs() ? <AppHeader layout="embedded" /> : null}
+            {topTabBar() ? <StatusBlock /> : null}
           {busy() && waitPhase() ? (
             <Section
               title={busyText(busy())}
@@ -3252,7 +3262,7 @@ function App() {
                           android={{ ripple: { color: "rgba(0,0,0,0.12)" } }}
                           onPress={() => selectDnsZone(zone.domain)}
                           class={dnsDomain() === zone.domain ? "rounded-xl border border-primary bg-muted" : "rounded-xl border border-border"}
-                          style={{ paddingLeft: 12, paddingRight: 12, paddingTop: 10, paddingBottom: 10, gap: 2, minWidth: 130 }}
+                          style={{ paddingLeft: 12, paddingRight: 12, paddingTop: 10, paddingBottom: 10, gap: 2, minWidth: 130, minHeight: 44, justifyContent: "center" }}
                         >
                           <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600" }}>
                             {compactMiddle(zone.domain, 30)}
@@ -3293,7 +3303,7 @@ function App() {
                           android={{ ripple: { color: "rgba(0,0,0,0.12)" } }}
                           onPress={() => selectDnsTarget(server.id)}
                           class={dnsTargetServer()?.id === server.id ? "rounded-xl border border-primary bg-muted" : "rounded-xl border border-border"}
-                          style={{ paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, gap: 2 }}
+                          style={{ paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, gap: 2, minHeight: 44, justifyContent: "center" }}
                         >
                           <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600" }}>{compactMiddle(server.id, 20)}</Text>
                           <Text class="text-muted-foreground" style={{ fontSize: 11 }}>{server.host}</Text>
@@ -3327,7 +3337,7 @@ function App() {
                           android={{ ripple: { color: "rgba(0,0,0,0.12)" } }}
                           onPress={() => dnsHost.set(host)}
                           class={dnsHost() === host ? "rounded-xl border border-primary bg-background" : "rounded-xl border border-border bg-background"}
-                          style={{ paddingLeft: 10, paddingRight: 10, paddingTop: 8, paddingBottom: 8, gap: 4 }}
+                          style={{ paddingLeft: 10, paddingRight: 10, paddingTop: 8, paddingBottom: 8, gap: 4, minHeight: 44, justifyContent: "center" }}
                         >
                           <Text class="text-foreground" style={{ fontSize: 12, fontWeight: dnsHost() === host ? "600" : "400" }}>
                             {compactMiddle(host, 32)}
@@ -3485,8 +3495,8 @@ function App() {
                 ) : null}
                 {billing()?.account ? (
                   <>
-                    <View style={{ flexDirection: "row", gap: 10 }}>
-                      <View class="rounded-xl border border-border bg-muted" style={{ flex: 1, padding: 12, gap: 4 }}>
+                    <View style={{ flexDirection: compactForm() ? "column" : "row", gap: 10 }}>
+                      <View testID="billing-metric-pending" class="rounded-xl border border-border bg-muted" style={{ flex: compactForm() ? undefined : 1, width: compactForm() ? "100%" : undefined, padding: 12, gap: 4 }}>
                         <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{tr("本期待结算", "Unbilled")}</Text>
                         <Text class="text-foreground" style={{ fontSize: 20, fontWeight: "700", lineHeight: 26 }}>
                           {formatUsd(billing()!.account!.pending_charges)}
@@ -3495,7 +3505,7 @@ function App() {
                           {tr("尚未出账的当前用量", "Current usage not yet invoiced")}
                         </Text>
                       </View>
-                      <View class="rounded-xl border border-border bg-muted" style={{ flex: 1, padding: 12, gap: 4 }}>
+                      <View testID="billing-metric-balance" class="rounded-xl border border-border bg-muted" style={{ flex: compactForm() ? undefined : 1, width: compactForm() ? "100%" : undefined, padding: 12, gap: 4 }}>
                         <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{tr("账户余额", "Balance")}</Text>
                         <Text class="text-foreground" style={{ fontSize: 20, fontWeight: "700", lineHeight: 26 }}>
                           {formatUsd(billing()!.account!.balance)}
@@ -3629,7 +3639,7 @@ function App() {
             </View>
           </View>
         </Scroll>
-        {!platform.desktop && !phoneLandscape() ? <FloatingTabBar /> : null}
+        {floatingTabs() ? <FloatingTabBar /> : null}
     </View>
   );
 }

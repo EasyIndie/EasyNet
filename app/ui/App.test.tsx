@@ -323,6 +323,12 @@ test("cloud key, provider billing and backup actions flow through the new ops br
 
   await app.press("id:cost-toggle");
   await app.waitFor("本期用量明细");
+  const pendingCard = app.layout("id:billing-metric-pending");
+  const balanceCard = app.layout("id:billing-metric-balance");
+  expect(pendingCard).not.toBeNull();
+  expect(balanceCard).not.toBeNull();
+  expect((balanceCard?.y ?? 0)).toBeGreaterThan((pendingCard?.y ?? 0) + 40);
+  expect(Math.abs((balanceCard?.width ?? 0) - (pendingCard?.width ?? 0))).toBeLessThan(1);
   const settingsText = app.texts().join(" ");
   expect(settingsText).toContain("本期待结算");
   expect(settingsText).toContain("账户余额");
@@ -1122,10 +1128,13 @@ test("DNS setup uses zone, hostname and server choices instead of manual fields"
   await app.press("id:tab-settings");
   await app.press("id:dns-toggle");
   await app.waitFor("选择域名（Cloudflare 区域）");
+  expect(app.layout("id:dns-zone-alt.example.com")?.height ?? 0).toBeGreaterThanOrEqual(44);
+  expect(app.layout("id:dns-target-beta")?.height ?? 0).toBeGreaterThanOrEqual(44);
   expect(app.texts().some((text) => text.includes("Cloudflare 根域名"))).toBe(false);
   expect(app.texts().some((text) => text.includes("ZONE ID"))).toBe(false);
   await app.press("id:dns-zone-alt.example.com");
   await app.waitFor("edge.alt.example.com");
+  expect(app.layout("id:dns-host-edge.alt.example.com")?.height ?? 0).toBeGreaterThanOrEqual(44);
   await app.press("id:dns-host-edge.alt.example.com");
   await app.press("id:dns-target-beta");
   expect(app.texts()).toContain("203.0.113.20");
@@ -1274,6 +1283,16 @@ test("immersive shell uses the full viewport and compact top tabs in landscape",
   expect(landscapeScroll?.height ?? 0).toBeGreaterThanOrEqual(389);
   expect(app.layout("id:landscape-bar")).not.toBeNull();
   expect(app.layout("id:floating-tab-bar")).toBeNull();
+  expect(app.layout("id:tab-connect")?.height ?? 0).toBeGreaterThanOrEqual(44);
   await app.press("id:tab-servers");
   await app.waitFor("使用 Vultr 创建新服务器");
+
+  await app.setViewport(768, 1024);
+  await app.waitFor("EasyNet");
+  expect(app.layout("id:main-scroll")?.height ?? 0).toBeGreaterThanOrEqual(1023);
+  expect(app.layout("id:landscape-bar")).not.toBeNull();
+  expect(app.layout("id:floating-tab-bar")).toBeNull();
+  expect(app.layout("id:main-content")?.width ?? 0).toBeLessThanOrEqual(761);
+  await app.press("id:tab-settings");
+  await app.waitFor("Vultr 云账户");
 });
