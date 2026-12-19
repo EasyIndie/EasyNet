@@ -149,6 +149,15 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   expect(app.texts().some((text) => text.includes("探测主机密钥"))).toBe(false);
   await app.press("id:diagnostics-toggle");
   await app.waitFor("探测主机密钥");
+  const probeButton = app.layout("id:probe-key");
+  const trustButton = app.layout("id:trust-key");
+  const checkButton = app.layout("id:check-server");
+  const fetchButton = app.layout("id:fetch-profile");
+  const statusButton = app.layout("id:status-server");
+  expect(Math.abs((probeButton?.y ?? 0) - (trustButton?.y ?? 1))).toBeLessThan(1);
+  expect(Math.abs((checkButton?.y ?? 0) - (fetchButton?.y ?? 1))).toBeLessThan(1);
+  expect((checkButton?.y ?? 0)).toBeGreaterThan((probeButton?.y ?? 0) + 30);
+  expect((statusButton?.width ?? 0)).toBeGreaterThan((probeButton?.width ?? 0) + 40);
   await app.press("id:probe-key");
   await app.waitFor("SHA256:testfingerprint");
   expect(app.layout("id:diagnostics-feedback")).not.toBeNull();
