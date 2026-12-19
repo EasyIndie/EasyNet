@@ -1135,3 +1135,33 @@ test("DNS setup uses zone, hostname and server choices instead of manual fields"
     confirmed: true,
   });
 });
+
+
+test("long lists stay compact until the user asks to show all", async () => {
+  const many = Array.from({ length: 6 }, (_, index) => ({
+    id: `node${index + 1}`,
+    host: `203.0.113.${index + 10}`,
+    port: 22,
+    user: "root",
+    profile_fetched: true,
+  }));
+  const handlers = {
+    "servers.list": () => ({ servers: many, vpn: { status: "disconnected", mode: "tun", server: null } }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("服务器已就绪");
+  await app.press("id:tab-servers");
+  await app.waitFor("显示全部（6）");
+  expect(app.texts()).toContain("node1");
+  expect(app.texts().includes("node6")).toBe(false);
+  await app.press("id:servers-list-toggle");
+  expect(app.texts()).toContain("node6");
+  expect(app.texts()).toContain("收起");
+});

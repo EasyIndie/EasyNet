@@ -244,6 +244,14 @@ const cloudOpen = signal(false);
 const dnsOpen = signal(false);
 const costOpen = signal(false);
 const byocAdvancedOpen = signal(false);
+const serversExpanded = signal(false);
+const plansExpanded = signal(false);
+const pendingExpanded = signal(false);
+const historyExpanded = signal(false);
+const backupsExpanded = signal(false);
+const managedExpanded = signal(false);
+const dnsZonesExpanded = signal(false);
+const dnsTargetsExpanded = signal(false);
 const wizardStep = signal<"idle" | "created" | "deployed" | "done">("idle");
 const wizardPlan = signal<CloudPlan | null>(null);
 const wizardRegion = signal("");
@@ -494,7 +502,7 @@ async function refreshBackups(serverId = "") {
   }
   try {
     const result = await host.call<BackupListResult>("backup.list", { id }, { timeout: 15000 });
-    backups.set(result.backups ?? []);
+    backups.set([...(result.backups ?? [])].sort((a, b) => b.created_unix - a.created_unix));
   } catch {
     backups.set([]);
   }
@@ -989,6 +997,16 @@ function DisclosureSection(props: {
   );
 }
 
+function ListToggle(props: { expanded: boolean; total: number; onToggle: () => void; testID?: string }) {
+  return (
+    <PrimaryButton
+      testID={props.testID}
+      label={props.expanded ? tr("收起", "Show less") : tr(`显示全部（${props.total}）`, `Show all (${props.total})`)}
+      onPress={props.onToggle}
+    />
+  );
+}
+
 function PrimaryButton(props: { label: string; onPress: () => void; disabled?: boolean; tone?: ButtonTone; testID?: string; large?: boolean }) {
   return (
     <Button
@@ -1157,6 +1175,14 @@ function selectServer(id: string) {
   removeConfirm.set("");
   logsOpen.set(false);
   void refreshBackups(id);
+}
+
+function visibleServers() {
+  const all = servers();
+  if (serversExpanded() || all.length <= 4) return all;
+  const active = all.find((server) => server.id === selected());
+  const rest = all.filter((server) => server.id !== selected());
+  return (active ? [active, ...rest] : rest).slice(0, 4);
 }
 
 function dnsTargetServer() {
@@ -1996,26 +2022,28 @@ function App() {
             <View style={{ gap: 12 }}>
               {servers().length > 1 ? (
                 <Section title={tr("当前服务器", "Current server")}>
-                  <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                    {servers().map((server) => (
-                      <View
-                        testID={`switch-server-${server.id}`}
-                        role="button"
-                        accessibilityState={{ selected: selected() === server.id }}
-                        onPress={() => selectServer(server.id)}
-                        class={selected() === server.id ? "rounded-lg border border-primary bg-muted" : "rounded-lg border border-border"}
-                        style={{ paddingLeft: 10, paddingRight: 10, paddingTop: 8, paddingBottom: 8, gap: 6, minHeight: 44, flexGrow: 1, flexBasis: 130, maxWidth: "100%" }}
-                      >
-                        <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600", flexShrink: 1 }}>
-                          {compactMiddle(server.id, 22)}
-                        </Text>
-                        <View style={{ flexDirection: "row", gap: 4, flexWrap: "wrap" }}>
-                          <Badge label={server.profile_fetched ? tr("已就绪", "Ready") : tr("待配置", "Needs setup")} tone={server.profile_fetched ? "success" : "muted"} />
-                          {selected() === server.id ? <Badge label={tr("当前使用", "Active")} tone="info" /> : null}
+                  <Scroll horizontal scrollbar={false} style={{ width: "100%", maxWidth: "100%", height: 78 }}>
+                    <View style={{ flexDirection: "row", gap: 8, paddingBottom: 2 }}>
+                      {servers().map((server) => (
+                        <View
+                          testID={`switch-server-${server.id}`}
+                          role="button"
+                          accessibilityState={{ selected: selected() === server.id }}
+                          onPress={() => selectServer(server.id)}
+                          class={selected() === server.id ? "rounded-xl border border-primary bg-muted" : "rounded-xl border border-border"}
+                          style={{ paddingLeft: 12, paddingRight: 12, paddingTop: 10, paddingBottom: 10, gap: 6, minHeight: 58, width: 158, flexShrink: 0 }}
+                        >
+                          <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600", flexShrink: 1 }}>
+                            {compactMiddle(server.id, 22)}
+                          </Text>
+                          <View style={{ flexDirection: "row", gap: 4, flexWrap: "wrap" }}>
+                            <Badge label={server.profile_fetched ? tr("已就绪", "Ready") : tr("待配置", "Needs setup")} tone={server.profile_fetched ? "success" : "muted"} />
+                            {selected() === server.id ? <Badge label={tr("当前使用", "Active")} tone="info" /> : null}
+                          </View>
                         </View>
-                      </View>
-                    ))}
-                  </View>
+                      ))}
+                    </View>
+                  </Scroll>
                 </Section>
               ) : null}
               {wizardStep() === "idle" && (wizardAdd() || (servers().length === 0 && !simpleResumable())) ? (
@@ -2371,7 +2399,7 @@ function App() {
                     ) : null}
                   </View>
                 ) : (
-                  servers().map((server) => (
+                  visibleServers().map((server) => (
                     <View
                       testID={`server-${server.id}`}
                       role="button"
@@ -2406,6 +2434,14 @@ function App() {
                     </View>
                   ))
                 )}
+                {servers().length > 4 ? (
+                  <ListToggle
+                    testID="servers-list-toggle"
+                    expanded={serversExpanded()}
+                    total={servers().length}
+                    onToggle={() => serversExpanded.set(!serversExpanded())}
+                  />
+                ) : null}
               </Section>
 
               <DisclosureSection
@@ -2650,11 +2686,19 @@ function App() {
                   <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
                     {tr("还没有备份。点击“创建备份”即可自动生成。", "No backups yet. Tap Create backup to make one.")}
                   </Text>
-                ) : backups().map((item) => (
+                ) : (backupsExpanded() ? backups() : backups().slice(0, 4)).map((item) => (
                   <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
                     {compactMiddle(item.archive, 36)} · {item.size} bytes · sha {item.sha256.slice(0, 12)} · {item.created_unix}
                   </Text>
                 ))}
+                {backups().length > 4 ? (
+                  <ListToggle
+                    testID="backups-list-toggle"
+                    expanded={backupsExpanded()}
+                    total={backups().length}
+                    onToggle={() => backupsExpanded.set(!backupsExpanded())}
+                  />
+                ) : null}
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
                   <PrimaryButton
                     testID="backup-restore"
@@ -2791,7 +2835,7 @@ function App() {
                         {tr("使用连接页向导创建服务器后，会在这里显示实例、地区、配置与 IP。", "Instances created from the Connect wizard appear here with region, plan and IP.")}
                       </Text>
                     </View>
-                  ) : cloudManaged().map((item) => (
+                  ) : (managedExpanded() ? cloudManaged() : cloudManaged().slice(0, 3)).map((item) => (
                     <View class="rounded-xl border border-border bg-muted" style={{ padding: 14, gap: 10 }}>
                       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
                         <View style={{ gap: 3, flexShrink: 1 }}>
@@ -2834,6 +2878,14 @@ function App() {
                       </View>
                     </View>
                   ))}
+                  {cloudManaged().length > 3 ? (
+                    <ListToggle
+                      testID="managed-list-toggle"
+                      expanded={managedExpanded()}
+                      total={cloudManaged().length}
+                      onToggle={() => managedExpanded.set(!managedExpanded())}
+                    />
+                  ) : null}
                 </View>
 
                 <DisclosureSection
@@ -2863,7 +2915,7 @@ function App() {
                         <PrimaryButton testID="cloud-plans-load" label={tr("刷新套餐", "Refresh plans")} onPress={loadCloudPlans} disabled={currentBusy()} />
                       </View>
                       <View style={{ gap: 8 }}>
-                        {cloudPlans().slice(0, 12).map((plan, index) => (
+                        {(plansExpanded() ? cloudPlans() : cloudPlans().slice(0, 4)).map((plan, index) => (
                           <View
                             testID={`cloud-plan-${plan.id}`}
                             role="button"
@@ -2893,6 +2945,14 @@ function App() {
                           </View>
                         ))}
                       </View>
+                      {cloudPlans().length > 4 ? (
+                        <ListToggle
+                          testID="plans-list-toggle"
+                          expanded={plansExpanded()}
+                          total={cloudPlans().length}
+                          onToggle={() => plansExpanded.set(!plansExpanded())}
+                        />
+                      ) : null}
                       {cloudPending() ? (
                         <View class="rounded-xl border border-border bg-muted" style={{ padding: 12, gap: 8 }}>
                           <Row label={tr("已选套餐", "Selected plan")} value={`${cloudPending()!.vcpu_count} vCPU / ${cloudPending()!.ram_mb} MB / ${cloudPending()!.disk_gb} GB`} />
@@ -2942,7 +3002,7 @@ function App() {
                       {tr("选择域名（Cloudflare 区域）", "Choose a Cloudflare zone")}
                     </Text>
                     <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                      {dnsZones().map((zone) => (
+                      {(dnsZonesExpanded() ? dnsZones() : dnsZones().slice(0, 4)).map((zone) => (
                         <View
                           testID={`dns-zone-${zone.domain}`}
                           role="button"
@@ -2963,6 +3023,14 @@ function App() {
                         </View>
                       ))}
                     </View>
+                    {dnsZones().length > 4 ? (
+                      <ListToggle
+                        testID="dns-zones-toggle"
+                        expanded={dnsZonesExpanded()}
+                        total={dnsZones().length}
+                        onToggle={() => dnsZonesExpanded.set(!dnsZonesExpanded())}
+                      />
+                    ) : null}
                   </View>
                 ) : null}
 
@@ -2972,7 +3040,10 @@ function App() {
                       {tr("选择目标服务器", "Choose target server")}
                     </Text>
                     <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                      {servers().filter((server) => /^\d+\.\d+\.\d+\.\d+$/.test(server.host)).map((server) => (
+                      {(dnsTargetsExpanded()
+                        ? servers().filter((server) => /^\d+\.\d+\.\d+\.\d+$/.test(server.host))
+                        : servers().filter((server) => /^\d+\.\d+\.\d+\.\d+$/.test(server.host)).slice(0, 4)
+                      ).map((server) => (
                         <View
                           testID={`dns-target-${server.id}`}
                           role="button"
@@ -2987,6 +3058,14 @@ function App() {
                         </View>
                       ))}
                     </View>
+                    {servers().filter((server) => /^\d+\.\d+\.\d+\.\d+$/.test(server.host)).length > 4 ? (
+                      <ListToggle
+                        testID="dns-targets-toggle"
+                        expanded={dnsTargetsExpanded()}
+                        total={servers().filter((server) => /^\d+\.\d+\.\d+\.\d+$/.test(server.host)).length}
+                        onToggle={() => dnsTargetsExpanded.set(!dnsTargetsExpanded())}
+                      />
+                    ) : null}
                   </View>
                 ) : null}
 
@@ -3214,7 +3293,7 @@ function App() {
                           {tr("新建实例的用量可能需要几分钟才会出现在这里。", "New instances may take a few minutes to appear here.")}
                         </Text>
                       </View>
-                    ) : (billing()!.pending ?? []).map((item) => (
+                    ) : (pendingExpanded() ? (billing()!.pending ?? []) : (billing()!.pending ?? []).slice(0, 4)).map((item) => (
                       <View class="rounded-xl border border-border" style={{ padding: 12, gap: 4 }}>
                         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
                           <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600", flexShrink: 1 }}>
@@ -3229,6 +3308,14 @@ function App() {
                         </Text>
                       </View>
                     ))}
+                    {(billing()!.pending ?? []).length > 4 ? (
+                      <ListToggle
+                        testID="billing-pending-toggle"
+                        expanded={pendingExpanded()}
+                        total={(billing()!.pending ?? []).length}
+                        onToggle={() => pendingExpanded.set(!pendingExpanded())}
+                      />
+                    ) : null}
 
                     <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                       <Text class="text-foreground" style={{ fontSize: 15, fontWeight: "700" }}>
@@ -3244,7 +3331,7 @@ function App() {
                       </View>
                     ) : (
                       <View class="rounded-xl border border-border" style={{ overflow: "hidden" }}>
-                        {(billing()!.history ?? []).map((entry, index) => (
+                        {(historyExpanded() ? (billing()!.history ?? []) : (billing()!.history ?? []).slice(0, 4)).map((entry, index) => (
                           <View
                             class={index > 0 ? "border-t border-border" : ""}
                             style={{ padding: 12, gap: 4 }}
@@ -3272,6 +3359,14 @@ function App() {
                         ))}
                       </View>
                     )}
+                    {(billing()!.history ?? []).length > 4 ? (
+                      <ListToggle
+                        testID="billing-history-toggle"
+                        expanded={historyExpanded()}
+                        total={(billing()!.history ?? []).length}
+                        onToggle={() => historyExpanded.set(!historyExpanded())}
+                      />
+                    ) : null}
                   </>
                 ) : null}
               </>
