@@ -94,7 +94,7 @@ final class EmbedViewController: UIViewController {
             "server.trust", "server.check", "server.status", "server.logs",
             "profile.fetch", "ssh.status", "ssh.import_key", "ssh.remove_key",
             "ssh.generate_key", "deploy.quick",
-            "cloud.status", "cloud.auth", "cloud.plans", "cloud.regions",
+            "cloud.status", "cloud.accounts", "cloud.auth", "cloud.plans", "cloud.regions",
             "cloud.os", "cloud.instances", "cloud.managed", "cloud.create",
             "cloud.destroy", "cloud.logout", "cost.list", "cost.add", "cost.remove",
             "backup.list", "backup.create", "backup.restore",
@@ -122,15 +122,24 @@ final class EmbedViewController: UIViewController {
                 "vpn": self.vpnPayload(),
             ]
         }
-        appView.handle("dns.oauth_login") { [weak self] _ in
+        appView.handle("dns.oauth_login") { [weak self] data in
             guard let self else { return nil }
             let authorization = try await self.cloudflareOAuth.authorize()
-            let result = try await self.core.callAsync("dns.oauth_exchange", [
+            var args: [String: Any] = [
                 "code": authorization.code,
                 "code_verifier": authorization.codeVerifier,
                 "redirect_uri": CloudflareOAuth.redirectURI,
                 "client_id": CloudflareOAuth.clientID,
-            ])
+            ]
+            if let input = data as? [String: Any] {
+                if let account = input["account"] as? String, !account.isEmpty {
+                    args["account"] = account
+                }
+                if let label = input["label"] as? String, !label.isEmpty {
+                    args["label"] = label
+                }
+            }
+            let result = try await self.core.callAsync("dns.oauth_exchange", args)
             return self.mapResult(result)
         }
         appView.handle("vpn.status") { [weak self] _ in

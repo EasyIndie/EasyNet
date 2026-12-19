@@ -1489,3 +1489,105 @@ test("cloud plan feedback stays contextual and clears when switching tabs", asyn
   await app.press("id:tab-settings");
   expect(app.texts().some((text) => text.includes("已加载 2 个可用套餐"))).toBe(false);
 });
+
+
+test("multiple cloud and DNS accounts stay selectable and scoped", async () => {
+  const calls: { name: string; data: unknown }[] = [];
+  let cloudAccounts = [
+    { id: "vultr", provider: "vultr", label: "Vultr", configured: true },
+    { id: "vultr-2", provider: "vultr", label: "Vultr 2", configured: true },
+  ];
+  let dnsAccounts = [
+    { id: "cloudflare", provider: "cloudflare", label: "Cloudflare", configured: true, oauth: false, zones: [{ domain: "example.com", zone_id: "z1" }] },
+    { id: "cloudflare-2", provider: "cloudflare", label: "Cloudflare 2", configured: true, oauth: false, zones: [{ domain: "alt.example.com", zone_id: "z2" }] },
+  ];
+  const handlers = {
+    "servers.list": () => ({
+      servers: [{ id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true, domain: "edge.alt.example.com", provider: "vultr", dns_account: "cloudflare-2" }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.accounts": () => ({ accounts: cloudAccounts }),
+    "cloud.status": () => ({ provider: "vultr", configured: cloudAccounts.length > 0 }),
+    "cloud.auth": (data: unknown) => {
+      calls.push({ name: "cloud.auth", data });
+      const input = data as { key: string; label?: string; account?: string };
+      if (input.label) {
+        const id = `vultr-${cloudAccounts.length + 1}`;
+        cloudAccounts = [...cloudAccounts, { id, provider: "vultr", label: input.label, configured: true }];
+        return { configured: true, account: id, message: "API key saved" };
+      }
+      return { configured: true, message: "API key saved" };
+    },
+    "cloud.logout": (data: unknown) => {
+      calls.push({ name: "cloud.logout", data });
+      const id = String((data as { account?: string })?.account ?? "vultr");
+      cloudAccounts = cloudAccounts.filter((account) => account.id !== id);
+      return { provider: "vultr", configured: false, account: id, message: "removed" };
+    },
+    "cloud.managed": (data: unknown) => {
+      calls.push({ name: "cloud.managed", data });
+      return { instances: [] };
+    },
+    "cloud.plans": () => ({ provider: "vultr", plans: [] }),
+    "billing.fetch": (data: unknown) => {
+      calls.push({ name: "billing.fetch", data });
+      return { provider: "vultr", account: { balance: "1.00", pending_charges: "0.00", last_payment_date: "", last_payment_amount: "0.00" }, pending: [], history: [], synced_unix: 1 };
+    },
+    "dns.status": () => ({
+      configured: true,
+      provider: "cloudflare",
+      account: dnsAccounts[0].id,
+      zones: dnsAccounts[0].zones,
+      accounts: dnsAccounts,
+    }),
+    "dns.set": (data: unknown) => {
+      calls.push({ name: "dns.set", data });
+      return { message: "updated", host: "edge.alt.example.com", ip: "203.0.113.10", action: "update", removed_aaaa: 0 };
+    },
+    "dns.logout": (data: unknown) => {
+      calls.push({ name: "dns.logout", data });
+      const id = String((data as { account?: string })?.account ?? "cloudflare");
+      dnsAccounts = dnsAccounts.filter((account) => account.id !== id);
+      return { configured: false, provider: "cloudflare", accounts: dnsAccounts };
+    },
+    "deploy.quick": (data: unknown) => {
+      calls.push({ name: "deploy.quick", data });
+      return { servers: [{ id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true, domain: "edge.alt.example.com", provider: "vultr", dns_account: "cloudflare-2" }], message: "deployed" };
+    },
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("服务器已就绪");
+  await app.press("id:tab-settings");
+  await app.press("id:cloud-toggle");
+  await app.waitFor("当前云账户");
+  expect(app.layout("id:cloud-account-select")).not.toBeNull();
+  await app.press("id:cloud-account-select");
+  await app.waitFor("Vultr 2 · Vultr");
+  await app.press("text:Vultr 2 · Vultr");
+  await app.waitUntil(() => calls.some((call) => call.name === "cloud.managed" && (call.data as { account?: string })?.account === "vultr-2"));
+  await app.press("id:cloud-logout");
+  await app.waitFor("确认退出 Vultr 2 账户");
+  await app.press("id:cloud-logout");
+  await app.waitUntil(() => calls.some((call) => call.name === "cloud.logout" && (call.data as { account?: string })?.account === "vultr-2"));
+
+  await app.press("id:dns-toggle");
+  await app.waitFor("当前解析账户");
+  expect(app.layout("id:dns-account-select")).not.toBeNull();
+  await app.press("id:tab-servers");
+  await app.press("id:server-dns-toggle");
+  await app.waitFor("解析账户");
+  expect(app.texts()).toContain("edge.alt.example.com");
+  await app.press("id:dns-prepare");
+  await app.waitFor("确认更新 DNS");
+  await app.press("id:dns-apply");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("VPS 当前仅使用该域名")));
+  expect(calls.find((call) => call.name === "dns.set")?.data).toMatchObject({
+    host: "edge.alt.example.com",
+    account: "cloudflare-2",
+  });
+});

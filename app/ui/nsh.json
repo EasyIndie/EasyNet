@@ -27,6 +27,7 @@
       "bridge.ready",
       "bridge.event",
       "cloud.status",
+      "cloud.accounts",
       "cloud.auth",
       "cloud.plans",
       "cloud.regions",

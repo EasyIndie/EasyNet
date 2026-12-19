@@ -122,6 +122,7 @@ fn handle_call(method: &str, args: &str, state_dir: &str) -> Result<Value, Strin
                 "message": "已生成 SSH 密钥（仅本机保存，mode 600）"
             }))
         }
+        "cloud.accounts" => cloud_accounts(&dirs),
         "cloud.status" => cloud_status(&dirs, &data),
         "cloud.auth" => cloud_auth(&dirs, &data),
         "cloud.logout" => cloud_logout(&dirs, &data),
@@ -129,10 +130,7 @@ fn handle_call(method: &str, args: &str, state_dir: &str) -> Result<Value, Strin
         "cloud.regions" => cloud_regions(&dirs, &data),
         "cloud.os" => cloud_os(&dirs, &data),
         "cloud.instances" => cloud_instances(&dirs, &data),
-        "cloud.managed" => {
-            let metas = cloud::list_meta(&dirs).map_err(|e| e.to_string())?;
-            Ok(json!({"instances": metas}))
-        }
+        "cloud.managed" => cloud_managed(&dirs, &data),
         "cloud.create" => cloud_create(&dirs, &data),
         "cloud.destroy" => cloud_destroy(&dirs, &data),
         "cost.list" => cost_list(&dirs, &data),
@@ -142,9 +140,9 @@ fn handle_call(method: &str, args: &str, state_dir: &str) -> Result<Value, Strin
         "backup.list" => backup_list(&dirs, &data),
         "backup.create" => backup_create(&dirs, &data),
         "backup.restore" => backup_restore(&dirs, &data),
-        "dns.status" => dns_status(&dirs),
+        "dns.status" => dns_status(&dirs, &data),
         "dns.auth" => dns_auth(&dirs, &data),
-        "dns.logout" => dns_logout(&dirs),
+        "dns.logout" => dns_logout(&dirs, &data),
         "dns.records" => dns_records(&dirs, &data),
         "dns.set" => dns_set(&dirs, &data),
         "dns.oauth_exchange" => dns_oauth_exchange(&dirs, &data),
@@ -249,6 +247,51 @@ fn forget_access_domain(dirs: &Dirs, id: &str) {
     }
 }
 
+fn server_dns_bindings_path(dirs: &Dirs) -> PathBuf {
+    dirs.root.join("accounts").join("server-dns.json")
+}
+
+fn read_server_dns_bindings(dirs: &Dirs) -> BTreeMap<String, String> {
+    fs::read_to_string(server_dns_bindings_path(dirs))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+fn write_server_dns_bindings(
+    dirs: &Dirs,
+    bindings: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    let data = serde_json::to_vec_pretty(bindings).map_err(|e| e.to_string())?;
+    state::write_private(&server_dns_bindings_path(dirs), &data).map_err(|e| e.to_string())
+}
+
+fn record_server_dns_account(dirs: &Dirs, id: &str, account: &str) {
+    let mut bindings = read_server_dns_bindings(dirs);
+    bindings.insert(id.to_string(), account.to_string());
+    let _ = write_server_dns_bindings(dirs, &bindings);
+}
+
+fn forget_server_dns_account(dirs: &Dirs, id: &str) {
+    let mut bindings = read_server_dns_bindings(dirs);
+    if bindings.remove(id).is_some() {
+        let _ = write_server_dns_bindings(dirs, &bindings);
+    }
+}
+
+fn clear_server_dns_account(dirs: &Dirs, account: &str) {
+    let mut bindings = read_server_dns_bindings(dirs);
+    let before = bindings.len();
+    bindings.retain(|_, value| value != account);
+    if bindings.len() != before {
+        let _ = write_server_dns_bindings(dirs, &bindings);
+    }
+}
+
+fn server_dns_account(dirs: &Dirs, id: &str) -> Option<String> {
+    read_server_dns_bindings(dirs).remove(id)
+}
+
 fn hostname_like(value: &str) -> Option<String> {
     let text = value.trim();
     if text.is_empty()
@@ -315,6 +358,7 @@ fn servers_value(dirs: &Dirs) -> Result<Value, String> {
             "profile_fetched": profile.has(engine::Format::SingBox),
             "domain": domain,
             "provider": provider,
+            "dns_account": server_dns_account(dirs, &target.id),
         }));
     }
     if changed {
@@ -380,6 +424,7 @@ fn remove_server(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     )
     .map_err(describe_inventory)?;
     forget_access_domain(dirs, &id);
+    forget_server_dns_account(dirs, &id);
     servers_value(dirs)
 }
 
@@ -822,7 +867,13 @@ fn deploy_with_env(dirs: &Dirs, data: &Value, env: deploy::Env) -> Result<Value,
             && !old.eq_ignore_ascii_case(&domain)
             && !old.to_ascii_lowercase().ends_with(".sslip.io")
         {
-            let info = match dns::delete_host_records(dirs, &old) {
+            let bound = server_dns_account(dirs, &id);
+            let deleted = bound
+                .as_deref()
+                .and_then(|account| dns_account_dirs(dirs, account).ok())
+                .map(|account_dirs| dns::delete_host_records(&account_dirs, &old))
+                .unwrap_or_else(|| dns::delete_host_records(dirs, &old));
+            let info = match deleted {
                 Ok(removed) => {
                     let note = format!("; DNS {old}: removed {removed} old record(s)");
                     log.extend_from_slice(note.as_bytes());
@@ -908,10 +959,176 @@ fn today_ymd() -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
-fn cloud_provider(dirs: &Dirs, data: &Value) -> Result<(String, Box<dyn Provider>), String> {
+fn valid_account_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        && !id.starts_with('-')
+}
+
+fn account_dir(dirs: &Dirs, kind: &str, id: &str) -> PathBuf {
+    dirs.root.join("accounts").join(kind).join(id)
+}
+
+fn read_account_meta(dirs: &Dirs, kind: &str, id: &str) -> Option<Value> {
+    let path = account_dir(dirs, kind, id).join("account.json");
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+}
+
+fn write_account_meta(
+    dirs: &Dirs,
+    kind: &str,
+    id: &str,
+    provider: &str,
+    label: &str,
+) -> Result<(), String> {
+    let dir = account_dir(dirs, kind, id);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let data = serde_json::to_vec_pretty(&json!({
+        "version": 1,
+        "id": id,
+        "provider": provider,
+        "label": label,
+    }))
+    .map_err(|e| e.to_string())?;
+    state::write_private(&dir.join("account.json"), &data).map_err(|e| e.to_string())
+}
+
+fn next_account_id(dirs: &Dirs, kind: &str, provider: &str, reserved: &[&str]) -> String {
+    for n in 2..10000 {
+        let id = format!("{provider}-{n}");
+        if reserved.contains(&id.as_str()) {
+            continue;
+        }
+        if !account_dir(dirs, kind, &id).exists() {
+            return id;
+        }
+    }
+    format!("{provider}-{}", now_unix_pub())
+}
+
+fn now_unix_pub() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn cloud_account_dirs(dirs: &Dirs, id: &str) -> Result<Dirs, String> {
+    if id == "vultr" {
+        return Ok(Dirs {
+            root: dirs.root.clone(),
+        });
+    }
+    if !valid_account_id(id) || read_account_meta(dirs, "cloud", id).is_none() {
+        return Err(format!("unknown cloud account {id:?}"));
+    }
+    Ok(Dirs {
+        root: account_dir(dirs, "cloud", id),
+    })
+}
+
+fn cloud_accounts(dirs: &Dirs) -> Result<Value, String> {
+    let mut accounts: Vec<Value> = Vec::new();
+    if cloud::load_key(dirs, "vultr").is_ok() {
+        accounts.push(json!({
+            "id": "vultr",
+            "provider": "vultr",
+            "label": "Vultr",
+            "configured": true,
+        }));
+    }
+    let root = dirs.root.join("accounts").join("cloud");
+    if root.is_dir() {
+        let mut entries: Vec<PathBuf> = fs::read_dir(&root)
+            .map_err(|e| e.to_string())?
+            .filter_map(|entry| entry.ok().map(|e| e.path()))
+            .filter(|path| path.is_dir())
+            .collect();
+        entries.sort();
+        for path in entries {
+            let Some(id) = path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            let Some(meta) = read_account_meta(dirs, "cloud", id) else {
+                continue;
+            };
+            let provider = meta
+                .get("provider")
+                .and_then(Value::as_str)
+                .unwrap_or("vultr")
+                .to_string();
+            let label = meta
+                .get("label")
+                .and_then(Value::as_str)
+                .unwrap_or(id)
+                .to_string();
+            let key_path = path.join("providers").join(format!("{provider}.key"));
+            accounts.push(json!({
+                "id": id,
+                "provider": provider,
+                "label": label,
+                "configured": key_path.is_file(),
+            }));
+        }
+    }
+    Ok(json!({"accounts": accounts}))
+}
+
+fn cloud_provider(
+    dirs: &Dirs,
+    data: &Value,
+) -> Result<(String, String, Box<dyn Provider>), String> {
+    if let Some(account) = optional_string(data, "account")
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+    {
+        if account == "vultr" {
+            let name = optional_string(data, "provider").unwrap_or_else(|| "vultr".into());
+            let provider = cloud::provider(dirs, &name).map_err(|e| e.to_string())?;
+            return Ok((account, name, provider));
+        }
+        let meta = read_account_meta(dirs, "cloud", &account)
+            .ok_or_else(|| format!("unknown cloud account {account:?}"))?;
+        let name = meta
+            .get("provider")
+            .and_then(Value::as_str)
+            .unwrap_or("vultr")
+            .to_string();
+        let key_path = account_dir(dirs, "cloud", &account)
+            .join("providers")
+            .join(format!("{name}.key"));
+        let key = fs::read_to_string(&key_path)
+            .map_err(|_| format!("cloud account {account:?} has no saved API key"))?;
+        let provider = cloud::provider_with_key(&name, key.trim()).map_err(|e| e.to_string())?;
+        return Ok((account, name, provider));
+    }
     let name = optional_string(data, "provider").unwrap_or_else(|| "vultr".into());
     let provider = cloud::provider(dirs, &name).map_err(|e| e.to_string())?;
-    Ok((name, provider))
+    Ok((name.clone(), name, provider))
+}
+
+fn cloud_managed(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let metas = cloud::list_meta(dirs).map_err(|e| e.to_string())?;
+    let account = optional_string(data, "account")
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let metas: Vec<CloudMeta> = match account {
+        None => metas,
+        Some(account) if account == "vultr" => metas
+            .into_iter()
+            .filter(|meta| meta.account_id.as_deref().is_none_or(|id| id == "vultr"))
+            .collect(),
+        Some(account) => metas
+            .into_iter()
+            .filter(|meta| meta.account_id.as_deref() == Some(account.as_str()))
+            .collect(),
+    };
+    Ok(json!({"instances": metas}))
 }
 
 fn cloud_status(dirs: &Dirs, data: &Value) -> Result<Value, String> {
@@ -919,21 +1136,124 @@ fn cloud_status(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     if !cloud::PROVIDERS.contains(&name.as_str()) {
         return Err(format!("unknown cloud provider {name:?}"));
     }
+    if let Some(account) = optional_string(data, "account")
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+    {
+        let configured = if account == "vultr" {
+            cloud::load_key(dirs, &name).is_ok()
+        } else {
+            read_account_meta(dirs, "cloud", &account)
+                .map(|meta| {
+                    let provider = meta
+                        .get("provider")
+                        .and_then(Value::as_str)
+                        .unwrap_or(name.as_str());
+                    account_dir(dirs, "cloud", &account)
+                        .join("providers")
+                        .join(format!("{provider}.key"))
+                        .is_file()
+                })
+                .unwrap_or(false)
+        };
+        return Ok(json!({"provider": name, "account": account, "configured": configured}));
+    }
     let configured = cloud::load_key(dirs, &name).is_ok();
     Ok(json!({"provider": name, "configured": configured}))
 }
 
 fn cloud_auth(dirs: &Dirs, data: &Value) -> Result<Value, String> {
-    let provider = optional_string(data, "provider").unwrap_or_else(|| "vultr".into());
+    let provider_name = optional_string(data, "provider").unwrap_or_else(|| "vultr".into());
     let key = string_field(data, "key")?;
-    let path = cloud::store_key(dirs, &provider, &key).map_err(|e| e.to_string())?;
+    if let Some(account) = optional_string(data, "account")
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+    {
+        if account == "vultr" {
+            let path = cloud::store_key(dirs, &provider_name, &key).map_err(|e| e.to_string())?;
+            return Ok(json!({
+                "provider": provider_name,
+                "account": account,
+                "configured": true,
+                "message": format!("API key saved ({} mode 600)", path.display())
+            }));
+        }
+        let meta = read_account_meta(dirs, "cloud", &account)
+            .ok_or_else(|| format!("unknown cloud account {account:?}"))?;
+        let provider = meta
+            .get("provider")
+            .and_then(Value::as_str)
+            .unwrap_or(provider_name.as_str())
+            .to_string();
+        let acct_dirs = Dirs {
+            root: account_dir(dirs, "cloud", &account),
+        };
+        let path = cloud::store_key(&acct_dirs, &provider, &key).map_err(|e| e.to_string())?;
+        return Ok(json!({
+            "provider": provider,
+            "account": account,
+            "configured": true,
+            "message": format!("API key saved ({} mode 600)", path.display())
+        }));
+    }
+    if let Some(label) = optional_string(data, "label")
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+    {
+        let id = next_account_id(dirs, "cloud", &provider_name, &["vultr"]);
+        let acct_dirs = Dirs {
+            root: account_dir(dirs, "cloud", &id),
+        };
+        let path = cloud::store_key(&acct_dirs, &provider_name, &key).map_err(|e| e.to_string())?;
+        write_account_meta(dirs, "cloud", &id, &provider_name, &label)?;
+        return Ok(json!({
+            "provider": provider_name,
+            "account": id,
+            "configured": true,
+            "message": format!("API key saved ({} mode 600)", path.display())
+        }));
+    }
+    let path = cloud::store_key(dirs, &provider_name, &key).map_err(|e| e.to_string())?;
     Ok(
-        json!({"provider": provider, "configured": true, "message": format!("API key saved ({} mode 600)", path.display())}),
+        json!({"provider": provider_name, "configured": true, "message": format!("API key saved ({} mode 600)", path.display())}),
     )
 }
 
 fn cloud_logout(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let provider = optional_string(data, "provider").unwrap_or_else(|| "vultr".into());
+    if let Some(account) = optional_string(data, "account")
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+    {
+        if account == "vultr" {
+            let removed = cloud::clear_key(dirs, &provider).map_err(|e| e.to_string())?;
+            let configured = cloud::load_key(dirs, &provider).is_ok();
+            return Ok(json!({
+                "provider": provider,
+                "account": account,
+                "configured": configured,
+                "removed": removed,
+                "message": if configured { "local key file removed, but an environment API key is still active" } else if removed { "provider API key removed from this device" } else { "no saved provider API key" }
+            }));
+        }
+        if !valid_account_id(&account) {
+            return Err(format!("invalid cloud account {account:?}"));
+        }
+        let dir = account_dir(dirs, "cloud", &account);
+        let removed = if dir.exists() {
+            fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
+            true
+        } else {
+            false
+        };
+        return Ok(json!({
+            "provider": provider,
+            "account": account,
+            "configured": false,
+            "removed": removed,
+            "message": "provider account removed from this device"
+        }));
+    }
     let removed = cloud::clear_key(dirs, &provider).map_err(|e| e.to_string())?;
     let configured = cloud::load_key(dirs, &provider).is_ok();
     let message = if configured {
@@ -947,7 +1267,7 @@ fn cloud_logout(dirs: &Dirs, data: &Value) -> Result<Value, String> {
 }
 
 fn cloud_plans(dirs: &Dirs, data: &Value) -> Result<Value, String> {
-    let (name, provider) = cloud_provider(dirs, data)?;
+    let (_account, name, provider) = cloud_provider(dirs, data)?;
     let region = optional_string(data, "region");
     let ipv4 = bool_field(data, "ipv4", false);
     let min_memory = data.get("min_memory").and_then(Value::as_u64).unwrap_or(0);
@@ -971,14 +1291,14 @@ fn cloud_plans(dirs: &Dirs, data: &Value) -> Result<Value, String> {
 }
 
 fn cloud_regions(dirs: &Dirs, data: &Value) -> Result<Value, String> {
-    let (name, provider) = cloud_provider(dirs, data)?;
+    let (_account, name, provider) = cloud_provider(dirs, data)?;
     let mut regions = provider.regions().map_err(|e| e.to_string())?;
     regions.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(json!({"provider": name, "regions": regions}))
 }
 
 fn cloud_os(dirs: &Dirs, data: &Value) -> Result<Value, String> {
-    let (name, provider) = cloud_provider(dirs, data)?;
+    let (_account, name, provider) = cloud_provider(dirs, data)?;
     let family = optional_string(data, "family");
     let mut images = provider.os_images().map_err(|e| e.to_string())?;
     images.retain(|image| {
@@ -995,7 +1315,7 @@ fn cloud_os(dirs: &Dirs, data: &Value) -> Result<Value, String> {
 }
 
 fn cloud_instances(dirs: &Dirs, data: &Value) -> Result<Value, String> {
-    let (name, provider) = cloud_provider(dirs, data)?;
+    let (_account, name, provider) = cloud_provider(dirs, data)?;
     let mut instances = provider.instances().map_err(|e| e.to_string())?;
     instances.sort_by(|a, b| a.label.cmp(&b.label).then_with(|| a.id.cmp(&b.id)));
     Ok(json!({"provider": name, "instances": instances}))
@@ -1026,7 +1346,7 @@ fn cloud_create(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let plan_id = string_field(data, "plan")?;
     let region_id = string_field(data, "region")?;
     let label = optional_string(data, "label").unwrap_or_else(|| name.clone());
-    let (provider_name, provider) = cloud_provider(dirs, data)?;
+    let (account_id, provider_name, provider) = cloud_provider(dirs, data)?;
     let plans = provider.plans().map_err(|e| e.to_string())?;
     let plan = plans
         .iter()
@@ -1150,6 +1470,7 @@ fn cloud_create(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         monthly_usd: plan.monthly_usd,
         hourly_usd: plan.hourly_usd,
         created_unix: cloud::now_unix(),
+        account_id: Some(account_id.clone()),
     };
     cloud::save_meta(dirs, &meta).map_err(|e| e.to_string())?;
     let wait_seconds = data
@@ -1296,6 +1617,7 @@ fn remove_server_if_present(dirs: &Dirs, id: &str) -> Result<(), String> {
     )
     .map_err(describe_inventory)?;
     forget_access_domain(dirs, id);
+    forget_server_dns_account(dirs, id);
     Ok(())
 }
 
@@ -1303,7 +1625,14 @@ fn cleanup_dns_for_server(dirs: &Dirs, id: &str) -> String {
     let Some(host) = read_access_domains(dirs).get(id).cloned() else {
         return String::new();
     };
-    match dns::delete_host_records(dirs, &host) {
+    let account = server_dns_account(dirs, id);
+    let result = if let Some(account) = account.as_deref() {
+        dns_account_dirs(dirs, account)
+            .and_then(|dirs| dns::delete_host_records(&dirs, &host).map_err(|e| e.to_string()))
+    } else {
+        dns::delete_host_records(dirs, &host).map_err(|e| e.to_string())
+    };
+    match result {
         Ok(0) => format!("; DNS {host}: no records to clean"),
         Ok(count) => format!("; DNS {host}: removed {count} record(s)"),
         Err(error) => format!("; DNS cleanup skipped for {host}: {error}"),
@@ -1318,7 +1647,13 @@ fn cloud_destroy(dirs: &Dirs, data: &Value) -> Result<Value, String> {
             "refusing to destroy {name}: no EasyNet cloud metadata (pre-existing/production instances are never deleted)"
         ));
     };
-    let provider = cloud::provider(dirs, &meta.provider).map_err(|e| e.to_string())?;
+    let provider = if let Some(account) = meta.account_id.clone() {
+        let (_account, _name, provider) =
+            cloud_provider(dirs, &json!({"account": account})).map_err(|e| e)?;
+        provider
+    } else {
+        cloud::provider(dirs, &meta.provider).map_err(|e| e.to_string())?
+    };
     match provider
         .get_instance(&meta.instance_id)
         .map_err(|e| e.to_string())?
@@ -1361,8 +1696,7 @@ fn cloud_destroy(dirs: &Dirs, data: &Value) -> Result<Value, String> {
 }
 
 fn billing_fetch(dirs: &Dirs, data: &Value) -> Result<Value, String> {
-    let provider_name = optional_string(data, "provider").unwrap_or_else(|| "vultr".into());
-    let provider = cloud::provider(dirs, &provider_name).map_err(|e| e.to_string())?;
+    let (_account, _provider_name, provider) = cloud_provider(dirs, data)?;
     let billing = provider.billing().map_err(|e| e.to_string())?;
     serde_json::to_value(billing).map_err(|e| e.to_string())
 }
@@ -1496,9 +1830,102 @@ fn backup_restore(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     Ok(out)
 }
 
-fn dns_status(dirs: &Dirs) -> Result<Value, String> {
-    let status = dns::status(dirs).map_err(|e| e.to_string())?;
-    serde_json::to_value(status).map_err(|e| e.to_string())
+fn dns_account_dirs(dirs: &Dirs, id: &str) -> Result<Dirs, String> {
+    if id == "cloudflare" {
+        return Ok(Dirs {
+            root: dirs.root.clone(),
+        });
+    }
+    if valid_account_id(id) && read_account_meta(dirs, "dns", id).is_some() {
+        Ok(Dirs {
+            root: account_dir(dirs, "dns", id),
+        })
+    } else {
+        Err(format!("unknown DNS account {id:?}"))
+    }
+}
+
+fn dns_accounts_list(dirs: &Dirs) -> Result<Vec<Value>, String> {
+    let mut accounts: Vec<Value> = Vec::new();
+    let legacy = dns::status(dirs).map_err(|e| e.to_string())?;
+    if legacy.configured {
+        accounts.push(json!({
+            "id": "cloudflare",
+            "provider": "cloudflare",
+            "label": "Cloudflare",
+            "configured": true,
+            "oauth": legacy.oauth,
+            "zones": legacy.zones,
+        }));
+    }
+    let root = dirs.root.join("accounts").join("dns");
+    if root.is_dir() {
+        let mut entries: Vec<PathBuf> = fs::read_dir(&root)
+            .map_err(|e| e.to_string())?
+            .filter_map(|entry| entry.ok().map(|e| e.path()))
+            .filter(|path| path.is_dir())
+            .collect();
+        entries.sort();
+        for path in entries {
+            let Some(id) = path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            let Some(meta) = read_account_meta(dirs, "dns", id) else {
+                continue;
+            };
+            let Ok(acct_dirs) = dns_account_dirs(dirs, id) else {
+                continue;
+            };
+            let Ok(status) = dns::status(&acct_dirs) else {
+                continue;
+            };
+            if !status.configured {
+                continue;
+            }
+            let provider = meta
+                .get("provider")
+                .and_then(Value::as_str)
+                .unwrap_or("cloudflare");
+            let label = meta.get("label").and_then(Value::as_str).unwrap_or(id);
+            accounts.push(json!({
+                "id": id,
+                "provider": provider,
+                "label": label,
+                "configured": true,
+                "oauth": status.oauth,
+                "zones": status.zones,
+            }));
+        }
+    }
+    Ok(accounts)
+}
+
+fn dns_status(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let accounts = dns_accounts_list(dirs)?;
+    let requested = optional_string(data, "account")
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let chosen = requested.or_else(|| {
+        accounts
+            .first()
+            .and_then(|account| account.get("id"))
+            .and_then(Value::as_str)
+            .map(str::to_string)
+    });
+    let mut value = if let Some(id) = chosen {
+        let acct_dirs = dns_account_dirs(dirs, &id)?;
+        let status = dns::status(&acct_dirs).map_err(|e| e.to_string())?;
+        let mut value = serde_json::to_value(status).map_err(|e| e.to_string())?;
+        value["account"] = json!(id);
+        value
+    } else {
+        let status = dns::status(dirs).map_err(|e| e.to_string())?;
+        let mut value = serde_json::to_value(status).map_err(|e| e.to_string())?;
+        value["account"] = Value::Null;
+        value
+    };
+    value["accounts"] = json!(accounts);
+    Ok(value)
 }
 
 fn dns_auth(dirs: &Dirs, data: &Value) -> Result<Value, String> {
@@ -1509,22 +1936,78 @@ fn dns_auth(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         ));
     }
     let token = string_field(data, "token")?;
+    let requested_account = optional_string(data, "account")
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let label = optional_string(data, "label")
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let (account_id, acct_dirs, created) = if let Some(account) = requested_account {
+        let acct_dirs = dns_account_dirs(dirs, &account)?;
+        (account, acct_dirs, false)
+    } else if label.is_some() {
+        let id = next_account_id(dirs, "dns", &provider, &["cloudflare"]);
+        let acct_dirs = Dirs {
+            root: account_dir(dirs, "dns", &id),
+        };
+        (id, acct_dirs, true)
+    } else {
+        (
+            "cloudflare".to_string(),
+            Dirs {
+                root: dirs.root.clone(),
+            },
+            false,
+        )
+    };
     let status = match optional_string(data, "domain").filter(|value| !value.trim().is_empty()) {
         Some(domain) => {
             let zone_id = optional_string(data, "zone_id");
-            dns::auth_cloudflare(dirs, &domain, &token, zone_id.as_deref())
+            dns::auth_cloudflare(&acct_dirs, &domain, &token, zone_id.as_deref())
                 .map_err(|e| e.to_string())?
         }
-        None => dns::auth_cloudflare_token(dirs, &token).map_err(|e| e.to_string())?,
+        None => dns::auth_cloudflare_token(&acct_dirs, &token).map_err(|e| e.to_string())?,
     };
+    if created {
+        let label = label.unwrap_or_else(|| "Cloudflare".into());
+        write_account_meta(dirs, "dns", &account_id, &provider, &label)?;
+    }
     let mut value = serde_json::to_value(status).map_err(|e| e.to_string())?;
+    value["account"] = json!(account_id);
+    value["accounts"] = json!(dns_accounts_list(dirs)?);
     value["message"] = json!("Cloudflare DNS config saved (mode 600)");
     Ok(value)
 }
 
-fn dns_logout(dirs: &Dirs) -> Result<Value, String> {
+fn dns_logout(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let requested = optional_string(data, "account")
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    if let Some(account) = requested {
+        if account != "cloudflare" {
+            let dir = account_dir(dirs, "dns", &account);
+            if dir.exists() {
+                fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
+            }
+            clear_server_dns_account(dirs, &account);
+        } else {
+            dns::logout(dirs).map_err(|e| e.to_string())?;
+            clear_server_dns_account(dirs, "cloudflare");
+        }
+        let accounts = dns_accounts_list(dirs)?;
+        return Ok(json!({
+            "provider": "cloudflare",
+            "account": account,
+            "configured": false,
+            "oauth": false,
+            "zones": [],
+            "accounts": accounts,
+            "message": "Cloudflare connection removed from this device"
+        }));
+    }
     let status = dns::logout(dirs).map_err(|e| e.to_string())?;
     let mut value = serde_json::to_value(status).map_err(|e| e.to_string())?;
+    value["accounts"] = json!(dns_accounts_list(dirs)?);
     value["message"] = json!("Cloudflare connection removed from this device");
     Ok(value)
 }
@@ -1534,16 +2017,59 @@ fn dns_oauth_exchange(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let code_verifier = string_field(data, "code_verifier")?;
     let redirect_uri = string_field(data, "redirect_uri")?;
     let client_id = string_field(data, "client_id")?;
-    let status = dns::oauth_exchange(dirs, &code, &code_verifier, &redirect_uri, &client_id)
+    let requested_account = optional_string(data, "account")
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let label = optional_string(data, "label")
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let (account_id, acct_dirs, created) = if let Some(account) = requested_account {
+        let acct_dirs = dns_account_dirs(dirs, &account)?;
+        (account, acct_dirs, false)
+    } else if label.is_some() {
+        let id = next_account_id(dirs, "dns", "cloudflare", &["cloudflare"]);
+        let acct_dirs = Dirs {
+            root: account_dir(dirs, "dns", &id),
+        };
+        (id, acct_dirs, true)
+    } else {
+        (
+            "cloudflare".to_string(),
+            Dirs {
+                root: dirs.root.clone(),
+            },
+            false,
+        )
+    };
+    let status = dns::oauth_exchange(&acct_dirs, &code, &code_verifier, &redirect_uri, &client_id)
         .map_err(|e| e.to_string())?;
+    if created {
+        write_account_meta(
+            dirs,
+            "dns",
+            &account_id,
+            "cloudflare",
+            label.as_deref().unwrap_or("Cloudflare"),
+        )?;
+    }
     let mut value = serde_json::to_value(status).map_err(|e| e.to_string())?;
+    value["account"] = json!(account_id);
+    value["accounts"] = json!(dns_accounts_list(dirs)?);
     value["message"] = json!("Cloudflare OAuth connected (free DNS scopes; tokens stored locally)");
     Ok(value)
 }
 
 fn dns_records(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let host = string_field(data, "host")?;
-    let records = dns::records(dirs, &host).map_err(|e| e.to_string())?;
+    let account = optional_string(data, "account")
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let records = if let Some(account) = account {
+        let acct_dirs = dns_account_dirs(dirs, &account)?;
+        dns::records(&acct_dirs, &host).map_err(|e| e.to_string())?
+    } else {
+        dns::records(dirs, &host).map_err(|e| e.to_string())?
+    };
     Ok(json!({"host": host, "records": records}))
 }
 
@@ -1551,8 +2077,22 @@ fn dns_set(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     require_confirm(data)?;
     let host = string_field(data, "host")?;
     let ip = string_field(data, "ip")?;
-    let applied = dns::set_a(dirs, &host, &ip, true).map_err(|e| e.to_string())?;
+    let account = optional_string(data, "account")
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let applied = if let Some(account) = account.as_deref() {
+        let acct_dirs = dns_account_dirs(dirs, account)?;
+        dns::set_a(&acct_dirs, &host, &ip, true).map_err(|e| e.to_string())?
+    } else {
+        dns::set_a(dirs, &host, &ip, true).map_err(|e| e.to_string())?
+    };
+    if let Some(server) = optional_string(data, "server") {
+        record_server_dns_account(dirs, &server, account.as_deref().unwrap_or("cloudflare"));
+    }
     let mut value = serde_json::to_value(&applied).map_err(|e| e.to_string())?;
+    if let Some(account) = account {
+        value["account"] = json!(account);
+    }
     value["message"] = json!(format!(
         "DNS {} {} -> {} (DNS-only; removed AAAA: {})",
         applied.action, applied.host, applied.ip, applied.removed_aaaa
@@ -1689,6 +2229,118 @@ mod tests {
         let note = cleanup_dns_for_server(&dirs, "alpha");
         assert!(note.contains("edge.example.com"), "{note}");
         assert!(note.contains("no records to clean"), "{note}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cloud_accounts_support_multiple_same_provider_accounts() {
+        let dir = std::env::temp_dir().join(format!(
+            "easynet-mobile-cloud-accounts-{}",
+            std::process::id()
+        ));
+        let path = dir.to_string_lossy().to_string();
+        let legacy = call_json("cloud.auth", r#"{"provider":"vultr","key":"key-1"}"#, &path);
+        let legacy: Value = serde_json::from_str(&legacy).unwrap();
+        assert_eq!(legacy["ok"], true, "{legacy}");
+        let added = call_json(
+            "cloud.auth",
+            r#"{"provider":"vultr","key":"key-2","label":"Vultr 2"}"#,
+            &path,
+        );
+        let added: Value = serde_json::from_str(&added).unwrap();
+        assert_eq!(added["ok"], true, "{added}");
+        let account_id = added["result"]["account"].as_str().unwrap().to_string();
+        assert_eq!(account_id, "vultr-2");
+        let listed = call_json("cloud.accounts", "{}", &path);
+        let listed: Value = serde_json::from_str(&listed).unwrap();
+        assert_eq!(listed["ok"], true, "{listed}");
+        let accounts = listed["result"]["accounts"].as_array().unwrap();
+        assert_eq!(accounts.len(), 2);
+        assert!(accounts.iter().any(|a| a["id"] == "vultr"));
+        assert!(
+            accounts
+                .iter()
+                .any(|a| a["id"] == "vultr-2" && a["label"] == "Vultr 2")
+        );
+        let key_file = dir.join("accounts/cloud/vultr-2/providers/vultr.key");
+        assert_eq!(fs::read_to_string(&key_file).unwrap().trim(), "key-2");
+        let status = call_json(
+            "cloud.status",
+            r#"{"provider":"vultr","account":"vultr-2"}"#,
+            &path,
+        );
+        let status: Value = serde_json::from_str(&status).unwrap();
+        assert_eq!(status["result"]["configured"], true);
+        let removed = call_json(
+            "cloud.logout",
+            r#"{"provider":"vultr","account":"vultr-2"}"#,
+            &path,
+        );
+        let removed: Value = serde_json::from_str(&removed).unwrap();
+        assert_eq!(removed["ok"], true, "{removed}");
+        let listed = call_json("cloud.accounts", "{}", &path);
+        let listed: Value = serde_json::from_str(&listed).unwrap();
+        assert_eq!(listed["result"]["accounts"].as_array().unwrap().len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dns_accounts_list_switch_and_logout() {
+        let dir = std::env::temp_dir().join(format!(
+            "easynet-mobile-dns-accounts-{}",
+            std::process::id()
+        ));
+        let path = dir.to_string_lossy().to_string();
+        let dirs = Dirs::resolve(Some(&path)).unwrap();
+        dirs.ensure_root().unwrap();
+        let config = |token: &str, zone: &str| {
+            json!({
+                "version": 1,
+                "token": token,
+                "zones": [{"domain": zone, "zone_id": "z1"}]
+            })
+        };
+        state::write_private(
+            &dirs.root.join("dns").join("cloudflare.json"),
+            config("legacy-token", "example.com").to_string().as_bytes(),
+        )
+        .unwrap();
+        let account_dir = dirs.root.join("accounts/dns/cloudflare-2");
+        state::write_private(
+            &account_dir.join("dns").join("cloudflare.json"),
+            config("second-token", "alt.example.com")
+                .to_string()
+                .as_bytes(),
+        )
+        .unwrap();
+        state::write_private(
+            &account_dir.join("account.json"),
+            json!({"version":1,"id":"cloudflare-2","provider":"cloudflare","label":"Cloudflare 2"})
+                .to_string()
+                .as_bytes(),
+        )
+        .unwrap();
+        let status = call_json("dns.status", "{}", &path);
+        let status: Value = serde_json::from_str(&status).unwrap();
+        assert_eq!(status["ok"], true, "{status}");
+        let accounts = status["result"]["accounts"].as_array().unwrap();
+        assert_eq!(accounts.len(), 2);
+        assert!(
+            accounts
+                .iter()
+                .any(|a| a["id"] == "cloudflare-2" && a["label"] == "Cloudflare 2")
+        );
+        let second = call_json("dns.status", r#"{"account":"cloudflare-2"}"#, &path);
+        let second: Value = serde_json::from_str(&second).unwrap();
+        assert_eq!(second["result"]["account"], "cloudflare-2");
+        assert_eq!(second["result"]["zones"][0]["domain"], "alt.example.com");
+        let removed = call_json("dns.logout", r#"{"account":"cloudflare-2"}"#, &path);
+        let removed: Value = serde_json::from_str(&removed).unwrap();
+        assert_eq!(removed["ok"], true, "{removed}");
+        assert!(!account_dir.exists());
+        let status = call_json("dns.status", "{}", &path);
+        let status: Value = serde_json::from_str(&status).unwrap();
+        assert_eq!(status["result"]["accounts"].as_array().unwrap().len(), 1);
         let _ = fs::remove_dir_all(&dir);
     }
 

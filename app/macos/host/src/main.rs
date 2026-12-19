@@ -1280,6 +1280,7 @@ fn main() -> ExitCode {
     }
     for method in [
         "cloud.status",
+        "cloud.accounts",
         "cloud.auth",
         "cloud.plans",
         "cloud.regions",

@@ -163,7 +163,7 @@ class MainActivity : Activity() {
             "server.trust", "server.check", "server.status", "server.logs", "profile.fetch",
             "ssh.status", "ssh.import_key", "ssh.remove_key",
             "ssh.generate_key", "deploy.quick",
-            "cloud.status", "cloud.auth", "cloud.plans", "cloud.regions",
+            "cloud.status", "cloud.accounts", "cloud.auth", "cloud.plans", "cloud.regions",
             "cloud.os", "cloud.instances", "cloud.managed", "cloud.create",
             "cloud.destroy", "cloud.logout", "cost.list", "cost.add", "cost.remove",
             "backup.list", "backup.create", "backup.restore",

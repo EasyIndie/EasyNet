@@ -178,6 +178,8 @@ pub struct CloudMeta {
     pub monthly_usd: f64,
     pub hourly_usd: f64,
     pub created_unix: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
 }
 
 fn provider_key_path(dirs: &Dirs, provider: &str) -> PathBuf {
@@ -249,6 +251,16 @@ pub fn load_key(dirs: &Dirs, provider: &str) -> Result<String, CloudError> {
         )));
     }
     Ok(value.to_string())
+}
+
+pub fn provider_with_key(name: &str, key: &str) -> Result<Box<dyn Provider>, CloudError> {
+    match name {
+        "vultr" => Ok(Box::new(vultr::Vultr::new(key.trim().to_string()))),
+        other => Err(message(format!(
+            "unknown cloud provider {other:?} (available: {})",
+            PROVIDERS.join(", ")
+        ))),
+    }
 }
 
 pub fn provider(dirs: &Dirs, name: &str) -> Result<Box<dyn Provider>, CloudError> {

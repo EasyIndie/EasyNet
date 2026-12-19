@@ -1351,6 +1351,7 @@ impl App {
             monthly_usd: plan.monthly_usd,
             hourly_usd: plan.hourly_usd,
             created_unix: cloud::now_unix(),
+            account_id: None,
         };
         cloud::save_meta(&self.dirs, &meta)?;
         println!("instance created: id={} label={label}", created.id);

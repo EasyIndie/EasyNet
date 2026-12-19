@@ -204,6 +204,20 @@
     DNS 目标服务器卡片标题。
   - 日志默认字号调整为 10pt（最小 5pt）；桌面 A−/A+ 仍可在 5–22 范围内调整，移动端保留双指缩放；
     含二维码日志仍按二维码宽度自动适配（不超过默认字号）。
+  - 多云账户 / 多 DNS 账户支持（相同或不同厂商）：
+    - 云账户：新增 `cloud.accounts`；账户元数据与本机密钥按 `accounts/cloud/<id>/` 隔离（mode 700/600），
+      兼容旧 `providers/vultr.key` 作为 legacy `vultr` 账户；`cloud.auth/logout/status/plans/managed/
+      create/destroy/billing` 支持 `account`；`CloudMeta` 记录可选 `account_id`（保持 metadata v1 兼容）；
+      设置页/向导支持云账户选择与「添加云账户」，切换账户清空旧套餐/实例上下文。
+    - DNS 账户：DNS 配置按 `accounts/dns/<id>/` 隔离，兼容旧 `dns/cloudflare.json` 作为 legacy
+      `cloudflare` 账户；`dns.status` 返回 `accounts` 列表与选中账户；`dns.auth/logout/set/records/
+      oauth_exchange` 支持 `account` / `label`；新增/切换/断开账户，服务器绑定 DNS 账户记录到
+      `accounts/server-dns.json`，`servers.list` 返回 `dns_account`，部署切域清理旧记录时使用绑定账户；
+      iOS OAuth 登录透传 `account`/`label` 以支持添加多个 Cloudflare 账户。
+    - 设置页云账户/DNS 账户选择器、添加账户表单、动态退出确认；服务器详情「域名与解析」显示
+      解析账户选择；向导支持云账户/DNS 账户选择；中文/English 文案与测试覆盖多账户切换与作用域。
+    - 宿主能力注册 `cloud.accounts`（iOS/Android/macOS/nsh.json），新增 Rust 多账户存储/切换/退出
+      测试与前端多账户 UI 测试。
   - 多供应商/多解析服务/多服务器信息架构第一阶段：
     - 设置页重组为「服务账户」分组：云服务商账户（显示服务商 Vultr、API Key 状态）、
       域名解析服务（显示服务商 Cloudflare、已授权区域，仅保留账户/断开操作），服务器绑定域名操作移入

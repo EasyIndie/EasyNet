@@ -39,6 +39,7 @@ type ServerInfo = {
   profile_fetched: boolean;
   domain?: string | null;
   provider?: string | null;
+  dns_account?: string | null;
 };
 
 type ServersResult = {
@@ -67,6 +68,8 @@ type SshStatus = { configured: boolean; detail?: string; keys?: string[] };
 type SshResult = { message?: string };
 type DeployLog = { server?: string; text?: string };
 type CloudStatus = { provider?: string; configured?: boolean };
+type CloudAccount = { id: string; provider: string; label: string; configured?: boolean };
+type CloudAccountsResult = { accounts?: CloudAccount[] };
 type CloudPlan = {
   id: string;
   kind: string;
@@ -125,7 +128,8 @@ type BillingData = {
 };
 type BackupItem = { archive: string; created_unix: number; size: number; sha256: string; env_keys: string[] };
 type BackupListResult = { id?: string; backups?: BackupItem[] };
-type DnsStatus = { configured?: boolean; provider?: string; oauth?: boolean; zones?: { domain: string; zone_id: string }[]; message?: string };
+type DnsAccount = { id: string; provider: string; label: string; configured?: boolean; oauth?: boolean; zones?: { domain: string; zone_id: string }[] };
+type DnsStatus = { configured?: boolean; provider?: string; oauth?: boolean; zones?: { domain: string; zone_id: string }[]; account?: string | null; accounts?: DnsAccount[]; message?: string };
 type DnsResult = { message?: string; host?: string; ip?: string; action?: string; removed_aaaa?: number };
 
 const params = host.params as Record<string, unknown>;
@@ -246,7 +250,15 @@ const sshNotice = signal("");
 const sshNoticeError = signal(false);
 const cloudConfigured = signal(false);
 const cloudProvider = signal("vultr");
+const cloudAccounts = signal<CloudAccount[]>([]);
+const cloudAccountId = signal("");
+const cloudAccountsEnabled = signal(false);
+const cloudAddOpen = signal(false);
 const dnsProvider = signal("cloudflare");
+const dnsAccounts = signal<DnsAccount[]>([]);
+const dnsAccountId = signal("");
+const dnsAccountsEnabled = signal(false);
+const dnsAddOpen = signal(false);
 const cloudNotice = signal("");
 const cloudNoticeError = signal(false);
 const cloudManagedNotice = signal("");
@@ -564,31 +576,81 @@ async function refreshSsh() {
   }
 }
 
-async function refreshCloud() {
+async function refreshCloud(preferAccount?: string) {
   try {
-    const status = await host.call<CloudStatus>("cloud.status", { provider: "vultr" }, { timeout: 15000 });
-    cloudProvider.set(status.provider ?? "vultr");
-    cloudConfigured.set(Boolean(status.configured));
-    if (status.configured) {
-      const managed = await host.call<CloudManagedResult>("cloud.managed", null, { timeout: 15000 });
-      cloudManaged.set(managed.instances ?? []);
-    } else {
-      cloudManaged.set([]);
+    let accounts: CloudAccount[] = [];
+    let supported = false;
+    try {
+      const listed = await host.call<CloudAccountsResult>("cloud.accounts", null, { timeout: 15000 });
+      accounts = listed.accounts ?? [];
+      supported = true;
+    } catch {
+      const status = await host.call<CloudStatus>("cloud.status", { provider: "vultr" }, { timeout: 15000 });
+      cloudProvider.set(status.provider ?? "vultr");
+      cloudConfigured.set(Boolean(status.configured));
+      cloudAccountsEnabled.set(false);
+      cloudAccounts.set(status.configured ? [{ id: "vultr", provider: status.provider ?? "vultr", label: "Vultr", configured: true }] : []);
+      cloudAccountId.set(status.configured ? "vultr" : "");
+      if (status.configured) {
+        const managed = await host.call<CloudManagedResult>("cloud.managed", null, { timeout: 15000 });
+        cloudManaged.set(managed.instances ?? []);
+      } else {
+        cloudManaged.set([]);
+      }
+      return;
     }
+    cloudAccountsEnabled.set(true);
+    cloudAccounts.set(accounts);
+    let selected = preferAccount || cloudAccountId();
+    if (!accounts.some((account) => account.id === selected)) selected = accounts[0]?.id ?? "";
+    cloudAccountId.set(selected);
+    if (!selected) {
+      cloudProvider.set("vultr");
+      cloudConfigured.set(false);
+      cloudManaged.set([]);
+      return;
+    }
+    const account = accounts.find((item) => item.id === selected);
+    cloudProvider.set(account?.provider ?? "vultr");
+    cloudConfigured.set(true);
+    const managed = await host.call<CloudManagedResult>("cloud.managed", { account: selected }, { timeout: 15000 });
+    cloudManaged.set(managed.instances ?? []);
   } catch {
     cloudConfigured.set(false);
     cloudManaged.set([]);
   }
 }
 
-async function refreshDns() {
+async function refreshDns(preferAccount?: string) {
   try {
     const status = await host.call<DnsStatus>("dns.status", null, { timeout: 15000 });
-    dnsProvider.set(status.provider ?? "cloudflare");
-    dnsConfigured.set(Boolean(status.configured));
-    const zones = status.zones ?? [];
-    dnsZones.set(zones);
-    if (status.configured && zones.length > 0) {
+    const supported = Array.isArray(status.accounts);
+    let accounts: DnsAccount[] = supported ? (status.accounts ?? []) : [];
+    if (!supported) {
+      accounts = status.configured
+        ? [{ id: "cloudflare", provider: status.provider ?? "cloudflare", label: "Cloudflare", configured: true, oauth: status.oauth, zones: status.zones ?? [] }]
+        : [];
+    }
+    dnsAccountsEnabled.set(supported);
+    dnsAccounts.set(accounts);
+    const serverBinding = servers().find((server) => server.id === selected())?.dns_account ?? "";
+    let selectedAccount = preferAccount || dnsAccountId() || serverBinding;
+    if (!accounts.some((account) => account.id === selectedAccount)) {
+      selectedAccount = status.account && accounts.some((account) => account.id === status.account) ? status.account! : (accounts[0]?.id ?? "");
+    }
+    dnsAccountId.set(selectedAccount);
+    const account = accounts.find((item) => item.id === selectedAccount);
+    if (account) {
+      dnsProvider.set(account.provider);
+      dnsConfigured.set(true);
+      dnsZones.set(account.zones ?? []);
+    } else {
+      dnsProvider.set(status.provider ?? "cloudflare");
+      dnsConfigured.set(false);
+      dnsZones.set([]);
+    }
+    const zones = account ? (account.zones ?? []) : [];
+    if (account && zones.length > 0) {
       if (!wizardZone().trim()) wizardZone.set(zones[0].domain);
       if (!zones.some((zone) => zone.domain === dnsDomain().trim())) dnsDomain.set(zones[0].domain);
       const server = servers().find((item) => item.id === selected()) ?? servers()[0];
@@ -604,6 +666,7 @@ async function refreshDns() {
   } catch {
     dnsConfigured.set(false);
     dnsZones.set([]);
+    dnsAccounts.set([]);
   }
 }
 
@@ -616,7 +679,11 @@ async function refreshBilling() {
   billingLoading.set(true);
   billingError.set("");
   try {
-    const result = await host.call<BillingData>("billing.fetch", { provider: "vultr" }, { timeout: 30000 });
+    const result = await host.call<BillingData>(
+      "billing.fetch",
+      { provider: cloudProvider(), ...(cloudAccountsEnabled() && cloudAccountId() ? { account: cloudAccountId() } : {}) },
+      { timeout: 30000 },
+    );
     billing.set(result);
     billingSyncedAt.set(result.synced_unix ?? Math.floor(Date.now() / 1000));
   } catch (err) {
@@ -1410,6 +1477,14 @@ function selectServer(id: string) {
       const lower = next.domain.toLowerCase();
       if (lower === zone || lower.endsWith(`.${zone}`)) dnsHost.set(next.domain);
     }
+    if (
+      dnsAccountsEnabled()
+      && next.dns_account
+      && next.dns_account !== dnsAccountId()
+      && dnsAccounts().some((account) => account.id === next.dns_account)
+    ) {
+      void refreshDns(next.dns_account);
+    }
   }
   deployNotice.set("");
   deployNoticeError.set(false);
@@ -1509,6 +1584,56 @@ function selectDnsTarget(id: string) {
     const lower = server.domain.toLowerCase();
     if (lower === zone || lower.endsWith(`.${zone}`)) dnsHost.set(server.domain);
   }
+}
+
+function cloudAccountPayload(): { account?: string } {
+  return cloudAccountsEnabled() && cloudAccountId() ? { account: cloudAccountId() } : {};
+}
+
+function dnsAccountPayload(): { account?: string } {
+  return dnsAccountsEnabled() && dnsAccountId() ? { account: dnsAccountId() } : {};
+}
+
+function selectedCloudAccountLabel(): string {
+  return cloudAccounts().find((account) => account.id === cloudAccountId())?.label || "Vultr";
+}
+
+function selectedDnsAccountLabel(): string {
+  return dnsAccounts().find((account) => account.id === dnsAccountId())?.label || "Cloudflare";
+}
+
+function cloudLogoutKey(): string {
+  return cloudAccountsEnabled() && cloudAccountId() ? cloudAccountId() : "vultr";
+}
+
+function cloudLogoutButtonLabel(): string {
+  const label = selectedCloudAccountLabel();
+  const confirming = cloudLogoutConfirm() === cloudLogoutKey();
+  if (label === "Vultr") {
+    return confirming ? tr("确认退出 Vultr 账户", "Confirm Vultr sign out") : tr("退出 Vultr 账户", "Sign out of Vultr");
+  }
+  return confirming ? tr(`确认退出 ${label} 账户`, `Confirm ${label} sign out`) : tr(`退出 ${label} 账户`, `Sign out of ${label}`);
+}
+
+function dnsLogoutKey(): string {
+  return dnsAccountsEnabled() && dnsAccountId() ? dnsAccountId() : "cloudflare";
+}
+
+function dnsLogoutButtonLabel(): string {
+  const label = selectedDnsAccountLabel();
+  const confirming = dnsLogoutConfirm() === dnsLogoutKey();
+  if (label === "Cloudflare") {
+    return confirming ? tr("确认断开 Cloudflare", "Confirm Cloudflare disconnect") : tr("断开 Cloudflare 连接", "Disconnect Cloudflare");
+  }
+  return confirming ? tr(`确认断开 ${label}`, `Confirm disconnect ${label}`) : tr(`断开 ${label} 连接`, `Disconnect ${label}`);
+}
+
+function nextAccountLabel(providerName: string, existing: { label: string }[]): string {
+  const base = providerName === "vultr" ? "Vultr" : providerName === "cloudflare" ? "Cloudflare" : providerName;
+  const used = new Set(existing.map((account) => account.label.trim().toLowerCase()));
+  let n = 2;
+  while (used.has(`${base} ${n}`.toLowerCase())) n += 1;
+  return `${base} ${n}`;
 }
 
 function providerLabel(provider?: string | null): string {
@@ -1984,9 +2109,22 @@ function App() {
   const saveCloudKey = () =>
     run("cloud-key", async () => {
       if (!cloudKey().trim()) throw new Error(tr("请输入 Vultr API Key", "Enter your Vultr API Key"));
-      const result = await host.call<SshResult>("cloud.auth", { provider: "vultr", key: cloudKey() }, { timeout: 15000 });
+      const adding = cloudAccountsEnabled() && cloudAddOpen();
+      const payload: Record<string, unknown> = { provider: cloudProvider(), key: cloudKey() };
+      if (adding) {
+        payload.label = nextAccountLabel(cloudProvider(), cloudAccounts());
+      } else if (cloudAccountsEnabled() && cloudAccountId()) {
+        payload.account = cloudAccountId();
+      }
+      const result = await host.call<SshResult & { account?: string }>("cloud.auth", payload, { timeout: 15000 });
       cloudKey.set("");
-      await refreshCloud();
+      const wasAdding = adding;
+      cloudAddOpen.set(false);
+      if (wasAdding) {
+        cloudPlans.set([]);
+        cloudPending.set(null);
+      }
+      await refreshCloud(result.account);
       await refreshBilling();
       cloudAccountNoticeError.set(false);
       cloudAccountNotice.set(result.message ?? tr("Vultr API Key 已保存", "Vultr API Key saved"));
@@ -1994,23 +2132,31 @@ function App() {
 
   const logoutCloud = () =>
     run("cloud-logout", async () => {
-      if (cloudLogoutConfirm() !== "vultr") {
-        cloudLogoutConfirm.set("vultr");
+      const accountId = cloudAccountsEnabled() ? cloudAccountId() : "";
+      const confirmKey = accountId || "vultr";
+      const label = selectedCloudAccountLabel();
+      if (cloudLogoutConfirm() !== confirmKey) {
+        cloudLogoutConfirm.set(confirmKey);
         cloudAccountNoticeError.set(false);
-        cloudAccountNotice.set(tr(
-          "再次点击确认退出 Vultr 账户（仅移除本机 API Key，不删除云端实例）",
-          "Tap again to sign out of Vultr (removes the local API key only; cloud instances are unchanged)",
-        ));
+        cloudAccountNotice.set(
+          english
+            ? `Tap again to confirm signing out of ${label} (removes the local API key only; cloud instances are unchanged)`
+            : label === "Vultr"
+              ? tr("再次点击确认退出 Vultr 账户（仅移除本机 API Key，不删除云端实例）", "Tap again to confirm signing out of Vultr (removes the local API key only; cloud instances are unchanged)")
+              : `再次点击确认退出 ${label} 账户（仅移除本机 API Key，不删除云端实例）`,
+        );
         return;
       }
       cloudLogoutConfirm.set("");
-      const result = await host.call<{ configured?: boolean }>("cloud.logout", { provider: "vultr" }, { timeout: 15000 });
-      const stillConfigured = Boolean(result.configured);
-      cloudConfigured.set(stillConfigured);
-      if (!stillConfigured) {
+      const payload: Record<string, unknown> = { provider: cloudProvider() };
+      if (accountId) payload.account = accountId;
+      const result = await host.call<{ configured?: boolean }>("cloud.logout", payload, { timeout: 15000 });
+      cloudPlans.set([]);
+      cloudPending.set(null);
+      await refreshCloud();
+      if (cloudConfigured()) await refreshBilling();
+      if (!cloudConfigured()) {
         cloudManaged.set([]);
-        cloudPlans.set([]);
-        cloudPending.set(null);
         cloudKey.set("");
         cloudDestroyConfirm.set("");
         billing.set(null);
@@ -2019,27 +2165,34 @@ function App() {
       }
       cloudAccountNoticeError.set(false);
       cloudAccountNotice.set(
-        stillConfigured
+        result.configured
           ? tr("本机 Key 已移除，但环境变量中的 Vultr Key 仍生效", "Local key removed, but an environment Vultr key is still active")
-          : tr("已退出 Vultr 账户（仅移除本机 Key，云端实例不受影响）", "Signed out of Vultr (local key removed; cloud instances are unchanged)"),
+          : label === "Vultr"
+            ? tr("已退出 Vultr 账户（仅移除本机 Key，云端实例不受影响）", "Signed out of Vultr (local key removed; cloud instances are unchanged)")
+            : tr(`已退出 ${label} 账户（仅移除本机 Key，云端实例不受影响）`, `Signed out of ${label} (local key removed; cloud instances are unchanged)`),
       );
     });
 
   const logoutDns = () =>
     run("dns-logout", async () => {
-      if (dnsLogoutConfirm() !== "cloudflare") {
-        dnsLogoutConfirm.set("cloudflare");
+      const accountId = dnsAccountsEnabled() ? dnsAccountId() : "";
+      const confirmKey = accountId || "cloudflare";
+      const label = selectedDnsAccountLabel();
+      if (dnsLogoutConfirm() !== confirmKey) {
+        dnsLogoutConfirm.set(confirmKey);
         dnsAccountNoticeError.set(false);
-        dnsAccountNotice.set(tr(
-          "再次点击确认断开 Cloudflare（仅移除本机配置，不删除 DNS 记录）",
-          "Tap again to disconnect Cloudflare (removes local settings only; DNS records are unchanged)",
-        ));
+        dnsAccountNotice.set(
+          english
+            ? `Tap again to disconnect ${label} (removes local settings only; DNS records are unchanged)`
+            : label === "Cloudflare"
+              ? tr("再次点击确认断开 Cloudflare（仅移除本机配置，不删除 DNS 记录）", "Tap again to disconnect Cloudflare (removes local settings only; DNS records are unchanged)")
+              : `再次点击确认断开 ${label}（仅移除本机配置，不删除 DNS 记录）`,
+        );
         return;
       }
       dnsLogoutConfirm.set("");
-      await host.call<DnsStatus>("dns.logout", null, { timeout: 15000 });
-      dnsConfigured.set(false);
-      dnsZones.set([]);
+      const payload = accountId ? { account: accountId } : null;
+      await host.call<DnsStatus>("dns.logout", payload, { timeout: 15000 });
       dnsDomain.set("");
       dnsToken.set("");
       dnsHost.set("");
@@ -2047,8 +2200,14 @@ function App() {
       dnsPending.set(null);
       dnsLogoutConfirm.set("");
       dnsTokenFallback.set(false);
+      dnsAddOpen.set(false);
+      await refreshDns();
       dnsAccountNoticeError.set(false);
-      dnsAccountNotice.set(tr("已断开 Cloudflare 连接（仅移除本机配置，不删除 DNS 记录）", "Disconnected Cloudflare (local settings removed; DNS records unchanged)"));
+      dnsAccountNotice.set(
+        label === "Cloudflare"
+          ? tr("已断开 Cloudflare 连接（仅移除本机配置，不删除 DNS 记录）", "Disconnected Cloudflare (local settings removed; DNS records unchanged)")
+          : tr(`已断开 ${label} 连接（仅移除本机配置，不删除 DNS 记录）`, `Disconnected ${label} (local settings removed; DNS records unchanged)`),
+      );
     });
 
   const selectCloudPlan = (plan: CloudPlan) => {
@@ -2059,6 +2218,24 @@ function App() {
     cloudPending.set(plan);
   };
 
+  const selectCloudAccount = (id: string) => {
+    if (!id || id === cloudAccountId()) return;
+    cloudAccountId.set(id);
+    cloudManaged.set([]);
+    cloudPlans.set([]);
+    cloudPending.set(null);
+    cloudAccountNotice.set("");
+    cloudAccountNoticeError.set(false);
+    void refreshCloud(id).then(() => refreshBilling());
+  };
+
+  const selectDnsAccount = (id: string) => {
+    if (!id || id === dnsAccountId()) return;
+    resetDnsNotice();
+    dnsPending.set(null);
+    void refreshDns(id);
+  };
+
   const loadCloudPlans = () =>
     run("cloud-plans", async () => {
       cloudNotice.set("");
@@ -2066,7 +2243,7 @@ function App() {
       try {
         const result = await host.call<CloudPlansResult>(
           "cloud.plans",
-          { provider: "vultr", ipv4: true, limit: 20 },
+          { provider: cloudProvider(), ipv4: true, limit: 20, ...cloudAccountPayload() },
           { timeout: 30000 },
         );
         const plans = result.plans ?? [];
@@ -2090,7 +2267,8 @@ function App() {
         "cloud.create",
         {
           id: cloudName().trim(),
-          provider: "vultr",
+          provider: cloudProvider(),
+          ...cloudAccountPayload(),
           plan: plan.id,
           region: cloudRegion().trim(),
           os_name: cloudOs().trim(),
@@ -2125,17 +2303,24 @@ function App() {
       cloudAccountNotice.set(result.message ?? tr("实例销毁请求已提交", "Instance destroy request submitted"));
     });
 
-  const saveDnsConfig = () =>
+  const saveDnsConfig = (newAccount = false) =>
     run("dns-auth", async () => {
       if (!dnsToken().trim()) throw new Error(tr("请输入 Cloudflare API Token", "Enter a Cloudflare API Token"));
-      const result = await host.call<SshResult>(
+      const payload: Record<string, unknown> = { provider: dnsProvider(), token: dnsToken().trim() };
+      if (newAccount && dnsAccountsEnabled()) {
+        payload.label = nextAccountLabel(dnsProvider(), dnsAccounts());
+      } else if (dnsAccountsEnabled() && dnsAccountId()) {
+        payload.account = dnsAccountId();
+      }
+      const result = await host.call<DnsStatus>(
         "dns.auth",
-        { provider: "cloudflare", token: dnsToken().trim() },
+        payload,
         { timeout: 30000 },
       );
       dnsToken.set("");
       dnsTokenFallback.set(false);
-      await refreshDns();
+      dnsAddOpen.set(false);
+      await refreshDns(result.account ?? undefined);
       dnsAccountNoticeError.set(false);
       dnsAccountNotice.set(result.message ?? tr("Cloudflare 已连接，域名已自动加载", "Cloudflare connected; zones loaded automatically"));
     });
@@ -2176,7 +2361,7 @@ function App() {
       try {
         result = await host.call<DnsResult>(
           "dns.set",
-          { host: domain, ip, server: id, confirmed: true },
+          { host: domain, ip, server: id, confirmed: true, ...dnsAccountPayload() },
           { timeout: 30000 },
         );
       } catch (err) {
@@ -2317,7 +2502,7 @@ function App() {
       if (list.length === 0) {
         const result = await host.call<CloudPlansResult>(
           "cloud.plans",
-          { provider: "vultr", ipv4: true, limit: 100 },
+          { provider: cloudProvider(), ipv4: true, limit: 100, ...cloudAccountPayload() },
           { timeout: 30000 },
         );
         list = result.plans ?? [];
@@ -2362,7 +2547,8 @@ function App() {
           "cloud.create",
           {
             id,
-            provider: "vultr",
+            provider: cloudProvider(),
+            ...cloudAccountPayload(),
             plan: plan.id,
             region: wizardRegion(),
             os_name: cloudOs().trim() || "Debian 13 x64 (trixie)",
@@ -2480,11 +2666,13 @@ function App() {
       await deployWizardAction(id, domain);
     });
 
-  const loginCloudflare = () =>
+  const loginCloudflare = (newAccount = false) =>
     run("wizard-oauth", async () => {
       try {
-        const status = await host.call<DnsStatus>("dns.oauth_login", null, { timeout: 0 });
-        await refreshDns();
+        const payload = newAccount && dnsAccountsEnabled() ? { label: nextAccountLabel(dnsProvider(), dnsAccounts()) } : null;
+        const status = await host.call<DnsStatus>("dns.oauth_login", payload, { timeout: 0 });
+        if (newAccount) dnsAddOpen.set(false);
+        await refreshDns(status.account ?? undefined);
         const zones = status.zones && status.zones.length > 0 ? status.zones : dnsZones();
         if (!wizardZone().trim() && zones.length > 0) {
           handleWizardZone(zones[0].domain);
@@ -2552,7 +2740,7 @@ function App() {
       connectNotice.set(tr("正在通过 Cloudflare 添加域名 A 记录…", "Adding the domain A record through Cloudflare…"));
       const applied = await host.call<DnsResult>(
         "dns.set",
-        { host: fqdn, ip, server: id, confirmed: true },
+        { host: fqdn, ip, server: id, confirmed: true, ...dnsAccountPayload() },
         { timeout: 30000 },
       );
       connectNotice.set(english ? tr("DNS 已更新，等待解析生效后自动部署…", "DNS updated. Deployment will start automatically after propagation…") : applied.message ? `${applied.message}；等待解析生效后自动部署…` : tr("DNS 已更新，等待解析生效后自动部署…", "DNS updated. Deployment will start automatically after propagation…"));
@@ -2757,6 +2945,33 @@ function App() {
                   ) : (
                     <Row label="Vultr API Key" value={tr("已保存", "Saved")} />
                   )}
+                  {cloudConfigured() && cloudAccountsEnabled() && cloudAccounts().length > 0 ? (
+                    <View style={{ gap: 6 }}>
+                      <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>{tr("云账户", "Cloud account")}</Text>
+                      <Select
+                        testID="wizard-cloud-account-select"
+                        items={cloudAccounts().map((account) => ({ value: account.id, title: `${account.label} · ${providerLabel(account.provider)}` }))}
+                        value={cloudAccountId() || null}
+                        onChange={(event) => {
+                          if (event.value) selectCloudAccount(event.value);
+                        }}
+                        accessibilityLabel={tr("云账户", "Cloud account")}
+                        popupClass="rounded-2xl border border-border bg-card p-2"
+                        popupStyle={{ boxShadow: "0 12px 36px rgba(0,0,0,0.24)" }}
+                        backdropClass="bg-black/45"
+                        listClass="p-2"
+                        listStyle={{ gap: 4 }}
+                        itemClass="rounded-xl px-4 py-3 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+                        itemStyle={{ fontSize: 15, minHeight: 48 }}
+                        trigger={
+                          <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                            <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{selectedCloudAccountLabel()}</Text>
+                            <SelectChevron />
+                          </View>
+                        }
+                      />
+                    </View>
+                  ) : null}
                   <PrimaryButton
                     testID="wizard-price"
                     label={cloudConfigured() ? tr("查询推荐套餐与价格", "Check recommended plan & price") : tr("保存 Key 并查询套餐", "Save key & view plans")}
@@ -2832,6 +3047,33 @@ function App() {
                       <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
                         {tr("推荐用 Cloudflare 免费 DNS 自动完成；如果域名不在 Cloudflare，也可以手动添加 A 记录。", "Recommended: finish automatically with Cloudflare free DNS. If your domain is not on Cloudflare, you can add an A record manually.")}
                       </Text>
+                      {dnsAccountsEnabled() && dnsAccounts().length > 0 ? (
+                        <View style={{ gap: 6 }}>
+                          <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>{tr("解析账户", "DNS account")}</Text>
+                          <Select
+                            testID="wizard-dns-account-select"
+                            items={dnsAccounts().map((account) => ({ value: account.id, title: `${account.label} · ${providerLabel(account.provider)}` }))}
+                            value={dnsAccountId() || null}
+                            onChange={(event) => {
+                              if (event.value) selectDnsAccount(event.value);
+                            }}
+                            accessibilityLabel={tr("域名解析账户", "DNS account")}
+                            popupClass="rounded-2xl border border-border bg-card p-2"
+                            popupStyle={{ boxShadow: "0 12px 36px rgba(0,0,0,0.24)" }}
+                            backdropClass="bg-black/45"
+                            listClass="p-2"
+                            listStyle={{ gap: 4 }}
+                            itemClass="rounded-xl px-4 py-3 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+                            itemStyle={{ fontSize: 15, minHeight: 48 }}
+                            trigger={
+                              <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                                <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{selectedDnsAccountLabel()}</Text>
+                                <SelectChevron />
+                              </View>
+                            }
+                          />
+                        </View>
+                      ) : null}
                       {dnsConfigured() && dnsZones().length > 0 ? (
                         <View style={{ gap: 6 }}>
                           <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>
@@ -3332,6 +3574,33 @@ function App() {
                     }}
                     testID="server-dns-toggle"
                   >
+                    {dnsAccountsEnabled() && dnsAccounts().length > 0 ? (
+                      <View style={{ gap: 6 }}>
+                        <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>{tr("解析账户", "DNS account")}</Text>
+                        <Select
+                          testID="server-dns-account-select"
+                          items={dnsAccounts().map((account) => ({ value: account.id, title: `${account.label} · ${providerLabel(account.provider)}` }))}
+                          value={dnsAccountId() || null}
+                          onChange={(event) => {
+                            if (event.value) selectDnsAccount(event.value);
+                          }}
+                          accessibilityLabel={tr("域名解析账户", "DNS account")}
+                          popupClass="rounded-2xl border border-border bg-card p-2"
+                          popupStyle={{ boxShadow: "0 12px 36px rgba(0,0,0,0.24)" }}
+                          backdropClass="bg-black/45"
+                          listClass="p-2"
+                          listStyle={{ gap: 4 }}
+                          itemClass="rounded-xl px-4 py-3 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+                          itemStyle={{ fontSize: 15, minHeight: 48 }}
+                          trigger={
+                            <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                              <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{selectedDnsAccountLabel()}</Text>
+                              <SelectChevron />
+                            </View>
+                          }
+                        />
+                      </View>
+                    ) : null}
                     {dnsConfigured() ? (
                       <View style={{ gap: 12 }}>
                 {dnsZones().length > 0 ? (
@@ -3741,12 +4010,43 @@ function App() {
             <Row label={tr("服务商", "Provider")} value={providerLabel(cloudProvider())} />
             <Row label={tr("API Key", "API Key")} value={cloudConfigured() ? tr("已配置", "Configured") : tr("未配置", "Not configured")} />
             <InlineNotice testID="cloud-account-feedback" text={cloudAccountNotice()} error={cloudAccountNoticeError()} />
-            {!cloudConfigured() ? (
+            {cloudAccountsEnabled() && cloudAccounts().length > 0 ? (
+              <View style={{ gap: 6 }}>
+                <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>{tr("当前云账户", "Current cloud account")}</Text>
+                <Select
+                  testID="cloud-account-select"
+                  items={cloudAccounts().map((account) => ({ value: account.id, title: `${account.label} · ${providerLabel(account.provider)}` }))}
+                  value={cloudAccountId() || null}
+                  onChange={(event) => {
+                    if (event.value) selectCloudAccount(event.value);
+                  }}
+                  accessibilityLabel={tr("云账户", "Cloud account")}
+                  popupClass="rounded-2xl border border-border bg-card p-2"
+                  popupStyle={{ boxShadow: "0 12px 36px rgba(0,0,0,0.24)" }}
+                  backdropClass="bg-black/45"
+                  listClass="p-2"
+                  listStyle={{ gap: 4 }}
+                  itemClass="rounded-xl px-4 py-3 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+                  itemStyle={{ fontSize: 15, minHeight: 48 }}
+                  trigger={
+                    <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                      <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{selectedCloudAccountLabel()}</Text>
+                      <SelectChevron />
+                    </View>
+                  }
+                />
+              </View>
+            ) : null}
+            {cloudAccountsEnabled() && cloudConfigured() ? (
+              <PrimaryButton testID="cloud-add-toggle" label={cloudAddOpen() ? tr("收起添加账户", "Hide add account") : tr("添加云账户", "Add cloud account")} onPress={() => cloudAddOpen.set(!cloudAddOpen())} disabled={currentBusy()} />
+            ) : null}
+            {!cloudConfigured() || cloudAddOpen() ? (
               <View style={formRowStyle()}>
-                <Field testID="cloud-key" label="VULTR API KEY" value={cloudKey()} onChange={cloudKey.set} placeholder={tr("仅保存在本机 mode 600", "Stored only on this device, mode 600")} grow />
+                <Field testID="cloud-key" label="VULTR API KEY" value={cloudKey()} onChange={cloudKey.set} placeholder={cloudAddOpen() ? tr("新云账户 API Key；仅保存在本机 mode 600", "New cloud account API key; stored locally mode 600") : tr("仅保存在本机 mode 600", "Stored only on this device, mode 600")} grow />
                 <PrimaryButton testID="cloud-key-save" label={tr("保存 API Key", "Save API Key")} tone="primary" onPress={saveCloudKey} disabled={currentBusy() || !cloudKey().trim()}  busy={isBusyAction("cloud-key")} />
               </View>
-            ) : (
+            ) : null}
+            {cloudConfigured() ? (
               <View style={{ gap: 8 }}>
                 <PrimaryButton
                   testID="cloud-open-wizard"
@@ -3779,7 +4079,7 @@ function App() {
                   />
                   <PrimaryButton
                     testID="cloud-logout"
-                    label={cloudLogoutConfirm() === "vultr" ? tr("确认退出 Vultr 账户", "Confirm Vultr sign out") : tr("退出 Vultr 账户", "Sign out of Vultr")}
+                    label={cloudLogoutButtonLabel()}
                     tone="danger"
                     onPress={logoutCloud}
                     disabled={currentBusy()}
@@ -3951,7 +4251,7 @@ function App() {
                   ) : null}
                 </DisclosureSection>
               </View>
-            )}
+            ) : null}
           </DisclosureSection>
           <DisclosureSection
             icon={globeIcon}
@@ -3978,6 +4278,33 @@ function App() {
             <Row label={tr("服务商", "Provider")} value={providerLabel(dnsProvider())} />
             <Row label={tr("状态", "Status")} value={dnsConfigured() ? `${tr("已配置", "Configured")} (${dnsZones().map((z) => z.domain).join(", ")})` : tr("未配置", "Not configured")} />
             <InlineNotice testID="dns-account-feedback" text={dnsAccountNotice()} error={dnsAccountNoticeError()} />
+            {dnsAccountsEnabled() && dnsAccounts().length > 0 ? (
+              <View style={{ gap: 6 }}>
+                <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>{tr("当前解析账户", "Current DNS account")}</Text>
+                <Select
+                  testID="dns-account-select"
+                  items={dnsAccounts().map((account) => ({ value: account.id, title: `${account.label} · ${providerLabel(account.provider)}` }))}
+                  value={dnsAccountId() || null}
+                  onChange={(event) => {
+                    if (event.value) selectDnsAccount(event.value);
+                  }}
+                  accessibilityLabel={tr("域名解析账户", "DNS account")}
+                  popupClass="rounded-2xl border border-border bg-card p-2"
+                  popupStyle={{ boxShadow: "0 12px 36px rgba(0,0,0,0.24)" }}
+                  backdropClass="bg-black/45"
+                  listClass="p-2"
+                  listStyle={{ gap: 4 }}
+                  itemClass="rounded-xl px-4 py-3 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+                  itemStyle={{ fontSize: 15, minHeight: 48 }}
+                  trigger={
+                    <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                      <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{selectedDnsAccountLabel()}</Text>
+                      <SelectChevron />
+                    </View>
+                  }
+                />
+              </View>
+            ) : null}
             {dnsConfigured() ? (
               <View style={{ gap: 12 }}>
                 {dnsZones().length > 0 ? (
@@ -3989,9 +4316,63 @@ function App() {
                 <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
                   {tr("域名绑定、A 记录更新与回退临时域名请在「服务器 → 对应服务器 → 域名与解析」中操作。", "Bind domains, update A records and fall back to a temporary domain under Servers → server → Domain & DNS.")}
                 </Text>
+                {dnsAccountsEnabled() ? (
+                  <PrimaryButton
+                    testID="dns-add-toggle"
+                    label={dnsAddOpen() ? tr("收起添加账户", "Hide add account") : tr("添加域名解析账户", "Add DNS account")}
+                    onPress={() => {
+                      dnsAddOpen.set(!dnsAddOpen());
+                      dnsTokenFallback.set(false);
+                    }}
+                    disabled={currentBusy()}
+                  />
+                ) : null}
+                {dnsAddOpen() ? (
+                  <View class="rounded-xl border border-border bg-muted" style={{ padding: 12, gap: 8 }}>
+                    <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600" }}>
+                      {tr(`添加 ${providerLabel(dnsProvider())} 账户`, `Add ${providerLabel(dnsProvider())} account`)}
+                    </Text>
+                    {oauthAvailable() ? (
+                      <PrimaryButton
+                        testID="dns-oauth-add"
+                        label={tr("通过 Cloudflare 登录添加账户", "Sign in to Cloudflare to add an account")}
+                        tone="primary"
+                        onPress={() => loginCloudflare(true)}
+                        disabled={currentBusy()}
+                        busy={isBusyAction("wizard-oauth")}
+                      />
+                    ) : null}
+                    <PrimaryButton
+                      testID="dns-token-add-toggle"
+                      label={dnsTokenFallback() ? tr("收起 API Token", "Hide API Token") : tr("改用 API Token", "Use API Token instead")}
+                      onPress={() => dnsTokenFallback.set(!dnsTokenFallback())}
+                      disabled={currentBusy()}
+                    />
+                    {!oauthAvailable() || dnsTokenFallback() ? (
+                      <View style={{ gap: 8 }}>
+                        <Field
+                          testID="dns-token-add"
+                          label="CLOUDFLARE API TOKEN"
+                          value={dnsToken()}
+                          onChange={dnsToken.set}
+                          placeholder={tr("仅保存在本机 mode 600", "Stored only on this device, mode 600")}
+                          masked
+                        />
+                        <PrimaryButton
+                          testID="dns-auth-add-save"
+                          label={tr("保存并添加账户", "Save and add account")}
+                          tone="primary"
+                          onPress={() => saveDnsConfig(true)}
+                          disabled={currentBusy() || !dnsToken().trim()}
+                          busy={isBusyAction("dns-auth")}
+                        />
+                      </View>
+                    ) : null}
+                  </View>
+                ) : null}
                 <PrimaryButton
                   testID="dns-logout"
-                  label={dnsLogoutConfirm() === "cloudflare" ? tr("确认断开 Cloudflare", "Confirm Cloudflare disconnect") : tr("断开 Cloudflare 连接", "Disconnect Cloudflare")}
+                  label={dnsLogoutButtonLabel()}
                   tone="danger"
                   onPress={logoutDns}
                   disabled={currentBusy()}
