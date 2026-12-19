@@ -323,6 +323,8 @@ test("first-run Vultr wizard generates SSH key, creates server and quick-deploys
   });
   await app.waitFor("开始使用");
   await app.type("id:cloud-key", "vultr-test-key");
+  await app.waitFor("保存 Key 并查询套餐");
+  expect(app.texts().some((text) => text.includes("已填写 API Key"))).toBe(true);
   await app.press("id:wizard-price");
   await app.waitFor("确认创建 $3.50/月");
   await app.press("id:wizard-create");

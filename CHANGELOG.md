@@ -26,6 +26,8 @@
     删除测试 DNS 记录并清理本地测试 Key/测试 App。
   - 首次联网若被 iOS 无线数据权限拦截，向导会给出中文网络权限提示并可重试；macOS host 同步
     注册 `ssh.generate_key`/`deploy.quick` 并清理生成公钥。
+  - 新手首页明确“保存 Key 并查询套餐”按钮与已填写提示，API Key 默认隐藏输入；键盘“完成”
+    可直接触发查询，步骤状态随 Key/价格状态更新，避免小屏键盘遮挡时误以为无响应。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 

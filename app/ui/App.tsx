@@ -360,14 +360,29 @@ function PrimaryButton(props: { label: string; onPress: () => void; disabled?: b
   );
 }
 
-function Field(props: { label: string; value: string; onChange: (value: string) => void; placeholder?: string; grow?: boolean; testID?: string }) {
+function Field(props: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  grow?: boolean;
+  testID?: string;
+  masked?: boolean;
+  onSubmit?: () => void;
+}) {
   return (
     <View style={{ flex: props.grow ? 1 : undefined, gap: 4, minWidth: props.grow ? 120 : undefined }}>
       <Text class="text-muted-foreground" style={{ fontSize: 11 }}>{props.label}</Text>
       <Input
         testID={props.testID}
         value={props.value}
+        masked={props.masked}
         placeholder={props.placeholder ?? ""}
+        autoCapitalize="none"
+        autoCorrect={false}
+        returnKeyType="done"
+        submitBehavior="blurAndSubmit"
+        onSubmit={() => props.onSubmit?.()}
         onChange={(event) => props.onChange(event.value)}
         class="rounded-md border border-input bg-background text-foreground"
         style={{ height: 32, paddingLeft: 8, paddingRight: 8, fontSize: 13 }}
@@ -962,30 +977,56 @@ function App() {
                   <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
                     用自己的 VPS 连上网。不需要学习 SSH，按步骤完成即可；所有密钥、配置和备份只保存在本机。
                   </Text>
-                  <Row label="1. 创建服务器" value="待完成" />
+                  <Row
+                    label="1. 创建服务器"
+                    value={
+                      cloudConfigured()
+                        ? wizardPlan()
+                          ? "价格已确认，待创建"
+                          : "API Key 已保存"
+                        : cloudKey().trim()
+                          ? "Key 已填写，待查询"
+                          : "待完成"
+                    }
+                  />
                   <Row label="2. 域名解析" value="待完成" />
                   <Row label="3. 部署并连接" value="待完成" />
                   {!cloudConfigured() ? (
                     <View style={{ gap: 4 }}>
-                      <Field testID="cloud-key" label="VULTR API KEY" value={cloudKey()} onChange={cloudKey.set} placeholder="仅保存在本机 mode 600" />
+                      <Field
+                        testID="cloud-key"
+                        label="VULTR API KEY（粘贴后点键盘完成或下方按钮）"
+                        value={cloudKey()}
+                        onChange={cloudKey.set}
+                        placeholder="仅保存在本机 mode 600"
+                        masked
+                        onSubmit={() => {
+                          if (!currentBusy() && cloudKey().trim()) void prepareWizard();
+                        }}
+                      />
                       <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
                         在 Vultr 控制台创建 API Key 后粘贴到这里；只保存在本机，不会上传到 EasyNet。
                       </Text>
                     </View>
                   ) : (
-                    <Row label="Vultr API Key" value="已配置" />
+                    <Row label="Vultr API Key" value="已保存" />
                   )}
-                  <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                    推荐套餐约 $3.50/月，默认关闭 Vultr 自动备份；查询价格并确认后才会创建。
-                    首次联网若出现“允许 EasyNet 使用无线数据”，请选择“无线局域网与蜂窝网络”。
-                  </Text>
                   <PrimaryButton
                     testID="wizard-price"
-                    label="查询推荐套餐与价格"
+                    label={cloudConfigured() ? "查询推荐套餐与价格" : "保存 Key 并查询套餐"}
                     tone="primary"
                     onPress={prepareWizard}
                     disabled={currentBusy() || (!cloudConfigured() && !cloudKey().trim())}
                   />
+                  {!cloudConfigured() && cloudKey().trim() ? (
+                    <Text testID="cloud-key-hint" class="text-foreground" style={{ fontSize: 12 }}>
+                      已填写 API Key。若键盘挡住了按钮，请点键盘“完成”或收起键盘后点击“保存 Key 并查询套餐”。
+                    </Text>
+                  ) : null}
+                  <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                    推荐套餐约 $3.50/月，默认关闭 Vultr 自动备份；查询价格并确认后才会创建。
+                    首次联网若出现“允许 EasyNet 使用无线数据”，请选择“无线局域网与蜂窝网络”。
+                  </Text>
                   {wizardPlan() ? (
                     <View style={{ gap: 6 }}>
                       <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
