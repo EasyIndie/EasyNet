@@ -128,11 +128,11 @@ final class CloudflareOAuth: NSObject, ASWebAuthenticationPresentationContextPro
         }
         let work = DispatchWorkItem { [weak self] in
             self?.finish(.failure(NSError(domain: "EasyNetOAuth", code: 7, userInfo: [
-                NSLocalizedDescriptionKey: "Cloudflare 登录超时，请重试",
+                NSLocalizedDescriptionKey: "Cloudflare 登录页加载超时：请确认当前网络可访问 dash.cloudflare.com，或返回应用改用 API Token。",
             ])))
         }
         timeoutWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 300, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 90, execute: work)
     }
 
     private func receiveRequest(on connection: NWConnection, buffer: Data = Data()) {

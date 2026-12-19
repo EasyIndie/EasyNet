@@ -1367,7 +1367,7 @@ function App() {
                       ) : null}
                       <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
                         {oauthAvailable()
-                          ? "Cloudflare 登录只申请免费 DNS 权限（Zone:Read / DNS:Read / DNS:Write），不开启任何付费功能；也可改用 API Token。"
+                          ? "Cloudflare 登录只申请免费 DNS 权限（Zone:Read / DNS:Read / DNS:Write），不开启任何付费功能。若登录页一直加载，请确认网络可访问 dash.cloudflare.com，或改用 API Token / 手动解析。"
                           : "自动解析只使用 Cloudflare 免费 DNS 功能，不会开启付费服务。Token 可在 Cloudflare 控制台 → My Profile → API Tokens 创建，只保存在本机。"}
                       </Text>
                       <Field
@@ -1741,13 +1741,18 @@ function App() {
               <Field testID="dns-zone-id" label="ZONE ID（可选）" value={dnsZoneId()} onChange={dnsZoneId.set} placeholder="留空自动查询" grow />
             </View>
             {oauthAvailable() ? (
-              <PrimaryButton
-                testID="dns-oauth-login"
-                label={dnsConfigured() ? "重新登录 Cloudflare" : "通过 Cloudflare 登录（免费 DNS）"}
-                tone="primary"
-                onPress={loginCloudflare}
-                disabled={currentBusy()}
-              />
+              <View style={{ gap: 6 }}>
+                <PrimaryButton
+                  testID="dns-oauth-login"
+                  label={dnsConfigured() ? "重新登录 Cloudflare" : "通过 Cloudflare 登录（免费 DNS）"}
+                  tone="primary"
+                  onPress={loginCloudflare}
+                  disabled={currentBusy()}
+                />
+                <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                  若 Cloudflare 登录页一直加载，请确认网络可访问 dash.cloudflare.com；也可以直接使用下方 API Token。
+                </Text>
+              </View>
             ) : null}
             <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
               <Field testID="dns-token" label="API TOKEN（备用）" value={dnsToken()} onChange={dnsToken.set} placeholder="仅保存在本机 mode 600" grow />
