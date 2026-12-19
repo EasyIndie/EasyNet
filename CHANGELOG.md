@@ -55,6 +55,9 @@
   - 品牌资产落地：合并 main 的 EasyNet 新 logo；更新 iOS AppIcon（1024 不透明 RGB）、
     Android 各密度 launcher 图标、macOS 圆角 icns；新增文档用圆角浅色/深色 logo 与圆角
     应用图标预览；README、品牌资产说明和 App Store 上架资料同步引用。
+  - 首页 UI 精简：移除 iOS 宿主顶部调试标题/NSH bridge 状态栏；简单首页只保留“高级”入口，
+    连接/断开与刷新收纳到高级视图；首页就绪卡片显示服务器地址、连接状态和主操作按钮，
+    隐藏原始 Packet Tunnel 英文调试信息，已连接/未连接状态文案更直接。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 

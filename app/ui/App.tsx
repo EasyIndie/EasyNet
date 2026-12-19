@@ -1134,18 +1134,25 @@ function App() {
           </View>
           <View style={{ flexDirection: "row", gap: 6, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
             <PrimaryButton testID="advanced-toggle" label={advancedOpen() ? "完成" : "高级"} onPress={() => advancedOpen.set(!advancedOpen())} disabled={currentBusy()} />
-            <PrimaryButton
-              testID="vpn-toggle"
-              label={currentBusy() ? "处理中…" : connected() ? "断开" : "连接"}
-              tone={connected() ? "danger" : "primary"}
-              disabled={currentBusy() || (!connected() && !current())}
-              onPress={toggleVpn}
-            />
-            <PrimaryButton testID="refresh" label="刷新" disabled={currentBusy()} onPress={() => refresh()} />
+            {advancedOpen() ? (
+              <>
+                <PrimaryButton
+                  testID="vpn-toggle"
+                  label={currentBusy() ? "处理中…" : connected() ? "断开" : "连接"}
+                  tone={connected() ? "danger" : "primary"}
+                  disabled={currentBusy() || (!connected() && !current())}
+                  onPress={toggleVpn}
+                />
+                <PrimaryButton testID="refresh" label="刷新" disabled={currentBusy()} onPress={() => refresh()} />
+              </>
+            ) : null}
           </View>
         </View>
-        {vpn().detail ? (
+        {advancedOpen() && vpn().detail ? (
           <Text class="text-muted-foreground" style={{ fontSize: 11 }}>{vpn().detail}</Text>
+        ) : null}
+        {!advancedOpen() && vpn().status === "error" && vpn().detail ? (
+          <Text class="text-destructive" style={{ fontSize: 11 }}>{vpn().detail}</Text>
         ) : null}
         {busy() ? (
           <View style={{ gap: 2 }}>
@@ -1361,23 +1368,30 @@ function App() {
                 </Section>
               ) : null}
               {wizardStep() === "idle" && simpleReadyServer() ? (
-                <Section title="服务器已就绪">
-                  <Row label="服务器" value={`${simpleReadyServer()!.id} · ${simpleReadyServer()!.host}`} />
+                <Section title={connected() ? "已连接" : "服务器已就绪"}>
+                  <Row label="服务器" value={simpleReadyServer()!.host} />
                   <Row label="VPN" value={connected() ? "已连接" : "未连接"} />
+                  <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                    {connected()
+                      ? "网络已就绪，可以正常使用；更多管理功能在“高级”。"
+                      : "服务器已部署并获取配置，点击下方按钮连接 VPN。"}
+                  </Text>
                   <PrimaryButton
                     testID="wizard-connect"
-                    label={connected() ? "断开连接" : "连接 VPN"}
+                    label={connected() ? "断开 VPN" : "连接 VPN"}
                     tone={connected() ? "danger" : "primary"}
                     onPress={toggleVpn}
                     disabled={currentBusy()}
                   />
-                  <PrimaryButton testID="open-advanced-manage" label="打开高级设置" onPress={() => advancedOpen.set(true)} disabled={currentBusy()} />
+                  <PrimaryButton testID="open-advanced-manage" label="管理服务器" onPress={() => advancedOpen.set(true)} disabled={currentBusy()} />
                 </Section>
               ) : null}
               {wizardStep() === "done" ? (
-                <Section title="连接已就绪">
+                <Section title={connected() ? "连接已就绪" : "服务器已就绪"}>
                   <Text class="text-foreground" style={{ fontSize: 13 }}>
-                    服务器 {wizardServerId()} 已部署并连接。可以用顶部按钮断开或重新连接；更多管理功能在“高级”。
+                    {connected()
+                      ? "服务器已部署并连接，网络已就绪。"
+                      : "服务器已部署；点击下方按钮重新连接。"}
                   </Text>
                   {wizardDomain() ? <Row label="访问域名" value={wizardDomain()} /> : null}
                   {wizardDomain().endsWith(".sslip.io") ? (
@@ -1385,7 +1399,14 @@ function App() {
                       当前使用免费临时域名；长期使用可在“高级”设置中绑定自己的域名并重新部署。
                     </Text>
                   ) : null}
-                  <PrimaryButton testID="open-advanced-done" label="打开高级设置" onPress={() => advancedOpen.set(true)} disabled={currentBusy()} />
+                  <PrimaryButton
+                    testID="wizard-connect"
+                    label={connected() ? "断开 VPN" : "连接 VPN"}
+                    tone={connected() ? "danger" : "primary"}
+                    onPress={toggleVpn}
+                    disabled={currentBusy()}
+                  />
+                  <PrimaryButton testID="open-advanced-done" label="管理服务器" onPress={() => advancedOpen.set(true)} disabled={currentBusy()} />
                 </Section>
               ) : null}
               {wizardStep() === "idle" && servers().length > 0 && !simpleResumable() && !simpleReadyServer() ? (

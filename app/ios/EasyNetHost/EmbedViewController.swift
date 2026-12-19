@@ -3,8 +3,6 @@ import NativeShell
 
 final class EmbedViewController: UIViewController {
     private let appView = NshAppView()
-    private let headerLabel = UILabel()
-    private let bridgeLabel = UILabel()
     private let core = CoreBridge.shared
     private lazy var vpn: VPNControlling = {
         #if targetEnvironment(simulator)
@@ -18,30 +16,12 @@ final class EmbedViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
 
-        headerLabel.text = headerText()
-        headerLabel.font = .preferredFont(forTextStyle: .headline)
-        headerLabel.numberOfLines = 1
-
-        bridgeLabel.text = "NSH bridge: loading"
-        bridgeLabel.font = .preferredFont(forTextStyle: .caption1)
-        bridgeLabel.textColor = .secondaryLabel
-
-        let header = UIStackView(arrangedSubviews: [headerLabel, bridgeLabel])
-        header.axis = .vertical
-        header.spacing = 2
-        header.isLayoutMarginsRelativeArrangement = true
-        header.layoutMargins = UIEdgeInsets(top: 8, left: 16, bottom: 8, right: 16)
-        header.translatesAutoresizingMaskIntoConstraints = false
         appView.translatesAutoresizingMaskIntoConstraints = false
         appView.onError = { message in NSLog("EasyNetNSH error: \(message)") }
 
-        view.addSubview(header)
         view.addSubview(appView)
         NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            header.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            header.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            appView.topAnchor.constraint(equalTo: header.bottomAnchor),
+            appView.topAnchor.constraint(equalTo: view.topAnchor),
             appView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             appView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             appView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -55,7 +35,6 @@ final class EmbedViewController: UIViewController {
         ]
         vpn.onStatusChange = { [weak self] in
             guard let self else { return }
-            self.updateHeader()
             self.appView.send("vpn.status", self.vpnPayload())
         }
         registerHandlers()
@@ -79,14 +58,6 @@ final class EmbedViewController: UIViewController {
             NSLog("EasyNetNSH missing bundle.nshc in main bundle")
         }
         runAutotestIfNeeded()
-    }
-
-    private func headerText() -> String {
-        "EasyNet · iOS · VPN: \(vpn.status)"
-    }
-
-    private func updateHeader() {
-        headerLabel.text = headerText()
     }
 
     private func vpnPayload() -> [String: Any] {
@@ -161,20 +132,17 @@ final class EmbedViewController: UIViewController {
                 ])
             }
             let payload = await self.vpn.start(config: config, server: id)
-            self.updateHeader()
             self.appView.send("vpn.status", payload)
             return payload
         }
         appView.handle("vpn.disconnect") { [weak self] _ in
             guard let self else { return nil }
             let payload = await self.vpn.stop()
-            self.updateHeader()
             self.appView.send("vpn.status", payload)
             return payload
         }
-        appView.handle("bridge.ready") { [weak self] data in
+        appView.handle("bridge.ready") { data in
             let host = (data as? [String: Any])?["host"] as? String ?? "unknown"
-            self?.bridgeLabel.text = "NSH bridge: ready (\(host))"
             NSLog("EasyNetNSH bridge.ready from \(host)")
             return nil
         }
