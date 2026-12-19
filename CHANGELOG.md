@@ -170,6 +170,15 @@
   - 小屏表单布局：窗口宽度小于 480pt 时，所有输入框、输入框+按钮、端口/用户等表单行自动
     改为单列全宽（Field 宽度 100%、不再横向挤压）；覆盖手动添加 VPS、端口/用户、部署路径、
     日志服务、Vultr API Key、DNS 手动主机名/IPv4；宽屏保持多列。
+  - 沉浸式全屏布局（Apple HIG / iOS 26 Liquid Glass）：
+    - 移动端根视图不再预留安全区和常驻上下栏高度，Scroll 占满整个视口，内容可滚动到状态栏、
+      底部指示条下方；
+    - 竖屏移除常驻顶部栏：标题/状态徽标移入滚动内容，随页面滚走；底部改为悬浮玻璃胶囊 Tab Bar
+      （Liquid Glass `glassEffect` + 模糊回退，`pointerEvents: box-none`，仅胶囊拦截点击），
+      内容底部自动留出安全间距；
+    - 横屏（高度 < 540pt）改为紧凑玻璃顶栏，合并标题、状态与分段 Tab，移除底部栏，内容顶部
+      仅预留 62pt 胶囊高度；大幅增加横屏与小屏可用高度；
+    - 桌面端保留固定顶栏与分段 Tab；新增沉浸式视口/横屏布局测试。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 

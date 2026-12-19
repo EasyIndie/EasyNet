@@ -1291,6 +1291,209 @@ function selectDnsTarget(id: string) {
   }
 }
 
+function phoneLandscape(): boolean {
+  return !platform.desktop && windowSize().width > windowSize().height && windowSize().height < 540;
+}
+
+function StatusBlock() {
+  return (
+    <>
+      {vpn().status === "error" ? (
+        <Text class="text-destructive" style={{ fontSize: 12, lineHeight: 17 }}>
+          {tr("未能建立 VPN 隧道。请确认已允许 VPN 配置，并检查当前网络能否访问服务器。", "Couldn't establish the VPN tunnel. Make sure VPN configuration is allowed and the server is reachable on this network.")}
+        </Text>
+      ) : null}
+      {busy() ? (
+        <View style={{ gap: 2 }}>
+          <Text class="text-foreground" style={{ fontSize: 12, fontWeight: "500" }}>
+            {tr("正在执行：", "Running: ")}{busyText(busy())}…{waitElapsed() > 0 ? (english ? ` waited ${waitElapsed()}s` : ` 已等待 ${waitElapsed()} 秒`) : ""}
+          </Text>
+          {waitPhase() ? (
+            <Text class="text-muted-foreground" style={{ fontSize: 11 }}>{waitPhase()}</Text>
+          ) : null}
+        </View>
+      ) : null}
+      {message() ? (
+        <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{localizeMessage(message())}</Text>
+      ) : null}
+      {error() ? (
+        <Text testID="error-banner" class="text-destructive" style={{ fontSize: 12 }}>{error()}</Text>
+      ) : null}
+    </>
+  );
+}
+
+function Tabs(props: { variant: "desktop" | "landscape" | "floating" }) {
+  const items = [
+    ["connect", tr("连接", "Connect")],
+    ["servers", tr("服务器", "Servers")],
+    ["settings", tr("设置", "Settings")],
+  ] as const;
+  const activeClass = props.variant === "desktop" ? "bg-primary/10" : props.variant === "landscape" ? "bg-primary/15" : (isAndroid ? "bg-primary/15" : "bg-primary/10");
+  return (
+    <>
+      {items.map(([id, label]) => (
+        <View
+          testID={`tab-${id}`}
+          role="tab"
+          accessibilityState={{ selected: tab() === id }}
+          android={props.variant === "floating" ? { ripple: { color: "rgba(0,0,0,0.12)", borderless: false } } : undefined}
+          onPress={() => {
+            Haptics.selection();
+            tab.set(id);
+          }}
+          class={tab() === id ? activeClass : ""}
+          style={{
+            flex: 1,
+            minHeight: props.variant === "desktop" ? 32 : props.variant === "landscape" ? 34 : (isAndroid ? 48 : 44),
+            alignItems: "center",
+            justifyContent: "center",
+            paddingTop: props.variant === "floating" ? 8 : 4,
+            paddingBottom: props.variant === "floating" ? 8 : 4,
+            borderRadius: props.variant === "desktop" ? 8 : 999,
+          }}
+        >
+          <Text
+            class={tab() === id ? "text-primary" : "text-muted-foreground"}
+            style={{ fontSize: props.variant === "desktop" ? 13 : 12, fontWeight: tab() === id ? "700" : "500", lineHeight: 16 }}
+          >
+            {label}
+          </Text>
+        </View>
+      ))}
+    </>
+  );
+}
+
+function AppHeader(props: { layout: "desktop" | "embedded" }) {
+  if (props.layout === "desktop") {
+    return (
+      <View
+        class="border-b border-border"
+        style={{ paddingLeft: 28, paddingRight: 28, paddingTop: 12, paddingBottom: 10, gap: 8 }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap", minHeight: 34 }}>
+          <Text class="text-foreground" style={{ fontSize: 22, fontWeight: "700" }}>EasyNet</Text>
+          <Badge
+            testID="vpn-status-badge"
+            dot
+            label={vpnBadgeLabel(vpn().status)}
+            tone={vpn().status === "connected" ? "success" : vpn().status === "error" ? "danger" : vpn().status === "connecting" ? "info" : "muted"}
+          />
+        </View>
+        <View class="rounded-xl border border-border bg-muted" style={{ flexDirection: "row", gap: 4, padding: 3 }}>
+          <Tabs variant="desktop" />
+        </View>
+        <StatusBlock />
+      </View>
+    );
+  }
+  return (
+    <View style={{ gap: 8 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap", minHeight: 30 }}>
+        <Text class="text-foreground" style={{ fontSize: 22, fontWeight: "700" }}>EasyNet</Text>
+        <Badge
+          testID="vpn-status-badge"
+          dot
+          label={vpnBadgeLabel(vpn().status)}
+          tone={vpn().status === "connected" ? "success" : vpn().status === "error" ? "danger" : vpn().status === "connecting" ? "info" : "muted"}
+        />
+      </View>
+      <StatusBlock />
+    </View>
+  );
+}
+
+function LandscapeBar() {
+  return (
+    <View
+      testID="landscape-bar"
+      style={{
+        position: "fixed",
+        top: 0,
+        left: 0,
+        right: 0,
+        zIndex: 20,
+        paddingTop: "env(safe-area-inset-top)",
+        paddingLeft: "env(safe-area-inset-left)",
+        paddingRight: "env(safe-area-inset-right)",
+      }}
+    >
+      <View style={{ paddingLeft: 10, paddingRight: 10, paddingTop: 6 }}>
+        <View
+          class="border border-border/60 bg-background/80"
+          ios={{ backdropMaterial: "regular" }}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            paddingLeft: 12,
+            paddingRight: 4,
+            paddingTop: 3,
+            paddingBottom: 3,
+            borderRadius: 999,
+            backdropFilter: "blur(22px)",
+            glassEffect: "regular",
+            boxShadow: "0 4px 18px rgba(0,0,0,0.10)",
+          }}
+        >
+          <Text class="text-foreground" style={{ fontSize: 16, fontWeight: "700" }}>EasyNet</Text>
+          <Badge
+            testID="vpn-status-badge"
+            dot
+            label={vpnBadgeLabel(vpn().status)}
+            tone={vpn().status === "connected" ? "success" : vpn().status === "error" ? "danger" : vpn().status === "connecting" ? "info" : "muted"}
+          />
+          <View style={{ flex: 1, minWidth: 8 }} />
+          <View style={{ flexDirection: "row", gap: 2, flexShrink: 1, maxWidth: "62%" }}>
+            <Tabs variant="landscape" />
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function FloatingTabBar() {
+  return (
+    <View
+      testID="floating-tab-bar"
+      style={{
+        position: "fixed",
+        left: 0,
+        right: 0,
+        bottom: 0,
+        zIndex: 20,
+        alignItems: "center",
+        pointerEvents: "box-none",
+        paddingBottom: "env(safe-area-inset-bottom)",
+        paddingLeft: "env(safe-area-inset-left)",
+        paddingRight: "env(safe-area-inset-right)",
+      }}
+    >
+      <View style={{ width: "100%", alignItems: "center", paddingLeft: 16, paddingRight: 16, paddingBottom: 8, pointerEvents: "box-none" }}>
+        <View
+          class="border border-border/60 bg-background/80"
+          ios={{ backdropMaterial: "regular" }}
+          style={{
+            width: "100%",
+            maxWidth: 360,
+            flexDirection: "row",
+            gap: 2,
+            padding: 4,
+            borderRadius: 999,
+            backdropFilter: "blur(22px)",
+            glassEffect: "regular",
+            boxShadow: "0 6px 24px rgba(0,0,0,0.14)",
+          }}
+        >
+          <Tabs variant="floating" />
+        </View>
+      </View>
+    </View>
+  );
+}
+
 function App() {
   const addServer = () =>
     run("add", async () => {
@@ -1978,87 +2181,46 @@ function App() {
         flex: 1,
         width: "100%",
         maxWidth: "100%",
-        paddingTop: "env(safe-area-inset-top)",
-        paddingBottom: "env(safe-area-inset-bottom)",
-        paddingLeft: "env(safe-area-inset-left)",
-        paddingRight: "env(safe-area-inset-right)",
+        paddingTop: platform.desktop ? "env(safe-area-inset-top)" : 0,
+        paddingBottom: platform.desktop ? "env(safe-area-inset-bottom)" : 0,
+        paddingLeft: platform.desktop ? "env(safe-area-inset-left)" : 0,
+        paddingRight: platform.desktop ? "env(safe-area-inset-right)" : 0,
       }}
     >
-      <View
-        class="border-b border-border"
-        style={{ paddingLeft: platform.desktop ? 28 : 20, paddingRight: platform.desktop ? 28 : 20, paddingTop: platform.desktop ? 12 : 12, paddingBottom: 10, gap: 8 }}
-      >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap", minHeight: 34 }}>
-          <Text class="text-foreground" style={{ fontSize: 22, fontWeight: "700" }}>EasyNet</Text>
-          <Badge
-            testID="vpn-status-badge"
-            dot
-            label={vpnBadgeLabel(vpn().status)}
-            tone={vpn().status === "connected" ? "success" : vpn().status === "error" ? "danger" : vpn().status === "connecting" ? "info" : "muted"}
-          />
-        </View>
-        {platform.desktop ? (
-          <View class="rounded-xl border border-border bg-muted" style={{ flexDirection: "row", gap: 4, padding: 3 }}>
-            {([
-              ["connect", tr("连接", "Connect")],
-              ["servers", tr("服务器", "Servers")],
-              ["settings", tr("设置", "Settings")],
-            ] as const).map(([id, label]) => (
-              <View
-                testID={`tab-${id}`}
-                role="tab"
-                accessibilityState={{ selected: tab() === id }}
-                onPress={() => {
-                  Haptics.selection();
-                  tab.set(id);
-                }}
-                class={tab() === id ? "bg-primary/10" : ""}
-                style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingTop: 7, paddingBottom: 7, borderRadius: platform.desktop ? 8 : 12 }}
-              >
-                <Text class={tab() === id ? "text-primary" : "text-muted-foreground"} style={{ fontSize: 13, fontWeight: tab() === id ? "700" : "500" }}>
-                  {label}
-                </Text>
-              </View>
-            ))}
-          </View>
-        ) : null}
-        {vpn().status === "error" ? (
-          <Text class="text-destructive" style={{ fontSize: 12, lineHeight: 17 }}>
-            {tr("未能建立 VPN 隧道。请确认已允许 VPN 配置，并检查当前网络能否访问服务器。", "Couldn't establish the VPN tunnel. Make sure VPN configuration is allowed and the server is reachable on this network.")}
-          </Text>
-        ) : null}
-        {busy() ? (
-          <View style={{ gap: 2 }}>
-            <Text class="text-foreground" style={{ fontSize: 12, fontWeight: "500" }}>
-              {tr("正在执行：", "Running: ")}{busyText(busy())}…{waitElapsed() > 0 ? (english ? ` waited ${waitElapsed()}s` : ` 已等待 ${waitElapsed()} 秒`) : ""}
-            </Text>
-            {waitPhase() ? (
-              <Text class="text-muted-foreground" style={{ fontSize: 11 }}>{waitPhase()}</Text>
-            ) : null}
-          </View>
-        ) : null}
-        {message() ? (
-          <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{localizeMessage(message())}</Text>
-        ) : null}
-        {error() ? (
-          <Text testID="error-banner" class="text-destructive" style={{ fontSize: 12 }}>{error()}</Text>
-        ) : null}
-      </View>
+      {platform.desktop ? <AppHeader layout="desktop" /> : phoneLandscape() ? <LandscapeBar /> : null}
 
       <Scroll
+        testID="main-scroll"
         class="flex-1"
         style={{ flex: 1, width: "100%", maxWidth: "100%" }}
         contentStyle={{ width: "100%", maxWidth: "100%" }}
-        contentClass={platform.desktop ? "px-7 py-4" : "p-5"}
+        contentInset={{ bottom: platform.desktop || phoneLandscape() ? 0 : 88 }}
+        scrollbarInset={{ bottom: platform.desktop || phoneLandscape() ? 0 : 88 }}
+        contentClass={platform.desktop ? "px-7 py-4" : ""}
       >
         <View
           style={{
-            gap: platform.desktop ? 12 : 12,
             width: "100%",
             maxWidth: platform.desktop ? 760 : "100%",
             alignSelf: "center",
+            paddingLeft: platform.desktop ? 0 : "env(safe-area-inset-left)",
+            paddingRight: platform.desktop ? 0 : "env(safe-area-inset-right)",
           }}
         >
+          <View
+            testID="main-content"
+            style={{
+              gap: 12,
+              width: "100%",
+              maxWidth: "100%",
+              paddingLeft: platform.desktop ? 0 : (isAndroid ? 16 : 18),
+              paddingRight: platform.desktop ? 0 : (isAndroid ? 16 : 18),
+              paddingTop: platform.desktop ? 0 : phoneLandscape() ? "calc(env(safe-area-inset-top) + 62px)" : "calc(env(safe-area-inset-top) + 8px)",
+              paddingBottom: platform.desktop ? 0 : phoneLandscape() ? "calc(env(safe-area-inset-bottom) + 24px)" : "calc(env(safe-area-inset-bottom) + 96px)",
+            }}
+          >
+            {!platform.desktop && !phoneLandscape() ? <AppHeader layout="embedded" /> : null}
+            {!platform.desktop && phoneLandscape() ? <StatusBlock /> : null}
           {busy() && waitPhase() ? (
             <Section
               title={busyText(busy())}
@@ -3464,52 +3626,10 @@ function App() {
             </View>
           ) : null}
 
-        </View>
-      </Scroll>
-      {!platform.desktop ? (
-        <View
-          class="border-t border-border bg-background"
-          style={{
-            flexDirection: "row",
-            gap: isAndroid ? 8 : 4,
-            paddingTop: isAndroid ? 8 : 6,
-            paddingBottom: isAndroid ? 8 : 6,
-            paddingLeft: isAndroid ? 16 : 12,
-            paddingRight: isAndroid ? 16 : 12,
-          }}
-        >
-          {([
-            ["connect", tr("连接", "Connect")],
-            ["servers", tr("服务器", "Servers")],
-            ["settings", tr("设置", "Settings")],
-          ] as const).map(([id, label]) => (
-            <View
-              testID={`tab-${id}`}
-              role="tab"
-              accessibilityState={{ selected: tab() === id }}
-              android={{ ripple: { color: "rgba(0,0,0,0.12)", borderless: false } }}
-              onPress={() => {
-                Haptics.selection();
-                tab.set(id);
-              }}
-              class={tab() === id ? (isAndroid ? "bg-primary/15" : "bg-primary/10") : ""}
-              style={{
-                flex: 1,
-                minHeight: isAndroid ? 56 : 46,
-                alignItems: "center",
-                justifyContent: "center",
-                paddingTop: 8,
-                paddingBottom: 8,
-                borderRadius: isAndroid ? 999 : 12,
-              }}
-            >
-              <Text class={tab() === id ? "text-primary" : "text-muted-foreground"} style={{ fontSize: isAndroid ? 13 : 13, fontWeight: tab() === id ? "700" : "500" }}>
-                {label}
-              </Text>
             </View>
-          ))}
-        </View>
-      ) : null}
+          </View>
+        </Scroll>
+        {!platform.desktop && !phoneLandscape() ? <FloatingTabBar /> : null}
     </View>
   );
 }

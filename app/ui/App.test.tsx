@@ -154,6 +154,7 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   await app.press("id:profile-balanced");
   await app.press("id:deploy-server");
   await app.waitFor("deployed");
+  await app.scroll("id:main-scroll", 160);
   await app.press("id:logs-toggle");
   await app.waitFor("加载日志");
   await app.host.send("deploy.log", { server: "alpha", text: "deploy stream chunk" });
@@ -313,6 +314,7 @@ test("cloud key, provider billing and backup actions flow through the new ops br
   expect(app.texts()).toContain("$3.50/月");
   expect(app.texts()).toContain("确认创建 $3.50/月");
   expect(app.texts().some((text) => text.includes("套餐 ID"))).toBe(false);
+  await app.scroll("id:main-scroll", 220);
   await app.press("id:cloud-plan-vc2-1c-1gb");
   await app.waitFor("确认创建 $5.00/月");
   expect(app.texts()).toContain("1 vCPU · 1024 MB");
@@ -611,6 +613,7 @@ test("wizard auto-configures Cloudflare DNS and deploys with visible progress", 
   await app.press("id:wizard-own-domain-toggle");
   await app.type("id:wizard-zone", "example.com");
   await app.type("id:wizard-dns-token", "test-dns-token");
+  await app.scroll("id:main-scroll", 180);
   await app.press("id:wizard-auto-dns");
   await app.waitFor("配置 DNS 并部署");
   await app.waitFor("连接已就绪");
@@ -741,6 +744,7 @@ test("wizard signs in with Cloudflare OAuth and configures DNS without an API to
   await app.waitFor("通过 Cloudflare 登录（免费 DNS）");
   await app.press("id:wizard-cloudflare-login");
   await app.waitFor("Cloudflare DNS");
+  await app.scroll("id:main-scroll", 180);
   await app.press("id:wizard-auto-dns");
   await app.waitFor("连接已就绪");
   expect(calls.filter((call) => call.name === "dns.oauth_login")).toHaveLength(1);
@@ -962,6 +966,7 @@ test("terminal log output strips ANSI and control sequences and renders readable
   await app.waitFor("服务器已就绪");
   await app.press("id:tab-servers");
   await app.waitFor("日志");
+  await app.scroll("id:main-scroll", 160);
   await app.press("id:logs-toggle");
   await app.waitFor("加载日志");
   await app.press("id:load-logs");
@@ -1239,4 +1244,36 @@ test("compact screens stack form fields instead of squeezing two per row", async
   expect(Math.abs((name?.x ?? 0) - (host?.x ?? 1))).toBeLessThan(1);
   expect((host?.y ?? 0)).toBeGreaterThan((name?.y ?? 0) + 30);
   expect((name?.width ?? 0)).toBeGreaterThan(250);
+});
+
+
+test("immersive shell uses the full viewport and compact top tabs in landscape", async () => {
+  const handlers = {
+    "servers.list": () => ({
+      servers: [{ id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("服务器已就绪");
+  const portraitScroll = app.layout("id:main-scroll");
+  expect(portraitScroll?.height ?? 0).toBeGreaterThanOrEqual(843);
+  expect(app.layout("id:floating-tab-bar")).not.toBeNull();
+  expect(app.layout("id:landscape-bar")).toBeNull();
+
+  await app.setViewport(844, 390);
+  await app.waitFor("EasyNet");
+  const landscapeScroll = app.layout("id:main-scroll");
+  expect(landscapeScroll?.height ?? 0).toBeGreaterThanOrEqual(389);
+  expect(app.layout("id:landscape-bar")).not.toBeNull();
+  expect(app.layout("id:floating-tab-bar")).toBeNull();
+  await app.press("id:tab-servers");
+  await app.waitFor("使用 Vultr 创建新服务器");
 });
