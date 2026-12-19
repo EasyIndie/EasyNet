@@ -196,6 +196,9 @@
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 
+  - 生效域名标签强化：DNS 区域新增绿色「当前生效 / Active」状态卡（success 边框+徽标+域名），
+    主机名候选中当前生效项使用 2px success 边框与「当前生效」dot 徽标，选中项使用「已选择」标签，
+    不再只依赖弱高亮边框。
   - 临时域名幂等保护：当前生效域名已是 `<ip>.sslip.io` 时隐藏「回退到临时域名并部署」按钮，
     并在动作内部再次校验（若被调用则直接提示「当前已在使用临时域名，无需重复部署」），避免无意义重复部署。
   - 域名切换/回退自动清理旧 DNS 记录：`deploy.quick`/部署成功切换访问域名后，若旧访问域名与新域名不同

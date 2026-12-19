@@ -1293,6 +1293,19 @@ function dnsHostOptions(): string[] {
   return options;
 }
 
+function activeDnsDomain(): string {
+  return (dnsTargetServer()?.domain ?? "").trim().toLowerCase();
+}
+
+function isActiveHostOption(host: string): boolean {
+  const active = activeDnsDomain();
+  return active !== "" && active === host.trim().toLowerCase();
+}
+
+function isSelectedHostOption(host: string): boolean {
+  return dnsHost().trim().toLowerCase() === host.trim().toLowerCase();
+}
+
 function resetDnsNotice() {
   dnsPending.set(false);
   dnsNotice.set("");
@@ -3525,7 +3538,15 @@ function App() {
             testID="dns-toggle"
           >
             <Row label={tr("状态", "Status")} value={dnsConfigured() ? `${tr("已配置", "Configured")} (${dnsZones().map((z) => z.domain).join(", ")})` : tr("未配置", "Not configured")} />
-            <Row label={tr("当前生效域名", "Active domain")} value={dnsTargetServer()?.domain || tr("尚未部署", "Not deployed")} />
+            <View testID="dns-active-domain" class="rounded-xl border border-success/50 bg-success/5" style={{ padding: 10, gap: 5 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <Badge testID="dns-active-domain-badge" label={tr("当前生效", "Active")} tone="success" dot />
+                <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{tr("正在生效的域名", "Active domain")}</Text>
+              </View>
+              <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600", lineHeight: 19 }}>
+                {dnsTargetServer()?.domain || tr("尚未部署", "Not deployed")}
+              </Text>
+            </View>
             {dnsConfigured() ? (
               <View style={{ gap: 10 }}>
                 {dnsZones().length > 0 ? (
@@ -3613,21 +3634,29 @@ function App() {
                         <View
                           testID={`dns-host-${host}`}
                           role="button"
-                          accessibilityState={{ selected: dnsHost() === host }}
+                          accessibilityState={{ selected: isSelectedHostOption(host) }}
                           android={{ ripple: { color: "rgba(0,0,0,0.12)" } }}
                           onPress={() => {
                             resetDnsNotice();
                             dnsHost.set(host);
                           }}
-                          class={dnsHost() === host ? "rounded-xl border border-primary bg-background" : "rounded-xl border border-border bg-background"}
-                          style={{ paddingLeft: 10, paddingRight: 10, paddingTop: 8, paddingBottom: 8, gap: 4, minHeight: 44, justifyContent: "center" }}
+                          class={isActiveHostOption(host) ? "rounded-xl border-2 border-success bg-success/5" : (isSelectedHostOption(host) ? "rounded-xl border border-primary bg-background" : "rounded-xl border border-border bg-background")}
+                          style={{ paddingLeft: 10, paddingRight: 10, paddingTop: 8, paddingBottom: 8, gap: 4, minHeight: 44, justifyContent: "center", maxWidth: "100%" }}
                         >
-                          <Text class="text-foreground" style={{ fontSize: 12, fontWeight: dnsHost() === host ? "600" : "400" }}>
+                          <Text class="text-foreground" style={{ fontSize: 12, fontWeight: isSelectedHostOption(host) || isActiveHostOption(host) ? "600" : "400" }}>
                             {compactMiddle(host, 32)}
                           </Text>
-                          {index === 0 && host.startsWith("edge.") ? (
-                            <Badge label={tr("推荐", "Recommended")} tone="info" />
-                          ) : null}
+                          <View style={{ flexDirection: "row", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
+                            {isActiveHostOption(host) ? (
+                              <Badge testID="dns-host-active-badge" label={tr("当前生效", "Active")} tone="success" dot />
+                            ) : null}
+                            {isSelectedHostOption(host) && !isActiveHostOption(host) ? (
+                              <Badge label={tr("已选择", "Selected")} tone="info" />
+                            ) : null}
+                            {index === 0 && host.startsWith("edge.") && !isActiveHostOption(host) ? (
+                              <Badge label={tr("推荐", "Recommended")} tone="info" />
+                            ) : null}
+                          </View>
                         </View>
                       ))}
                     </View>
