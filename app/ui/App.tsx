@@ -381,9 +381,9 @@ const selectedServer = () => {
 
 function Row(props: { label: string; value: string }) {
   return (
-    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-      <Text class="text-muted-foreground" style={{ fontSize: 13 }}>{props.label}</Text>
-      <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "500" }}>{props.value}</Text>
+    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, width: "100%", maxWidth: "100%" }}>
+      <Text class="text-muted-foreground" style={{ fontSize: 13, flexShrink: 0 }}>{props.label}</Text>
+      <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "500", flexShrink: 1, textAlign: "right" }}>{props.value}</Text>
     </View>
   );
 }
@@ -392,7 +392,7 @@ function Section(props: { title: string; children?: any }) {
   return (
     <View
       class="rounded-xl border border-border bg-card"
-      style={{ padding: 14, gap: 10 }}
+      style={{ padding: 14, gap: 10, width: "100%", maxWidth: "100%" }}
     >
       <Text class="text-foreground" style={{ fontSize: 15, fontWeight: "600" }}>{props.title}</Text>
       {props.children}
@@ -410,9 +410,9 @@ function PrimaryButton(props: { label: string; onPress: () => void; disabled?: b
       disabled={props.disabled}
       onPress={props.onPress}
       class={`rounded-md ${bg}`}
-      style={{ paddingLeft: 12, paddingRight: 12, paddingTop: 7, paddingBottom: 7, opacity: props.disabled ? 0.5 : 1 }}
+      style={{ paddingLeft: 12, paddingRight: 12, paddingTop: 7, paddingBottom: 7, opacity: props.disabled ? 0.5 : 1, maxWidth: "100%", flexShrink: 1 }}
     >
-      <Text class={fg} style={{ fontSize: 13, fontWeight: "500" }}>{props.label}</Text>
+      <Text class={fg} style={{ fontSize: 13, fontWeight: "500", flexShrink: 1 }}>{props.label}</Text>
     </Button>
   );
 }
@@ -428,7 +428,7 @@ function Field(props: {
   onSubmit?: () => void;
 }) {
   return (
-    <View style={{ flex: props.grow ? 1 : undefined, gap: 4, minWidth: props.grow ? 120 : undefined }}>
+    <View style={{ flex: props.grow ? 1 : undefined, gap: 4, minWidth: props.grow ? 120 : 0, maxWidth: "100%", flexShrink: 1 }}>
       <Text class="text-muted-foreground" style={{ fontSize: 11 }}>{props.label}</Text>
       <Input
         testID={props.testID}
@@ -442,7 +442,7 @@ function Field(props: {
         onSubmit={() => props.onSubmit?.()}
         onChange={(event) => props.onChange(event.value)}
         class="rounded-md border border-input bg-background text-foreground"
-        style={{ height: 32, paddingLeft: 8, paddingRight: 8, fontSize: 13 }}
+        style={{ height: 32, paddingLeft: 8, paddingRight: 8, fontSize: 13, minWidth: 0, maxWidth: "100%" }}
       />
     </View>
   );
@@ -1113,6 +1113,8 @@ function App() {
       class="flex-1 bg-background"
       style={{
         flex: 1,
+        width: "100%",
+        maxWidth: "100%",
         paddingTop: "env(safe-area-inset-top)",
         paddingBottom: "env(safe-area-inset-bottom)",
         paddingLeft: "env(safe-area-inset-left)",
@@ -1163,8 +1165,8 @@ function App() {
         ) : null}
       </View>
 
-      <Scroll class="flex-1" contentClass="p-5">
-        <View style={{ gap: 12 }}>
+      <Scroll class="flex-1" style={{ flex: 1, width: "100%", maxWidth: "100%" }} contentStyle={{ width: "100%", maxWidth: "100%" }} contentClass="p-5">
+        <View style={{ gap: 12, width: "100%", maxWidth: "100%" }}>
           {!advancedOpen() && busy() && waitPhase() ? (
             <Section title={busyText(busy())}>
               <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "500" }}>{waitPhase()}</Text>
@@ -1333,7 +1335,7 @@ function App() {
                   {wizardManagedName() ? (
                     <PrimaryButton
                       testID="wizard-rebuild"
-                      label={wizardRebuildConfirm() ? "再次点击确认销毁并重新创建（新实例会计费）" : "服务器连接异常？销毁并重新创建"}
+                      label={wizardRebuildConfirm() ? "再次点击确认销毁并重新创建" : "服务器连接异常？销毁并重新创建"}
                       tone="danger"
                       onPress={rebuildWizardServer}
                       disabled={currentBusy()}
@@ -1560,10 +1562,11 @@ function App() {
             </View>
             <Scroll
               class="rounded-lg border border-border bg-muted"
-              style={{ height: 220 }}
+              style={{ height: 220, width: "100%", maxWidth: "100%" }}
+              contentStyle={{ width: "100%", maxWidth: "100%" }}
               contentClass="p-3"
             >
-              <Text class="text-foreground" style={{ fontSize: 11, fontFamily: "Menlo" }}>
+              <Text class="text-foreground" style={{ fontSize: 11, fontFamily: "Menlo", flexShrink: 1 }}>
                 {log() || "No output yet."}
               </Text>
             </Scroll>
