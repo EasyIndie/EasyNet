@@ -289,7 +289,6 @@ const diagnosticsOpen = signal(false);
 const diagnosticsNotice = signal("");
 const diagnosticsNoticeError = signal(false);
 const deployOpen = signal(false);
-const removeOpen = signal(false);
 const logsOpen = signal(false);
 const LOG_MIN_FONT_SIZE = 5;
 const LOG_MAX_FONT_SIZE = 22;
@@ -1385,7 +1384,6 @@ function selectServer(id: string) {
   diagnosticsNoticeError.set(false);
   diagnosticsOpen.set(false);
   deployOpen.set(false);
-  removeOpen.set(false);
   removeConfirm.set("");
   logsOpen.set(false);
   void refreshBackups(id);
@@ -3226,6 +3224,31 @@ function App() {
                       )}
                       <PrimaryButton testID="open-connect-tab" label={tr("前往连接页", "Open Connect")} onPress={() => switchTab("connect")} disabled={currentBusy()} />
                     </View>
+                    <View style={{ borderTopWidth: 1, borderTopColor: token("border"), paddingTop: 10, gap: 6 }}>
+                      <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                        {tr("仅从本机移除这台服务器；不会删除远端服务器、VPS 实例或 DNS 记录。", "Removes this server from this device only; the remote server, VPS instance and DNS records are untouched.")}
+                      </Text>
+                      <PrimaryButton
+                        testID="remove-server"
+                        busy={isBusyAction("remove")}
+                        label={
+                          removeConfirm() === current()!.id
+                            ? tr(`确认移除 ${current()!.id}（仅本机）`, `Confirm remove ${current()!.id} (local only)`)
+                            : tr(`移除 ${current()!.id}（仅本机）`, `Remove ${current()!.id} (local only)`)
+                        }
+                        tone="danger"
+                        onPress={() => {
+                          if (currentBusy()) return;
+                          if (removeConfirm() === current()!.id) {
+                            removeConfirm.set("");
+                            removeServer(current()!.id);
+                          } else {
+                            removeConfirm.set(current()!.id);
+                          }
+                        }}
+                        disabled={currentBusy()}
+                      />
+                    </View>
                   </Section>
 
                   <DisclosureSection
@@ -3306,42 +3329,6 @@ function App() {
                     </View>
                   </DisclosureSection>
 
-                  <DisclosureSection
-                    icon={trashIcon}
-                    title={tr("移除服务器", "Remove server")}
-                    subtitle={tr("只删除本机记录，不影响远端服务器。", "Removes the local record only; the remote server is untouched.")}
-                    open={removeOpen()}
-                    onToggle={() => {
-                      if (removeOpen()) {
-                        removeOpen.set(false);
-                        removeConfirm.set("");
-                      } else {
-                        removeOpen.set(true);
-                      }
-                    }}
-                    testID="remove-toggle"
-                    tone="danger"
-                  >
-                    <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
-                      {tr("只删除本机记录，不会删除远端服务器或 VPS 实例。", "Removes the local record only. The remote server or VPS instance is not deleted.")}
-                    </Text>
-                    <PrimaryButton
-                      testID="remove-server"
-                      busy={isBusyAction("remove")}
-                      label={removeConfirm() === current()!.id ? tr("确认移除（仅本机）", "Confirm remove (local only)") : tr("移除服务器", "Remove server")}
-                      tone="danger"
-                      onPress={() => {
-                        if (currentBusy()) return;
-                        if (removeConfirm() === current()!.id) {
-                          removeConfirm.set("");
-                          removeServer(current()!.id);
-                        } else {
-                          removeConfirm.set(current()!.id);
-                        }
-                      }}
-                      disabled={currentBusy()}
-                    />
-                  </DisclosureSection>
                 </>
               ) : null}
 

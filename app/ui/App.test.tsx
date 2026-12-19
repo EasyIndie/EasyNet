@@ -139,6 +139,8 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   // Select alpha and run probe/trust/check/fetch.
   await app.press("id:server-alpha");
   await app.waitFor("服务器 alpha");
+  expect(app.layout("id:remove-toggle")).toBeNull();
+  expect(app.texts()).toContain("移除 alpha（仅本机）");
   expect(app.texts().some((text) => text.includes("探测主机密钥"))).toBe(false);
   await app.press("id:diagnostics-toggle");
   await app.waitFor("探测主机密钥");
