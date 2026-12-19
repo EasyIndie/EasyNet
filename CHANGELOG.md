@@ -61,6 +61,9 @@
     loopback 回调（不依赖 GitHub Pages 或外部回调页），校验 state、过期超时与取消；
     向导自有域名与高级 DNS 区域新增“通过 Cloudflare 登录（免费 DNS）”，保留 API Token 兜底；
     Android/macOS 暂隐藏该入口。仅使用 `zone.read` / `dns.read` / `dns.write` 免费权限。
+  - Cloudflare OAuth 交互修正：系统登录页打开期间不再自动超时（由用户关闭页面取消），
+    避免先连接 VPN 后正常登录/2FA 过程中被踢出；登录失败或取消后自动展开 API Token 输入，
+    提示当前网络可能无法访问 dash.cloudflare.com，可改用 API Token 或手动解析。
   - 首页 UI 精简：移除 iOS 宿主顶部调试标题/NSH bridge 状态栏；简单首页只保留“高级”入口，
     连接/断开与刷新收纳到高级视图；首页就绪卡片显示服务器地址、连接状态和主操作按钮，
     隐藏原始 Packet Tunnel 英文调试信息，已连接/未连接状态文案更直接。

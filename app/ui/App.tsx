@@ -1379,7 +1379,7 @@ function App() {
                       ) : null}
                       <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
                         {oauthAvailable()
-                          ? "Cloudflare 登录只申请免费 DNS 权限（Zone:Read / DNS:Read / DNS:Write），不开启任何付费功能。若登录页一直加载，请确认网络可访问 dash.cloudflare.com，或改用 API Token / 手动解析。"
+                          ? "Cloudflare 登录只申请免费 DNS 权限（Zone:Read / DNS:Read / DNS:Write），不开启任何付费功能。登录过程不会自动超时；若登录页无法加载，请确认网络可访问 dash.cloudflare.com（可先连接 VPN），或关闭页面后改用 API Token / 手动解析。"
                           : "自动解析只使用 Cloudflare 免费 DNS 功能，不会开启付费服务。Token 可在 Cloudflare 控制台 → My Profile → API Tokens 创建，只保存在本机。"}
                       </Text>
                       <Field
@@ -1762,7 +1762,7 @@ function App() {
                   disabled={currentBusy()}
                 />
                 <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
-                  若 Cloudflare 登录页一直加载，请确认网络可访问 dash.cloudflare.com；也可以直接使用下方 API Token。
+                  登录过程不会自动超时；若 Cloudflare 登录页无法加载，请确认网络可访问 dash.cloudflare.com（可先连接 VPN），或直接使用下方 API Token。
                 </Text>
               </View>
             ) : null}

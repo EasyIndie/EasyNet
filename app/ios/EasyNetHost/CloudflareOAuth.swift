@@ -25,7 +25,6 @@ final class CloudflareOAuth: NSObject, ASWebAuthenticationPresentationContextPro
     private var listener: NWListener?
     private var session: ASWebAuthenticationSession?
     private var continuation: CheckedContinuation<Authorization, Error>?
-    private var timeoutWork: DispatchWorkItem?
     private var expectedState = ""
     private var codeVerifier = ""
     private var finished = false
@@ -126,13 +125,9 @@ final class CloudflareOAuth: NSObject, ASWebAuthenticationPresentationContextPro
                 NSLocalizedDescriptionKey: "无法打开 Cloudflare 登录页",
             ])
         }
-        let work = DispatchWorkItem { [weak self] in
-            self?.finish(.failure(NSError(domain: "EasyNetOAuth", code: 7, userInfo: [
-                NSLocalizedDescriptionKey: "Cloudflare 登录页加载超时：当前网络可能无法访问 dash.cloudflare.com，请改用 API Token 或稍后重试。",
-            ])))
-        }
-        timeoutWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: work)
+        // Do not auto-timeout while the system login sheet is open: signing in
+        // (including 2FA/verification and slow networks) can take a while. The
+        // user can close the sheet (X) to cancel.
     }
 
     private func receiveRequest(on connection: NWConnection, buffer: Data = Data()) {
@@ -219,8 +214,6 @@ final class CloudflareOAuth: NSObject, ASWebAuthenticationPresentationContextPro
     private func finish(_ result: Result<Authorization, Error>) {
         guard !finished else { return }
         finished = true
-        timeoutWork?.cancel()
-        timeoutWork = nil
         listener?.cancel()
         listener = nil
         let activeSession = session
