@@ -1315,7 +1315,7 @@ test("slow actions show busy feedback instead of only greying the button", async
   const pressPromise = app.press("id:cloud-key-save");
   await app.waitUntil(() => app.accessibility("id:cloud-key-save")?.busy === true);
   expect(app.accessibility("id:cloud-key-save")?.disabled).toBe(true);
-  expect(app.texts().some((text) => text.includes("保存 Vultr API Key"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("正在执行："))).toBe(false);
   release?.();
   await pressPromise;
   await app.waitFor("已配置");

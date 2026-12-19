@@ -1513,28 +1513,6 @@ function InlineNotice(props: { text: string; error?: boolean; testID?: string })
   );
 }
 
-function StatusBlock() {
-  return (
-    <>
-      {vpn().status === "error" ? (
-        <Text class="text-destructive" style={{ fontSize: 12, lineHeight: 17 }}>
-          {tr("未能建立 VPN 隧道。请确认已允许 VPN 配置，并检查当前网络能否访问服务器。", "Couldn't establish the VPN tunnel. Make sure VPN configuration is allowed and the server is reachable on this network.")}
-        </Text>
-      ) : null}
-      {busy() ? (
-        <View style={{ gap: 2 }}>
-          <Text class="text-foreground" style={{ fontSize: 12, fontWeight: "500" }}>
-            {tr("正在执行：", "Running: ")}{busyText(busy())}…{waitElapsed() > 0 ? (english ? ` waited ${waitElapsed()}s` : ` 已等待 ${waitElapsed()} 秒`) : ""}
-          </Text>
-          {waitPhase() ? (
-            <Text class="text-muted-foreground" style={{ fontSize: 11 }}>{waitPhase()}</Text>
-          ) : null}
-        </View>
-      ) : null}
-    </>
-  );
-}
-
 function Tabs(props: { variant: "desktop" | "landscape" | "floating" }) {
   const items = [
     ["connect", tr("连接", "Connect"), connectIcon],
@@ -1647,7 +1625,6 @@ function AppHeader(props: { layout: "desktop" | "embedded" }) {
         <View class="rounded-xl border border-border bg-muted" style={{ flexDirection: "row", gap: 4, padding: 3 }}>
           <Tabs variant="desktop" />
         </View>
-        <StatusBlock />
       </View>
     );
   }
@@ -1662,7 +1639,6 @@ function AppHeader(props: { layout: "desktop" | "embedded" }) {
           tone={vpn().status === "connected" ? "success" : vpn().status === "error" ? "danger" : vpn().status === "connecting" ? "info" : "muted"}
         />
       </View>
-      <StatusBlock />
     </View>
   );
 }
@@ -2621,7 +2597,6 @@ function App() {
             }}
           >
             {floatingTabs() ? <AppHeader layout="embedded" /> : null}
-            {topTabBar() ? <StatusBlock /> : null}
           {busy() && waitPhase() ? (
             <Section
               icon={clockIcon}

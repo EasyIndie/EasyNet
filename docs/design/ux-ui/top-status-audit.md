@@ -2,7 +2,8 @@
 
 ## 已完成
 
-- 移除全局 `message` / `error` 信号及 `StatusBlock` 中的 message/error 渲染。
+- 移除全局 `message` / `error` 信号及 `StatusBlock`（包括顶部 busy 小字与 VPN 错误行）。
+  连接中状态仅在连接卡片内显示，VPN 错误在连接卡片/状态徽标呈现。
 - 移除固定顶部进度浮层 `top-status-banner`（含 `top-status-text` / `dns-status-dismiss`）。
 - `run()` 错误改为通过可选 `onError` 或 `actionErrorNotice(label, text)` 路由到对应版块的内联 notice。
 - 切换 Tab 时 `clearContextStatus()` 清除各版块临时 notice，避免跨页面残留。
@@ -26,7 +27,7 @@
 
 ## 仍保留的全局状态
 
-- `busy()` / `waitPhase()` / `progressStart()`：仅用于按钮 loading 状态、卡片内长操作进度卡
-  （`busy() && waitPhase()` Section）以及 `StatusBlock` 中的当前动作/阶段提示；不是操作结果字段。
-- `vpn()`：`StatusBlock` 中的 VPN 隧道错误提示，以及连接页主卡片状态。
+- `busy()` / `waitPhase()` / `progressStart()`：仅用于按钮 loading 状态与卡片内长操作进度卡
+  （`busy() && waitPhase()` Section）；不再显示顶部小字。
+- `vpn()`：用于连接页主卡片状态与顶部状态徽标。
 - `log()` / `probe()` / `findings()`：各版块自身的查询结果。
