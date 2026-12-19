@@ -196,6 +196,8 @@
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 
+  - 临时域名幂等保护：当前生效域名已是 `<ip>.sslip.io` 时隐藏「回退到临时域名并部署」按钮，
+    并在动作内部再次校验（若被调用则直接提示「当前已在使用临时域名，无需重复部署」），避免无意义重复部署。
   - 域名切换/回退自动清理旧 DNS 记录：`deploy.quick`/部署成功切换访问域名后，若旧访问域名与新域名不同
     且不是 `*.sslip.io` 临时域名，自动调用 Cloudflare 精确删除旧主机的 A/AAAA 记录；清理结果通过
     `dns_cleanup` 返回并显示在顶部状态条与 DNS 反馈中（失败仅提示不影响部署）；避免回退临时域名或切换

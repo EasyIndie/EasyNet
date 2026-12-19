@@ -1227,6 +1227,7 @@ test("DNS redeploy failure can fall back to the temporary domain without keeping
   expect(domains).toEqual(["edge.alt.example.com", "203-0-113-20.sslip.io"]);
   expect(state.activeDomain).toBe("203-0-113-20.sslip.io");
   expect(app.texts().some((text) => text.includes("当前生效域名"))).toBe(true);
+  expect(app.layout("id:dns-fallback-temp")).toBeNull();
 });
 
 test("long lists stay compact until the user asks to show all", async () => {

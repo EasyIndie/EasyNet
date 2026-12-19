@@ -1263,6 +1263,10 @@ function dnsTargetServer() {
   return servers().find((server) => server.id === selected()) ?? servers()[0];
 }
 
+function isTemporaryDomain(domain?: string | null): boolean {
+  return (domain ?? "").trim().toLowerCase().endsWith(".sslip.io");
+}
+
 function tempDomainForTarget(): string {
   const server = dnsTargetServer();
   const candidates = [server?.host, dnsIp()];
@@ -1986,6 +1990,14 @@ function App() {
         dnsNotice.set(text);
         dnsNoticeError.set(true);
         throw new Error(text);
+      }
+      if (isTemporaryDomain(server?.domain) && (server?.domain ?? "").trim().toLowerCase() === temp) {
+        const text = tr(`当前已在使用临时域名 ${temp}，无需重复部署`, `Already serving temporary domain ${temp}; no redeploy needed`);
+        dnsPending.set(false);
+        dnsNotice.set(text);
+        dnsNoticeError.set(false);
+        message.set(text);
+        return;
       }
       dnsPending.set(false);
       const starting = tr(`正在回退到临时域名 ${temp} 并重新部署服务器…`, `Falling back to temporary domain ${temp} and redeploying…`);
@@ -3652,7 +3664,7 @@ function App() {
                     busy={isBusyAction("dns-logout")}
                   />
                 </View>
-                {tempDomainForTarget() ? (
+                {tempDomainForTarget() && !(isTemporaryDomain(dnsTargetServer()?.domain) && (dnsTargetServer()?.domain ?? "").trim().toLowerCase() === tempDomainForTarget()) ? (
                   <View style={{ gap: 6 }}>
                     <PrimaryButton
                       testID="dns-fallback-temp"
