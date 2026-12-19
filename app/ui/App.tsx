@@ -3368,69 +3368,6 @@ function App() {
           ) : null}
           {tab() === "servers" ? (
             <View style={{ gap: 12 }}>
-              <Section icon={serversIcon} title={tr("服务器", "Servers")}>
-                <InlineNotice testID="server-feedback" text={serverNotice()} error={serverNoticeError()} />
-                {servers().length === 0 ? (
-                  <View class="rounded-lg border border-border bg-muted" style={{ padding: 14, gap: 6 }}>
-                    <Text class="text-foreground" style={{ fontSize: 15, fontWeight: "600" }}>
-                      {tr("还没有服务器", "No servers yet")}
-                    </Text>
-                    <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
-                      {tr("用 Vultr 一键创建，或在下方手动添加已有 VPS。SSH 私钥在“设置 → SSH 凭据”保存。", "Create one with Vultr in a few taps, or add an existing VPS below. Save your SSH key in Settings → SSH credentials.")}
-                    </Text>
-                    {!sshConfigured() ? (
-                      <Text class="text-destructive" style={{ fontSize: 12, lineHeight: 17 }}>
-                        {tr("当前尚未配置 SSH 私钥；保存后即可探测主机指纹并部署。", "No SSH private key configured yet. Save one to probe the host key and deploy.")}
-                      </Text>
-                    ) : null}
-                  </View>
-                ) : (
-                  visibleServers().map((server) => (
-                    <View
-                      testID={`server-${server.id}`}
-                      role="button"
-                      accessibilityState={{ selected: selected() === server.id }}
-                      onPress={() => selectServer(server.id)}
-                      class={selected() === server.id ? "rounded-xl border border-primary bg-muted" : "rounded-xl border border-border"}
-                      android={{ ripple: { color: "rgba(0,0,0,0.12)" }, elevation: 1 }}
-                      style={{ padding: platform.desktop ? 10 : 12, gap: 4, borderRadius: cardRadius }}
-                    >
-                      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                        <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600", flexShrink: 1 }}>
-                          {compactMiddle(server.id, 28)}
-                        </Text>
-                        <View style={{ flexDirection: "row", gap: 4, flexShrink: 0, flexWrap: "wrap", justifyContent: "flex-end" }}>
-                          <Badge label={providerLabel(server.provider)} tone={(server.provider ?? "manual") === "vultr" ? "info" : "muted"} />
-                          {selected() === server.id ? <Badge label={tr("当前使用", "Active")} tone="info" /> : null}
-                          <Badge
-                            label={server.profile_fetched ? tr("已就绪", "Ready") : tr("待配置", "Needs setup")}
-                            tone={server.profile_fetched ? "success" : "muted"}
-                          />
-                        </View>
-                      </View>
-                      <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                        {server.domain
-                          ? compactMiddle(server.domain, 40)
-                          : compactMiddle(`${server.user}@${server.host}:${server.port}`)}
-                      </Text>
-                      {server.domain ? (
-                        <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
-                          {compactMiddle(`${server.user}@${server.host}:${server.port}`)}
-                        </Text>
-                      ) : null}
-                    </View>
-                  ))
-                )}
-                {servers().length > 4 ? (
-                  <ListToggle
-                    testID="servers-list-toggle"
-                    expanded={serversExpanded()}
-                    total={servers().length}
-                    onToggle={() => serversExpanded.set(!serversExpanded())}
-                  />
-                ) : null}
-              </Section>
-
               <DisclosureSection
                 icon={plusIcon}
                 title={tr("添加服务器", "Add server")}
@@ -3484,6 +3421,69 @@ function App() {
                 </View>
               </DisclosureSection>
               </DisclosureSection>
+
+              <Section icon={serversIcon} title={tr("服务器", "Servers")}>
+                <InlineNotice testID="server-feedback" text={serverNotice()} error={serverNoticeError()} />
+                {servers().length === 0 ? (
+                  <View class="rounded-lg border border-border bg-muted" style={{ padding: 14, gap: 6 }}>
+                    <Text class="text-foreground" style={{ fontSize: 15, fontWeight: "600" }}>
+                      {tr("还没有服务器", "No servers yet")}
+                    </Text>
+                    <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
+                      {tr("使用上方「添加服务器」通过 Vultr 一键创建，或手动添加已有 VPS。", "Use Add server above to create one with Vultr in a few taps, or add an existing VPS manually.")}
+                    </Text>
+                    {!sshConfigured() ? (
+                      <Text class="text-destructive" style={{ fontSize: 12, lineHeight: 17 }}>
+                        {tr("当前尚未配置 SSH 私钥；保存后即可探测主机指纹并部署。", "No SSH private key configured yet. Save one to probe the host key and deploy.")}
+                      </Text>
+                    ) : null}
+                  </View>
+                ) : (
+                  visibleServers().map((server) => (
+                    <View
+                      testID={`server-${server.id}`}
+                      role="button"
+                      accessibilityState={{ selected: selected() === server.id }}
+                      onPress={() => selectServer(server.id)}
+                      class={selected() === server.id ? "rounded-xl border border-primary bg-muted" : "rounded-xl border border-border"}
+                      android={{ ripple: { color: "rgba(0,0,0,0.12)" }, elevation: 1 }}
+                      style={{ padding: platform.desktop ? 10 : 12, gap: 4, borderRadius: cardRadius }}
+                    >
+                      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                        <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600", flexShrink: 1 }}>
+                          {compactMiddle(server.id, 28)}
+                        </Text>
+                        <View style={{ flexDirection: "row", gap: 4, flexShrink: 0, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                          <Badge label={providerLabel(server.provider)} tone={(server.provider ?? "manual") === "vultr" ? "info" : "muted"} />
+                          {selected() === server.id ? <Badge label={tr("当前使用", "Active")} tone="info" /> : null}
+                          <Badge
+                            label={server.profile_fetched ? tr("已就绪", "Ready") : tr("待配置", "Needs setup")}
+                            tone={server.profile_fetched ? "success" : "muted"}
+                          />
+                        </View>
+                      </View>
+                      <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                        {server.domain
+                          ? compactMiddle(server.domain, 40)
+                          : compactMiddle(`${server.user}@${server.host}:${server.port}`)}
+                      </Text>
+                      {server.domain ? (
+                        <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                          {compactMiddle(`${server.user}@${server.host}:${server.port}`)}
+                        </Text>
+                      ) : null}
+                    </View>
+                  ))
+                )}
+                {servers().length > 4 ? (
+                  <ListToggle
+                    testID="servers-list-toggle"
+                    expanded={serversExpanded()}
+                    total={servers().length}
+                    onToggle={() => serversExpanded.set(!serversExpanded())}
+                  />
+                ) : null}
+              </Section>
 
               {current() ? (
                 <View testID="server-detail-group" style={{ gap: 12 }}>
