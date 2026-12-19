@@ -1,6 +1,6 @@
 # Tab icons
 
-Derived from [Lucide](https://lucide.dev) icons (`power`, `server`, `settings`),
+Derived from [Lucide](https://lucide.dev) icons (tab and section icons),
 used under the ISC License.
 
 Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of

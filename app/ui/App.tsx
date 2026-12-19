@@ -4,6 +4,22 @@ import { Haptics } from "nsh/mobile";
 import connectIcon from "./icons/connect.svg";
 import serversIcon from "./icons/servers.svg";
 import settingsIcon from "./icons/settings.svg";
+import rocketIcon from "./icons/rocket.svg";
+import globeIcon from "./icons/globe.svg";
+import shieldCheckIcon from "./icons/shield-check.svg";
+import circleCheckIcon from "./icons/circle-check.svg";
+import activityIcon from "./icons/activity.svg";
+import trashIcon from "./icons/trash-2.svg";
+import terminalIcon from "./icons/terminal.svg";
+import archiveIcon from "./icons/archive.svg";
+import keyIcon from "./icons/key-round.svg";
+import cloudIcon from "./icons/cloud.svg";
+import layersIcon from "./icons/layers.svg";
+import receiptIcon from "./icons/receipt.svg";
+import infoIcon from "./icons/info.svg";
+import clockIcon from "./icons/clock.svg";
+import plusIcon from "./icons/plus.svg";
+import slidersIcon from "./icons/sliders-horizontal.svg";
 
 type VPN = {
   status: string;
@@ -990,7 +1006,13 @@ function Row(props: { label: string; value: string }) {
   );
 }
 
-function Section(props: { title: string; accessory?: any; children?: any; prominent?: boolean }) {
+function sectionIconTint(tone?: "primary" | "muted" | "danger"): string {
+  if (tone === "danger") return token("destructive");
+  if (tone === "muted") return token("muted-foreground");
+  return token("primary");
+}
+
+function Section(props: { title: string; accessory?: any; children?: any; prominent?: boolean; icon?: any; iconTone?: "primary" | "muted" | "danger" }) {
   return (
     <View
       class="rounded-2xl border border-border bg-card"
@@ -998,7 +1020,17 @@ function Section(props: { title: string; accessory?: any; children?: any; promin
       style={{ padding: props.prominent ? (platform.desktop ? 16 : 18) : (platform.desktop ? 14 : 16), gap: 12, width: "100%", maxWidth: "100%", borderRadius: cardRadius }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <Text class="text-foreground" style={{ fontSize: props.prominent ? 19 : 16, fontWeight: "700", flexShrink: 1, lineHeight: props.prominent ? 25 : 22 }}>{props.title}</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
+          {props.icon ? (
+            <Image
+              testID="section-icon"
+              src={props.icon}
+              accessible={false}
+              style={{ width: props.prominent ? 22 : 18, height: props.prominent ? 22 : 18, flexShrink: 0, tintColor: sectionIconTint(props.iconTone) }}
+            />
+          ) : null}
+          <Text class="text-foreground" style={{ fontSize: props.prominent ? 19 : 16, fontWeight: "700", flexShrink: 1, lineHeight: props.prominent ? 25 : 22 }}>{props.title}</Text>
+        </View>
         {props.accessory ?? null}
       </View>
       {props.children}
@@ -1027,6 +1059,8 @@ function DisclosureSection(props: {
   onToggle: () => void;
   testID?: string;
   tone?: "default" | "danger";
+  icon?: any;
+  iconTone?: "primary" | "muted" | "danger";
   children?: any;
 }) {
   return (
@@ -1044,12 +1078,27 @@ function DisclosureSection(props: {
         style={{ minHeight: 52, paddingLeft: 16, paddingRight: 16, paddingTop: 12, paddingBottom: 12, gap: 4 }}
       >
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-          <Text
-            class={props.tone === "danger" ? "text-destructive" : "text-foreground"}
-            style={{ fontSize: 16, fontWeight: "600", flexShrink: 1, lineHeight: 22 }}
-          >
-            {props.title}
-          </Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
+            {props.icon ? (
+              <Image
+                testID="section-icon"
+                src={props.icon}
+                accessible={false}
+                style={{
+                  width: 18,
+                  height: 18,
+                  flexShrink: 0,
+                  tintColor: sectionIconTint(props.iconTone ?? (props.tone === "danger" ? "danger" : "primary")),
+                }}
+              />
+            ) : null}
+            <Text
+              class={props.tone === "danger" ? "text-destructive" : "text-foreground"}
+              style={{ fontSize: 16, fontWeight: "600", flexShrink: 1, lineHeight: 22 }}
+            >
+              {props.title}
+            </Text>
+          </View>
           <Text class="text-primary" style={{ fontSize: 13, fontWeight: "500", flexShrink: 0 }}>
             {props.open ? tr("收起", "Hide") : tr("展开", "Show")}
           </Text>
@@ -2553,6 +2602,7 @@ function App() {
             {topTabBar() ? <StatusBlock /> : null}
           {busy() && waitPhase() ? (
             <Section
+              icon={clockIcon}
               title={busyText(busy())}
               accessory={
                 <Badge
@@ -2573,7 +2623,7 @@ function App() {
           {tab() === "connect" ? (
             <View style={{ gap: 12 }}>
               {servers().length > 1 ? (
-                <Section title={tr("当前服务器", "Current server")}>
+                <Section icon={serversIcon} title={tr("当前服务器", "Current server")}>
                   <Scroll horizontal scrollbar={false} style={{ width: "100%", maxWidth: "100%", height: 78 }}>
                     <View style={{ flexDirection: "row", gap: 8, paddingBottom: 2 }}>
                       {servers().map((server) => (
@@ -2599,7 +2649,7 @@ function App() {
                 </Section>
               ) : null}
               {wizardStep() === "idle" && (wizardAdd() || (servers().length === 0 && !simpleResumable())) ? (
-                <Section title={tr("开始使用", "Get started")}>
+                <Section icon={rocketIcon} title={tr("开始使用", "Get started")}>
                   <View class="rounded-lg border border-border bg-muted" style={{ padding: 12, gap: 4 }}>
                     <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600" }}>
                       {tr("自己的 VPS，一键连上", "Your own VPS, one tap to connect")}
@@ -2685,7 +2735,7 @@ function App() {
                 </Section>
               ) : null}
               {wizardStep() === "created" || (wizardStep() === "idle" && simpleResumable()) ? (
-                <Section title={tr("配置域名并连接", "Configure domain & connect")} accessory={<Badge label={tr("待完成", "To do")} tone="muted" />}>
+                <Section icon={globeIcon} title={tr("配置域名并连接", "Configure domain & connect")} accessory={<Badge label={tr("待完成", "To do")} tone="muted" />}>
                   <Row label={tr("服务器 IP", "Server IP")} value={wizardHost() || simpleResumable()?.host || ""} />
                   <PermissionHint />
                   <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
@@ -2827,7 +2877,7 @@ function App() {
                 </Section>
               ) : null}
               {wizardStep() === "deployed" ? (
-                <Section title={tr("服务器已部署", "Server deployed")} accessory={<Badge label={tr("待连接", "Ready to connect")} tone="info" />}>
+                <Section icon={circleCheckIcon} title={tr("服务器已部署", "Server deployed")} accessory={<Badge label={tr("待连接", "Ready to connect")} tone="info" />}>
                   <Row label={tr("服务器", "Server")} value={wizardServerId()} />
                   <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
                     {tr("部署完成，但 VPN 尚未连接。点击下方按钮重试连接。", "Deployment is complete, but VPN is not connected. Tap below to connect.")}
@@ -2847,6 +2897,7 @@ function App() {
               {wizardStep() === "idle" && simpleReadyServer() ? (
                 <Section
                   prominent
+                  icon={shieldCheckIcon}
                   title={connected() ? tr("已连接", "Connected") : vpn().status === "error" ? tr("连接失败", "Connection failed") : tr("服务器已就绪", "Server ready")}
                   accessory={
                     <Badge
@@ -2893,6 +2944,7 @@ function App() {
               ) : null}
               {wizardStep() === "done" ? (
                 <Section
+                  icon={shieldCheckIcon}
                   title={connected() ? tr("连接已就绪", "Connection ready") : tr("服务器已就绪", "Server ready")}
                   accessory={<Badge label={vpnBadgeLabel(vpn().status)} tone={connected() ? "success" : "muted"} />}
                 >
@@ -2925,7 +2977,7 @@ function App() {
                 </Section>
               ) : null}
               {wizardStep() === "idle" && servers().length > 0 && !simpleResumable() && !simpleReadyServer() ? (
-                <Section title={tr("我的服务器", "My servers")}>
+                <Section icon={serversIcon} title={tr("我的服务器", "My servers")}>
                   <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
                     {english
                       ? `${servers().length} server(s) added. Use the Connect tab to connect; manage deployment, backups, DNS and costs in Servers and Settings.`
@@ -2944,7 +2996,7 @@ function App() {
           ) : null}
           {tab() === "servers" ? (
             <View style={{ gap: 12 }}>
-              <Section title={tr("服务器", "Servers")}>
+              <Section icon={serversIcon} title={tr("服务器", "Servers")}>
                 <PrimaryButton testID="add-vultr-server" label={tr("使用 Vultr 创建新服务器", "Create a new server with Vultr")} tone="primary" onPress={startAddWizard} disabled={currentBusy()} />
                 {servers().length === 0 ? (
                   <View class="rounded-lg border border-border bg-muted" style={{ padding: 14, gap: 6 }}>
@@ -3007,6 +3059,7 @@ function App() {
               </Section>
 
               <DisclosureSection
+                icon={plusIcon}
                 title={tr("我已有 VPS（手动添加）", "I already have a VPS")}
                 subtitle={tr("填写服务器地址即可；SSH 密钥可在设置中一键生成。", "Just enter the server address; generate an SSH key in Settings if needed.")}
                 open={manualAddOpen()}
@@ -3020,6 +3073,7 @@ function App() {
                     <PrimaryButton testID="add-server" label={tr("添加", "Add")} onPress={addServer} disabled={currentBusy()} tone="primary"  busy={isBusyAction("add")} />
                   </View>
                   <DisclosureSection
+                    icon={slidersIcon}
                     title={tr("自定义端口 / 用户", "Custom port / user")}
                     subtitle={tr("默认使用端口 22、用户 root；一般无需修改。", "Defaults to port 22 and user root; usually no change needed.")}
                     open={manualAdvancedOpen()}
@@ -3051,6 +3105,7 @@ function App() {
               {current() ? (
                 <>
                   <Section
+                    icon={serversIcon}
                     title={tr(`服务器 ${compactMiddle(current()!.id, 24)}`, `Server ${compactMiddle(current()!.id, 24)}`)}
                     accessory={
                       <Badge
@@ -3095,6 +3150,7 @@ function App() {
                   </Section>
 
                   <DisclosureSection
+                    icon={activityIcon}
                     title={tr("连接与检查", "Connection & checks")}
                     subtitle={tr("探测主机指纹、信任密钥、预检查和获取客户端配置。", "Probe the host key, trust it, run checks and fetch the client config.")}
                     open={diagnosticsOpen()}
@@ -3137,6 +3193,7 @@ function App() {
                   </DisclosureSection>
 
                   <DisclosureSection
+                    icon={rocketIcon}
                     title={tr("部署服务器", "Deploy server")}
                     subtitle={tr(`按需重新部署或更新服务器脚本；当前策略：${profile()}。`, `Deploy or update server scripts; current profile: ${profile()}.`)}
                     open={deployOpen()}
@@ -3165,6 +3222,7 @@ function App() {
                   </DisclosureSection>
 
                   <DisclosureSection
+                    icon={trashIcon}
                     title={tr("移除服务器", "Remove server")}
                     subtitle={tr("只删除本机记录，不影响远端服务器。", "Removes the local record only; the remote server is untouched.")}
                     open={removeOpen()}
@@ -3203,6 +3261,7 @@ function App() {
               ) : null}
 
               <DisclosureSection
+                icon={terminalIcon}
                 title={tr("日志", "Logs")}
                 subtitle={tr("查看部署日志或服务状态日志。", "View deploy logs or service logs.")}
                 open={logsOpen()}
@@ -3237,7 +3296,7 @@ function App() {
                 )}
               </DisclosureSection>
 
-              <Section title={tr("备份 / 恢复", "Backup / Restore")}>
+              <Section icon={archiveIcon} title={tr("备份 / 恢复", "Backup / Restore")}>
                 <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
                   {tr(
                     `自动使用当前服务器 ${selected() || "—"} 与最新备份；无需选择来源或归档。`,
@@ -3281,6 +3340,7 @@ function App() {
           {tab() === "settings" ? (
             <View style={{ gap: 12 }}>
           <DisclosureSection
+            icon={keyIcon}
             title={tr("SSH 密钥", "SSH key")}
             subtitle={
               sshConfigured()
@@ -3325,6 +3385,7 @@ function App() {
             ) : null}
           </DisclosureSection>
           <DisclosureSection
+            icon={cloudIcon}
             title={tr("Vultr 云账户", "Vultr account")}
             subtitle={
               cloudConfigured()
@@ -3458,6 +3519,7 @@ function App() {
                 </View>
 
                 <DisclosureSection
+                  icon={layersIcon}
                   title={tr("选择套餐创建实例", "Create from a plan")}
                   subtitle={tr("套餐、系统与 SSH 公钥自动处理；选择套餐后确认价格即可。", "Plan, OS and SSH key are handled automatically; choose a plan and confirm the price.")}
                   open={byocAdvancedOpen()}
@@ -3556,6 +3618,7 @@ function App() {
             )}
           </DisclosureSection>
           <DisclosureSection
+            icon={globeIcon}
             title={tr("域名解析（Cloudflare）", "DNS (Cloudflare)")}
             subtitle={
               dnsConfigured()
@@ -3617,9 +3680,12 @@ function App() {
                   </View>
                 ) : null}
                 <View testID="dns-target-card" class="rounded-xl border border-border bg-muted" style={{ padding: 12, gap: 10 }}>
-                  <Text class="text-foreground" style={{ fontSize: 15, fontWeight: "700" }}>
-                    {tr("目标服务器与域名", "Target server & domain")}
-                  </Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    <Image src={serversIcon} accessible={false} style={{ width: 18, height: 18, flexShrink: 0, tintColor: token("primary") }} />
+                    <Text class="text-foreground" style={{ fontSize: 15, fontWeight: "700" }}>
+                      {tr("目标服务器与域名", "Target server & domain")}
+                    </Text>
+                  </View>
                 {servers().filter((server) => /^\d+\.\d+\.\d+\.\d+$/.test(server.host)).length > 1 ? (
                   <View style={{ gap: 6 }}>
                     <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>
@@ -3748,6 +3814,7 @@ function App() {
                 ) : null}
 
                 <DisclosureSection
+                  icon={slidersIcon}
                   title={tr("手动设置主机名 / IPv4", "Set hostname / IPv4 manually")}
                   subtitle={tr("通常无需展开；仅自动值不适用时使用。", "Usually unnecessary; use only if automatic values don't fit.")}
                   open={dnsManualOpen()}
@@ -3823,6 +3890,7 @@ function App() {
             )}
           </DisclosureSection>
           <DisclosureSection
+            icon={receiptIcon}
             title={tr("费用与账单", "Billing & usage")}
             subtitle={
               !cloudConfigured()
@@ -4019,7 +4087,7 @@ function App() {
               </>
             )}
           </DisclosureSection>
-              <Section title={tr("关于 EasyNet", "About EasyNet")}>
+              <Section icon={infoIcon} title={tr("关于 EasyNet", "About EasyNet")}>
                 <Row label={tr("模式", "Mode")} value={tr("本地优先 · 无 EasyNet 账号", "Local-first · no EasyNet account")} />
                 <Row label={tr("隐私", "Privacy")} value={tr("密钥与配置只保存在本机", "Keys and configs stay on this device")} />
                 <Row label={tr("版本", "Version")} value="0.9 Beta" />

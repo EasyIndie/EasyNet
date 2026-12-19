@@ -196,6 +196,12 @@
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 
+  - 各页面版块标题图标：新增 Lucide 开源 SVG 图标资源（rocket / globe / shield-check /
+    circle-check / activity / trash-2 / terminal / archive / key-round / cloud / layers /
+    receipt / info / clock / plus / sliders-horizontal），`Section` 与 `DisclosureSection`
+    支持可选 `icon` 并在标题左侧以语义色（primary / danger / muted）矢量显示；覆盖连接页状态与向导、
+    服务器列表/详情/诊断/部署/移除/日志/备份、设置页 SSH/Vultr/套餐/DNS/手动 IP/账单/关于及
+    DNS 目标服务器卡片标题。
   - Tab 图标：连接 / 服务器 / 设置分别加入 Lucide 开源 SVG 图标（power / server / settings，ISC 许可，
     见 `app/ui/icons/LICENSE.md`），通过 NSH `<Image>` 导入 SVG 资源并使用语义色 `tintColor` 随选中状态
     着色（primary / muted-foreground），全平台统一矢量渲染；桌面端横排图标+文字，移动端竖排图标+文字，
