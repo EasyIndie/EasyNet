@@ -1715,6 +1715,38 @@ function InlineNotice(props: { text: string; error?: boolean; testID?: string })
   );
 }
 
+function ProgressCard(props: { active: boolean; title: string; phase: string; elapsed: number; testID?: string }) {
+  return (
+    <>
+      {props.active && props.phase ? (
+        <View
+          testID={props.testID}
+          class="rounded-xl border border-primary/40 bg-primary/5"
+          style={{ padding: 12, gap: 6 }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minWidth: 0 }}>
+              <Image src={clockIcon} accessible={false} style={{ width: 16, height: 16, flexShrink: 0, tintColor: token("primary") }} />
+              <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600", flexShrink: 1 }}>{props.title}</Text>
+            </View>
+            <Badge
+              dot
+              tone="info"
+              label={props.elapsed > 0 ? (english ? `${props.elapsed}s` : `已等待 ${props.elapsed} 秒`) : tr("进行中", "In progress")}
+            />
+          </View>
+          <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "500", lineHeight: 19 }}>{props.phase}</Text>
+          <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+            {english
+              ? `Waiting ${props.elapsed}s. This usually takes 1–3 minutes. Keep the app open and connected, and do not tap again or exit.`
+              : `已等待 ${props.elapsed} 秒。通常需要 1–3 分钟，请保持应用在前台和网络连接，不要重复点击或退出。`}
+          </Text>
+        </View>
+      ) : null}
+    </>
+  );
+}
+
 function Tabs(props: { variant: "desktop" | "landscape" | "floating" }) {
   const items = [
     ["connect", tr("连接", "Connect"), connectIcon],
@@ -2867,26 +2899,6 @@ function App() {
             }}
           >
             {floatingTabs() ? <AppHeader layout="embedded" /> : null}
-          {busy() && waitPhase() ? (
-            <Section
-              icon={clockIcon}
-              title={busyText(busy())}
-              accessory={
-                <Badge
-                  dot
-                  tone="info"
-                  label={waitElapsed() > 0 ? (english ? `${waitElapsed()}s` : `已等待 ${waitElapsed()} 秒`) : tr("进行中", "In progress")}
-                />
-              }
-            >
-              <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", lineHeight: 20 }}>{waitPhase()}</Text>
-              <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                {english
-                  ? `Waiting ${waitElapsed()}s. This usually takes 1–3 minutes. Keep the app open and connected, and do not tap again or exit.`
-                  : `已等待 ${waitElapsed()} 秒。通常需要 1–3 分钟，请保持应用在前台和网络连接，不要重复点击或退出。`}
-              </Text>
-            </Section>
-          ) : null}
           {tab() === "connect" ? (
             <View style={{ gap: 12 }}>
               {servers().length > 1 ? (
@@ -3024,6 +3036,13 @@ function App() {
                         disabled={currentBusy()}
                     busy={isBusyAction("wizard-create")}
                   />
+                      <ProgressCard
+                        testID="wizard-create-progress"
+                        active={busy() === "wizard-create"}
+                        title={busyText(busy())}
+                        phase={waitPhase()}
+                        elapsed={waitElapsed()}
+                      />
                     </View>
                   ) : null}
                   <PrimaryButton testID="open-advanced-existing" label={tr("我已有 VPS，手动添加", "I already have a VPS")} onPress={() => { wizardAdd.set(false); switchTab("servers"); }} disabled={currentBusy()} />
@@ -3034,6 +3053,13 @@ function App() {
                   <Row label={tr("服务器 IP", "Server IP")} value={wizardHost() || simpleResumable()?.host || ""} />
                   <PermissionHint />
                   <InlineNotice testID="connect-feedback" text={connectNotice()} error={connectNoticeError()} />
+                  <ProgressCard
+                    testID="wizard-progress"
+                    active={busy() === "wizard-deploy" || busy() === "wizard-temp" || busy() === "wizard-dns"}
+                    title={busyText(busy())}
+                    phase={waitPhase()}
+                    elapsed={waitElapsed()}
+                  />
                   <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
                     {tr("没有域名也能继续：使用免费临时域名（基于服务器 IP 自动解析），无需注册或配置 DNS。", "No domain? Continue with a free temporary domain that resolves from the server IP automatically. No signup or DNS setup needed.")}
                   </Text>
@@ -3537,6 +3563,13 @@ function App() {
                         <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600" }}>{tr("部署与更新", "Deploy & update")}</Text>
                       </View>
                       <InlineNotice testID="deploy-feedback" text={deployNotice()} error={deployNoticeError()} />
+                      <ProgressCard
+                        testID="deploy-progress"
+                        active={busy() === "deploy"}
+                        title={busyText(busy())}
+                        phase={waitPhase()}
+                        elapsed={waitElapsed()}
+                      />
                       {!current()?.domain ? (
                         <Text testID="deploy-missing-domain" class="text-warning" style={{ fontSize: 12, lineHeight: 17 }}>
                           {tr("请先在连接页或设置 → 域名解析中配置并部署域名，再进行重新部署。", "Configure and deploy a domain from Connect or Settings → DNS before redeploying.")}
@@ -3737,6 +3770,13 @@ function App() {
                     <PrimaryButton testID="dns-apply" label={tr("确认更新 DNS", "Confirm DNS update")} tone="primary" onPress={applyDns} disabled={currentBusy()}  busy={isBusyAction("dns-set")} />
                   ) : null}
                 </View>
+                <ProgressCard
+                  testID="dns-progress"
+                  active={busy() === "dns-set" || busy() === "dns-fallback-temp"}
+                  title={busyText(busy())}
+                  phase={waitPhase()}
+                  elapsed={waitElapsed()}
+                />
                 {tempDomainForTarget() && !(isTemporaryDomain(dnsTargetServer()?.domain) && (dnsTargetServer()?.domain ?? "").trim().toLowerCase() === tempDomainForTarget()) ? (
                   <View style={{ gap: 6 }}>
                     <PrimaryButton
@@ -3798,6 +3838,13 @@ function App() {
                             />
                           </View>
                         ) : null}
+                        <ProgressCard
+                          testID="dns-progress"
+                          active={busy() === "dns-set" || busy() === "dns-fallback-temp"}
+                          title={busyText(busy())}
+                          phase={waitPhase()}
+                          elapsed={waitElapsed()}
+                        />
                       </View>
                     )}
                   </DisclosureSection>
@@ -4274,6 +4321,13 @@ function App() {
                             disabled={currentBusy() || !cloudName().trim()}
                     busy={isBusyAction("cloud-create")}
                   />
+                          <ProgressCard
+                            testID="cloud-create-progress"
+                            active={busy() === "cloud-create"}
+                            title={busyText(busy())}
+                            phase={waitPhase()}
+                            elapsed={waitElapsed()}
+                          />
                         </View>
                       ) : null}
                     </>

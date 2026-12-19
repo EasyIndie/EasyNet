@@ -1206,8 +1206,14 @@ test("DNS setup uses zone, hostname and server choices, then redeploys with the 
   expect(Math.abs((prepareButton?.x ?? 0) - (applyButton?.x ?? 1))).toBeLessThan(1);
   await app.waitFor("id:dns-feedback");
   expect(app.texts().some((text) => text.includes("请确认将 edge.alt.example.com 的 A 记录设为 203.0.113.20"))).toBe(true);
-  await app.press("id:dns-apply");
+  const applyPress = app.press("id:dns-apply");
+  await app.waitUntil(() => app.layout("id:dns-progress") !== null);
+  const targetCardDuringProgress = findNode(app.layoutTree(), "dns-target-card");
+  expect(hasTestID(targetCardDuringProgress, "dns-progress")).toBe(true);
+  expect(app.layout("id:dns-progress")).not.toBeNull();
+  await applyPress;
   await app.waitUntil(() => app.texts().some((text) => text.includes("VPS 当前仅使用该域名")));
+  expect(app.layout("id:dns-progress")).toBeNull();
   expect(app.layout("id:dns-feedback")).not.toBeNull();
   expect(app.texts().some((text) => text.includes("并已使用新域名 edge.alt.example.com 完成重新部署"))).toBe(true);
   expect(calls.find((call) => call.name === "dns.set")?.data).toMatchObject({
