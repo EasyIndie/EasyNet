@@ -1165,3 +1165,52 @@ test("long lists stay compact until the user asks to show all", async () => {
   expect(app.texts()).toContain("node6");
   expect(app.texts()).toContain("收起");
 });
+
+
+test("slow actions show busy feedback instead of only greying the button", async () => {
+  let cloudConfigured = false;
+  let release: (() => void) | null = null;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const handlers = {
+    "servers.list": () => ({
+      servers: [{ ...initialServer, profile_fetched: true }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: cloudConfigured }),
+    "cloud.auth": async () => {
+      await gate;
+      cloudConfigured = true;
+      return { configured: true, message: "API key saved" };
+    },
+    "cloud.managed": () => ({ instances: [] }),
+    "billing.fetch": () => ({
+      provider: "vultr",
+      account: { balance: "0.00", pending_charges: "0.00", last_payment_date: "", last_payment_amount: "0.00" },
+      pending: [],
+      history: [],
+      synced_unix: 1,
+    }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("服务器已就绪");
+  await app.press("id:tab-settings");
+  await app.press("id:cloud-toggle");
+  await app.waitFor("VULTR API KEY");
+  await app.type("id:cloud-key", "test-key");
+  const pressPromise = app.press("id:cloud-key-save");
+  await app.waitUntil(() => app.accessibility("id:cloud-key-save")?.busy === true);
+  expect(app.accessibility("id:cloud-key-save")?.disabled).toBe(true);
+  expect(app.texts().some((text) => text.includes("保存 Vultr API Key"))).toBe(true);
+  release?.();
+  await pressPromise;
+  await app.waitFor("已配置");
+  expect(app.accessibility("id:cloud-key-save")).toBeNull();
+});

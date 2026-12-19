@@ -162,6 +162,11 @@
   - 长列表折叠：服务器列表、Vultr 套餐、受管实例、备份、账单明细/历史、DNS 区域/目标服务器
     默认只显示前 3–4 项，提供「显示全部（N）/ 收起」切换；连接页多服务器切换改为横向滑动卡片，
     避免整页被大量列表撑高。
+  - 加载反馈（Apple HIG）：PrimaryButton 支持 busy 状态，执行耗时操作时按钮内显示旋转加载
+    指示器并保持可读对比，不再仅置灰；按钮带 busy 无障碍语义与禁用防重复；所有异步按钮接入
+    对应操作 key（向导创建/部署/域名、服务器添加/探测/信任/检查/配置/部署/状态/日志、备份、
+    SSH、Vultr 套餐/创建/销毁/退出、Cloudflare 连接/DNS/退出、账单同步等）；顶栏继续显示
+    正在执行的动作，长操作保留阶段与 elapsed 进度卡；补齐 busyText 动作名称。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 

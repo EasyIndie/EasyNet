@@ -327,23 +327,41 @@ function friendlyError(error: unknown): string {
 
 function busyText(key: string): string {
   const labels: Record<string, string> = {
+    "add": tr("添加服务器", "Add server"),
+    "remove": tr("移除服务器", "Remove server"),
+    "probe": tr("探测主机密钥", "Probe host key"),
+    "trust": tr("信任主机密钥", "Trust host key"),
+    "check": tr("预检查服务器", "Check server"),
+    "fetch": tr("获取客户端配置", "Fetch profile"),
+    "deploy": tr("部署服务器", "Deploy server"),
+    "status": tr("加载服务状态", "Load status"),
+    "logs": tr("加载日志", "Load logs"),
+    "connect": tr("连接 VPN", "Connect VPN"),
+    "disconnect": tr("断开 VPN", "Disconnect VPN"),
+    "ssh-generate": tr("生成 SSH 密钥", "Generate SSH key"),
+    "ssh-import": tr("保存 SSH 密钥", "Save SSH key"),
+    "ssh-remove": tr("移除 SSH 密钥", "Remove SSH key"),
+    "cloud-key": tr("保存 Vultr API Key", "Save Vultr API Key"),
+    "cloud-logout": tr("退出 Vultr 账户", "Sign out of Vultr"),
     "wizard-price": tr("查询推荐套餐", "Check recommended plan"),
     "wizard-create": tr("创建 Vultr 服务器", "Create Vultr server"),
     "wizard-deploy": tr("部署并连接", "Deploy and connect"),
+    "wizard-temp": tr("使用临时域名并部署", "Deploy with temporary domain"),
     "wizard-dns": tr("配置 DNS 并部署", "Configure DNS and deploy"),
     "wizard-oauth": tr("登录 Cloudflare", "Sign in to Cloudflare"),
     "wizard-rebuild": tr("销毁并重建服务器", "Destroy and recreate server"),
     "cloud-price": tr("查询套餐价格", "Check plan price"),
+    "cloud-plans": tr("加载套餐", "Load plans"),
     "cloud-create": tr("创建 Vultr 服务器", "Create Vultr server"),
-    "cloud-key": tr("保存 Vultr API Key", "Save Vultr API Key"),
-    "deploy": tr("部署服务器", "Deploy server"),
-    "fetch": tr("获取客户端配置", "Fetch client config"),
-    "connect": tr("连接", "Connect"),
-    "disconnect": tr("断开连接", "Disconnect"),
-    "ssh": tr("保存 SSH 密钥", "Save SSH key"),
+    "cloud-destroy": tr("销毁 Vultr 实例", "Destroy Vultr instance"),
+    "cloud-managed": tr("刷新受管实例", "Refresh managed instances"),
+    "dns-auth": tr("保存 DNS 配置", "Save DNS settings"),
+    "dns-prepare": tr("准备 DNS 更新", "Prepare DNS update"),
+    "dns-set": tr("更新 DNS", "Update DNS"),
+    "dns-logout": tr("断开 Cloudflare", "Disconnect Cloudflare"),
+    "backup-list": tr("加载备份", "Load backups"),
     "backup-create": tr("创建备份", "Create backup"),
     "backup-restore": tr("恢复备份", "Restore backup"),
-    "cost-add": tr("添加成本记录", "Add cost entry"),
   };
   return labels[key] ?? key;
 }
@@ -352,6 +370,7 @@ const LONG_BUSY_KEYS = new Set([
   "wizard-create",
   "cloud-create",
   "wizard-deploy",
+  "wizard-temp",
   "deploy",
   "wizard-dns",
 ]);
@@ -1007,11 +1026,18 @@ function ListToggle(props: { expanded: boolean; total: number; onToggle: () => v
   );
 }
 
-function PrimaryButton(props: { label: string; onPress: () => void; disabled?: boolean; tone?: ButtonTone; testID?: string; large?: boolean }) {
+function buttonSpinner(tone: ButtonTone): string {
+  if (tone === "primary") return "border-primary-foreground/30 border-t-primary-foreground";
+  if (tone === "danger") return "border-white/30 border-t-white";
+  return "border-primary/30 border-t-primary";
+}
+
+function PrimaryButton(props: { label: string; onPress: () => void; disabled?: boolean; tone?: ButtonTone; testID?: string; large?: boolean; busy?: boolean }) {
   return (
     <Button
       testID={props.testID}
-      disabled={props.disabled}
+      disabled={props.disabled || props.busy}
+      busy={props.busy}
       onPress={props.onPress}
       class={`rounded-xl ${buttonBackground(props.tone ?? "secondary")}`}
       android={{ ripple: { color: "rgba(0,0,0,0.16)" } }}
@@ -1022,13 +1048,21 @@ function PrimaryButton(props: { label: string; onPress: () => void; disabled?: b
         paddingBottom: platform.desktop ? 6 : 8,
         minHeight: platform.desktop ? (props.large ? 40 : 36) : (props.large ? 50 : 44),
         justifyContent: "center",
-        opacity: props.disabled ? 0.5 : 1,
+        opacity: props.busy ? 0.92 : props.disabled ? 0.5 : 1,
         maxWidth: "100%",
         flexShrink: 1,
         borderRadius: controlRadius,
       }}
     >
-      <Text class={buttonText(props.tone ?? "secondary")} style={{ fontSize: platform.desktop ? (props.large ? 15 : 14) : (props.large ? 16 : 15), fontWeight: props.tone === "primary" || props.tone === "danger" ? "600" : "500", flexShrink: 1, textAlign: "center", lineHeight: platform.desktop ? 19 : 21 }}>{props.label}</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, maxWidth: "100%" }}>
+        {props.busy ? (
+          <View
+            class={`animate-spin rounded-full border-2 ${buttonSpinner(props.tone ?? "secondary")}`}
+            style={{ width: 14, height: 14, flexShrink: 0 }}
+          />
+        ) : null}
+        <Text class={buttonText(props.tone ?? "secondary")} style={{ fontSize: platform.desktop ? (props.large ? 15 : 14) : (props.large ? 16 : 15), fontWeight: props.tone === "primary" || props.tone === "danger" ? "600" : "500", flexShrink: 1, textAlign: "center", lineHeight: platform.desktop ? 19 : 21 }}>{props.label}</Text>
+      </View>
     </Button>
   );
 }
@@ -1078,6 +1112,9 @@ const connected = computed(() => vpn().status === "connected");
 const vpnConnecting = computed(() => vpn().status === "connecting");
 const vpnTransitioning = computed(() => vpn().status === "connecting" || vpn().status === "disconnecting");
 const currentBusy = computed(() => busy() !== "");
+function isBusyAction(key: string): boolean {
+  return busy() === key;
+}
 const waitElapsed = computed(() => {
   const start = progressStart();
   if (!start) return 0;
@@ -1091,7 +1128,7 @@ const waitPhase = computed(() => {
     if (elapsed < 18) return tr("Vultr 正在分配服务器并启动系统…", "Vultr is allocating your server and booting it…");
     return tr("正在等待系统启动并完成 SSH 主机信任（通常 1–3 分钟）…", "Waiting for the system to boot and trust the SSH host key (usually 1–3 minutes)…");
   }
-  if (key === "wizard-deploy" || key === "deploy") {
+  if (key === "wizard-deploy" || key === "deploy" || key === "wizard-temp") {
     if (elapsed < 5) return tr("正在检查服务器连接并准备部署…", "Checking the server connection and preparing deployment…");
     if (elapsed < 25) return tr("正在上传部署脚本并安装服务…", "Uploading deployment scripts and installing services…");
     return tr("正在启动服务并拉取客户端配置（通常 1–3 分钟）…", "Starting services and fetching the client config (usually 1–3 minutes)…");
@@ -1385,7 +1422,7 @@ function App() {
     });
 
   const importSshKey = () =>
-    run("ssh", async () => {
+    run("ssh-import", async () => {
       const key = sshKey();
       if (!key.trim()) throw new Error(tr("请粘贴未加密的 SSH 私钥", "Paste an unencrypted SSH private key"));
       const result = await host.call<SshResult>("ssh.import_key", { key }, { timeout: 15000 });
@@ -1396,7 +1433,7 @@ function App() {
     });
 
   const removeSshKey = () =>
-    run("ssh", async () => {
+    run("ssh-remove", async () => {
       const result = await host.call<SshResult>("ssh.remove_key", null, { timeout: 15000 });
       sshPublicKey.set("");
       await refreshSsh();
@@ -1767,7 +1804,7 @@ function App() {
     });
 
   const useTempDomainAndDeploy = () =>
-    run("wizard-deploy", async () => {
+    run("wizard-temp", async () => {
       const id = wizardServerId() || simpleResumable()?.id || "";
       if (!id) throw new Error(tr("缺少服务器信息，请打开高级设置继续", "Server information is missing. Open Servers to continue."));
       wizardServerId.set(id);
@@ -2096,6 +2133,7 @@ function App() {
                     tone="primary"
                     onPress={prepareWizard}
                     disabled={currentBusy() || (!cloudConfigured() && !cloudKey().trim())}
+                    busy={isBusyAction("wizard-price")}
                   />
                   {!cloudConfigured() && cloudKey().trim() ? (
                     <Text testID="cloud-key-hint" class="text-foreground" style={{ fontSize: 12 }}>
@@ -2124,7 +2162,8 @@ function App() {
                         tone="primary"
                         onPress={createWizard}
                         disabled={currentBusy()}
-                      />
+                    busy={isBusyAction("wizard-create")}
+                  />
                     </View>
                   ) : null}
                   <PrimaryButton testID="open-advanced-existing" label={tr("我已有 VPS，手动添加", "I already have a VPS")} onPress={() => { wizardAdd.set(false); tab.set("servers"); }} disabled={currentBusy()} />
@@ -2145,7 +2184,8 @@ function App() {
                       tone="primary"
                       onPress={useTempDomainAndDeploy}
                       disabled={currentBusy() || !tempDomainPreview()}
-                    />
+                    busy={isBusyAction("wizard-temp")}
+                  />
                     <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
                       {tr("临时域名由 sslip.io 免费提供，会自动指向服务器 IP 并签发 HTTPS 证书；长期使用建议绑定自己的域名。", "The temporary domain is provided free by sslip.io and points to your server IP automatically with an HTTPS certificate. For long-term use, bind your own domain.")}
                     </Text>
@@ -2189,7 +2229,8 @@ function App() {
                             tone="primary"
                             onPress={loginCloudflare}
                             disabled={currentBusy()}
-                          />
+                    busy={isBusyAction("wizard-oauth")}
+                  />
                           <PrimaryButton
                             testID="wizard-token-toggle"
                             label={wizardTokenFallback() ? tr("收起 API Token", "Hide API Token") : tr("改用 API Token", "Use API Token instead")}
@@ -2243,7 +2284,8 @@ function App() {
                           !wizardDnsReady() ||
                           !wizardDomain().trim()
                         }
-                      />
+                    busy={isBusyAction("wizard-dns")}
+                  />
                       <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
                         {tr("首次连接会请求 VPN 权限；中国区请允许“无线局域网与蜂窝网络”。若域名不在 Cloudflare，请在服务商添加 A 记录指向服务器 IP，再点下方手动部署。", "Allow VPN permission on first connect. In mainland China, allow WLAN & Cellular Data. If your domain is not on Cloudflare, add an A record pointing to the server IP, then deploy below.")}
                       </Text>
@@ -2252,7 +2294,8 @@ function App() {
                         label={tr("我已手动配置解析，部署并连接", "I added DNS manually — deploy & connect")}
                         onPress={deployWizard}
                         disabled={currentBusy() || !wizardDomain().trim()}
-                      />
+                    busy={isBusyAction("wizard-deploy")}
+                  />
                     </View>
                   ) : null}
                   {wizardManagedName() ? (
@@ -2262,7 +2305,8 @@ function App() {
                       tone="danger"
                       onPress={rebuildWizardServer}
                       disabled={currentBusy()}
-                    />
+                    busy={isBusyAction("wizard-rebuild")}
+                  />
                   ) : null}
                   <PrimaryButton testID="open-advanced-created" label={tr("稍后在“服务器”中继续", "Continue later in Servers")} onPress={() => tab.set("servers")} disabled={currentBusy()} />
                 </Section>
@@ -2280,6 +2324,7 @@ function App() {
                     tone="primary"
                     onPress={connectWizard}
                     disabled={currentBusy() || vpnTransitioning()}
+                    busy={vpnConnecting() || isBusyAction("connect") || isBusyAction("disconnect")}
                   />
                   <PrimaryButton testID="open-advanced-deployed" label={tr("打开服务器", "Open Servers")} onPress={() => tab.set("servers")} disabled={currentBusy()} />
                 </Section>
@@ -2326,6 +2371,7 @@ function App() {
                     tone={connected() ? "danger" : "primary"}
                     onPress={toggleVpn}
                     disabled={currentBusy() || vpnTransitioning()}
+                    busy={vpnConnecting() || isBusyAction("connect") || isBusyAction("disconnect")}
                   />
                   <PrimaryButton testID="open-advanced-manage" label={tr("管理服务器", "Manage servers")} onPress={() => tab.set("servers")} disabled={currentBusy()} />
                 </Section>
@@ -2358,6 +2404,7 @@ function App() {
                     tone={connected() ? "danger" : "primary"}
                     onPress={toggleVpn}
                     disabled={currentBusy() || vpnTransitioning()}
+                    busy={vpnConnecting() || isBusyAction("connect") || isBusyAction("disconnect")}
                   />
                   <PrimaryButton testID="open-advanced-done" label={tr("管理服务器", "Manage servers")} onPress={() => tab.set("servers")} disabled={currentBusy()} />
                 </Section>
@@ -2455,7 +2502,7 @@ function App() {
                   <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
                     <Field testID="input-name" label={tr("名称", "NAME")} value={newName()} onChange={newName.set} placeholder="test" grow />
                     <Field testID="input-host" label={tr("地址", "HOST")} value={newHost()} onChange={newHost.set} placeholder="server.example.com" grow />
-                    <PrimaryButton testID="add-server" label={tr("添加", "Add")} onPress={addServer} disabled={currentBusy()} tone="primary" />
+                    <PrimaryButton testID="add-server" label={tr("添加", "Add")} onPress={addServer} disabled={currentBusy()} tone="primary"  busy={isBusyAction("add")} />
                   </View>
                   <DisclosureSection
                     title={tr("自定义端口 / 用户", "Custom port / user")}
@@ -2514,7 +2561,8 @@ function App() {
                           tone={connected() ? "danger" : "primary"}
                           onPress={toggleVpn}
                           disabled={currentBusy() || vpnTransitioning()}
-                        />
+                    busy={vpnConnecting() || isBusyAction("connect") || isBusyAction("disconnect")}
+                  />
                       ) : (
                         <PrimaryButton
                           testID="server-start-setup"
@@ -2539,16 +2587,17 @@ function App() {
                     testID="diagnostics-toggle"
                   >
                     <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                      <PrimaryButton testID="probe-key" label={tr("探测主机密钥", "Probe host key")} onPress={() => probeServer(current()!.id)} disabled={currentBusy()} />
+                      <PrimaryButton testID="probe-key" label={tr("探测主机密钥", "Probe host key")} onPress={() => probeServer(current()!.id)} busy={isBusyAction("probe")} disabled={currentBusy()} />
                       <PrimaryButton
                         testID="trust-key"
+                        busy={isBusyAction("trust")}
                         label={tr("信任密钥", "Trust key")}
                         onPress={() => trustServer(current()!.id)}
                         disabled={currentBusy() || !probeValue() || probeValue()!.id !== current()!.id || probeValue()!.trust === "trusted" || probeValue()!.trust === "changed"}
                       />
-                      <PrimaryButton testID="check-server" label={tr("预检查", "Check")} onPress={() => checkServer(current()!.id)} disabled={currentBusy()} />
-                      <PrimaryButton testID="fetch-profile" label={tr("获取配置", "Fetch profile")} onPress={() => fetchProfile(current()!.id)} disabled={currentBusy()} />
-                      <PrimaryButton testID="status-server" label={tr("服务状态", "Status")} onPress={() => statusServer(current()!.id)} disabled={currentBusy()} />
+                      <PrimaryButton testID="check-server" label={tr("预检查", "Check")} onPress={() => checkServer(current()!.id)} busy={isBusyAction("check")} disabled={currentBusy()} />
+                      <PrimaryButton testID="fetch-profile" label={tr("获取配置", "Fetch profile")} onPress={() => fetchProfile(current()!.id)} busy={isBusyAction("fetch")} disabled={currentBusy()} />
+                      <PrimaryButton testID="status-server" label={tr("服务状态", "Status")} onPress={() => statusServer(current()!.id)} busy={isBusyAction("status")} disabled={currentBusy()} />
                     </View>
                     {probeValue() && probeValue()!.id === current()!.id ? (
                       <View class="rounded-xl border border-border" style={{ padding: 12, gap: 4 }}>
@@ -2595,7 +2644,7 @@ function App() {
                       <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
                         <Field testID="env-path" label={tr(".env 文件（chmod 600）", ".env FILE (chmod 600)")} value={envPath()} onChange={envPath.set} placeholder="~/easynet/.env" grow />
                         <Field testID="source-path" label={tr("源码目录", "SOURCE DIR")} value={sourcePath()} onChange={sourcePath.set} placeholder="EasyNet checkout" grow />
-                        <PrimaryButton testID="deploy-server" label={tr("部署服务器", "Deploy")} tone="primary" onPress={() => deployServer(current()!.id)} disabled={currentBusy()} />
+                        <PrimaryButton testID="deploy-server" label={tr("部署服务器", "Deploy")} tone="primary" onPress={() => deployServer(current()!.id)} busy={isBusyAction("deploy")} disabled={currentBusy()} />
                       </View>
                     </View>
                   </DisclosureSection>
@@ -2620,6 +2669,7 @@ function App() {
                     </Text>
                     <PrimaryButton
                       testID="remove-server"
+                      busy={isBusyAction("remove")}
                       label={removeConfirm() === current()!.id ? tr("确认移除（仅本机）", "Confirm remove (local only)") : tr("移除服务器", "Remove server")}
                       tone="danger"
                       onPress={() => {
@@ -2655,6 +2705,7 @@ function App() {
                   />
                   <PrimaryButton
                     testID="load-logs"
+                    busy={isBusyAction("logs")}
                     label={tr("加载日志", "Load logs")}
                     onPress={() => current() && logsServer(current()!.id)}
                     disabled={currentBusy() || !current()}
@@ -2679,8 +2730,8 @@ function App() {
                   )}
                 </Text>
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                  <PrimaryButton testID="backup-create" label={tr("创建备份", "Create backup")} tone="primary" onPress={createBackup} disabled={currentBusy() || !selected()} />
-                  <PrimaryButton testID="backup-load" label={tr("加载备份", "Load backups")} onPress={loadBackups} disabled={currentBusy()} />
+                  <PrimaryButton testID="backup-create" label={tr("创建备份", "Create backup")} tone="primary" onPress={createBackup} disabled={currentBusy() || !selected()}  busy={isBusyAction("backup-create")} />
+                  <PrimaryButton testID="backup-load" label={tr("加载备份", "Load backups")} onPress={loadBackups} disabled={currentBusy()}  busy={isBusyAction("backup-list")} />
                 </View>
                 {backups().length === 0 ? (
                   <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
@@ -2706,6 +2757,7 @@ function App() {
                     tone="danger"
                     onPress={restoreBackup}
                     disabled={currentBusy() || !current()}
+                    busy={isBusyAction("backup-restore")}
                   />
                 </View>
               </Section>
@@ -2735,7 +2787,8 @@ function App() {
                 tone="primary"
                 onPress={generateSshKey}
                 disabled={currentBusy()}
-              />
+                    busy={isBusyAction("ssh-generate")}
+                  />
             ) : null}
             {sshPublicKey() ? (
               <View style={{ gap: 4 }}>
@@ -2763,10 +2816,10 @@ function App() {
                 class="rounded-xl border border-input bg-background text-foreground"
                 style={{ height: 110, paddingLeft: 8, paddingRight: 8, paddingTop: 6, paddingBottom: 6, fontSize: 11 }}
               />
-              <PrimaryButton testID="ssh-import" label={tr("保存 SSH 私钥", "Save SSH private key")} tone="primary" onPress={importSshKey} disabled={currentBusy() || !sshKey().trim()} />
+              <PrimaryButton testID="ssh-import" label={tr("保存 SSH 私钥", "Save SSH private key")} tone="primary" onPress={importSshKey} disabled={currentBusy() || !sshKey().trim()}  busy={isBusyAction("ssh-import")} />
             </DisclosureSection>
             {sshConfigured() ? (
-              <PrimaryButton testID="ssh-remove" label={tr("移除 SSH 密钥", "Remove SSH key")} tone="danger" onPress={removeSshKey} disabled={currentBusy()} />
+              <PrimaryButton testID="ssh-remove" label={tr("移除 SSH 密钥", "Remove SSH key")} tone="danger" onPress={removeSshKey} disabled={currentBusy()}  busy={isBusyAction("ssh-remove")} />
             ) : null}
           </DisclosureSection>
           <DisclosureSection
@@ -2792,7 +2845,7 @@ function App() {
             {!cloudConfigured() ? (
               <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
                 <Field testID="cloud-key" label="VULTR API KEY" value={cloudKey()} onChange={cloudKey.set} placeholder={tr("仅保存在本机 mode 600", "Stored only on this device, mode 600")} grow />
-                <PrimaryButton testID="cloud-key-save" label={tr("保存 API Key", "Save API Key")} tone="primary" onPress={saveCloudKey} disabled={currentBusy() || !cloudKey().trim()} />
+                <PrimaryButton testID="cloud-key-save" label={tr("保存 API Key", "Save API Key")} tone="primary" onPress={saveCloudKey} disabled={currentBusy() || !cloudKey().trim()}  busy={isBusyAction("cloud-key")} />
               </View>
             ) : (
               <View style={{ gap: 8 }}>
@@ -2809,6 +2862,7 @@ function App() {
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
                   <PrimaryButton
                     testID="cloud-managed-refresh"
+                    busy={isBusyAction("cloud-managed")}
                     label={tr("刷新受管实例", "Refresh managed instances")}
                     onPress={() => run("cloud-managed", async () => { await refreshCloud(); message.set(tr("受管实例已刷新", "Managed instances refreshed")); })}
                     disabled={currentBusy()}
@@ -2819,6 +2873,7 @@ function App() {
                     tone="danger"
                     onPress={logoutCloud}
                     disabled={currentBusy()}
+                    busy={isBusyAction("cloud-logout")}
                   />
                 </View>
 
@@ -2874,6 +2929,7 @@ function App() {
                           tone="danger"
                           onPress={() => destroyCloud(item.server)}
                           disabled={currentBusy()}
+                          busy={isBusyAction("cloud-destroy")}
                         />
                       </View>
                     </View>
@@ -2904,7 +2960,7 @@ function App() {
                       <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
                         {tr("加载 Vultr 当前可用套餐；无需输入套餐 ID、地区或系统。", "Load available Vultr plans; no need to type plan IDs, regions or OS names.")}
                       </Text>
-                      <PrimaryButton testID="cloud-plans-load" label={tr("加载套餐", "Load plans")} onPress={loadCloudPlans} disabled={currentBusy()} />
+                      <PrimaryButton testID="cloud-plans-load" label={tr("加载套餐", "Load plans")} onPress={loadCloudPlans} disabled={currentBusy()}  busy={isBusyAction("cloud-plans")} />
                     </View>
                   ) : (
                     <>
@@ -2912,7 +2968,7 @@ function App() {
                         <Text class="text-muted-foreground" style={{ fontSize: 13 }}>
                           {tr("选择一个套餐", "Choose a plan")}
                         </Text>
-                        <PrimaryButton testID="cloud-plans-load" label={tr("刷新套餐", "Refresh plans")} onPress={loadCloudPlans} disabled={currentBusy()} />
+                        <PrimaryButton testID="cloud-plans-load" label={tr("刷新套餐", "Refresh plans")} onPress={loadCloudPlans} disabled={currentBusy()}  busy={isBusyAction("cloud-plans")} />
                       </View>
                       <View style={{ gap: 8 }}>
                         {(plansExpanded() ? cloudPlans() : cloudPlans().slice(0, 4)).map((plan, index) => (
@@ -2965,7 +3021,8 @@ function App() {
                             tone="primary"
                             onPress={createCloud}
                             disabled={currentBusy() || !cloudName().trim()}
-                          />
+                    busy={isBusyAction("cloud-create")}
+                  />
                         </View>
                       ) : null}
                     </>
@@ -3100,9 +3157,9 @@ function App() {
                 </View>
 
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                  <PrimaryButton testID="dns-prepare" label={tr("检查并准备更新", "Check & prepare update")} onPress={prepareDns} disabled={currentBusy() || !dnsHost().trim() || !dnsIp().trim()} />
+                  <PrimaryButton testID="dns-prepare" label={tr("检查并准备更新", "Check & prepare update")} onPress={prepareDns} disabled={currentBusy() || !dnsHost().trim() || !dnsIp().trim()}  busy={isBusyAction("dns-prepare")} />
                   {dnsPending() ? (
-                    <PrimaryButton testID="dns-apply" label={tr("确认更新 DNS", "Confirm DNS update")} tone="primary" onPress={applyDns} disabled={currentBusy()} />
+                    <PrimaryButton testID="dns-apply" label={tr("确认更新 DNS", "Confirm DNS update")} tone="primary" onPress={applyDns} disabled={currentBusy()}  busy={isBusyAction("dns-set")} />
                   ) : null}
                   <PrimaryButton
                     testID="dns-logout"
@@ -3110,6 +3167,7 @@ function App() {
                     tone="danger"
                     onPress={logoutDns}
                     disabled={currentBusy()}
+                    busy={isBusyAction("dns-logout")}
                   />
                 </View>
 
@@ -3139,7 +3197,8 @@ function App() {
                       tone="primary"
                       onPress={loginCloudflare}
                       disabled={currentBusy()}
-                    />
+                    busy={isBusyAction("wizard-oauth")}
+                  />
                     <PrimaryButton
                       testID="dns-token-toggle"
                       label={dnsTokenFallback() ? tr("收起 API Token", "Hide API Token") : tr("改用 API Token", "Use API Token instead")}
@@ -3167,7 +3226,8 @@ function App() {
                       tone="primary"
                       onPress={saveDnsConfig}
                       disabled={currentBusy() || !dnsToken().trim()}
-                    />
+                    busy={isBusyAction("dns-auth")}
+                  />
                     <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
                       {tr("Token 需要 Zone:Read 与 DNS:Edit 权限；保存后会自动列出可用域名。", "Token needs Zone:Read and DNS:Edit; zones load automatically after saving.")}
                     </Text>
@@ -3226,6 +3286,7 @@ function App() {
                   </Text>
                   <PrimaryButton
                     testID="billing-refresh"
+                    busy={billingLoading()}
                     label={billingLoading() ? tr("同步中…", "Syncing…") : tr("同步账单", "Sync billing")}
                     onPress={() => void refreshBilling()}
                     disabled={billingLoading() || currentBusy()}
