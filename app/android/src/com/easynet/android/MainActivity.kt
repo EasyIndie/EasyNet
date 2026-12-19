@@ -34,6 +34,7 @@ class MainActivity : Activity() {
                     "mode" to "tun",
                     "state_dir" to stateDir,
                     "source_dir" to filesDir.absolutePath,
+                    "locale" to java.util.Locale.getDefault().toLanguageTag(),
                 ),
             )
         }

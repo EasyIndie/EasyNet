@@ -729,3 +729,29 @@ test("three-tab navigation supports switching between multiple servers", async (
   await app.waitFor("SSH 凭据");
   expect(app.texts()).toContain("关于 EasyNet");
 });
+
+
+test("English locale localizes navigation, onboarding and settings", async () => {
+  const handlers = {
+    "servers.list": () => ({ servers: [], vpn: { status: "disconnected", mode: "tun", server: null } }),
+    "ssh.status": () => ({ configured: false, detail: "未配置" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo", locale: "en-US" }, handlers },
+  });
+  await app.waitFor("Get started");
+  expect(app.texts()).toContain("This device · Not connected");
+  expect(app.texts()).toContain("Connect");
+  expect(app.texts()).toContain("Servers");
+  await app.press("id:tab-servers");
+  await app.waitFor("No servers yet");
+  await app.press("id:tab-settings");
+  await app.waitFor("SSH credentials");
+  expect(app.texts()).toContain("About EasyNet");
+  expect(app.texts()).toContain("Local-first · no EasyNet account");
+  expect(app.texts()).toContain("Not configured");
+});

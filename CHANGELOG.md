@@ -72,6 +72,9 @@
     主机信任/配置/部署/日志/备份；设置页集中 SSH 凭据、Vultr/Cloudflare 账户、成本与关于。
   - 多服务器列表：连接页在存在多台服务器时提供当前服务器切换；服务器页列出全部服务器并
     可选择当前服务器；连接/断开只作用于当前选择；新增「使用 Vultr 创建新服务器」入口。
+  - 中英双语首版：界面文案跟随系统语言（zh-Hans / English）自动切换，不支持应用内切换；
+    iOS/Android/macOS 宿主向共享 UI 传入系统 locale，iOS Info.plist 声明 zh-Hans/en 本地化；
+    主要向导、三标签页、设置与错误提示完成英文文案，核心常用返回消息增加英文映射。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 

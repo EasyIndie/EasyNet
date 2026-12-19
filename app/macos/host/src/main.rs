@@ -1078,6 +1078,14 @@ fn main() -> ExitCode {
             "helper_socket".to_string(),
             json!(args.socket.display().to_string()),
         ),
+        (
+            "locale".to_string(),
+            json!(
+                std::env::var("LC_ALL")
+                    .or_else(|_| std::env::var("LANG"))
+                    .unwrap_or_else(|_| "en_US.UTF-8".to_string())
+            ),
+        ),
     ]));
 
     {

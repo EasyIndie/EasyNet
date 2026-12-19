@@ -77,6 +77,23 @@ type DnsStatus = { configured?: boolean; provider?: string; oauth?: boolean; zon
 type DnsResult = { message?: string; host?: string; ip?: string; action?: string; removed_aaaa?: number };
 
 const params = host.params as Record<string, unknown>;
+const localeTag = String(params.locale ?? "zh-Hans").toLowerCase();
+const english = localeTag.startsWith("en");
+const tr = (zh: string, en: string) => (english ? en : zh);
+function localizeMessage(raw: string): string {
+  if (!english || !raw) return raw;
+  if (/^应用私钥：/.test(raw)) return `App key: ${raw.replace(/^应用私钥：/, "")}`;
+  if (raw === "未配置 SSH 私钥；请导入未加密 OpenSSH/PEM 私钥") return "No SSH private key configured. Import an unencrypted OpenSSH/PEM key.";
+  if (raw === "请粘贴未加密的 PEM/OpenSSH 私钥") return "Paste an unencrypted PEM/OpenSSH private key.";
+  if (raw === "SSH 私钥已保存（仅本机，mode 600）") return "SSH private key saved (local only, mode 600).";
+  const removed = raw.match(/^已删除 (\d+) 个应用 SSH 密钥文件$/);
+  if (removed) return `Removed ${removed[1]} app SSH key file(s).`;
+  if (raw === "SSH 密钥已存在（仅本机保存）") return "SSH key already exists (stored locally).";
+  if (raw === "已配置自定义 SSH 私钥但没有对应公钥文件；请在高级设置填写 SSH 公钥或重新导入密钥") return "A custom SSH key is configured without a matching public key. Enter the SSH public key in Settings or import the key again.";
+  if (raw === "已生成 SSH 密钥（仅本机保存，mode 600）") return "SSH key generated (local only, mode 600).";
+  if (raw === "请输入有效的服务器域名（例如 vpn.example.com）") return "Enter a valid server domain (for example vpn.example.com).";
+  return raw;
+}
 const hostName = signal(String(params.host ?? "unknown"));
 const hostMode = signal(String(params.mode ?? "tun"));
 const servers = signal<ServerInfo[]>([]);
@@ -155,75 +172,75 @@ function errorText(error: unknown): string {
 function friendlyError(error: unknown): string {
   const raw = errorText(error);
   if (/SSH authentication failed|Username\/PublicKey combination invalid|publickey/i.test(raw)) {
-    return "服务器拒绝了应用的 SSH 密钥（常见于旧版本创建的实例使用了同名旧密钥）。请点击下方“服务器连接异常？销毁并重新创建”，或到高级设置销毁后重新创建；新版本已修复该问题。";
+    return tr("服务器拒绝了应用的 SSH 密钥（常见于旧版本创建的实例使用了同名旧密钥）。请点击下方“服务器连接异常？销毁并重新创建”，或到高级设置销毁后重新创建；新版本已修复该问题。", "The server rejected the app SSH key (usually an older instance reusing a stale key with the same name). Tap “Server connection issue? Destroy and recreate” below, or destroy and recreate it from Servers; newer app versions fix this.");
   }
   if (/Cloudflare 登录页加载超时|Cloudflare 登录超时|无法打开 Cloudflare 登录页|dash\.cloudflare\.com/i.test(raw)) {
-    return "当前网络无法打开 Cloudflare 登录页（常见于中国大陆网络）。已切换到 API Token 方式；请在有代理/海外网络创建 Token 后粘贴，或改用手动解析 / 免费临时域名。";
+    return tr("当前网络无法打开 Cloudflare 登录页（常见于中国大陆网络）。已切换到 API Token 方式；请在有代理/海外网络创建 Token 后粘贴，或改用手动解析 / 免费临时域名。", "This network cannot open the Cloudflare sign-in page (common on mainland China networks). Switched to the API Token option; create a token on a network where dash.cloudflare.com is reachable and paste it, or use manual DNS / a free temporary domain.");
   }
   if (/已取消 Cloudflare 登录|canceledLogin|Cloudflare 登录已在进行中/i.test(raw)) {
-    return "已取消或正在进行 Cloudflare 登录，请重试；也可以改用 API Token。";
+    return tr("已取消或正在进行 Cloudflare 登录，请重试；也可以改用 API Token。", "Cloudflare sign-in was cancelled or is already in progress. Try again, or use an API Token instead.");
   }
   if (/Cloudflare 登录失败|Cloudflare 未返回授权码|Cloudflare 登录校验失败/i.test(raw)) {
-    return `${raw} 可重试，或改用 API Token。`;
+    return english ? `${raw} Try again, or use an API Token instead.` : `${raw} 可重试，或改用 API Token。`;
   }
   if (/cloudflare|zone.*not found|dns.*record/i.test(raw) && /\b(401|403|404)\b|unauthorized|forbidden|invalid|not found|OAuth/i.test(raw)) {
-    return "Cloudflare 授权或域名配置失败：请确认已登录并授权免费 DNS 权限（Zone:Read / DNS:Read / DNS:Write），域名已托管在 Cloudflare 免费版。";
+    return tr("Cloudflare 授权或域名配置失败：请确认已登录并授权免费 DNS 权限（Zone:Read / DNS:Read / DNS:Write），域名已托管在 Cloudflare 免费版。", "Cloudflare authorization or DNS setup failed. Make sure you signed in and granted free DNS permissions (Zone:Read / DNS:Read / DNS:Write), and that the domain is on Cloudflare’s free plan.");
   }
   if (/\b(401|403)\b|unauthorized|forbidden|invalid api|invalid key|api key.*invalid/i.test(raw)) {
-    return "Vultr API Key 无效或权限不足，请检查 Key 后重试。";
+    return tr("Vultr API Key 无效或权限不足，请检查 Key 后重试。", "The Vultr API key is invalid or lacks permissions. Check it and try again.");
   }
   if (/timed out waiting for instance|is not active|not ready/i.test(raw)) {
-    return "服务器仍在启动或暂时无法连接，请等待 1–2 分钟后重试；如果已创建成功，可在“高级”中查看实例。";
+    return tr("服务器仍在启动或暂时无法连接，请等待 1–2 分钟后重试；如果已创建成功，可在“高级”中查看实例。", "The server is still starting or temporarily unreachable. Wait 1–2 minutes and try again; if it was created, you can inspect it in Servers.");
   }
   if (/created, but SSH trust failed/i.test(raw)) {
-    return "服务器已创建，但 SSH 连接尚未就绪。请稍后重试，不要重复创建实例。";
+    return tr("服务器已创建，但 SSH 连接尚未就绪。请稍后重试，不要重复创建实例。", "The server was created, but SSH is not ready yet. Try again shortly and do not create another instance.");
   }
   if (/preflight failed/i.test(raw)) {
-    return "服务器预检未通过，尚未修改服务器。请确认系统版本和资源符合要求后重试。";
+    return tr("服务器预检未通过，尚未修改服务器。请确认系统版本和资源符合要求后重试。", "Preflight checks failed; the server was not changed. Make sure the OS and resources meet the requirements, then try again.");
   }
   if (/deploy\.sh exited/i.test(raw)) {
-    return "服务器部署失败。请确认域名已解析到上面的服务器 IP、服务器网络正常，然后重试。";
+    return tr("服务器部署失败。请确认域名已解析到上面的服务器 IP、服务器网络正常，然后重试。", "Deployment failed. Confirm the domain resolves to the server IP above and the server network is healthy, then try again.");
   }
   if (/does not contain server\/deploy\.sh|source.*not found/i.test(raw)) {
-    return "应用内缺少部署源码，请使用最新版本，或到“高级”设置源码目录。";
+    return tr("应用内缺少部署源码，请使用最新版本，或到“高级”设置源码目录。", "The deployment source is missing in this app build. Use the latest version, or set the source directory in Settings.");
   }
   if (/HOST KEY CHANGED|fingerprint|untrusted/i.test(raw)) {
-    return "服务器主机指纹尚未信任或发生变化，请到“高级”中检查主机指纹后重试。";
+    return tr("服务器主机指纹尚未信任或发生变化，请到“高级”中检查主机指纹后重试。", "The server host key is untrusted or changed. Check the host key in Servers, then try again.");
   }
   if (/public_key|OpenSSH public key/i.test(raw)) {
-    return "SSH 密钥生成失败，请重试，或到“高级”中导入 SSH 私钥。";
+    return tr("SSH 密钥生成失败，请重试，或到“高级”中导入 SSH 私钥。", "Could not generate an SSH key. Try again, or import an SSH private key in Settings.");
   }
   if (/unknown plan|unknown region|not available in/i.test(raw)) {
-    return "所选套餐在目标地区不可用，请重新查询推荐套餐。";
+    return tr("所选套餐在目标地区不可用，请重新查询推荐套餐。", "This plan is unavailable in the selected region. Check the recommended plan again.");
   }
   if (/already exists|already in inventory/i.test(raw)) {
-    return "已有同名服务器或实例，请不要重复创建；可在“高级”中查看和管理已有实例。";
+    return tr("已有同名服务器或实例，请不要重复创建；可在“高级”中查看和管理已有实例。", "A server or instance with this name already exists. Do not create it again; manage existing instances in Servers.");
   }
   if (/Dns Failed|failed to lookup|nodename nor servname|HTTP transport error|Network is unreachable|No route to host|Connection refused|TLS handshake|SSL handshake/i.test(raw)) {
-    return "网络连接失败。请确认手机已允许 EasyNet 使用无线数据/蜂窝网络，并检查网络后重试。";
+    return tr("网络连接失败。请确认手机已允许 EasyNet 使用无线数据/蜂窝网络，并检查网络后重试。", "Network connection failed. Make sure EasyNet is allowed to use cellular data, check your connection, and try again.");
   }
   return raw;
 }
 
 function busyText(key: string): string {
   const labels: Record<string, string> = {
-    "wizard-price": "查询推荐套餐",
-    "wizard-create": "创建 Vultr 服务器",
-    "wizard-deploy": "部署并连接",
-    "wizard-dns": "配置 DNS 并部署",
-    "wizard-oauth": "登录 Cloudflare",
-    "wizard-rebuild": "销毁并重建服务器",
-    "cloud-price": "查询套餐价格",
-    "cloud-create": "创建 Vultr 服务器",
-    "cloud-key": "保存 Vultr API Key",
-    "deploy": "部署服务器",
-    "fetch": "获取客户端配置",
-    "connect": "连接",
-    "disconnect": "断开连接",
-    "ssh": "保存 SSH 密钥",
-    "backup-create": "创建备份",
-    "backup-restore": "恢复备份",
-    "cost-add": "添加成本记录",
+    "wizard-price": tr("查询推荐套餐", "Check recommended plan"),
+    "wizard-create": tr("创建 Vultr 服务器", "Create Vultr server"),
+    "wizard-deploy": tr("部署并连接", "Deploy and connect"),
+    "wizard-dns": tr("配置 DNS 并部署", "Configure DNS and deploy"),
+    "wizard-oauth": tr("登录 Cloudflare", "Sign in to Cloudflare"),
+    "wizard-rebuild": tr("销毁并重建服务器", "Destroy and recreate server"),
+    "cloud-price": tr("查询套餐价格", "Check plan price"),
+    "cloud-create": tr("创建 Vultr 服务器", "Create Vultr server"),
+    "cloud-key": tr("保存 Vultr API Key", "Save Vultr API Key"),
+    "deploy": tr("部署服务器", "Deploy server"),
+    "fetch": tr("获取客户端配置", "Fetch client config"),
+    "connect": tr("连接", "Connect"),
+    "disconnect": tr("断开连接", "Disconnect"),
+    "ssh": tr("保存 SSH 密钥", "Save SSH key"),
+    "backup-create": tr("创建备份", "Create backup"),
+    "backup-restore": tr("恢复备份", "Restore backup"),
+    "cost-add": tr("添加成本记录", "Add cost entry"),
   };
   return labels[key] ?? key;
 }
@@ -474,28 +491,28 @@ const waitPhase = computed(() => {
   const key = busy();
   const elapsed = waitElapsed();
   if (key === "wizard-create" || key === "cloud-create") {
-    if (elapsed < 5) return "正在向 Vultr 提交创建请求…";
-    if (elapsed < 18) return "Vultr 正在分配服务器并启动系统…";
-    return "正在等待系统启动并完成 SSH 主机信任（通常 1–3 分钟）…";
+    if (elapsed < 5) return tr("正在向 Vultr 提交创建请求…", "Submitting create request to Vultr…");
+    if (elapsed < 18) return tr("Vultr 正在分配服务器并启动系统…", "Vultr is allocating your server and booting it…");
+    return tr("正在等待系统启动并完成 SSH 主机信任（通常 1–3 分钟）…", "Waiting for the system to boot and trust the SSH host key (usually 1–3 minutes)…");
   }
   if (key === "wizard-deploy" || key === "deploy") {
-    if (elapsed < 5) return "正在检查服务器连接并准备部署…";
-    if (elapsed < 25) return "正在上传部署脚本并安装服务…";
-    return "正在启动服务并拉取客户端配置（通常 1–3 分钟）…";
+    if (elapsed < 5) return tr("正在检查服务器连接并准备部署…", "Checking the server connection and preparing deployment…");
+    if (elapsed < 25) return tr("正在上传部署脚本并安装服务…", "Uploading deployment scripts and installing services…");
+    return tr("正在启动服务并拉取客户端配置（通常 1–3 分钟）…", "Starting services and fetching the client config (usually 1–3 minutes)…");
   }
   if (key === "wizard-dns") {
-    if (elapsed < 2) return "正在保存 Cloudflare 配置并添加 A 记录…";
-    if (elapsed < 5) return "DNS 已提交，等待解析生效…";
-    if (elapsed < 25) return "正在上传部署脚本并安装服务…";
-    return "正在启动服务、拉取客户端配置并连接…";
+    if (elapsed < 2) return tr("正在保存 Cloudflare 配置并添加 A 记录…", "Saving Cloudflare settings and adding the A record…");
+    if (elapsed < 5) return tr("DNS 已提交，等待解析生效…", "DNS submitted. Waiting for propagation…");
+    if (elapsed < 25) return tr("正在上传部署脚本并安装服务…", "Uploading deployment scripts and installing services…");
+    return tr("正在启动服务、拉取客户端配置并连接…", "Starting services, fetching the client config, and connecting…");
   }
   return "";
 });
 const vpnStatusText = computed(() => {
   const status = vpn().status;
-  if (status === "connected") return "已连接";
-  if (status === "connecting") return "正在连接";
-  if (status === "disconnected") return "未连接";
+  if (status === "connected") return tr("已连接", "Connected");
+  if (status === "connecting") return tr("正在连接", "Connecting");
+  if (status === "disconnected") return tr("未连接", "Not connected");
   return status;
 });
 const simpleResumable = computed(() => {
@@ -633,7 +650,7 @@ function App() {
       vpn.set(payload);
       message.set(
         payload.status === "connected"
-          ? `已连接到 ${payload.server ?? id}（${payload.mode ?? hostMode()}）`
+          ? (english ? `Connected to ${payload.server ?? id} (${payload.mode ?? hostMode()})` : `已连接到 ${payload.server ?? id}（${payload.mode ?? hostMode()}）`)
           : payload.detail ?? `VPN status: ${payload.status}`,
       );
     });
@@ -642,7 +659,7 @@ function App() {
     run("disconnect", async () => {
       const payload = await host.call<VPN>("vpn.disconnect", null, { timeout: 15000 });
       vpn.set(payload);
-      message.set("已断开连接");
+      message.set(tr("已断开连接", "Disconnected"));
     });
 
   const toggleVpn = () => {
@@ -657,27 +674,27 @@ function App() {
   const importSshKey = () =>
     run("ssh", async () => {
       const key = sshKey();
-      if (!key.trim()) throw new Error("请粘贴未加密的 SSH 私钥");
+      if (!key.trim()) throw new Error(tr("请粘贴未加密的 SSH 私钥", "Paste an unencrypted SSH private key"));
       const result = await host.call<SshResult>("ssh.import_key", { key }, { timeout: 15000 });
       sshKey.set("");
       await refreshSsh();
-      message.set(result.message ?? "SSH 私钥已保存");
+      message.set(result.message ?? tr("SSH 私钥已保存", "SSH private key saved"));
     });
 
   const removeSshKey = () =>
     run("ssh", async () => {
       const result = await host.call<SshResult>("ssh.remove_key", null, { timeout: 15000 });
       await refreshSsh();
-      message.set(result.message ?? "SSH 私钥已删除");
+      message.set(result.message ?? tr("SSH 私钥已删除", "SSH private key deleted"));
     });
 
   const saveCloudKey = () =>
     run("cloud-key", async () => {
-      if (!cloudKey().trim()) throw new Error("请输入 Vultr API Key");
+      if (!cloudKey().trim()) throw new Error(tr("请输入 Vultr API Key", "Enter your Vultr API Key"));
       const result = await host.call<SshResult>("cloud.auth", { provider: "vultr", key: cloudKey() }, { timeout: 15000 });
       cloudKey.set("");
       await refreshCloud();
-      message.set(result.message ?? "Vultr API Key 已保存");
+      message.set(result.message ?? tr("Vultr API Key 已保存", "Vultr API Key saved"));
     });
 
   const loadCloudPlans = () =>
@@ -688,7 +705,7 @@ function App() {
         { timeout: 30000 },
       );
       cloudPlans.set(result.plans ?? []);
-      message.set(`已加载 ${result.plans?.length ?? 0} 个可用套餐`);
+      message.set(english ? `Loaded ${result.plans?.length ?? 0} plans` : `已加载 ${result.plans?.length ?? 0} 个可用套餐`);
     });
 
   const prepareCloudCreate = async () => {
@@ -703,9 +720,9 @@ function App() {
       cloudPlans.set(list);
     }
     const plan = list.find((item) => item.id === cloudPlan().trim());
-    if (!plan) throw new Error("未找到套餐，请先点击“加载套餐”并确认 plan/region");
+    if (!plan) throw new Error(tr("未找到套餐，请先点击“加载套餐”并确认 plan/region", "No plan found. Load plans and confirm the plan and region first."));
     cloudPending.set(plan);
-    message.set(`请确认：${plan.id} 在 ${cloudRegion()} 约 $${plan.monthly_usd.toFixed(2)}/月`);
+    message.set(english ? `Confirm: ${plan.id} in ${cloudRegion()} is about $${plan.monthly_usd.toFixed(2)}/month` : `请确认：${plan.id} 在 ${cloudRegion()} 约 $${plan.monthly_usd.toFixed(2)}/月`);
   };
 
   const prepareCloud = () =>
@@ -716,8 +733,8 @@ function App() {
   const createCloud = () =>
     run("cloud-create", async () => {
       const plan = cloudPending();
-      if (!plan) throw new Error("请先查询并确认价格");
-      if (!cloudName().trim()) throw new Error("请输入服务器名");
+      if (!plan) throw new Error(tr("请先查询并确认价格", "Check and confirm the price first"));
+      if (!cloudName().trim()) throw new Error(tr("请输入服务器名", "Enter a server name"));
       const result = await host.call<CloudResult>(
         "cloud.create",
         {
@@ -737,7 +754,7 @@ function App() {
       applyServers(result);
       appendLog(result.log ?? "");
       cloudPending.set(null);
-      message.set(result.message ?? "BYOC 实例已创建");
+      message.set(result.message ?? tr("BYOC 实例已创建", "BYOC instance created"));
       await refreshCloud();
     });
 
@@ -745,18 +762,18 @@ function App() {
     run("cloud-destroy", async () => {
       if (cloudDestroyConfirm() !== name) {
         cloudDestroyConfirm.set(name);
-        message.set(`再次点击确认销毁 ${name}`);
+        message.set(english ? `Tap again to confirm destroy ${name}` : `再次点击确认销毁 ${name}`);
         return;
       }
       cloudDestroyConfirm.set("");
       const result = await host.call<SshResult>("cloud.destroy", { id: name, confirmed: true }, { timeout: 60000 });
       await Promise.all([refreshCloud(), refresh()]);
-      message.set(result.message ?? "实例销毁请求已提交");
+      message.set(result.message ?? tr("实例销毁请求已提交", "Instance destroy request submitted"));
     });
 
   const saveDnsConfig = () =>
     run("dns-auth", async () => {
-      if (!dnsDomain().trim() || !dnsToken().trim()) throw new Error("请输入 Cloudflare zone 域名和 API Token");
+      if (!dnsDomain().trim() || !dnsToken().trim()) throw new Error(tr("请输入 Cloudflare zone 域名和 API Token", "Enter the Cloudflare zone domain and API Token"));
       const result = await host.call<SshResult>(
         "dns.auth",
         {
@@ -769,14 +786,14 @@ function App() {
       );
       dnsToken.set("");
       await refreshDns();
-      message.set(result.message ?? "Cloudflare DNS 已配置");
+      message.set(result.message ?? tr("Cloudflare DNS 已配置", "Cloudflare DNS configured"));
     });
 
   const prepareDns = () =>
     run("dns-prepare", async () => {
-      if (!dnsHost().trim() || !dnsIp().trim()) throw new Error("请输入主机名和 IPv4");
+      if (!dnsHost().trim() || !dnsIp().trim()) throw new Error(tr("请输入主机名和 IPv4", "Enter a hostname and IPv4 address"));
       dnsPending.set(true);
-      message.set(`请确认将 ${dnsHost().trim()} 的 A 记录设为 ${dnsIp().trim()}（DNS-only，删除该主机 AAAA）`);
+      message.set(english ? `Confirm setting the A record for ${dnsHost().trim()} to ${dnsIp().trim()} (DNS-only, remove AAAA for this host)` : `请确认将 ${dnsHost().trim()} 的 A 记录设为 ${dnsIp().trim()}（DNS-only，删除该主机 AAAA）`);
     });
 
   const applyDns = () =>
@@ -787,14 +804,14 @@ function App() {
         { timeout: 30000 },
       );
       dnsPending.set(false);
-      message.set(result.message ?? "DNS 已更新");
+      message.set(result.message ?? tr("DNS 已更新", "DNS updated"));
     });
 
   const addCost = () =>
     run("cost-add", async () => {
       const serverName = costServer().trim() || selected();
-      if (!serverName) throw new Error("请输入服务器名或选择服务器");
-      if (!costAmount().trim()) throw new Error("请输入金额");
+      if (!serverName) throw new Error(tr("请输入服务器名或选择服务器", "Enter a server name or select a server"));
+      if (!costAmount().trim()) throw new Error(tr("请输入金额", "Enter an amount"));
       const result = await host.call<SshResult>(
         "cost.add",
         {
@@ -809,40 +826,40 @@ function App() {
       costAmount.set("");
       costNote.set("");
       await refreshCosts();
-      message.set(result.message ?? "成本记录已添加");
+      message.set(result.message ?? tr("成本记录已添加", "Cost entry added"));
     });
 
   const removeCost = (id: number) =>
     run("cost-remove", async () => {
       const result = await host.call<SshResult>("cost.remove", { id }, { timeout: 15000 });
       await refreshCosts();
-      message.set(result.message ?? "成本记录已删除");
+      message.set(result.message ?? tr("成本记录已删除", "Cost entry deleted"));
     });
 
   const loadBackups = () =>
     run("backup-list", async () => {
       await refreshBackups();
-      message.set(`已加载 ${backups().length} 个备份`);
+      message.set(english ? `Loaded ${backups().length} backups` : `已加载 ${backups().length} 个备份`);
     });
 
   const createBackup = () =>
     run("backup-create", async () => {
       const id = backupSource().trim() || selected();
-      if (!id) throw new Error("请选择服务器");
+      if (!id) throw new Error(tr("请选择服务器", "Select a server"));
       const result = await host.call<SshResult>("backup.create", { id }, { timeout: 0 });
       await refreshBackups(id);
-      message.set(result.message ?? "备份完成");
+      message.set(result.message ?? tr("备份完成", "Backup completed"));
     });
 
   const restoreBackup = () =>
     run("backup-restore", async () => {
       const id = selected();
-      if (!id) throw new Error("请选择目标服务器");
+      if (!id) throw new Error(tr("请选择目标服务器", "Select a target server"));
       const sourceServer = backupSource().trim() || id;
       const archive = backupArchive().trim() || "latest";
       if (!backupPending()) {
         backupPending.set(true);
-        message.set(`再次点击确认：用 ${sourceServer} 的 ${archive} 恢复 ${id}（会覆盖远端状态并重新部署）`);
+        message.set(english ? `Tap again to restore ${id} from ${archive} on ${sourceServer} (overwrites the server and redeploys)` : `再次点击确认：用 ${sourceServer} 的 ${archive} 恢复 ${id}（会覆盖远端状态并重新部署）`);
         return;
       }
       backupPending.set(false);
@@ -860,13 +877,13 @@ function App() {
       applyServers(result);
       appendLog(result.log ?? "");
       await refreshBackups(id);
-      message.set(result.message ?? "恢复完成");
+      message.set(result.message ?? tr("恢复完成", "Restore completed"));
     });
 
   const prepareWizard = () =>
     run("wizard-price", async () => {
       if (!cloudConfigured()) {
-        if (!cloudKey().trim()) throw new Error("请输入 Vultr API Key");
+        if (!cloudKey().trim()) throw new Error(tr("请输入 Vultr API Key", "Enter your Vultr API Key"));
         await host.call<SshResult>(
           "cloud.auth",
           { provider: "vultr", key: cloudKey().trim() },
@@ -886,22 +903,22 @@ function App() {
         cloudPlans.set(list);
       }
       const plan = list.find((item) => item.id === "vc2-1c-0.5gb") ?? list[0];
-      if (!plan) throw new Error("Vultr 暂无可用的 IPv4 套餐，请检查 API Key 或账户");
+      if (!plan) throw new Error(tr("Vultr 暂无可用的 IPv4 套餐，请检查 API Key 或账户", "No Vultr IPv4 plans are available. Check your API key or account."));
       const region =
         ["sgp", "nrt", "lax", "ewr"].find((item) => plan.locations.includes(item)) ??
         plan.locations[0];
-      if (!region) throw new Error("该套餐没有可用地区");
+      if (!region) throw new Error(tr("该套餐没有可用地区", "This plan has no available regions"));
       wizardPlan.set(plan);
       wizardRegion.set(region);
-      message.set(`推荐套餐 ${plan.id} · ${region} · $${plan.monthly_usd.toFixed(2)}/月，确认后才会创建`);
+      message.set(english ? `Recommended: ${plan.id} · ${region} · $${plan.monthly_usd.toFixed(2)}/month. Nothing is created until you confirm.` : `推荐套餐 ${plan.id} · ${region} · $${plan.monthly_usd.toFixed(2)}/月，确认后才会创建`);
     });
 
   const createWizard = () =>
     run("wizard-create", async () => {
       const plan = wizardPlan();
-      if (!plan) throw new Error("请先查询推荐套餐与价格");
+      if (!plan) throw new Error(tr("请先查询推荐套餐与价格", "Check the recommended plan and price first"));
       if (!cloudConfigured()) {
-        if (!cloudKey().trim()) throw new Error("请输入 Vultr API Key");
+        if (!cloudKey().trim()) throw new Error(tr("请输入 Vultr API Key", "Enter your Vultr API Key"));
         await host.call<SshResult>(
           "cloud.auth",
           { provider: "vultr", key: cloudKey().trim() },
@@ -957,7 +974,9 @@ function App() {
           selected.set(id);
           if (server) wizardStep.set("created");
           throw new Error(
-            `服务器已创建${wizardHost() ? `（${wizardHost()}）` : ""}，但初始化尚未完成或暂时无法连接。请等待 1–2 分钟后重试，不要重复创建。`,
+            english
+          ? `Server created${wizardHost() ? ` (${wizardHost()})` : ""}, but setup is not finished or the server is temporarily unreachable. Wait 1–2 minutes and try again; do not create another instance.`
+          : `服务器已创建${wizardHost() ? `（${wizardHost()}）` : ""}，但初始化尚未完成或暂时无法连接。请等待 1–2 分钟后重试，不要重复创建。`,
           );
         }
         throw err;
@@ -970,16 +989,16 @@ function App() {
       wizardPlan.set(null);
       wizardAdd.set(false);
       wizardStep.set("created");
-      message.set(result.message ?? "服务器已创建，请配置域名解析");
+      message.set(result.message ?? tr("服务器已创建，请配置域名解析", "Server created. Configure DNS next"));
       await refreshCloud();
     });
 
   const deployWizardAction = async (id: string, domain: string) => {
     const server = servers().find((item) => item.id === id);
-    if (!server) throw new Error("找不到新服务器，请在高级设置中检查后重试");
+    if (!server) throw new Error(tr("找不到新服务器，请在高级设置中检查后重试", "Could not find the new server. Check Servers and try again."));
     if (!wizardHost()) wizardHost.set(server.host);
     if (!server.profile_fetched) {
-      message.set("正在确认服务器连接…");
+      message.set(tr("正在确认服务器连接…", "Confirming the server connection…"));
       const probe = await host.call<ProbeResult>("server.probe", { id }, { timeout: 30000 });
       if (probe.trust !== "trusted") {
         await host.call<SshResult>(
@@ -988,7 +1007,7 @@ function App() {
           { timeout: 15000 },
         );
       }
-      message.set("正在部署服务器，请保持应用在前台和网络连接…");
+      message.set(tr("正在部署服务器，请保持应用在前台和网络连接…", "Deploying the server. Keep this app open and connected…"));
       const result = await host.call<CloudResult>(
         "deploy.quick",
         { id, domain, profile: "balanced", source: sourcePath() },
@@ -999,39 +1018,39 @@ function App() {
       appendLog(result.log ?? "");
       wizardStep.set("deployed");
     }
-    message.set("服务器已部署，正在连接…");
+    message.set(tr("服务器已部署，正在连接…", "Server deployed. Connecting…"));
     const payload = await host.call<VPN>("vpn.connect", { id }, { timeout: 0 });
     vpn.set(payload);
     if (payload.status === "connected") {
       wizardStep.set("done");
-      message.set("已连接，网络已就绪");
+      message.set(tr("已连接，网络已就绪", "Connected. Your network is ready."));
     } else {
       wizardStep.set("deployed");
-      message.set(payload.detail ?? "服务器已部署，请点击“连接 VPN”");
+      message.set(payload.detail ?? tr("服务器已部署，请点击“连接 VPN”", "Server deployed. Tap “Connect VPN”."));
     }
   };
 
   const deployWizard = () =>
     run("wizard-deploy", async () => {
       const id = wizardServerId() || simpleResumable()?.id || "";
-      if (!id) throw new Error("缺少服务器信息，请打开高级设置继续");
+      if (!id) throw new Error(tr("缺少服务器信息，请打开高级设置继续", "Server information is missing. Open Servers to continue."));
       wizardServerId.set(id);
       const domain = wizardDomain().trim();
-      if (!domain) throw new Error("请输入已解析到服务器的域名");
+      if (!domain) throw new Error(tr("请输入已解析到服务器的域名", "Enter a domain that resolves to the server"));
       await deployWizardAction(id, domain);
     });
 
   const useTempDomainAndDeploy = () =>
     run("wizard-deploy", async () => {
       const id = wizardServerId() || simpleResumable()?.id || "";
-      if (!id) throw new Error("缺少服务器信息，请打开高级设置继续");
+      if (!id) throw new Error(tr("缺少服务器信息，请打开高级设置继续", "Server information is missing. Open Servers to continue."));
       wizardServerId.set(id);
       const server = servers().find((item) => item.id === id);
       const host = wizardHost().trim() || server?.host?.trim() || "";
-      if (!host) throw new Error("缺少服务器 IP，请刷新后重试");
+      if (!host) throw new Error(tr("缺少服务器 IP，请刷新后重试", "Server IP is missing. Refresh and try again."));
       const domain = `${host.replace(/\./g, "-")}.sslip.io`;
       wizardDomain.set(domain);
-      message.set(`正在使用免费临时域名 ${domain}…`);
+      message.set(english ? `Using free temporary domain ${domain}…` : `正在使用免费临时域名 ${domain}…`);
       await deployWizardAction(id, domain);
     });
 
@@ -1046,7 +1065,7 @@ function App() {
         } else if (zones.length === 1 && wizardZone().trim() === zones[0].domain && !wizardDomain().trim()) {
           wizardDomain.set(`vpn.${zones[0].domain}`);
         }
-        message.set(status.message ?? "已通过 Cloudflare 登录，仅使用免费 DNS 权限");
+        message.set(status.message ?? tr("已通过 Cloudflare 登录，仅使用免费 DNS 权限", "Signed in with Cloudflare using free DNS permissions only"));
       } catch (err) {
         wizardOwnDomain.set(true);
         wizardTokenFallback.set(true);
@@ -1068,13 +1087,13 @@ function App() {
   const autoDnsAndDeploy = () =>
     run("wizard-dns", async () => {
       const id = wizardServerId() || simpleResumable()?.id || "";
-      if (!id) throw new Error("缺少服务器信息，请打开高级设置继续");
+      if (!id) throw new Error(tr("缺少服务器信息，请打开高级设置继续", "Server information is missing. Open Servers to continue."));
       wizardServerId.set(id);
       const server = servers().find((item) => item.id === id);
-      if (!server) throw new Error("找不到新服务器，请打开高级设置检查");
+      if (!server) throw new Error(tr("找不到新服务器，请打开高级设置检查", "Could not find the new server. Check Servers."));
       const zone = wizardZone().trim().toLowerCase().replace(/^\.+|\.+$/g, "");
       if (!zone || !zone.includes(".") || zone.startsWith(".") || zone.endsWith(".")) {
-        throw new Error("请输入有效的根域名（例如 example.com）");
+        throw new Error(tr("请输入有效的根域名（例如 example.com）", "Enter a valid root domain (for example example.com)"));
       }
       let fqdn = wizardDomain().trim().toLowerCase().replace(/^\.+|\.+$/g, "");
       if (!fqdn) {
@@ -1082,14 +1101,14 @@ function App() {
         wizardDomain.set(fqdn);
       }
       if (fqdn !== zone && !fqdn.endsWith(`.${zone}`)) {
-        throw new Error(`服务器域名需要属于根域名 ${zone}（例如 vpn.${zone}）`);
+        throw new Error(english ? `The server domain must belong to ${zone} (for example vpn.${zone})` : `服务器域名需要属于根域名 ${zone}（例如 vpn.${zone}）`);
       }
       if (!dnsConfigured()) {
         if (oauthAvailable() && !wizardTokenFallback()) {
-          throw new Error("请先点击“通过 Cloudflare 登录”授权免费 DNS 权限");
+          throw new Error(tr("请先点击“通过 Cloudflare 登录”授权免费 DNS 权限", "Tap “Sign in to Cloudflare” first to grant free DNS permissions"));
         }
         const token = wizardDnsToken().trim();
-        if (!token) throw new Error("请输入 Cloudflare API Token，或通过 Cloudflare 登录");
+        if (!token) throw new Error(tr("请输入 Cloudflare API Token，或通过 Cloudflare 登录", "Enter a Cloudflare API Token, or sign in to Cloudflare"));
         await host.call<SshResult>(
           "dns.auth",
           { provider: "cloudflare", domain: zone, token },
@@ -1098,17 +1117,17 @@ function App() {
         wizardDnsToken.set("");
         await refreshDns();
       } else if (dnsZones().length > 0 && !dnsZones().some((item) => item.domain.toLowerCase() === zone)) {
-        throw new Error(`已配置的 Cloudflare 域名为 ${dnsZones().map((item) => item.domain).join("、")}；请使用该域名，或到高级设置更新 DNS 配置`);
+        throw new Error(english ? `Configured Cloudflare domains: ${dnsZones().map((item) => item.domain).join(", ")}. Use one of those domains, or update DNS settings in Settings.` : `已配置的 Cloudflare 域名为 ${dnsZones().map((item) => item.domain).join("、")}；请使用该域名，或到高级设置更新 DNS 配置`);
       }
       const ip = wizardHost() || server.host;
-      if (!ip) throw new Error("缺少服务器 IP，请刷新后重试");
-      message.set("正在通过 Cloudflare 添加域名 A 记录…");
+      if (!ip) throw new Error(tr("缺少服务器 IP，请刷新后重试", "Server IP is missing. Refresh and try again."));
+      message.set(tr("正在通过 Cloudflare 添加域名 A 记录…", "Adding the domain A record through Cloudflare…"));
       const applied = await host.call<DnsResult>(
         "dns.set",
         { host: fqdn, ip, confirmed: true },
         { timeout: 30000 },
       );
-      message.set(applied.message ? `${applied.message}；等待解析生效后自动部署…` : "DNS 已更新，等待解析生效后自动部署…");
+      message.set(english ? tr("DNS 已更新，等待解析生效后自动部署…", "DNS updated. Deployment will start automatically after propagation…") : applied.message ? `${applied.message}；等待解析生效后自动部署…` : tr("DNS 已更新，等待解析生效后自动部署…", "DNS updated. Deployment will start automatically after propagation…"));
       await delay(2500);
       await deployWizardAction(id, fqdn);
     });
@@ -1130,10 +1149,10 @@ function App() {
   const rebuildWizardServer = () =>
     run("wizard-rebuild", async () => {
       const id = wizardManagedName();
-      if (!id) throw new Error("当前服务器不是应用管理的 Vultr 实例，无法自动销毁；请到高级设置手动处理");
+      if (!id) throw new Error(tr("当前服务器不是应用管理的 Vultr 实例，无法自动销毁；请到高级设置手动处理", "This server is not a Vultr instance managed by the app, so it cannot be destroyed automatically. Handle it manually in Servers."));
       if (!wizardRebuildConfirm()) {
         wizardRebuildConfirm.set(true);
-        message.set("再次点击确认：销毁当前服务器实例并回到第 1 步重新创建（新实例会重新计费）");
+        message.set(tr("再次点击确认：销毁当前服务器实例并回到第 1 步重新创建（新实例会重新计费）", "Tap again to confirm: destroy this server instance and return to step 1 to recreate it (a new instance will be billed)."));
         return;
       }
       wizardRebuildConfirm.set(false);
@@ -1147,21 +1166,21 @@ function App() {
       wizardPlan.set(null);
       wizardOwnDomain.set(false);
       wizardStep.set("idle");
-      message.set("旧服务器已销毁；请重新查询套餐并创建（API Key 已保存）");
+      message.set(tr("旧服务器已销毁；请重新查询套餐并创建（API Key 已保存）", "Old server destroyed. Check plans and create a new one (API Key is saved)."));
     });
 
   const connectWizard = () =>
     run("connect", async () => {
       const id = wizardServerId() || simpleReadyServer()?.id || "";
-      if (!id) throw new Error("缺少服务器信息，请打开高级设置");
+      if (!id) throw new Error(tr("缺少服务器信息，请打开高级设置", "Server information is missing. Open Servers."));
       wizardServerId.set(id);
       const payload = await host.call<VPN>("vpn.connect", { id }, { timeout: 0 });
       vpn.set(payload);
       if (payload.status === "connected") {
         wizardStep.set("done");
-        message.set("已连接，网络已就绪");
+        message.set(tr("已连接，网络已就绪", "Connected. Your network is ready."));
       } else {
-        message.set(payload.detail ?? "请点击“连接 VPN”重试");
+        message.set(payload.detail ?? tr("请点击“连接 VPN”重试", "Tap “Connect VPN” to try again"));
       }
     });
 
@@ -1186,10 +1205,10 @@ function App() {
           <View style={{ gap: 2 }}>
             <Text class="text-foreground" style={{ fontSize: 22, fontWeight: "700" }}>EasyNet</Text>
             <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-              {tab() === "connect" ? `本机 · ${vpnStatusText()}` : `${hostName()} · ${hostMode()}`}
+              {tab() === "connect" ? `${tr("本机", "This device")} · ${vpnStatusText()}` : `${hostName()} · ${hostMode()}`}
             </Text>
           </View>
-          <PrimaryButton testID="refresh" label="刷新" disabled={currentBusy()} onPress={() => refresh()} />
+          <PrimaryButton testID="refresh" label={tr("刷新", "Refresh")} disabled={currentBusy()} onPress={() => refresh()} />
         </View>
         {vpn().status === "error" && vpn().detail ? (
           <Text class="text-destructive" style={{ fontSize: 11 }}>{vpn().detail}</Text>
@@ -1197,7 +1216,7 @@ function App() {
         {busy() ? (
           <View style={{ gap: 2 }}>
             <Text class="text-foreground" style={{ fontSize: 12, fontWeight: "500" }}>
-              正在执行：{busyText(busy())}…{waitElapsed() > 0 ? ` 已等待 ${waitElapsed()} 秒` : ""}
+              {tr("正在执行：", "Running: ")}{busyText(busy())}…{waitElapsed() > 0 ? (english ? ` waited ${waitElapsed()}s` : ` 已等待 ${waitElapsed()} 秒`) : ""}
             </Text>
             {waitPhase() ? (
               <Text class="text-muted-foreground" style={{ fontSize: 11 }}>{waitPhase()}</Text>
@@ -1205,7 +1224,7 @@ function App() {
           </View>
         ) : null}
         {message() ? (
-          <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{message()}</Text>
+          <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{localizeMessage(message())}</Text>
         ) : null}
         {error() ? (
           <Text testID="error-banner" class="text-destructive" style={{ fontSize: 12 }}>{error()}</Text>
@@ -1218,19 +1237,21 @@ function App() {
             <Section title={busyText(busy())}>
               <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "500" }}>{waitPhase()}</Text>
               <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                已等待 {waitElapsed()} 秒。通常需要 1–3 分钟，请保持应用在前台和网络连接，不要重复点击或退出。
+                {english
+                  ? `Waiting ${waitElapsed()}s. This usually takes 1–3 minutes. Keep the app open and connected, and do not tap again or exit.`
+                  : `已等待 ${waitElapsed()} 秒。通常需要 1–3 分钟，请保持应用在前台和网络连接，不要重复点击或退出。`}
               </Text>
             </Section>
           ) : null}
           {tab() === "connect" ? (
             <View style={{ gap: 12 }}>
               {servers().length > 1 ? (
-                <Section title="当前服务器">
+                <Section title={tr("当前服务器", "Current server")}>
                   <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
                     {servers().map((server) => (
                       <PrimaryButton
                         testID={`switch-server-${server.id}`}
-                        label={`${server.id} · ${server.profile_fetched ? "已就绪" : "待配置"}`}
+                        label={`${server.id} · ${server.profile_fetched ? tr("已就绪", "Ready") : tr("待配置", "Needs setup")}`}
                         tone={selected() === server.id ? "primary" : "secondary"}
                         onPress={() => {
                           selected.set(server.id);
@@ -1244,108 +1265,110 @@ function App() {
                 </Section>
               ) : null}
               {wizardStep() === "idle" && (wizardAdd() || (servers().length === 0 && !simpleResumable())) ? (
-                <Section title="开始使用">
+                <Section title={tr("开始使用", "Get started")}>
                   <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                    用自己的 VPS 连上网。不需要学习 SSH，按步骤完成即可；所有密钥、配置和备份只保存在本机。
+                    {tr("用自己的 VPS 连上网。不需要学习 SSH，按步骤完成即可；所有密钥、配置和备份只保存在本机。", "Get online with your own VPS. No SSH knowledge needed — just follow the steps. Keys, configs and backups stay on this device.")}
                   </Text>
                   <Row
-                    label="1. 创建服务器"
+                    label={tr("1. 创建服务器", "1. Create server")}
                     value={
                       cloudConfigured()
                         ? wizardPlan()
-                          ? "价格已确认，待创建"
-                          : "API Key 已保存"
+                          ? tr("价格已确认，待创建", "Price confirmed, ready to create")
+                          : tr("API Key 已保存", "API Key saved")
                         : cloudKey().trim()
-                          ? "Key 已填写，待查询"
-                          : "待完成"
+                          ? tr("Key 已填写，待查询", "Key entered, ready to check")
+                          : tr("待完成", "To do")
                     }
                   />
-                  <Row label="2. 域名解析" value="待完成" />
-                  <Row label="3. 部署并连接" value="待完成" />
+                  <Row label={tr("2. 域名解析", "2. Domain & DNS")} value={tr("待完成", "To do")} />
+                  <Row label={tr("3. 部署并连接", "3. Deploy & connect")} value={tr("待完成", "To do")} />
                   {!cloudConfigured() ? (
                     <View style={{ gap: 4 }}>
                       <Field
                         testID="cloud-key"
-                        label="VULTR API KEY（粘贴后点键盘完成或下方按钮）"
+                        label={tr("VULTR API KEY（粘贴后点键盘完成或下方按钮）", "VULTR API KEY (paste, then tap Done or the button below)")}
                         value={cloudKey()}
                         onChange={cloudKey.set}
-                        placeholder="仅保存在本机 mode 600"
+                        placeholder={tr("仅保存在本机 mode 600", "Stored only on this device, mode 600")}
                         masked
                         onSubmit={() => {
                           if (!currentBusy() && cloudKey().trim()) void prepareWizard();
                         }}
                       />
                       <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
-                        在 Vultr 控制台创建 API Key 后粘贴到这里；只保存在本机，不会上传到 EasyNet。
+                        {tr("在 Vultr 控制台创建 API Key 后粘贴到这里；只保存在本机，不会上传到 EasyNet。", "Create an API Key in the Vultr console and paste it here. It stays on this device and is never sent to EasyNet.")}
                       </Text>
                     </View>
                   ) : (
-                    <Row label="Vultr API Key" value="已保存" />
+                    <Row label="Vultr API Key" value={tr("已保存", "Saved")} />
                   )}
                   <PrimaryButton
                     testID="wizard-price"
-                    label={cloudConfigured() ? "查询推荐套餐与价格" : "保存 Key 并查询套餐"}
+                    label={cloudConfigured() ? tr("查询推荐套餐与价格", "Check recommended plan & price") : tr("保存 Key 并查询套餐", "Save key & view plans")}
                     tone="primary"
                     onPress={prepareWizard}
                     disabled={currentBusy() || (!cloudConfigured() && !cloudKey().trim())}
                   />
                   {!cloudConfigured() && cloudKey().trim() ? (
                     <Text testID="cloud-key-hint" class="text-foreground" style={{ fontSize: 12 }}>
-                      已填写 API Key。若键盘挡住了按钮，请点键盘“完成”或收起键盘后点击“保存 Key 并查询套餐”。
+                      {tr("已填写 API Key。若键盘挡住了按钮，请点键盘“完成”或收起键盘后点击“保存 Key 并查询套餐”。", "API Key entered. If the keyboard covers the button, tap Done or dismiss the keyboard, then tap Save key & view plans.")}
                     </Text>
                   ) : null}
                   <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                    推荐套餐约 $3.50/月，默认关闭 Vultr 自动备份；查询价格并确认后才会创建。
-                    首次联网若出现“允许 EasyNet 使用无线数据”，请选择“无线局域网与蜂窝网络”。
+                    {tr("推荐套餐约 $3.50/月，默认关闭 Vultr 自动备份；查询价格并确认后才会创建。", "Recommended plan is about $3.50/month with Vultr automatic backups off. Nothing is created until you check the price and confirm.")}
+                    {tr("首次联网若出现“允许 EasyNet 使用无线数据”，请选择“无线局域网与蜂窝网络”。", "If asked whether EasyNet may use wireless data, choose WLAN & Cellular Data.")}
                   </Text>
                   {wizardPlan() ? (
                     <View style={{ gap: 6 }}>
                       <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                        套餐 {wizardPlan()!.id} · 地区 {wizardRegion()} · ${wizardPlan()!.monthly_usd.toFixed(2)}/月（${wizardPlan()!.hourly_usd.toFixed(3)}/小时）· backups disabled
+                        {english
+                          ? `Plan ${wizardPlan()!.id} · Region ${wizardRegion()} · $${wizardPlan()!.monthly_usd.toFixed(2)}/month ($${wizardPlan()!.hourly_usd.toFixed(3)}/hour) · backups disabled`
+                          : `套餐 ${wizardPlan()!.id} · 地区 ${wizardRegion()} · $${wizardPlan()!.monthly_usd.toFixed(2)}/月（${wizardPlan()!.hourly_usd.toFixed(3)}/小时）· backups disabled`}
                       </Text>
                       <PrimaryButton
                         testID="wizard-create"
-                        label={`确认创建 $${wizardPlan()!.monthly_usd.toFixed(2)}/月`}
+                        label={english ? `Create for $${wizardPlan()!.monthly_usd.toFixed(2)}/month` : `确认创建 $${wizardPlan()!.monthly_usd.toFixed(2)}/月`}
                         tone="primary"
                         onPress={createWizard}
                         disabled={currentBusy()}
                       />
                     </View>
                   ) : null}
-                  <PrimaryButton testID="open-advanced-existing" label="我已有 VPS，手动添加" onPress={() => { wizardAdd.set(false); tab.set("servers"); }} disabled={currentBusy()} />
+                  <PrimaryButton testID="open-advanced-existing" label={tr("我已有 VPS，手动添加", "I already have a VPS")} onPress={() => { wizardAdd.set(false); tab.set("servers"); }} disabled={currentBusy()} />
                 </Section>
               ) : null}
               {wizardStep() === "created" || (wizardStep() === "idle" && simpleResumable()) ? (
-                <Section title="配置域名并连接">
-                  <Row label="服务器 IP" value={wizardHost() || simpleResumable()?.host || ""} />
+                <Section title={tr("配置域名并连接", "Configure domain & connect")}>
+                  <Row label={tr("服务器 IP", "Server IP")} value={wizardHost() || simpleResumable()?.host || ""} />
                   <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                    没有域名也能继续：使用免费临时域名（基于服务器 IP 自动解析），无需注册或配置 DNS。
+                    {tr("没有域名也能继续：使用免费临时域名（基于服务器 IP 自动解析），无需注册或配置 DNS。", "No domain? Continue with a free temporary domain that resolves from the server IP automatically. No signup or DNS setup needed.")}
                   </Text>
-                  <Row label="免费临时域名（无需注册）" value={tempDomainPreview() || "等待服务器 IP"} />
+                  <Row label={tr("免费临时域名（无需注册）", "Free temporary domain (no signup)")} value={tempDomainPreview() || tr("等待服务器 IP", "Waiting for server IP")} />
                   <PrimaryButton
                     testID="wizard-temp-domain"
-                    label="使用免费临时域名并连接"
+                    label={tr("使用免费临时域名并连接", "Use temporary domain & connect")}
                     tone="primary"
                     onPress={useTempDomainAndDeploy}
                     disabled={currentBusy() || !tempDomainPreview()}
                   />
                   <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
-                    临时域名由 sslip.io 免费提供，会自动指向服务器 IP 并签发 HTTPS 证书；长期使用建议绑定自己的域名。
+                    {tr("临时域名由 sslip.io 免费提供，会自动指向服务器 IP 并签发 HTTPS 证书；长期使用建议绑定自己的域名。", "The temporary domain is provided free by sslip.io and points to your server IP automatically with an HTTPS certificate. For long-term use, bind your own domain.")}
                   </Text>
                   <PrimaryButton
                     testID="wizard-own-domain-toggle"
-                    label={wizardOwnDomain() ? "收起自己的域名设置" : "我已有域名（Cloudflare 自动解析 / 手动解析）"}
+                    label={wizardOwnDomain() ? tr("收起自己的域名设置", "Hide custom domain options") : tr("我已有域名（Cloudflare 自动解析 / 手动解析）", "I already have a domain")}
                     onPress={() => wizardOwnDomain.set(!wizardOwnDomain())}
                     disabled={currentBusy()}
                   />
                   {wizardOwnDomain() ? (
                     <View style={{ gap: 10 }}>
                       <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                        推荐用 Cloudflare 免费 DNS 自动完成；如果域名不在 Cloudflare，也可以手动添加 A 记录。
+                        {tr("推荐用 Cloudflare 免费 DNS 自动完成；如果域名不在 Cloudflare，也可以手动添加 A 记录。", "Recommended: finish automatically with Cloudflare free DNS. If your domain is not on Cloudflare, you can add an A record manually.")}
                       </Text>
                       <Field
                         testID="wizard-zone"
-                        label="根域名（Cloudflare 托管，例如 example.com）"
+                        label={tr("根域名（Cloudflare 托管，例如 example.com）", "Root domain (hosted on Cloudflare, e.g. example.com)")}
                         value={wizardZone()}
                         onChange={handleWizardZone}
                         placeholder="example.com"
@@ -1367,14 +1390,14 @@ function App() {
                         <View style={{ gap: 8 }}>
                           <PrimaryButton
                             testID="wizard-cloudflare-login"
-                            label="通过 Cloudflare 登录（免费 DNS）"
+                            label={tr("通过 Cloudflare 登录（免费 DNS）", "Sign in to Cloudflare (free DNS)")}
                             tone="primary"
                             onPress={loginCloudflare}
                             disabled={currentBusy()}
                           />
                           <PrimaryButton
                             testID="wizard-token-toggle"
-                            label={wizardTokenFallback() ? "收起 API Token" : "改用 API Token"}
+                            label={wizardTokenFallback() ? tr("收起 API Token", "Hide API Token") : tr("改用 API Token", "Use API Token instead")}
                             onPress={() => wizardTokenFallback.set(!wizardTokenFallback())}
                             disabled={currentBusy()}
                           />
@@ -1386,31 +1409,31 @@ function App() {
                           label="CLOUDFLARE API TOKEN（Zone:Read + DNS:Edit）"
                           value={wizardDnsToken()}
                           onChange={wizardDnsToken.set}
-                          placeholder="只保存在本机，不会上传"
+                          placeholder={tr("只保存在本机，不会上传", "Stored only on this device; never uploaded")}
                           masked
                         />
                       ) : null}
                       {dnsConfigured() ? (
                         <Row
                           label="Cloudflare DNS"
-                          value={dnsZones().map((item) => item.domain).join(", ") || "已配置"}
+                          value={dnsZones().map((item) => item.domain).join(", ") || tr("已配置", "Configured")}
                         />
                       ) : null}
                       <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
                         {oauthAvailable()
-                          ? "Cloudflare 登录只申请免费 DNS 权限（Zone:Read / DNS:Read / DNS:Write），不开启任何付费功能。登录过程不会自动超时；若登录页无法加载，请确认网络可访问 dash.cloudflare.com（可先连接 VPN），或关闭页面后改用 API Token / 手动解析。"
-                          : "自动解析只使用 Cloudflare 免费 DNS 功能，不会开启付费服务。Token 可在 Cloudflare 控制台 → My Profile → API Tokens 创建，只保存在本机。"}
+                          ? tr("Cloudflare 登录只申请免费 DNS 权限（Zone:Read / DNS:Read / DNS:Write），不开启任何付费功能。登录过程不会自动超时；若登录页无法加载，请确认网络可访问 dash.cloudflare.com（可先连接 VPN），或关闭页面后改用 API Token / 手动解析。", "Cloudflare sign-in requests free DNS permissions only (Zone:Read / DNS:Read / DNS:Write) and never enables paid features. Sign-in does not time out automatically. If the page cannot load, make sure dash.cloudflare.com is reachable (you can connect VPN first), or close the page and use an API Token / manual DNS.")
+                          : tr("自动解析只使用 Cloudflare 免费 DNS 功能，不会开启付费服务。Token 可在 Cloudflare 控制台 → My Profile → API Tokens 创建，只保存在本机。", "Automatic DNS uses Cloudflare’s free DNS features only and never enables paid services. Create a token in Cloudflare Dashboard → My Profile → API Tokens; it is stored only on this device.")}
                       </Text>
                       <Field
                         testID="wizard-domain"
-                        label="服务器域名（自动生成，可修改）"
+                        label={tr("服务器域名（自动生成，可修改）", "Server domain (auto-generated, editable)")}
                         value={wizardDomain()}
                         onChange={wizardDomain.set}
                         placeholder="vpn.example.com"
                       />
                       <PrimaryButton
                         testID="wizard-auto-dns"
-                        label="自动配置域名并部署"
+                        label={tr("自动配置域名并部署", "Configure domain & deploy")}
                         tone="primary"
                         onPress={autoDnsAndDeploy}
                         disabled={
@@ -1421,11 +1444,11 @@ function App() {
                         }
                       />
                       <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                        首次连接时系统会请求 VPN 权限；中国区首次联网会请求无线数据权限，请选择允许。若域名不在 Cloudflare：请在域名服务商手动添加 A 记录，把域名指向上面的服务器 IP，然后点下方手动部署。
+                        {tr("首次连接时系统会请求 VPN 权限；中国区首次联网会请求无线数据权限，请选择允许。若域名不在 Cloudflare：请在域名服务商手动添加 A 记录，把域名指向上面的服务器 IP，然后点下方手动部署。", "The system will ask for VPN permission on first connect. In mainland China it may also ask for wireless data access — allow it. If your domain is not on Cloudflare, add an A record at your DNS provider pointing to the server IP above, then tap manual deploy below.")}
                       </Text>
                       <PrimaryButton
                         testID="wizard-deploy"
-                        label="我已手动配置解析，部署并连接"
+                        label={tr("我已手动配置解析，部署并连接", "I added DNS manually — deploy & connect")}
                         onPress={deployWizard}
                         disabled={currentBusy() || !wizardDomain().trim()}
                       />
@@ -1434,104 +1457,106 @@ function App() {
                   {wizardManagedName() ? (
                     <PrimaryButton
                       testID="wizard-rebuild"
-                      label={wizardRebuildConfirm() ? "再次点击确认销毁并重新创建" : "服务器连接异常？销毁并重新创建"}
+                      label={wizardRebuildConfirm() ? tr("再次点击确认销毁并重新创建", "Tap again to confirm destroy & recreate") : tr("服务器连接异常？销毁并重新创建", "Server connection issue? Destroy & recreate")}
                       tone="danger"
                       onPress={rebuildWizardServer}
                       disabled={currentBusy()}
                     />
                   ) : null}
-                  <PrimaryButton testID="open-advanced-created" label="稍后在“服务器”中继续" onPress={() => tab.set("servers")} disabled={currentBusy()} />
+                  <PrimaryButton testID="open-advanced-created" label={tr("稍后在“服务器”中继续", "Continue later in Servers")} onPress={() => tab.set("servers")} disabled={currentBusy()} />
                 </Section>
               ) : null}
               {wizardStep() === "deployed" ? (
-                <Section title="服务器已部署">
-                  <Row label="服务器" value={wizardServerId()} />
+                <Section title={tr("服务器已部署", "Server deployed")}>
+                  <Row label={tr("服务器", "Server")} value={wizardServerId()} />
                   <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                    部署完成，但 VPN 尚未连接。点击下方按钮重试连接；首次连接需要在系统弹窗中允许 VPN 配置。
+                    {tr("部署完成，但 VPN 尚未连接。点击下方按钮重试连接；首次连接需要在系统弹窗中允许 VPN 配置。", "Deployment is complete, but VPN is not connected. Tap below to retry; on first connect, allow VPN configuration in the system prompt.")}
                   </Text>
                   <PrimaryButton
                     testID="wizard-connect"
-                    label="连接 VPN"
+                    label={tr("连接 VPN", "Connect VPN")}
                     tone="primary"
                     onPress={connectWizard}
                     disabled={currentBusy()}
                   />
-                  <PrimaryButton testID="open-advanced-deployed" label="打开服务器" onPress={() => tab.set("servers")} disabled={currentBusy()} />
+                  <PrimaryButton testID="open-advanced-deployed" label={tr("打开服务器", "Open Servers")} onPress={() => tab.set("servers")} disabled={currentBusy()} />
                 </Section>
               ) : null}
               {wizardStep() === "idle" && simpleReadyServer() ? (
-                <Section title={connected() ? "已连接" : "服务器已就绪"}>
-                  <Row label="服务器" value={simpleReadyServer()!.host} />
-                  <Row label="VPN" value={connected() ? "已连接" : "未连接"} />
+                <Section title={connected() ? tr("已连接", "Connected") : tr("服务器已就绪", "Server ready")}>
+                  <Row label={tr("服务器", "Server")} value={simpleReadyServer()!.host} />
+                  <Row label="VPN" value={connected() ? tr("已连接", "Connected") : tr("未连接", "Not connected")} />
                   <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
                     {connected()
-                      ? "网络已就绪，可以正常使用；更多管理功能在“高级”。"
-                      : "服务器已部署并获取配置，点击下方按钮连接 VPN。"}
+                      ? tr("网络已就绪，可以正常使用；更多管理功能在“高级”。", "Connected. You are ready to go; more tools are in Servers.")
+                      : tr("服务器已部署并获取配置，点击下方按钮连接 VPN。", "Your server is ready. Tap below to connect VPN.")}
                   </Text>
                   <PrimaryButton
                     testID="wizard-connect"
-                    label={connected() ? "断开 VPN" : "连接 VPN"}
+                    label={connected() ? tr("断开 VPN", "Disconnect VPN") : tr("连接 VPN", "Connect VPN")}
                     tone={connected() ? "danger" : "primary"}
                     onPress={toggleVpn}
                     disabled={currentBusy()}
                   />
-                  <PrimaryButton testID="open-advanced-manage" label="管理服务器" onPress={() => tab.set("servers")} disabled={currentBusy()} />
+                  <PrimaryButton testID="open-advanced-manage" label={tr("管理服务器", "Manage servers")} onPress={() => tab.set("servers")} disabled={currentBusy()} />
                 </Section>
               ) : null}
               {wizardStep() === "done" ? (
-                <Section title={connected() ? "连接已就绪" : "服务器已就绪"}>
+                <Section title={connected() ? tr("连接已就绪", "Connection ready") : tr("服务器已就绪", "Server ready")}>
                   <Text class="text-foreground" style={{ fontSize: 13 }}>
                     {connected()
-                      ? "服务器已部署并连接，网络已就绪。"
-                      : "服务器已部署；点击下方按钮重新连接。"}
+                      ? tr("服务器已部署并连接，网络已就绪。", "Server deployed and connected. Your network is ready.")
+                      : tr("服务器已部署；点击下方按钮重新连接。", "Server deployed. Tap below to reconnect.")}
                   </Text>
-                  {wizardDomain() ? <Row label="访问域名" value={wizardDomain()} /> : null}
+                  {wizardDomain() ? <Row label={tr("访问域名", "Access domain")} value={wizardDomain()} /> : null}
                   {wizardDomain().endsWith(".sslip.io") ? (
                     <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
-                      当前使用免费临时域名；长期使用可在“高级”设置中绑定自己的域名并重新部署。
+                      {tr("当前使用免费临时域名；长期使用可在“高级”设置中绑定自己的域名并重新部署。", "You are using a free temporary domain. For long-term use, bind your own domain in Servers and redeploy.")}
                     </Text>
                   ) : null}
                   <PrimaryButton
                     testID="wizard-connect"
-                    label={connected() ? "断开 VPN" : "连接 VPN"}
+                    label={connected() ? tr("断开 VPN", "Disconnect VPN") : tr("连接 VPN", "Connect VPN")}
                     tone={connected() ? "danger" : "primary"}
                     onPress={toggleVpn}
                     disabled={currentBusy()}
                   />
-                  <PrimaryButton testID="open-advanced-done" label="管理服务器" onPress={() => tab.set("servers")} disabled={currentBusy()} />
+                  <PrimaryButton testID="open-advanced-done" label={tr("管理服务器", "Manage servers")} onPress={() => tab.set("servers")} disabled={currentBusy()} />
                 </Section>
               ) : null}
               {wizardStep() === "idle" && servers().length > 0 && !simpleResumable() && !simpleReadyServer() ? (
-                <Section title="我的服务器">
+                <Section title={tr("我的服务器", "My servers")}>
                   <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                    已添加 {servers().length} 台服务器；点击顶部“连接”即可。部署、备份、DNS、成本等管理在高级设置。
+                    {english
+                      ? `${servers().length} server(s) added. Use the Connect tab to connect; manage deployment, backups, DNS and costs in Servers and Settings.`
+                      : `已添加 ${servers().length} 台服务器；点击顶部“连接”即可。部署、备份、DNS、成本等管理在高级设置。`}
                   </Text>
                   {servers().map((server) => (
                     <Row
-                      label={`${server.id} · ${server.profile_fetched ? "已获取配置" : "未获取配置"}`}
+                      label={`${server.id} · ${server.profile_fetched ? tr("已获取配置", "Config fetched") : tr("未获取配置", "Config not fetched")}`}
                       value={`${server.user}@${server.host}:${server.port}`}
                     />
                   ))}
-                  <PrimaryButton testID="open-advanced-manage" label="打开服务器" onPress={() => tab.set("servers")} disabled={currentBusy()} />
+                  <PrimaryButton testID="open-advanced-manage" label={tr("打开服务器", "Open Servers")} onPress={() => tab.set("servers")} disabled={currentBusy()} />
                 </Section>
               ) : null}
             </View>
           ) : null}
           {tab() === "servers" ? (
             <View style={{ gap: 12 }}>
-          <Section title="服务器">
-            <PrimaryButton testID="add-vultr-server" label="使用 Vultr 创建新服务器" tone="primary" onPress={startAddWizard} disabled={currentBusy()} />
+          <Section title={tr("服务器", "Server")}>
+            <PrimaryButton testID="add-vultr-server" label={tr("使用 Vultr 创建新服务器", "Create a new server with Vultr")} tone="primary" onPress={startAddWizard} disabled={currentBusy()} />
             {servers().length === 0 ? (
               <View style={{ gap: 4 }}>
                 <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "500" }}>
-                  还没有服务器
+                  {tr("还没有服务器", "No servers yet")}
                 </Text>
                 <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                  请先在下方“SSH 凭据”保存私钥，然后填写 VPS 名称、地址和 SSH 用户。
+                  {tr("请先在下方“SSH 凭据”保存私钥，然后填写 VPS 名称、地址和 SSH 用户。", "Save a private key under SSH credentials in Settings first, then enter the VPS name, address and SSH user.")}
                 </Text>
                 {!sshConfigured() ? (
                   <Text class="text-destructive" style={{ fontSize: 11 }}>
-                    当前尚未配置 SSH 私钥；保存后即可探测主机指纹并部署。
+                    {tr("当前尚未配置 SSH 私钥；保存后即可探测主机指纹并部署。", "No SSH private key configured yet. Save one to probe the host key and deploy.")}
                   </Text>
                 ) : null}
               </View>
@@ -1661,12 +1686,12 @@ function App() {
               </Text>
             </Scroll>
           </Section>
-          <Section title="备份 / 恢复">
+          <Section title={tr("备份 / 恢复", "Backup / Restore")}>
             <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
-              <Field testID="backup-source" label="备份所属服务器" value={backupSource()} onChange={backupSource.set} placeholder={selected() || "test"} grow />
+              <Field testID="backup-source" label={tr("备份所属服务器", "Backup source server")} value={backupSource()} onChange={backupSource.set} placeholder={selected() || "test"} grow />
               <Field testID="backup-archive" label="ARCHIVE" value={backupArchive()} onChange={backupArchive.set} placeholder="latest" grow />
-              <PrimaryButton testID="backup-load" label="加载备份" onPress={loadBackups} disabled={currentBusy()} />
-              <PrimaryButton testID="backup-create" label="创建备份" tone="primary" onPress={createBackup} disabled={currentBusy() || !(backupSource().trim() || selected())} />
+              <PrimaryButton testID="backup-load" label={tr("加载备份", "Load backups")} onPress={loadBackups} disabled={currentBusy()} />
+              <PrimaryButton testID="backup-create" label={tr("创建备份", "Create backup")} tone="primary" onPress={createBackup} disabled={currentBusy() || !(backupSource().trim() || selected())} />
             </View>
             {backups().map((item) => (
               <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
@@ -1676,7 +1701,7 @@ function App() {
             <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
               <PrimaryButton
                 testID="backup-restore"
-                label={backupPending() ? "确认恢复（覆盖远端状态）" : "恢复到当前服务器最新备份"}
+                label={backupPending() ? tr("确认恢复（覆盖远端状态）", "Confirm restore (overwrites server)") : tr("恢复到当前服务器最新备份", "Restore latest backup to current server")}
                 tone="danger"
                 onPress={restoreBackup}
                 disabled={currentBusy() || !current()}
@@ -1687,18 +1712,18 @@ function App() {
           ) : null}
           {tab() === "settings" ? (
             <View style={{ gap: 12 }}>
-              <Section title="关于 EasyNet">
-                <Row label="模式" value="本地优先 · 无 EasyNet 账号" />
-                <Row label="隐私" value="密钥与配置只保存在本机" />
-                <Row label="版本" value="0.9 Beta" />
+              <Section title={tr("关于 EasyNet", "About EasyNet")}>
+                <Row label={tr("模式", "Mode")} value={tr("本地优先 · 无 EasyNet 账号", "Local-first · no EasyNet account")} />
+                <Row label={tr("隐私", "Privacy")} value={tr("密钥与配置只保存在本机", "Keys and configs stay on this device")} />
+                <Row label={tr("版本", "Version")} value="0.9 Beta" />
               </Section>
-          <Section title="SSH 凭据">
-            <Row label="状态" value={sshConfigured() ? "已配置" : "未配置"} />
+          <Section title={tr("SSH 凭据", "SSH credentials")}>
+            <Row label={tr("状态", "Status")} value={sshConfigured() ? tr("已配置", "Configured") : tr("未配置", "Not configured")} />
             {sshDetail() ? (
-              <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{sshDetail()}</Text>
+              <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{localizeMessage(sshDetail())}</Text>
             ) : null}
             <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
-              粘贴未加密的 OpenSSH/PEM 私钥；私钥只保存在本机应用状态目录（mode 600），不会上传或写入日志。
+              {tr("粘贴未加密的 OpenSSH/PEM 私钥；私钥只保存在本机应用状态目录（mode 600），不会上传或写入日志。", "Paste an unencrypted OpenSSH/PEM private key. It is stored only in the local app state directory (mode 600) and is never uploaded or logged.")}
             </Text>
             <Input
               testID="ssh-key"
@@ -1710,22 +1735,22 @@ function App() {
               style={{ height: 110, paddingLeft: 8, paddingRight: 8, paddingTop: 6, paddingBottom: 6, fontSize: 11 }}
             />
             <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-              <PrimaryButton testID="ssh-import" label="保存 SSH 私钥" tone="primary" onPress={importSshKey} disabled={currentBusy() || !sshKey().trim()} />
-              <PrimaryButton testID="ssh-remove" label="删除应用私钥" tone="danger" onPress={removeSshKey} disabled={currentBusy() || !sshConfigured()} />
+              <PrimaryButton testID="ssh-import" label={tr("保存 SSH 私钥", "Save SSH private key")} tone="primary" onPress={importSshKey} disabled={currentBusy() || !sshKey().trim()} />
+              <PrimaryButton testID="ssh-remove" label={tr("删除应用私钥", "Remove app key")} tone="danger" onPress={removeSshKey} disabled={currentBusy() || !sshConfigured()} />
             </View>
           </Section>
-          <Section title="云厂商 / BYOC（Vultr）">
-            <Row label="Vultr API Key" value={cloudConfigured() ? "已配置" : "未配置"} />
+          <Section title={tr("云厂商 / BYOC（Vultr）", "Cloud / BYOC (Vultr)")}>
+            <Row label="Vultr API Key" value={cloudConfigured() ? tr("已配置", "Configured") : tr("未配置", "Not configured")} />
             {!cloudConfigured() ? (
               <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
-                <Field testID="cloud-key" label="VULTR API KEY" value={cloudKey()} onChange={cloudKey.set} placeholder="仅保存在本机 mode 600" grow />
-                <PrimaryButton testID="cloud-key-save" label="保存 API Key" tone="primary" onPress={saveCloudKey} disabled={currentBusy() || !cloudKey().trim()} />
+                <Field testID="cloud-key" label="VULTR API KEY" value={cloudKey()} onChange={cloudKey.set} placeholder={tr("仅保存在本机 mode 600", "Stored only on this device, mode 600")} grow />
+                <PrimaryButton testID="cloud-key-save" label={tr("保存 API Key", "Save API Key")} tone="primary" onPress={saveCloudKey} disabled={currentBusy() || !cloudKey().trim()} />
               </View>
             ) : (
               <View style={{ gap: 8 }}>
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                  <PrimaryButton testID="cloud-plans-load" label="加载套餐" onPress={loadCloudPlans} disabled={currentBusy()} />
-                  <PrimaryButton testID="cloud-managed-refresh" label="刷新受管实例" onPress={() => run("cloud-managed", async () => { await refreshCloud(); message.set("受管实例已刷新"); })} disabled={currentBusy()} />
+                  <PrimaryButton testID="cloud-plans-load" label={tr("加载套餐", "Load plans")} onPress={loadCloudPlans} disabled={currentBusy()} />
+                  <PrimaryButton testID="cloud-managed-refresh" label={tr("刷新受管实例", "Refresh managed instances")} onPress={() => run("cloud-managed", async () => { await refreshCloud(); message.set(tr("受管实例已刷新", "Managed instances refreshed")); })} disabled={currentBusy()} />
                 </View>
                 {cloudManaged().map((item) => (
                   <View class="rounded-lg border border-border" style={{ padding: 10, gap: 4 }}>
@@ -1733,7 +1758,7 @@ function App() {
                     <Row label="IP" value={item.host} />
                     <PrimaryButton
                       testID={`cloud-destroy-${item.server}`}
-                      label={cloudDestroyConfirm() === item.server ? "确认销毁（不可恢复）" : "销毁实例"}
+                      label={cloudDestroyConfirm() === item.server ? tr("确认销毁（不可恢复）", "Confirm destroy (irreversible)") : tr("销毁实例", "Destroy instance")}
                       tone="danger"
                       onPress={() => destroyCloud(item.server)}
                       disabled={currentBusy()}
@@ -1758,13 +1783,13 @@ function App() {
                   <Field testID="cloud-os" label="OS" value={cloudOs()} onChange={cloudOs.set} placeholder="Debian 13 x64 (trixie)" grow />
                   <Field testID="cloud-label" label="LABEL" value={cloudLabel()} onChange={cloudLabel.set} placeholder="EasyNet-BYOC" grow />
                 </View>
-                <Field testID="cloud-public-key" label="SSH 公钥（留空用 ~/.ssh/id_ed25519.pub）" value={cloudPublicKey()} onChange={cloudPublicKey.set} placeholder="ssh-ed25519 AAAA..." />
+                <Field testID="cloud-public-key" label={tr("SSH 公钥（留空用 ~/.ssh/id_ed25519.pub）", "SSH public key (leave empty to use ~/.ssh/id_ed25519.pub)")} value={cloudPublicKey()} onChange={cloudPublicKey.set} placeholder="ssh-ed25519 AAAA..." />
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                  <PrimaryButton testID="cloud-price" label="查询并确认价格" onPress={prepareCloud} disabled={currentBusy() || !cloudPlan().trim() || !cloudRegion().trim()} />
+                  <PrimaryButton testID="cloud-price" label={tr("查询并确认价格", "Check & confirm price")} onPress={prepareCloud} disabled={currentBusy() || !cloudPlan().trim() || !cloudRegion().trim()} />
                   {cloudPending() ? (
                     <PrimaryButton
                       testID="cloud-create"
-                      label={`确认创建 $${cloudPending()!.monthly_usd.toFixed(2)}/月`}
+                      label={english ? `Create for $${cloudPending()!.monthly_usd.toFixed(2)}/month` : `确认创建 $${cloudPending()!.monthly_usd.toFixed(2)}/月`}
                       tone="primary"
                       onPress={createCloud}
                       disabled={currentBusy() || !cloudName().trim()}
@@ -1773,14 +1798,14 @@ function App() {
                 </View>
                 {cloudPending() ? (
                   <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                    套餐 {cloudPending()!.id} · {cloudPending()!.vcpu_count} vCPU / {cloudPending()!.ram_mb}MB / {cloudPending()!.disk_gb}GB · ${cloudPending()!.monthly_usd.toFixed(2)}/月（${cloudPending()!.hourly_usd.toFixed(3)}/小时）· backups disabled
+                    {tr("套餐", "Plan")} {cloudPending()!.id} · {cloudPending()!.vcpu_count} vCPU / {cloudPending()!.ram_mb}MB / {cloudPending()!.disk_gb}GB · ${cloudPending()!.monthly_usd.toFixed(2)}{tr("/月", "/month")} (${cloudPending()!.hourly_usd.toFixed(3)}{tr("/小时", "/hour")}) · backups disabled
                   </Text>
                 ) : null}
               </View>
             )}
           </Section>
-          <Section title="DNS 自动化（Cloudflare）">
-            <Row label="状态" value={dnsConfigured() ? `已配置（${dnsZones().map((z) => z.domain).join(", ")}）` : "未配置"} />
+          <Section title={tr("DNS 自动化（Cloudflare）", "DNS automation (Cloudflare)")}>
+            <Row label={tr("状态", "Status")} value={dnsConfigured() ? `${tr("已配置", "Configured")} (${dnsZones().map((z) => z.domain).join(", ")})` : tr("未配置", "Not configured")} />
             {dnsConfigured() ? (
               <View style={{ gap: 8 }}>
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
@@ -1788,46 +1813,46 @@ function App() {
                   <Field testID="dns-ip" label="IPv4" value={dnsIp()} onChange={dnsIp.set} placeholder="203.0.113.10" grow />
                 </View>
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                  <PrimaryButton testID="dns-prepare" label="检查并准备更新" onPress={prepareDns} disabled={currentBusy() || !dnsHost().trim() || !dnsIp().trim()} />
+                  <PrimaryButton testID="dns-prepare" label={tr("检查并准备更新", "Check & prepare update")} onPress={prepareDns} disabled={currentBusy() || !dnsHost().trim() || !dnsIp().trim()} />
                   {dnsPending() ? (
-                    <PrimaryButton testID="dns-apply" label="确认更新 DNS" tone="primary" onPress={applyDns} disabled={currentBusy()} />
+                    <PrimaryButton testID="dns-apply" label={tr("确认更新 DNS", "Confirm DNS update")} tone="primary" onPress={applyDns} disabled={currentBusy()} />
                   ) : null}
                 </View>
               </View>
             ) : null}
             <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
               <Field testID="dns-domain" label="CLOUDFLARE ZONE" value={dnsDomain()} onChange={dnsDomain.set} placeholder="example.com" grow />
-              <Field testID="dns-zone-id" label="ZONE ID（可选）" value={dnsZoneId()} onChange={dnsZoneId.set} placeholder="留空自动查询" grow />
+              <Field testID="dns-zone-id" label={tr("ZONE ID（可选）", "ZONE ID (optional)")} value={dnsZoneId()} onChange={dnsZoneId.set} placeholder={tr("留空自动查询", "Leave empty to look up")} grow />
             </View>
             {oauthAvailable() ? (
               <View style={{ gap: 6 }}>
                 <PrimaryButton
                   testID="dns-oauth-login"
-                  label={dnsConfigured() ? "重新登录 Cloudflare" : "通过 Cloudflare 登录（免费 DNS）"}
+                  label={dnsConfigured() ? tr("重新登录 Cloudflare", "Sign in to Cloudflare again") : tr("通过 Cloudflare 登录（免费 DNS）", "Sign in to Cloudflare (free DNS)")}
                   tone="primary"
                   onPress={loginCloudflare}
                   disabled={currentBusy()}
                 />
                 <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
-                  登录过程不会自动超时；若 Cloudflare 登录页无法加载，请确认网络可访问 dash.cloudflare.com（可先连接 VPN），或直接使用下方 API Token。
+                  {tr("登录过程不会自动超时；若 Cloudflare 登录页无法加载，请确认网络可访问 dash.cloudflare.com（可先连接 VPN），或直接使用下方 API Token。", "Sign-in does not time out automatically. If the Cloudflare sign-in page cannot load, make sure dash.cloudflare.com is reachable (you can connect VPN first), or use the API Token below.")}
                 </Text>
               </View>
             ) : null}
             <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
-              <Field testID="dns-token" label="API TOKEN（备用）" value={dnsToken()} onChange={dnsToken.set} placeholder="仅保存在本机 mode 600" grow />
-              <PrimaryButton testID="dns-auth-save" label="保存 DNS 配置" tone="primary" onPress={saveDnsConfig} disabled={currentBusy() || !dnsDomain().trim() || !dnsToken().trim()} />
+              <Field testID="dns-token" label={tr("API TOKEN（备用）", "API TOKEN (fallback)")} value={dnsToken()} onChange={dnsToken.set} placeholder={tr("仅保存在本机 mode 600", "Stored only on this device, mode 600")} grow />
+              <PrimaryButton testID="dns-auth-save" label={tr("保存 DNS 配置", "Save DNS settings")} tone="primary" onPress={saveDnsConfig} disabled={currentBusy() || !dnsDomain().trim() || !dnsToken().trim()} />
             </View>
           </Section>
-          <Section title="成本记录">
+          <Section title={tr("成本记录", "Cost ledger")}>
             {costs().length === 0 ? (
-              <Text class="text-muted-foreground" style={{ fontSize: 12 }}>暂无成本记录</Text>
+              <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{tr("暂无成本记录", "No cost entries yet")}</Text>
             ) : (
               costs().map((entry) => (
                 <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                   <Text class="text-foreground" style={{ fontSize: 12 }}>
                     #{entry.id} · {entry.date} · {entry.server} · {entry.amount} {entry.currency} {entry.note ? `· ${entry.note}` : ""}
                   </Text>
-                  <PrimaryButton testID={`cost-remove-${entry.id}`} label="删除" tone="danger" onPress={() => removeCost(entry.id)} disabled={currentBusy()} />
+                  <PrimaryButton testID={`cost-remove-${entry.id}`} label={tr("删除", "Delete")} tone="danger" onPress={() => removeCost(entry.id)} disabled={currentBusy()} />
                 </View>
               ))
             )}
@@ -1840,11 +1865,11 @@ function App() {
               <Field testID="cost-server" label="SERVER" value={costServer()} onChange={costServer.set} placeholder={selected() || "byoc"} grow />
               <View style={{ width: 80 }}><Field testID="cost-amount" label="AMOUNT" value={costAmount()} onChange={costAmount.set} placeholder="3.50" /></View>
               <View style={{ width: 60 }}><Field testID="cost-currency" label="CUR" value={costCurrency()} onChange={costCurrency.set} placeholder="USD" /></View>
-              <Field testID="cost-date" label="DATE（可空）" value={costDate()} onChange={costDate.set} placeholder="2026-12-18" grow />
+              <Field testID="cost-date" label={tr("DATE（可空）", "DATE (optional)")} value={costDate()} onChange={costDate.set} placeholder="2026-12-18" grow />
             </View>
             <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
               <Field testID="cost-note" label="NOTE" value={costNote()} onChange={costNote.set} placeholder="VPS note" grow />
-              <PrimaryButton testID="cost-add" label="添加成本" tone="primary" onPress={addCost} disabled={currentBusy() || !costAmount().trim()} />
+              <PrimaryButton testID="cost-add" label={tr("添加成本", "Add cost")} tone="primary" onPress={addCost} disabled={currentBusy() || !costAmount().trim()} />
             </View>
           </Section>
             </View>
@@ -1854,9 +1879,9 @@ function App() {
       </Scroll>
       <View class="border-t border-border bg-background" style={{ flexDirection: "row", gap: 4, paddingTop: 8, paddingBottom: 8, paddingLeft: 12, paddingRight: 12 }}>
         {([
-          ["connect", "连接"],
-          ["servers", "服务器"],
-          ["settings", "设置"],
+          ["connect", tr("连接", "Connect")],
+          ["servers", tr("服务器", "Servers")],
+          ["settings", tr("设置", "Settings")],
         ] as const).map(([id, label]) => (
           <View
             testID={`tab-${id}`}

@@ -36,6 +36,7 @@ final class EmbedViewController: UIViewController {
             "state_dir": core.stateDir,
             "source_dir": core.sourceDir,
             "cloudflare_oauth": "1",
+            "locale": Locale.preferredLanguages.first ?? Locale.current.identifier,
         ]
         vpn.onStatusChange = { [weak self] in
             guard let self else { return }
@@ -116,6 +117,7 @@ final class EmbedViewController: UIViewController {
                 "mode": "tun",
                 "state_dir": self.core.stateDir,
                 "source_dir": self.core.sourceDir,
+                "locale": Locale.preferredLanguages.first ?? Locale.current.identifier,
                 "vpn": self.vpnPayload(),
             ]
         }
