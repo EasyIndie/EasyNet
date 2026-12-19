@@ -2972,8 +2972,8 @@ function App() {
                         backdropClass="bg-black/45"
                         listClass="p-2"
                         listStyle={{ gap: 4 }}
-                        itemClass="rounded-xl px-4 py-3 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
-                        itemStyle={{ fontSize: 15, minHeight: 48 }}
+                        itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+                        itemStyle={{ fontSize: 15, lineHeight: 20 }}
                         trigger={
                           <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                             <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{accountOptionTitle(selectedCloudAccountLabel(), cloudProvider())}</Text>
@@ -3074,8 +3074,8 @@ function App() {
                             backdropClass="bg-black/45"
                             listClass="p-2"
                             listStyle={{ gap: 4 }}
-                            itemClass="rounded-xl px-4 py-3 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
-                            itemStyle={{ fontSize: 15, minHeight: 48 }}
+                            itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+                            itemStyle={{ fontSize: 15, lineHeight: 20 }}
                             trigger={
                               <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                                 <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{accountOptionTitle(selectedDnsAccountLabel(), dnsProvider())}</Text>
@@ -3103,8 +3103,8 @@ function App() {
                             backdropClass="bg-black/45"
                             listClass="p-2"
                             listStyle={{ gap: 4 }}
-                            itemClass="rounded-xl px-4 py-3 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
-                            itemStyle={{ fontSize: 15, minHeight: 48 }}
+                            itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+                            itemStyle={{ fontSize: 15, lineHeight: 20 }}
                             searchClass="rounded-xl border border-input bg-background"
                             searchStyle={{ fontSize: 15, paddingLeft: 12, paddingRight: 12, minHeight: 44 }}
                             trigger={
@@ -3601,8 +3601,8 @@ function App() {
                           backdropClass="bg-black/45"
                           listClass="p-2"
                           listStyle={{ gap: 4 }}
-                          itemClass="rounded-xl px-4 py-3 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
-                          itemStyle={{ fontSize: 15, minHeight: 48 }}
+                          itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+                          itemStyle={{ fontSize: 15, lineHeight: 20 }}
                           trigger={
                             <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                               <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{accountOptionTitle(selectedDnsAccountLabel(), dnsProvider())}</Text>
@@ -3636,8 +3636,8 @@ function App() {
                       backdropClass="bg-black/45"
                       listClass="p-2"
                       listStyle={{ gap: 4 }}
-                      itemClass="rounded-xl px-4 py-3 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
-                      itemStyle={{ fontSize: 15, minHeight: 48 }}
+                      itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+                      itemStyle={{ fontSize: 15, lineHeight: 20 }}
                       trigger={
                         <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                           <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
@@ -3685,8 +3685,8 @@ function App() {
                       backdropClass="bg-black/45"
                       listClass="p-2"
                       listStyle={{ gap: 4 }}
-                      itemClass="rounded-xl px-4 py-3 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
-                      itemStyle={{ fontSize: 15, minHeight: 48 }}
+                      itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+                      itemStyle={{ fontSize: 15, lineHeight: 20 }}
                       trigger={
                         <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                           <View style={{ flex: 1, gap: 3, minWidth: 0 }}>
@@ -3873,8 +3873,8 @@ function App() {
                     backdropClass="bg-black/45"
                     listClass="p-2"
                     listStyle={{ gap: 4 }}
-                    itemClass="rounded-xl px-4 py-3 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
-                    itemStyle={{ fontSize: 15, minHeight: 48 }}
+                    itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+                    itemStyle={{ fontSize: 15, lineHeight: 20 }}
                     trigger={
                       <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                         <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
@@ -4037,8 +4037,8 @@ function App() {
                   backdropClass="bg-black/45"
                   listClass="p-2"
                   listStyle={{ gap: 4 }}
-                  itemClass="rounded-xl px-4 py-3 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
-                  itemStyle={{ fontSize: 15, minHeight: 48 }}
+                  itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+                  itemStyle={{ fontSize: 15, lineHeight: 20 }}
                   trigger={
                     <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                       <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{accountOptionTitle(selectedCloudAccountLabel(), cloudProvider())}</Text>
@@ -4305,8 +4305,8 @@ function App() {
                   backdropClass="bg-black/45"
                   listClass="p-2"
                   listStyle={{ gap: 4 }}
-                  itemClass="rounded-xl px-4 py-3 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
-                  itemStyle={{ fontSize: 15, minHeight: 48 }}
+                  itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+                  itemStyle={{ fontSize: 15, lineHeight: 20 }}
                   trigger={
                     <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                       <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{accountOptionTitle(selectedDnsAccountLabel(), dnsProvider())}</Text>
