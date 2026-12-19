@@ -138,6 +138,9 @@
     统一显示“本机 / This device”。
   - 顶栏精简：移除「刷新」按钮与冗余副标题，仅保留 EasyNet 标题 + 连接状态徽标；状态同步继续
     在启动/切换服务器/展开成本/保存 Key 时自动进行。
+  - 账户/连接退出对称：Vultr 云账户提供「退出 Vultr 账户」（两步确认，仅移除本机 API Key，
+    不删除云端实例）；Cloudflare 提供「断开 Cloudflare 连接」（两步确认，仅移除本机 DNS 配置，
+    不删除 DNS 记录）；SSH 密钥按钮明确为「移除 SSH 密钥」；VPN 断开继续通过主操作直达。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 

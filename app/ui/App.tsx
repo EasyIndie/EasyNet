@@ -175,6 +175,8 @@ const cloudLabel = signal("EasyNet-BYOC");
 const cloudPublicKey = signal("");
 const cloudPending = signal<CloudPlan | null>(null);
 const cloudDestroyConfirm = signal("");
+const cloudLogoutConfirm = signal("");
+const dnsLogoutConfirm = signal("");
 const dnsConfigured = signal(false);
 const dnsZones = signal<{ domain: string; zone_id: string }[]>([]);
 const dnsDomain = signal("");
@@ -1284,6 +1286,60 @@ function App() {
       await refreshCloud();
       await refreshBilling();
       message.set(result.message ?? tr("Vultr API Key 已保存", "Vultr API Key saved"));
+    });
+
+  const logoutCloud = () =>
+    run("cloud-logout", async () => {
+      if (cloudLogoutConfirm() !== "vultr") {
+        cloudLogoutConfirm.set("vultr");
+        message.set(tr(
+          "再次点击确认退出 Vultr 账户（仅移除本机 API Key，不删除云端实例）",
+          "Tap again to sign out of Vultr (removes the local API key only; cloud instances are unchanged)",
+        ));
+        return;
+      }
+      cloudLogoutConfirm.set("");
+      const result = await host.call<{ configured?: boolean }>("cloud.logout", { provider: "vultr" }, { timeout: 15000 });
+      const stillConfigured = Boolean(result.configured);
+      cloudConfigured.set(stillConfigured);
+      if (!stillConfigured) {
+        cloudManaged.set([]);
+        cloudPlans.set([]);
+        cloudPending.set(null);
+        cloudKey.set("");
+        cloudDestroyConfirm.set("");
+        billing.set(null);
+        billingError.set("");
+        billingSyncedAt.set(0);
+      }
+      message.set(
+        stillConfigured
+          ? tr("本机 Key 已移除，但环境变量中的 Vultr Key 仍生效", "Local key removed, but an environment Vultr key is still active")
+          : tr("已退出 Vultr 账户（仅移除本机 Key，云端实例不受影响）", "Signed out of Vultr (local key removed; cloud instances are unchanged)"),
+      );
+    });
+
+  const logoutDns = () =>
+    run("dns-logout", async () => {
+      if (dnsLogoutConfirm() !== "cloudflare") {
+        dnsLogoutConfirm.set("cloudflare");
+        message.set(tr(
+          "再次点击确认断开 Cloudflare（仅移除本机配置，不删除 DNS 记录）",
+          "Tap again to disconnect Cloudflare (removes local settings only; DNS records are unchanged)",
+        ));
+        return;
+      }
+      dnsLogoutConfirm.set("");
+      await host.call<DnsStatus>("dns.logout", null, { timeout: 15000 });
+      dnsConfigured.set(false);
+      dnsZones.set([]);
+      dnsDomain.set("");
+      dnsToken.set("");
+      dnsHost.set("");
+      dnsIp.set("");
+      dnsPending.set(null);
+      dnsLogoutConfirm.set("");
+      message.set(tr("已断开 Cloudflare 连接（仅移除本机配置，不删除 DNS 记录）", "Disconnected Cloudflare (local settings removed; DNS records unchanged)"));
     });
 
   const loadCloudPlans = () =>
@@ -2563,7 +2619,7 @@ function App() {
               <PrimaryButton testID="ssh-import" label={tr("保存 SSH 私钥", "Save SSH private key")} tone="primary" onPress={importSshKey} disabled={currentBusy() || !sshKey().trim()} />
             </DisclosureSection>
             {sshConfigured() ? (
-              <PrimaryButton testID="ssh-remove" label={tr("删除应用私钥", "Remove app key")} tone="danger" onPress={removeSshKey} disabled={currentBusy()} />
+              <PrimaryButton testID="ssh-remove" label={tr("移除 SSH 密钥", "Remove SSH key")} tone="danger" onPress={removeSshKey} disabled={currentBusy()} />
             ) : null}
           </Section>
           <DisclosureSection
@@ -2578,6 +2634,7 @@ function App() {
               if (cloudOpen()) {
                 cloudOpen.set(false);
                 cloudDestroyConfirm.set("");
+                cloudLogoutConfirm.set("");
               } else {
                 cloudOpen.set(true);
               }
@@ -2602,12 +2659,21 @@ function App() {
                   }}
                   disabled={currentBusy()}
                 />
-                <PrimaryButton
-                  testID="cloud-managed-refresh"
-                  label={tr("刷新受管实例", "Refresh managed instances")}
-                  onPress={() => run("cloud-managed", async () => { await refreshCloud(); message.set(tr("受管实例已刷新", "Managed instances refreshed")); })}
-                  disabled={currentBusy()}
-                />
+                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                  <PrimaryButton
+                    testID="cloud-managed-refresh"
+                    label={tr("刷新受管实例", "Refresh managed instances")}
+                    onPress={() => run("cloud-managed", async () => { await refreshCloud(); message.set(tr("受管实例已刷新", "Managed instances refreshed")); })}
+                    disabled={currentBusy()}
+                  />
+                  <PrimaryButton
+                    testID="cloud-logout"
+                    label={cloudLogoutConfirm() === "vultr" ? tr("确认退出 Vultr 账户", "Confirm Vultr sign out") : tr("退出 Vultr 账户", "Sign out of Vultr")}
+                    tone="danger"
+                    onPress={logoutCloud}
+                    disabled={currentBusy()}
+                  />
+                </View>
                 {cloudManaged().map((item) => (
                   <View class="rounded-xl border border-border" style={{ padding: 10, gap: 4 }}>
                     <Row label={`${item.server} / ${item.label}`} value={`${item.region} · ${item.plan} · $${item.monthly_usd.toFixed(2)}/mo`} />
@@ -2681,6 +2747,7 @@ function App() {
               if (dnsOpen()) {
                 dnsOpen.set(false);
                 dnsPending.set(null);
+                dnsLogoutConfirm.set("");
               } else {
                 dnsOpen.set(true);
               }
@@ -2702,6 +2769,13 @@ function App() {
                   {dnsPending() ? (
                     <PrimaryButton testID="dns-apply" label={tr("确认更新 DNS", "Confirm DNS update")} tone="primary" onPress={applyDns} disabled={currentBusy()} />
                   ) : null}
+                  <PrimaryButton
+                    testID="dns-logout"
+                    label={dnsLogoutConfirm() === "cloudflare" ? tr("确认断开 Cloudflare", "Confirm Cloudflare disconnect") : tr("断开 Cloudflare 连接", "Disconnect Cloudflare")}
+                    tone="danger"
+                    onPress={logoutDns}
+                    disabled={currentBusy()}
+                  />
                 </View>
               </View>
             ) : null}

@@ -1288,6 +1288,7 @@ fn main() -> ExitCode {
         "cloud.managed",
         "cloud.create",
         "cloud.destroy",
+        "cloud.logout",
         "cost.list",
         "cost.add",
         "cost.remove",
@@ -1299,6 +1300,7 @@ fn main() -> ExitCode {
         "dns.auth",
         "dns.records",
         "dns.set",
+        "dns.logout",
         "ssh.generate_key",
         "deploy.quick",
     ] {

@@ -261,6 +261,16 @@ pub fn auth_cloudflare(
     })
 }
 
+/// Removes the locally stored Cloudflare connection (logout/disconnect).
+pub fn logout(dirs: &Dirs) -> Result<DnsStatus, DnsError> {
+    match fs::remove_file(config_path(dirs)) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(message(error.to_string())),
+    }
+    status(dirs)
+}
+
 pub fn status(dirs: &Dirs) -> Result<DnsStatus, DnsError> {
     match load_config(dirs)? {
         Some(config) => Ok(DnsStatus {

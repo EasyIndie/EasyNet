@@ -124,6 +124,7 @@ fn handle_call(method: &str, args: &str, state_dir: &str) -> Result<Value, Strin
         }
         "cloud.status" => cloud_status(&dirs, &data),
         "cloud.auth" => cloud_auth(&dirs, &data),
+        "cloud.logout" => cloud_logout(&dirs, &data),
         "cloud.plans" => cloud_plans(&dirs, &data),
         "cloud.regions" => cloud_regions(&dirs, &data),
         "cloud.os" => cloud_os(&dirs, &data),
@@ -143,6 +144,7 @@ fn handle_call(method: &str, args: &str, state_dir: &str) -> Result<Value, Strin
         "backup.restore" => backup_restore(&dirs, &data),
         "dns.status" => dns_status(&dirs),
         "dns.auth" => dns_auth(&dirs, &data),
+        "dns.logout" => dns_logout(&dirs),
         "dns.records" => dns_records(&dirs, &data),
         "dns.set" => dns_set(&dirs, &data),
         "dns.oauth_exchange" => dns_oauth_exchange(&dirs, &data),
@@ -877,6 +879,20 @@ fn cloud_auth(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     )
 }
 
+fn cloud_logout(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let provider = optional_string(data, "provider").unwrap_or_else(|| "vultr".into());
+    let removed = cloud::clear_key(dirs, &provider).map_err(|e| e.to_string())?;
+    let configured = cloud::load_key(dirs, &provider).is_ok();
+    let message = if configured {
+        "local key file removed, but an environment API key is still active"
+    } else if removed {
+        "provider API key removed from this device"
+    } else {
+        "no saved provider API key"
+    };
+    Ok(json!({"provider": provider, "configured": configured, "message": message}))
+}
+
 fn cloud_plans(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let (name, provider) = cloud_provider(dirs, data)?;
     let region = optional_string(data, "region");
@@ -1433,6 +1449,13 @@ fn dns_auth(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         .map_err(|e| e.to_string())?;
     let mut value = serde_json::to_value(status).map_err(|e| e.to_string())?;
     value["message"] = json!("Cloudflare DNS config saved (mode 600)");
+    Ok(value)
+}
+
+fn dns_logout(dirs: &Dirs) -> Result<Value, String> {
+    let status = dns::logout(dirs).map_err(|e| e.to_string())?;
+    let mut value = serde_json::to_value(status).map_err(|e| e.to_string())?;
+    value["message"] = json!("Cloudflare connection removed from this device");
     Ok(value)
 }
 

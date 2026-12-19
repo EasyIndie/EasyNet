@@ -165,9 +165,9 @@ class MainActivity : Activity() {
             "ssh.generate_key", "deploy.quick",
             "cloud.status", "cloud.auth", "cloud.plans", "cloud.regions",
             "cloud.os", "cloud.instances", "cloud.managed", "cloud.create",
-            "cloud.destroy", "cost.list", "cost.add", "cost.remove",
+            "cloud.destroy", "cloud.logout", "cost.list", "cost.add", "cost.remove",
             "backup.list", "backup.create", "backup.restore",
-            "dns.status", "dns.auth", "dns.records", "dns.set", "dns.oauth_login",
+            "dns.status", "dns.auth", "dns.records", "dns.set", "dns.oauth_login", "dns.logout",
             "billing.fetch",
         )) {
             nsh.handle(method) { data, reply -> handleCore(method, data, reply) }

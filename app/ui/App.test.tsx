@@ -975,3 +975,65 @@ test("manual VPS setup can generate an SSH key without pasting one", async () =>
   expect(app.texts()).toContain("已配置");
   expect(app.texts().some((text) => text.includes("自动生成 SSH 密钥"))).toBe(false);
 });
+
+
+test("provider accounts and domain connection can be signed out symmetrically", async () => {
+  let cloudConfigured = true;
+  let dnsConfigured = true;
+  const calls: { name: string; data: unknown }[] = [];
+  const handlers = {
+    "servers.list": () => ({
+      servers: [{ ...initialServer, profile_fetched: true }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: true, detail: "应用私钥：id_ed25519" }),
+    "cloud.status": () => ({ provider: "vultr", configured: cloudConfigured }),
+    "cloud.managed": () => ({ instances: [] }),
+    "cloud.logout": (data: unknown) => {
+      calls.push({ name: "cloud.logout", data });
+      cloudConfigured = false;
+      return { provider: "vultr", configured: false, message: "removed" };
+    },
+    "billing.fetch": () => ({
+      provider: "vultr",
+      account: { balance: "0.00", pending_charges: "0.00", last_payment_date: "", last_payment_amount: "0.00" },
+      pending: [],
+      history: [],
+      synced_unix: 1,
+    }),
+    "dns.status": () => ({
+      configured: dnsConfigured,
+      provider: "cloudflare",
+      zones: dnsConfigured ? [{ domain: "example.com", zone_id: "z1" }] : [],
+    }),
+    "dns.logout": (data: unknown) => {
+      calls.push({ name: "dns.logout", data });
+      dnsConfigured = false;
+      return { configured: false, provider: "cloudflare", oauth: false, zones: [], message: "removed" };
+    },
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("服务器已就绪");
+  await app.press("id:tab-settings");
+  await app.press("id:cloud-toggle");
+  await app.waitFor("退出 Vultr 账户");
+  await app.press("id:cloud-logout");
+  await app.waitFor("确认退出 Vultr 账户");
+  await app.press("id:cloud-logout");
+  await app.waitFor("VULTR API KEY");
+  expect(calls.find((call) => call.name === "cloud.logout")?.data).toMatchObject({ provider: "vultr" });
+  expect(cloudConfigured).toBe(false);
+
+  await app.press("id:dns-toggle");
+  await app.waitFor("断开 Cloudflare 连接");
+  await app.press("id:dns-logout");
+  await app.waitFor("确认断开 Cloudflare");
+  await app.press("id:dns-logout");
+  await app.waitFor("保存 DNS 配置");
+  expect(calls.some((call) => call.name === "dns.logout")).toBe(true);
+  expect(dnsConfigured).toBe(false);
+});

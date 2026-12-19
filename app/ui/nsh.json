@@ -46,7 +46,9 @@
       "dns.auth",
       "dns.records",
       "dns.set",
-      "dns.oauth_login"
+      "dns.oauth_login",
+      "cloud.logout",
+      "dns.logout"
     ]
   },
   "theme": {

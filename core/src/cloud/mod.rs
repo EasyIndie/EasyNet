@@ -211,6 +211,19 @@ pub fn store_key(dirs: &Dirs, provider: &str, key: &str) -> Result<PathBuf, Clou
     Ok(path)
 }
 
+/// Removes the locally stored provider API key (logout). Returns whether a file was removed.
+pub fn clear_key(dirs: &Dirs, provider: &str) -> Result<bool, CloudError> {
+    if !PROVIDERS.contains(&provider) {
+        return Err(message(format!("unknown cloud provider {provider:?}")));
+    }
+    let path = provider_key_path(dirs, provider);
+    match fs::remove_file(&path) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(message(error.to_string())),
+    }
+}
+
 /// Resolves an API key from the environment or the private local state file.
 pub fn load_key(dirs: &Dirs, provider: &str) -> Result<String, CloudError> {
     let env_name = env_key_name(provider)
