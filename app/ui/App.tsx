@@ -168,8 +168,11 @@ function billingItemDetail(item: BillingItem): string {
   const parts: string[] = [];
   if (item.units > 0) {
     const unit = formatBillingUnit(item.unit_type);
-    parts.push(`${formatBillingNumber(item.units)} ${unit}`);
-    if (Number(item.unit_price) > 0) parts.push(`${formatUsd(item.unit_price)}/${unit}`);
+    if (Number(item.unit_price) > 0) {
+      parts.push(`${formatBillingNumber(item.units)} ${unit} × ${formatUsd(item.unit_price)}/${unit}`);
+    } else {
+      parts.push(`${formatBillingNumber(item.units)} ${unit}`);
+    }
   }
   if (item.start_date && item.end_date) parts.push(`${item.start_date} ~ ${item.end_date}`);
   else if (item.start_date) parts.push(item.start_date);
@@ -211,7 +214,6 @@ const newUser = signal("root");
 const logService = signal("");
 const sshConfigured = signal(false);
 const sshDetail = signal("");
-const sshKey = signal("");
 const sshPublicKey = signal("");
 const cloudConfigured = signal(false);
 const cloudNotice = signal("");
@@ -252,7 +254,6 @@ const wizardAdd = signal(false);
 const removeConfirm = signal("");
 const manualAddOpen = signal(false);
 const manualAdvancedOpen = signal(false);
-const sshManualOpen = signal(false);
 const sshOpen = signal(false);
 const diagnosticsOpen = signal(false);
 const deployOpen = signal(false);
@@ -353,7 +354,7 @@ function friendlyError(error: unknown): string {
     return tr("服务器主机指纹尚未信任或发生变化，请到“高级”中检查主机指纹后重试。", "The server host key is untrusted or changed. Check the host key in Servers, then try again.");
   }
   if (/public_key|OpenSSH public key/i.test(raw)) {
-    return tr("SSH 密钥生成失败，请重试，或到“高级”中导入 SSH 私钥。", "Could not generate an SSH key. Try again, or import an SSH private key in Settings.");
+    return tr("SSH 密钥生成失败，请重试。", "Could not generate an SSH key. Try again.");
   }
   if (/unknown plan|unknown region|not available in/i.test(raw)) {
     return tr("所选套餐在目标地区不可用，请重新查询推荐套餐。", "This plan is unavailable in the selected region. Check the recommended plan again.");
@@ -381,7 +382,6 @@ function busyText(key: string): string {
     "connect": tr("连接 VPN", "Connect VPN"),
     "disconnect": tr("断开 VPN", "Disconnect VPN"),
     "ssh-generate": tr("生成 SSH 密钥", "Generate SSH key"),
-    "ssh-import": tr("保存 SSH 密钥", "Save SSH key"),
     "ssh-remove": tr("移除 SSH 密钥", "Remove SSH key"),
     "cloud-key": tr("保存 Vultr API Key", "Save Vultr API Key"),
     "cloud-logout": tr("退出 Vultr 账户", "Sign out of Vultr"),
@@ -1767,17 +1767,6 @@ function App() {
       await refreshSsh();
       sshPublicKey.set(result.public_key ?? "");
       message.set(result.message ?? tr("SSH 密钥已生成（仅本机保存，mode 600）", "SSH key generated (local only, mode 600)"));
-    });
-
-  const importSshKey = () =>
-    run("ssh-import", async () => {
-      const key = sshKey();
-      if (!key.trim()) throw new Error(tr("请粘贴未加密的 SSH 私钥", "Paste an unencrypted SSH private key"));
-      const result = await host.call<SshResult>("ssh.import_key", { key }, { timeout: 15000 });
-      sshKey.set("");
-      sshPublicKey.set("");
-      await refreshSsh();
-      message.set(result.message ?? tr("SSH 私钥已保存", "SSH private key saved"));
     });
 
   const removeSshKey = () =>
@@ -3275,11 +3264,11 @@ function App() {
           {tab() === "settings" ? (
             <View style={{ gap: 12 }}>
           <DisclosureSection
-            title={tr("SSH 密钥（高级）", "SSH key (advanced)")}
+            title={tr("SSH 密钥", "SSH key")}
             subtitle={
               sshConfigured()
-                ? tr("已配置 · 仅连接已有 VPS 时需要", "Configured · only needed for existing VPS")
-                : tr("通常无需配置 · 应用创建服务器时自动生成", "Usually unnecessary · generated automatically for app-created servers")
+                ? tr("已自动生成 · 仅保存在本机", "Auto-generated · stored only on this device")
+                : tr("添加服务器时会自动生成，无需手动配置", "Generated automatically when adding a server; no manual setup needed")
             }
             open={sshOpen()}
             onToggle={() => sshOpen.set(!sshOpen())}
@@ -3290,14 +3279,19 @@ function App() {
               <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{localizeMessage(sshDetail())}</Text>
             ) : null}
             {!sshConfigured() ? (
-              <PrimaryButton
-                testID="ssh-generate"
-                label={tr("自动生成 SSH 密钥（推荐）", "Generate SSH key automatically")}
-                tone="primary"
-                onPress={generateSshKey}
-                disabled={currentBusy()}
-                    busy={isBusyAction("ssh-generate")}
-                  />
+              <>
+                <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                  {tr("应用使用自动生成的 Ed25519 密钥；添加已有 VPS 时也会自动准备。", "The app uses an auto-generated Ed25519 key, prepared automatically when you add an existing VPS.")}
+                </Text>
+                <PrimaryButton
+                  testID="ssh-generate"
+                  label={tr("生成 SSH 密钥", "Generate SSH key")}
+                  tone="primary"
+                  onPress={generateSshKey}
+                  disabled={currentBusy()}
+                  busy={isBusyAction("ssh-generate")}
+                />
+              </>
             ) : null}
             {sshPublicKey() ? (
               <View style={{ gap: 4 }}>
@@ -3309,26 +3303,8 @@ function App() {
                 </Text>
               </View>
             ) : null}
-            <DisclosureSection
-              title={tr("已有私钥？手动粘贴", "Already have a key? Paste manually")}
-              subtitle={tr("仅支持未加密 OpenSSH/PEM 私钥；只保存在本机 mode 600。", "Unencrypted OpenSSH/PEM keys only; stored locally with mode 600.")}
-              open={sshManualOpen()}
-              onToggle={() => sshManualOpen.set(!sshManualOpen())}
-              testID="ssh-manual-toggle"
-            >
-              <Input
-                testID="ssh-key"
-                multiline
-                value={sshKey()}
-                onChange={(event) => sshKey.set(event.value)}
-                placeholder="-----BEGIN OPENSSH PRIVATE KEY----- ..."
-                class="rounded-xl border border-input bg-background text-foreground"
-                style={{ height: 110, paddingLeft: 8, paddingRight: 8, paddingTop: 6, paddingBottom: 6, fontSize: 11 }}
-              />
-              <PrimaryButton testID="ssh-import" label={tr("保存 SSH 私钥", "Save SSH private key")} tone="primary" onPress={importSshKey} disabled={currentBusy() || !sshKey().trim()}  busy={isBusyAction("ssh-import")} />
-            </DisclosureSection>
             {sshConfigured() ? (
-              <PrimaryButton testID="ssh-remove" label={tr("移除 SSH 密钥", "Remove SSH key")} tone="danger" onPress={removeSshKey} disabled={currentBusy()}  busy={isBusyAction("ssh-remove")} />
+              <PrimaryButton testID="ssh-remove" label={tr("移除 SSH 密钥", "Remove SSH key")} tone="danger" onPress={removeSshKey} disabled={currentBusy()} busy={isBusyAction("ssh-remove")} />
             ) : null}
           </DisclosureSection>
           <DisclosureSection
@@ -3948,16 +3924,16 @@ function App() {
                         </Text>
                       </View>
                     ) : (pendingExpanded() ? (billing()!.pending ?? []) : (billing()!.pending ?? []).slice(0, 4)).map((item) => (
-                      <View class="rounded-xl border border-border" style={{ padding: 12, gap: 4 }}>
+                      <View class="rounded-xl border border-border" style={{ padding: 12, gap: 5 }}>
                         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                          <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600", flexShrink: 1 }}>
-                            {compactMiddle(item.description || item.product || tr("用量项", "Usage"), 30)}
+                          <Text class="text-foreground" style={{ flex: 1, flexShrink: 1, fontSize: 14, fontWeight: "600", lineHeight: 19 }}>
+                            {item.description || item.product || tr("用量项", "Usage")}
                           </Text>
                           <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "700", flexShrink: 0 }}>
                             {formatUsd(item.total)}
                           </Text>
                         </View>
-                        <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                        <Text testID="billing-pending-detail" class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
                           {billingItemDetail(item) || tr("尚无更多明细", "No extra details")}
                         </Text>
                       </View>
@@ -3991,8 +3967,8 @@ function App() {
                             style={{ padding: 12, gap: 4 }}
                           >
                             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                              <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600", flexShrink: 1 }}>
-                                {compactMiddle(entry.description || billingTypeLabel(entry.type), 32)}
+                              <Text class="text-foreground" style={{ flex: 1, flexShrink: 1, fontSize: 13, fontWeight: "600", lineHeight: 18 }}>
+                                {entry.description || billingTypeLabel(entry.type)}
                               </Text>
                               <Text
                                 class={entry.amount.trim().startsWith("-") ? "text-success" : "text-foreground"}

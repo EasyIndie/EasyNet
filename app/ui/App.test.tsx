@@ -181,24 +181,18 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
 
   // SSH key is generated automatically when adding a manual VPS; settings can still manage it.
   await app.press("id:tab-settings");
-  await app.waitFor("SSH 密钥（高级）");
+  await app.waitFor("SSH 密钥");
   await app.press("id:ssh-toggle");
   await app.waitFor("移除 SSH 密钥");
   expect(app.texts()).toContain("已配置");
-  await app.press("id:ssh-manual-toggle");
-  await app.waitFor("保存 SSH 私钥");
-  await app.type("id:ssh-key", "-----BEGIN PRIVATE KEY-----FAKE");
-  await app.press("id:ssh-import");
-  await app.waitFor("SSH 私钥已保存");
-  expect(state.sshKey).toContain("BEGIN PRIVATE KEY");
-  expect(app.texts()).toContain("已配置");
-  expect(state.calls.find((call) => call.name === "ssh.import_key")?.data).toMatchObject({
-    key: "-----BEGIN PRIVATE KEY-----FAKE",
-  });
+  expect(app.layout("id:ssh-manual-toggle")).toBeNull();
+  expect(app.layout("id:ssh-key")).toBeNull();
+  expect(app.layout("id:ssh-import")).toBeNull();
   await app.press("id:ssh-remove");
   await app.waitFor("已删除 1 个应用 SSH 私钥文件");
   expect(state.sshKey).toBe("");
   expect(app.texts()).toContain("未配置");
+  expect(app.layout("id:ssh-generate")).not.toBeNull();
 
   // Load logs and status from the Servers tab.
   await app.press("id:tab-servers");
@@ -222,7 +216,7 @@ test("cloud key, provider billing and backup actions flow through the new ops br
       last_payment_amount: "5.00",
     },
     pending: [{
-      description: "vc2-1c-0.5gb",
+      description: "Cloud Compute - vc2-1c-0.5gb - 1 vCPU - 512MB - Singapore",
       product: "Cloud Compute",
       start_date: "2026-12-01",
       end_date: "2026-12-31",
@@ -334,8 +328,8 @@ test("cloud key, provider billing and backup actions flow through the new ops br
   expect(settingsText).toContain("账户余额");
   expect(settingsText).toContain("$0.56");
   expect(settingsText).toContain("$12.34");
-  expect(settingsText).toContain("vc2-1c-0.5gb");
-  expect(settingsText).toContain("24 小时");
+  expect(settingsText).toContain("Cloud Compute - vc2-1c-0.5gb - 1 vCPU - 512MB - Singapore");
+  expect(settingsText).toContain("24 小时 × $0.0050/小时");
   expect(settingsText).toContain("历史账单与付款");
   expect(settingsText).toContain("Payment");
   expect(settingsText).toContain("-$5.00");
@@ -829,7 +823,7 @@ test("three-tab navigation supports switching between multiple servers", async (
   await app.waitFor("使用 Vultr 创建新服务器");
   expect(app.texts()).toContain("beta.example.com");
   await app.press("id:tab-settings");
-  await app.waitFor("SSH 密钥（高级）");
+  await app.waitFor("SSH 密钥");
   expect(app.texts()).toContain("关于 EasyNet");
 });
 
@@ -854,11 +848,11 @@ test("English locale localizes navigation, onboarding and settings", async () =>
   await app.press("id:tab-servers");
   await app.waitFor("No servers yet");
   await app.press("id:tab-settings");
-  await app.waitFor("SSH key (advanced)");
+  await app.waitFor("SSH key");
   expect(app.texts()).toContain("About EasyNet");
   expect(app.texts()).toContain("Local-first · no EasyNet account");
   expect(app.texts()).toContain("Vultr account");
-  expect(app.texts()).toContain("Usually unnecessary · generated automatically for app-created servers");
+  expect(app.texts()).toContain("Generated automatically when adding a server; no manual setup needed");
 });
 
 
@@ -937,7 +931,7 @@ test("collapsible modules hide safely, preserve reachability and reset on server
   expect(app.texts().some((text) => text.includes("探测主机密钥"))).toBe(false);
   // Settings advanced sections are collapsed by default and open on demand.
   await app.press("id:tab-settings");
-  await app.waitFor("SSH 密钥（高级）");
+  await app.waitFor("SSH 密钥");
   expect(app.texts().some((text) => text.includes("保存 API Key"))).toBe(false);
   await app.press("id:cloud-toggle");
   await app.waitFor("VULTR API KEY");
@@ -1021,13 +1015,14 @@ test("manual VPS setup can generate an SSH key without pasting one", async () =>
   });
   await app.waitFor("开始使用");
   await app.press("id:tab-settings");
-  await app.waitFor("SSH 密钥（高级）");
+  await app.waitFor("SSH 密钥");
   await app.press("id:ssh-toggle");
-  await app.waitFor("自动生成 SSH 密钥（推荐）");
+  await app.waitFor("生成 SSH 密钥");
   await app.press("id:ssh-generate");
   await app.waitFor("ssh-ed25519 AAAATEST user@easynet");
   expect(app.texts()).toContain("已配置");
-  expect(app.texts().some((text) => text.includes("自动生成 SSH 密钥"))).toBe(false);
+  expect(app.layout("id:ssh-generate")).toBeNull();
+  expect(app.layout("id:ssh-import")).toBeNull();
 });
 
 
