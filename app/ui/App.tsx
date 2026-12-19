@@ -196,6 +196,7 @@ const removeConfirm = signal("");
 const manualAddOpen = signal(false);
 const manualAdvancedOpen = signal(false);
 const sshManualOpen = signal(false);
+const sshOpen = signal(false);
 const diagnosticsOpen = signal(false);
 const deployOpen = signal(false);
 const removeOpen = signal(false);
@@ -1137,7 +1138,22 @@ function App() {
       selected.set(newName());
       newName.set("");
       newHost.set("");
-      message.set("server added");
+      let generated = false;
+      if (!sshConfigured()) {
+        try {
+          const key = await host.call<{ public_key?: string }>("ssh.generate_key", null, { timeout: 15000 });
+          sshPublicKey.set(key.public_key ?? "");
+          await refreshSsh();
+          generated = true;
+        } catch {
+          generated = false;
+        }
+      }
+      message.set(
+        generated
+          ? tr("服务器已添加；已自动生成 SSH 密钥，将公钥加入 VPS 即可", "Server added; generated an SSH key — add its public key to the VPS")
+          : "server added",
+      );
     });
 
   const removeServer = (id: string) =>
@@ -2354,6 +2370,16 @@ function App() {
                       </View>
                     </View>
                   </DisclosureSection>
+                  {sshPublicKey() ? (
+                    <View class="rounded-xl border border-border bg-muted" style={{ padding: 10, gap: 4 }}>
+                      <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                        {tr("公钥已自动生成；添加到 VPS 的 authorized_keys 即可：", "Public key generated automatically; add it to the VPS authorized_keys:")}
+                      </Text>
+                      <Text class="text-foreground" style={{ fontSize: 11, fontFamily: "Menlo", userSelect: "text" }}>
+                        {sshPublicKey()}
+                      </Text>
+                    </View>
+                  ) : null}
                 </View>
               </DisclosureSection>
 
@@ -2576,7 +2602,17 @@ function App() {
           ) : null}
           {tab() === "settings" ? (
             <View style={{ gap: 12 }}>
-          <Section title={tr("SSH 密钥", "SSH key")}>
+          <DisclosureSection
+            title={tr("SSH 密钥（高级）", "SSH key (advanced)")}
+            subtitle={
+              sshConfigured()
+                ? tr("已配置 · 仅连接已有 VPS 时需要", "Configured · only needed for existing VPS")
+                : tr("通常无需配置 · 应用创建服务器时自动生成", "Usually unnecessary · generated automatically for app-created servers")
+            }
+            open={sshOpen()}
+            onToggle={() => sshOpen.set(!sshOpen())}
+            testID="ssh-toggle"
+          >
             <Row label={tr("状态", "Status")} value={sshConfigured() ? tr("已配置", "Configured") : tr("未配置", "Not configured")} />
             {sshDetail() ? (
               <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{localizeMessage(sshDetail())}</Text>
@@ -2621,7 +2657,7 @@ function App() {
             {sshConfigured() ? (
               <PrimaryButton testID="ssh-remove" label={tr("移除 SSH 密钥", "Remove SSH key")} tone="danger" onPress={removeSshKey} disabled={currentBusy()} />
             ) : null}
-          </Section>
+          </DisclosureSection>
           <DisclosureSection
             title={tr("Vultr 云账户", "Vultr account")}
             subtitle={

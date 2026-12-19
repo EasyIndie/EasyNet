@@ -85,6 +85,11 @@ function handlers(state: { servers: Server[]; deployed: boolean; sshKey: string;
       state.sshKey = String((data as { key?: string })?.key ?? "");
       return { message: "SSH 私钥已保存" };
     },
+    "ssh.generate_key": () => {
+      state.calls.push({ name: "ssh.generate_key", data: null });
+      state.sshKey = "GENERATED";
+      return { configured: true, generated: true, public_key: "ssh-ed25519 AAAAGENERATED user@easynet" };
+    },
     "ssh.remove_key": () => {
       state.calls.push({ name: "ssh.remove_key", data: null });
       state.sshKey = "";
@@ -173,10 +178,12 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   expect(app.texts().some((text) => text.includes("连接 VPN"))).toBe(true);
   expect(state.calls.some((call) => call.name === "vpn.disconnect")).toBe(true);
 
-  // SSH key management through Settings.
+  // SSH key is generated automatically when adding a manual VPS; settings can still manage it.
   await app.press("id:tab-settings");
-  await app.waitFor("SSH 密钥");
-  expect(app.texts()).toContain("未配置");
+  await app.waitFor("SSH 密钥（高级）");
+  await app.press("id:ssh-toggle");
+  await app.waitFor("移除 SSH 密钥");
+  expect(app.texts()).toContain("已配置");
   await app.press("id:ssh-manual-toggle");
   await app.waitFor("保存 SSH 私钥");
   await app.type("id:ssh-key", "-----BEGIN PRIVATE KEY-----FAKE");
@@ -779,7 +786,7 @@ test("three-tab navigation supports switching between multiple servers", async (
   await app.waitFor("使用 Vultr 创建新服务器");
   expect(app.texts()).toContain("beta.example.com");
   await app.press("id:tab-settings");
-  await app.waitFor("SSH 密钥");
+  await app.waitFor("SSH 密钥（高级）");
   expect(app.texts()).toContain("关于 EasyNet");
 });
 
@@ -804,10 +811,11 @@ test("English locale localizes navigation, onboarding and settings", async () =>
   await app.press("id:tab-servers");
   await app.waitFor("No servers yet");
   await app.press("id:tab-settings");
-  await app.waitFor("SSH key");
+  await app.waitFor("SSH key (advanced)");
   expect(app.texts()).toContain("About EasyNet");
   expect(app.texts()).toContain("Local-first · no EasyNet account");
-  expect(app.texts()).toContain("Not configured");
+  expect(app.texts()).toContain("Vultr account");
+  expect(app.texts()).toContain("Usually unnecessary · generated automatically for app-created servers");
 });
 
 
@@ -886,7 +894,7 @@ test("collapsible modules hide safely, preserve reachability and reset on server
   expect(app.texts().some((text) => text.includes("探测主机密钥"))).toBe(false);
   // Settings advanced sections are collapsed by default and open on demand.
   await app.press("id:tab-settings");
-  await app.waitFor("SSH 密钥");
+  await app.waitFor("SSH 密钥（高级）");
   expect(app.texts().some((text) => text.includes("保存 API Key"))).toBe(false);
   await app.press("id:cloud-toggle");
   await app.waitFor("VULTR API KEY");
@@ -969,7 +977,9 @@ test("manual VPS setup can generate an SSH key without pasting one", async () =>
   });
   await app.waitFor("开始使用");
   await app.press("id:tab-settings");
-  await app.waitFor("SSH 密钥");
+  await app.waitFor("SSH 密钥（高级）");
+  await app.press("id:ssh-toggle");
+  await app.waitFor("自动生成 SSH 密钥（推荐）");
   await app.press("id:ssh-generate");
   await app.waitFor("ssh-ed25519 AAAATEST user@easynet");
   expect(app.texts()).toContain("已配置");

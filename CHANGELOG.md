@@ -141,6 +141,9 @@
   - 账户/连接退出对称：Vultr 云账户提供「退出 Vultr 账户」（两步确认，仅移除本机 API Key，
     不删除云端实例）；Cloudflare 提供「断开 Cloudflare 连接」（两步确认，仅移除本机 DNS 配置，
     不删除 DNS 记录）；SSH 密钥按钮明确为「移除 SSH 密钥」；VPN 断开继续通过主操作直达。
+  - SSH 密钥降噪：设置页改为默认折叠的「SSH 密钥（高级）」，副标题说明应用创建的服务器会
+    自动生成；手动添加已有 VPS 时自动生成密钥并内联显示公钥，无需进入设置或手动粘贴；仅保留
+    「已有私钥？手动粘贴」作为高级备用。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 
