@@ -360,9 +360,8 @@ async function refreshDns() {
     dnsConfigured.set(Boolean(status.configured));
     const zones = status.zones ?? [];
     dnsZones.set(zones);
-    if (status.configured && zones.length > 0) {
-      if (!wizardZone().trim()) wizardZone.set(zones[0].domain);
-      if (!wizardDomain().trim()) wizardDomain.set(`edge.${zones[0].domain}`);
+    if (status.configured && zones.length > 0 && !wizardZone().trim()) {
+      wizardZone.set(zones[0].domain);
     }
   } catch {
     dnsConfigured.set(false);

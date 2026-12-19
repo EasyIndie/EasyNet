@@ -246,20 +246,70 @@ fn forget_access_domain(dirs: &Dirs, id: &str) {
     }
 }
 
+fn hostname_like(value: &str) -> Option<String> {
+    let text = value.trim();
+    if text.is_empty()
+        || text.parse::<std::net::IpAddr>().is_ok()
+        || !text.contains('.')
+        || text
+            .bytes()
+            .any(|b| !(b.is_ascii_alphanumeric() || b == b'.' || b == b'-'))
+    {
+        return None;
+    }
+    Some(text.to_string())
+}
+
+fn domain_from_profile(dirs: &Dirs, id: &str) -> Option<String> {
+    let text = fs::read_to_string(dirs.profile(id).join("singbox")).ok()?;
+    let config: Value = serde_json::from_str(&text).ok()?;
+    let outbounds = config.get("outbounds")?.as_array()?;
+    for outbound in outbounds {
+        if let Some(server) = outbound.get("server").and_then(Value::as_str)
+            && let Some(host) = hostname_like(server)
+        {
+            return Some(host);
+        }
+    }
+    for outbound in outbounds {
+        if let Some(sni) = outbound
+            .get("tls")
+            .and_then(|tls| tls.get("server_name"))
+            .and_then(Value::as_str)
+            && let Some(host) = hostname_like(sni)
+        {
+            return Some(host);
+        }
+    }
+    None
+}
+
 fn servers_value(dirs: &Dirs) -> Result<Value, String> {
     let snapshot = desktop_dirs(dirs)?;
-    let domains = read_access_domains(dirs);
+    let mut domains = read_access_domains(dirs);
+    let mut changed = false;
     let mut servers = Vec::new();
     for target in &snapshot.targets {
         let profile = Profile::new(dirs.profile(&target.id));
+        let mut domain = domains.get(&target.id).cloned();
+        if domain.is_none()
+            && let Some(found) = domain_from_profile(dirs, &target.id)
+        {
+            domains.insert(target.id.clone(), found.clone());
+            changed = true;
+            domain = Some(found);
+        }
         servers.push(json!({
             "id": target.id,
             "host": target.ssh.host,
             "port": target.ssh.port,
             "user": target.ssh.user,
             "profile_fetched": profile.has(engine::Format::SingBox),
-            "domain": domains.get(&target.id),
+            "domain": domain,
         }));
+    }
+    if changed {
+        let _ = write_access_domains(dirs, &domains);
     }
     Ok(json!({"servers": servers}))
 }
@@ -535,7 +585,12 @@ fn fetch_profile_with(client: &Client, dirs: &Dirs, target: &Target) -> Result<S
             &format!("cat {}/.env 2>/dev/null || true", deploy::INSTALL_DIR),
         ))
         .map_err(|e| e.to_string())?;
-    let web_root = deploy::parse_env(&output).web_root();
+    let env = deploy::parse_env(&output);
+    let web_root = env.web_root();
+    let domain = env.get("EASYNET_DOMAIN").trim().to_string();
+    if !domain.is_empty() {
+        let _ = record_access_domain(dirs, &target.id, &domain);
+    }
     let dir = dirs.profile(&target.id);
     let mut got = Vec::new();
     for format in deploy::CLIENT_FORMATS {
@@ -1490,6 +1545,35 @@ mod tests {
         assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
         forget_access_domain(&dirs, "alpha");
         assert!(read_access_domains(&dirs).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn domain_is_recovered_from_existing_singbox_profile() {
+        let dir = std::env::temp_dir().join(format!(
+            "easynet-mobile-domain-profile-{}",
+            std::process::id()
+        ));
+        let path = dir.to_string_lossy().to_string();
+        let dirs = Dirs::resolve(Some(&path)).unwrap();
+        dirs.ensure_root().unwrap();
+        let config = json!({
+            "outbounds": [
+                {"type": "selector", "tag": "Proxy", "outbounds": ["hy2"]},
+                {"type": "vless", "tag": "reality", "server": "203.0.113.10",
+                 "tls": {"enabled": true, "server_name": "edge.example.com"}},
+                {"type": "hysteria2", "tag": "hy2", "server": "edge.example.com"}
+            ]
+        });
+        state::write_private(
+            &dirs.profile("alpha").join("singbox"),
+            config.to_string().as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(
+            domain_from_profile(&dirs, "alpha").as_deref(),
+            Some("edge.example.com")
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -94,6 +94,9 @@
   - 服务器页精简：服务器列表卡片压缩为两行（域名/地址）；“手动添加已有 VPS”默认折叠；
     服务器详情拆为概览、可折叠的“连接与诊断/部署与配置/移除服务器/日志与输出”，默认只展示
     摘要与说明，技术操作按需展开；备份/恢复保持直达。
+  - 修复服务器页未显示访问域名：对已部署但未写入 `access-domains.json` 的旧服务器，从本机
+    `singbox` 客户端配置中恢复真实服务器域名并持久化；拉取 profile 时同时从远端 `.env` 记录
+    `EASYNET_DOMAIN`；移除 `refreshDns` 在启动时误填全局默认域名导致连接页显示错误域名的副作用。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 

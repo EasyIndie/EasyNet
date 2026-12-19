@@ -737,6 +737,7 @@ test("three-tab navigation supports switching between multiple servers", async (
   expect(calls.find((call) => call.name === "vpn.connect")?.data).toEqual({ id: "beta" });
   await app.press("id:tab-servers");
   await app.waitFor("使用 Vultr 创建新服务器");
+  expect(app.texts()).toContain("beta.example.com");
   await app.press("id:tab-settings");
   await app.waitFor("SSH 凭据");
   expect(app.texts()).toContain("关于 EasyNet");
