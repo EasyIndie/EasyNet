@@ -439,22 +439,28 @@ function compactMiddle(value: string, max = 44): string {
   return `${text.slice(0, head)}…${text.slice(-tail)}`;
 }
 
-function Badge(props: { label: string; tone?: "success" | "muted" | "danger" | "info"; testID?: string }) {
-  const tone = props.tone ?? "muted";
-  const border =
-    tone === "success" || tone === "info"
-      ? "border border-primary"
-      : tone === "danger"
-        ? "border border-destructive"
-        : "border border-border bg-muted";
-  const fg = tone === "success" || tone === "info" ? "text-primary" : tone === "danger" ? "text-destructive" : "text-muted-foreground";
+type BadgeTone = "success" | "muted" | "danger" | "info";
+
+function badgeBorder(tone: BadgeTone): string {
+  if (tone === "success" || tone === "info") return "border border-primary";
+  if (tone === "danger") return "border border-destructive";
+  return "border border-border bg-muted";
+}
+
+function badgeText(tone: BadgeTone): string {
+  if (tone === "success" || tone === "info") return "text-primary";
+  if (tone === "danger") return "text-destructive";
+  return "text-muted-foreground";
+}
+
+function Badge(props: { label: string; tone?: BadgeTone; testID?: string }) {
   return (
     <View
       testID={props.testID}
-      class={border}
+      class={badgeBorder(props.tone ?? "muted")}
       style={{ paddingLeft: 8, paddingRight: 8, paddingTop: 3, paddingBottom: 3, borderRadius: 999, flexShrink: 0 }}
     >
-      <Text class={fg} style={{ fontSize: 11, fontWeight: "600" }}>{props.label}</Text>
+      <Text class={badgeText(props.tone ?? "muted")} style={{ fontSize: 11, fontWeight: "600" }}>{props.label}</Text>
     </View>
   );
 }
@@ -508,19 +514,28 @@ function Section(props: { title: string; accessory?: any; children?: any }) {
   );
 }
 
-function PrimaryButton(props: { label: string; onPress: () => void; disabled?: boolean; tone?: "primary" | "secondary" | "danger"; testID?: string }) {
-  const tone = props.tone ?? "secondary";
-  const bg = tone === "primary" ? "bg-primary" : tone === "danger" ? "bg-destructive" : "border border-border bg-background";
-  const fg = tone === "primary" ? "text-primary-foreground" : tone === "danger" ? "text-primary-foreground" : "text-foreground";
+type ButtonTone = "primary" | "secondary" | "danger";
+
+function buttonBackground(tone: ButtonTone): string {
+  if (tone === "primary") return "bg-primary";
+  if (tone === "danger") return "bg-destructive";
+  return "border border-border bg-background";
+}
+
+function buttonText(tone: ButtonTone): string {
+  return tone === "primary" || tone === "danger" ? "text-primary-foreground" : "text-foreground";
+}
+
+function PrimaryButton(props: { label: string; onPress: () => void; disabled?: boolean; tone?: ButtonTone; testID?: string }) {
   return (
     <Button
       testID={props.testID}
       disabled={props.disabled}
       onPress={props.onPress}
-      class={`rounded-md ${bg}`}
+      class={`rounded-md ${buttonBackground(props.tone ?? "secondary")}`}
       style={{ paddingLeft: 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8, minHeight: 44, justifyContent: "center", opacity: props.disabled ? 0.5 : 1, maxWidth: "100%", flexShrink: 1 }}
     >
-      <Text class={fg} style={{ fontSize: 14, fontWeight: "500", flexShrink: 1, textAlign: "center", lineHeight: 18 }}>{props.label}</Text>
+      <Text class={buttonText(props.tone ?? "secondary")} style={{ fontSize: 14, fontWeight: "500", flexShrink: 1, textAlign: "center", lineHeight: 18 }}>{props.label}</Text>
     </Button>
   );
 }

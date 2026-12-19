@@ -794,6 +794,7 @@ test("connect progress does not leave raw Packet Tunnel detail after VPN connect
     host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
   });
   await app.waitFor("服务器已就绪");
+  const idleButtonStyle = app.viewStyle("id:wizard-connect");
   await app.press("id:wizard-connect");
   await app.waitFor("正在启动 VPN 隧道…");
   expect(app.texts()).toContain("正在连接…");
@@ -807,4 +808,6 @@ test("connect progress does not leave raw Packet Tunnel detail after VPN connect
   await app.waitFor("已连接到 alpha（tun）");
   expect(app.texts()).toContain("已连接");
   expect(app.texts().some((text) => text.includes("Packet Tunnel"))).toBe(false);
+  const connectedButtonStyle = app.viewStyle("id:wizard-connect");
+  expect(connectedButtonStyle?.backgroundColor).not.toEqual(idleButtonStyle?.backgroundColor);
 });

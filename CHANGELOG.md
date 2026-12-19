@@ -97,6 +97,10 @@
   - 修复服务器页未显示访问域名：对已部署但未写入 `access-domains.json` 的旧服务器，从本机
     `singbox` 客户端配置中恢复真实服务器域名并持久化；拉取 profile 时同时从远端 `.env` 记录
     `EASYNET_DOMAIN`；移除 `refreshDns` 在启动时误填全局默认域名导致连接页显示错误域名的副作用。
+  - 修复按钮/徽标状态颜色不及时更新：NSH 组件只运行一次，`PrimaryButton`/`Badge` 之前把
+    `tone` 计算成普通局部变量，连接/断开/错误状态变化后颜色要切换 Tab 重建才刷新；改为在
+    绑定表达式中读取 prop 的样式函数，连接成功、断开、重试、profile 选择等状态颜色即时更新，
+    并新增按钮背景色变化的回归测试。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 
