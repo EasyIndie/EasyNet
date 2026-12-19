@@ -374,7 +374,8 @@ function busyText(key: string): string {
     "cloud-managed": tr("刷新受管实例", "Refresh managed instances"),
     "dns-auth": tr("保存 DNS 配置", "Save DNS settings"),
     "dns-prepare": tr("准备 DNS 更新", "Prepare DNS update"),
-    "dns-set": tr("更新 DNS", "Update DNS"),
+    "dns-set": tr("更新 DNS 并重新部署", "Update DNS and redeploy"),
+    "dns-fallback-temp": tr("回退到临时域名并部署", "Fall back to temporary domain"),
     "dns-logout": tr("断开 Cloudflare", "Disconnect Cloudflare"),
     "backup-list": tr("加载备份", "Load backups"),
     "backup-create": tr("创建备份", "Create backup"),
@@ -390,6 +391,8 @@ const LONG_BUSY_KEYS = new Set([
   "wizard-temp",
   "deploy",
   "wizard-dns",
+  "dns-set",
+  "dns-fallback-temp",
 ]);
 
 let progressTimer: number | undefined;
@@ -1154,7 +1157,7 @@ const waitPhase = computed(() => {
     if (elapsed < 18) return tr("Vultr 正在分配服务器并启动系统…", "Vultr is allocating your server and booting it…");
     return tr("正在等待系统启动并完成 SSH 主机信任（通常 1–3 分钟）…", "Waiting for the system to boot and trust the SSH host key (usually 1–3 minutes)…");
   }
-  if (key === "wizard-deploy" || key === "deploy" || key === "wizard-temp") {
+  if (key === "wizard-deploy" || key === "deploy" || key === "wizard-temp" || key === "dns-set" || key === "dns-fallback-temp") {
     if (elapsed < 5) return tr("正在检查服务器连接并准备部署…", "Checking the server connection and preparing deployment…");
     if (elapsed < 25) return tr("正在上传部署脚本并安装服务…", "Uploading deployment scripts and installing services…");
     return tr("正在启动服务并拉取客户端配置（通常 1–3 分钟）…", "Starting services and fetching the client config (usually 1–3 minutes)…");
@@ -1250,6 +1253,13 @@ function visibleServers() {
 
 function dnsTargetServer() {
   return servers().find((server) => server.id === selected()) ?? servers()[0];
+}
+
+function tempDomainForTarget(): string {
+  const server = dnsTargetServer();
+  const candidates = [server?.host, dnsIp()];
+  const ip = candidates.map((value) => (value ?? "").trim()).find((value) => /^\d+\.\d+\.\d+\.\d+$/.test(value));
+  return ip ? `${ip.replace(/\./g, "-")}.sslip.io` : "";
 }
 
 function dnsHostOptions(): string[] {
@@ -1895,22 +1905,92 @@ function App() {
 
   const applyDns = () =>
     run("dns-set", async () => {
+      const domain = dnsHost().trim();
+      const ip = dnsIp().trim();
+      const id = selected() || dnsTargetServer()?.id || "";
+      if (!id) {
+        const text = tr("缺少目标服务器，无法重新部署", "No target server to redeploy");
+        dnsNotice.set(text);
+        dnsNoticeError.set(true);
+        throw new Error(text);
+      }
+      let result: DnsResult;
       try {
-        const result = await host.call<DnsResult>(
+        result = await host.call<DnsResult>(
           "dns.set",
-          { host: dnsHost().trim(), ip: dnsIp().trim(), server: selected() || undefined, confirmed: true },
+          { host: domain, ip, server: id, confirmed: true },
           { timeout: 30000 },
         );
-        dnsPending.set(false);
-        const text = localizeMessage(result.message ?? tr("DNS 已更新", "DNS updated"));
-        dnsNotice.set(text);
-        dnsNoticeError.set(false);
-        message.set(text);
       } catch (err) {
         const text = friendlyError(err);
         dnsNotice.set(text);
         dnsNoticeError.set(true);
         throw err;
+      }
+      dnsPending.set(false);
+      const dnsText = localizeMessage(result.message ?? tr("DNS 已更新", "DNS updated"));
+      const deploying = tr(`DNS 已更新（${dnsText}），等待解析生效后自动使用 ${domain} 重新部署服务器…`, `${dnsText}; waiting for DNS propagation, then redeploying with ${domain}…`);
+      dnsNotice.set(deploying);
+      dnsNoticeError.set(false);
+      message.set(deploying);
+      await delay(2500);
+      try {
+        const deployed = await host.call<ServersResult>(
+          "deploy.quick",
+          { id, domain, profile: "balanced", source: sourcePath() },
+          { timeout: 0 },
+        );
+        applyServers(deployed);
+        selected.set(id);
+        appendLog(deployed.log ?? "");
+        const done = tr(`DNS 已更新，并已使用新域名 ${domain} 完成重新部署；VPS 当前仅使用该域名。`, `${dnsText}; redeployed with ${domain}. This is now the only active server domain.`);
+        dnsNotice.set(done);
+        dnsNoticeError.set(false);
+        message.set(done);
+      } catch (err) {
+        const text = friendlyError(err);
+        const failed = tr(`DNS 已更新，但使用新域名 ${domain} 重新部署失败：${text}。可重试，或回退到临时域名部署。`, `${dnsText}, but redeploying with ${domain} failed: ${text}. Retry, or fall back to the temporary domain.`);
+        dnsNotice.set(failed);
+        dnsNoticeError.set(true);
+        message.set(failed);
+      }
+    });
+
+  const fallbackToTempDomain = () =>
+    run("dns-fallback-temp", async () => {
+      const server = dnsTargetServer();
+      const id = selected() || server?.id || "";
+      const temp = tempDomainForTarget();
+      if (!id || !temp) {
+        const text = tr("无法生成临时域名：当前服务器缺少 IPv4 地址", "Cannot build a temporary domain: the server has no IPv4 address");
+        dnsNotice.set(text);
+        dnsNoticeError.set(true);
+        throw new Error(text);
+      }
+      dnsPending.set(false);
+      const starting = tr(`正在回退到临时域名 ${temp} 并重新部署服务器…`, `Falling back to temporary domain ${temp} and redeploying…`);
+      dnsNotice.set(starting);
+      dnsNoticeError.set(false);
+      message.set(starting);
+      try {
+        const deployed = await host.call<ServersResult>(
+          "deploy.quick",
+          { id, domain: temp, profile: "balanced", source: sourcePath() },
+          { timeout: 0 },
+        );
+        applyServers(deployed);
+        selected.set(id);
+        appendLog(deployed.log ?? "");
+        const done = tr(`已回退到临时域名 ${temp} 并完成部署；VPS 当前仅使用临时域名，自定义域名不再生效。`, `Fell back to temporary domain ${temp} and redeployed. Only the temporary domain is active on the server; the custom domain is no longer served.`);
+        dnsNotice.set(done);
+        dnsNoticeError.set(false);
+        message.set(done);
+      } catch (err) {
+        const text = friendlyError(err);
+        const failed = tr(`回退到临时域名部署失败：${text}`, `Fallback deployment with the temporary domain failed: ${text}`);
+        dnsNotice.set(failed);
+        dnsNoticeError.set(true);
+        message.set(failed);
       }
     });
 
@@ -3325,6 +3405,7 @@ function App() {
             testID="dns-toggle"
           >
             <Row label={tr("状态", "Status")} value={dnsConfigured() ? `${tr("已配置", "Configured")} (${dnsZones().map((z) => z.domain).join(", ")})` : tr("未配置", "Not configured")} />
+            <Row label={tr("当前生效域名", "Active domain")} value={dnsTargetServer()?.domain || tr("尚未部署", "Not deployed")} />
             {dnsConfigured() ? (
               <View style={{ gap: 10 }}>
                 {dnsZones().length > 0 ? (
@@ -3463,6 +3544,23 @@ function App() {
                     busy={isBusyAction("dns-logout")}
                   />
                 </View>
+                {tempDomainForTarget() ? (
+                  <View style={{ gap: 6 }}>
+                    <PrimaryButton
+                      testID="dns-fallback-temp"
+                      label={tr("回退到临时域名并部署", "Fall back to temporary domain and redeploy")}
+                      onPress={fallbackToTempDomain}
+                      disabled={currentBusy()}
+                      busy={isBusyAction("dns-fallback-temp")}
+                    />
+                    <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                      {tr(
+                        "回退后 VPS 只使用临时域名，自定义域名不再生效；Cloudflare 上的解析记录会保留，方便之后切回。",
+                        "After falling back, only the temporary domain is served; the custom domain stops serving. Its Cloudflare record is kept so you can switch back later.",
+                      )}
+                    </Text>
+                  </View>
+                ) : null}
 
                 <DisclosureSection
                   title={tr("手动设置主机名 / IPv4", "Set hostname / IPv4 manually")}

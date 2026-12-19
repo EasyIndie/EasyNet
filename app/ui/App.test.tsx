@@ -1093,16 +1093,16 @@ test("provider accounts and domain connection can be signed out symmetrically", 
 });
 
 
-test("DNS setup uses zone, hostname and server choices instead of manual fields", async () => {
+test("DNS setup uses zone, hostname and server choices, then redeploys with the new domain", async () => {
   const calls: { name: string; data: unknown }[] = [];
+  const state = {
+    servers: [
+      { id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true, domain: "edge.example.com" },
+      { id: "beta", host: "203.0.113.20", port: 22, user: "root", profile_fetched: true, domain: "edge.alt.example.com" },
+    ],
+  };
   const handlers = {
-    "servers.list": () => ({
-      servers: [
-        { id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true, domain: "edge.example.com" },
-        { id: "beta", host: "203.0.113.20", port: 22, user: "root", profile_fetched: true },
-      ],
-      vpn: { status: "disconnected", mode: "tun", server: null },
-    }),
+    "servers.list": () => ({ servers: state.servers, vpn: { status: "disconnected", mode: "tun", server: null } }),
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({
@@ -1116,7 +1116,13 @@ test("DNS setup uses zone, hostname and server choices instead of manual fields"
     "dns.records": () => ({ host: "edge.alt.example.com", records: [] }),
     "dns.set": (data: unknown) => {
       calls.push({ name: "dns.set", data });
-      return { message: "updated", host: "edge.alt.example.com", ip: "203.0.113.10", action: "update", removed_aaaa: 0 };
+      return { message: "updated", host: "edge.alt.example.com", ip: "203.0.113.20", action: "update", removed_aaaa: 0 };
+    },
+    "deploy.quick": (data: unknown) => {
+      calls.push({ name: "deploy.quick", data });
+      const input = data as { id: string; domain: string };
+      state.servers = state.servers.map((server) => server.id === input.id ? { ...server, domain: input.domain } : server);
+      return { servers: state.servers, message: "deployed", log: "deploy log" };
     },
     "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
@@ -1146,7 +1152,7 @@ test("DNS setup uses zone, hostname and server choices instead of manual fields"
   await app.waitFor("id:dns-feedback");
   expect(app.texts().some((text) => text.includes("请确认将 edge.alt.example.com 的 A 记录设为 203.0.113.20"))).toBe(true);
   await app.press("id:dns-apply");
-  await app.waitFor("updated");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("VPS 当前仅使用该域名")));
   expect(app.layout("id:dns-feedback")).not.toBeNull();
   expect(calls.find((call) => call.name === "dns.set")?.data).toMatchObject({
     host: "edge.alt.example.com",
@@ -1154,8 +1160,60 @@ test("DNS setup uses zone, hostname and server choices instead of manual fields"
     server: "beta",
     confirmed: true,
   });
+  expect(calls.find((call) => call.name === "deploy.quick")?.data).toMatchObject({
+    id: "beta",
+    domain: "edge.alt.example.com",
+    profile: "balanced",
+  });
 });
 
+test("DNS redeploy failure can fall back to the temporary domain without keeping both active", async () => {
+  const calls: { name: string; data: unknown }[] = [];
+  const state = {
+    servers: [
+      { id: "beta", host: "203.0.113.20", port: 22, user: "root", profile_fetched: true, domain: "edge.alt.example.com" },
+    ],
+    activeDomain: "edge.alt.example.com",
+  };
+  const handlers = {
+    "servers.list": () => ({ servers: state.servers, vpn: { status: "disconnected", mode: "tun", server: null } }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: true, provider: "cloudflare", zones: [{ domain: "alt.example.com", zone_id: "z2" }] }),
+    "dns.set": (data: unknown) => {
+      calls.push({ name: "dns.set", data });
+      return { message: "updated", host: "edge.alt.example.com", ip: "203.0.113.20", action: "update", removed_aaaa: 0 };
+    },
+    "deploy.quick": (data: unknown) => {
+      calls.push({ name: "deploy.quick", data });
+      const input = data as { id: string; domain: string };
+      if (!input.domain.endsWith(".sslip.io")) throw new Error("certificate issuance failed for custom domain");
+      state.activeDomain = input.domain;
+      state.servers = state.servers.map((server) => server.id === input.id ? { ...server, domain: input.domain } : server);
+      return { servers: state.servers, message: "deployed", log: "fallback deploy" };
+    },
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("服务器已就绪");
+  await app.press("id:tab-settings");
+  await app.press("id:dns-toggle");
+  await app.waitFor("当前生效域名");
+  await app.press("id:dns-prepare");
+  await app.waitFor("确认更新 DNS");
+  await app.press("id:dns-apply");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("重新部署失败")));
+  expect(app.layout("id:dns-fallback-temp")).not.toBeNull();
+  await app.press("id:dns-fallback-temp");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已回退到临时域名")));
+  const domains = calls.filter((call) => call.name === "deploy.quick").map((call) => (call.data as { domain: string }).domain);
+  expect(domains).toEqual(["edge.alt.example.com", "203-0-113-20.sslip.io"]);
+  expect(state.activeDomain).toBe("203-0-113-20.sslip.io");
+  expect(app.texts().some((text) => text.includes("当前生效域名"))).toBe(true);
+});
 
 test("long lists stay compact until the user asks to show all", async () => {
   const many = Array.from({ length: 6 }, (_, index) => ({

@@ -1179,7 +1179,6 @@ fn cloud_create(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     );
     if let Some(host) = optional_string(data, "dns_host") {
         let applied = dns::set_a(dirs, &host, &active.main_ip, true).map_err(|e| e.to_string())?;
-        let _ = record_access_domain(dirs, &name, &applied.host);
         summary.push_str(&format!(
             "; DNS {} {} -> {}",
             applied.action, applied.host, applied.ip
@@ -1500,9 +1499,6 @@ fn dns_set(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let host = string_field(data, "host")?;
     let ip = string_field(data, "ip")?;
     let applied = dns::set_a(dirs, &host, &ip, true).map_err(|e| e.to_string())?;
-    if let Some(server) = optional_string(data, "server") {
-        let _ = record_access_domain(dirs, &server, &applied.host);
-    }
     let mut value = serde_json::to_value(&applied).map_err(|e| e.to_string())?;
     value["message"] = json!(format!(
         "DNS {} {} -> {} (DNS-only; removed AAAA: {})",

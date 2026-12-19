@@ -196,6 +196,14 @@
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 
+  - DNS 更新自动切域与临时域名回退：
+    - 「确认更新 DNS」成功后等待短暂解析传播并自动调用 `deploy.quick` 用新域名重新部署，成功后
+      更新当前生效域名与客户端配置；DNS-only 的 `dns.set` 不再提前覆盖访问域名；
+    - 新域名部署失败（证书/解析/部署脚本失败）时在 DNS 区域就地显示原因，并提供「回退到临时域名并部署」；
+      后续自定义域名不可用时也可随时手动回退；
+    - 回退部署使用 `<ip>.sslip.io` 覆盖服务器 `.env` 中的单一 `EASYNET_DOMAIN`，VPS 只服务当前
+      生效域名，不会让自定义域名与临时域名同时生效；Cloudflare A 记录保留以便切回；
+    - DNS 区域新增「当前生效域名」显示；新增自动重新部署与失败回退测试。
   - 修复 DNS 主机名选项重复：`dnsHostOptions()` 统一大小写不敏感去重，区域默认 `edge.<zone>` 与已保存访问域名相同时只显示一个主机名卡片；新增去重回归断言。
   - Cloudflare A 记录创建/更新改为 `ttl: 1`（自动 TTL）并写入注释 `Managed by EasyNet`；已有记录若 IP
     相同但 TTL/注释非预期仍会 PATCH 修正，写入后同时校验 A 记录内容、DNS-only、自动 TTL 与注释。
