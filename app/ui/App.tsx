@@ -434,6 +434,175 @@ const selectedServer = () => {
   return undefined;
 };
 
+type LogTone = "default" | "muted" | "error" | "accent" | "warning";
+
+type LogSegment = { text: string; tone: LogTone; bold: boolean };
+
+function logToneClass(tone: LogTone): string {
+  if (tone === "error") return "text-destructive";
+  if (tone === "accent" || tone === "warning") return "text-primary";
+  if (tone === "muted") return "text-muted-foreground";
+  return "text-foreground";
+}
+
+function ansiToneFrom256(index: number): LogTone {
+  if (index >= 9 && index <= 15) {
+    if (index === 9 || index === 13) return "error";
+    if (index === 11 || index === 14) return "accent";
+    if (index === 10 || index === 12) return "accent";
+    if (index === 15) return "default";
+    return "muted";
+  }
+  if (index >= 196 && index <= 201 || index >= 160 && index <= 195 && index % 36 >= 16) return "error";
+  if (index >= 46 && index <= 51 || index >= 82 && index <= 87 || index >= 118 && index <= 123) return "accent";
+  if (index >= 226 && index <= 231) return "warning";
+  if (index >= 232 && index <= 255) return "muted";
+  return "default";
+}
+
+function ansiToneFromRgb(r: number, g: number, b: number): LogTone {
+  if (r > 180 && r >= g + 40 && r >= b + 40) return "error";
+  if (r > 160 && g > 130 && b < 110) return "warning";
+  if (g >= r && g >= b && g > 80) return "accent";
+  if (b > r + 30 || (g > 100 && b > 100)) return "accent";
+  if (r < 120 && g < 120 && b < 120) return "muted";
+  return "default";
+}
+
+function parseTerminalLog(raw: string): LogSegment[] {
+  const out: LogSegment[] = [];
+  let tone: LogTone = "default";
+  let bold = false;
+  let lineStart = 0;
+
+  const pushText = (text: string) => {
+    if (!text) return;
+    const last = out[out.length - 1];
+    if (last && last.text !== "\n" && last.tone === tone && last.bold === bold) {
+      last.text += text;
+    } else {
+      out.push({ text, tone, bold });
+    }
+  };
+
+  const applySgr = (params: string) => {
+    const parts = params === "" ? [0] : params.split(";").map((part) => (part === "" ? 0 : Number(part)));
+    for (let i = 0; i < parts.length; i += 1) {
+      const code = Number.isFinite(parts[i]) ? parts[i] : 0;
+      if (code === 0) {
+        tone = "default";
+        bold = false;
+      } else if (code === 1) {
+        bold = true;
+      } else if (code === 2) {
+        tone = "muted";
+      } else if (code === 22) {
+        bold = false;
+      } else if (code === 39 || code === 49) {
+        tone = "default";
+      } else if (code >= 30 && code <= 37) {
+        if (code === 31 || code === 35) tone = "error";
+        else if (code === 32 || code === 36 || code === 34) tone = "accent";
+        else if (code === 33) tone = "warning";
+        else if (code === 30) tone = "muted";
+        else tone = "default";
+      } else if (code >= 90 && code <= 97) {
+        if (code === 91 || code === 95) tone = "error";
+        else if (code === 92 || code === 96 || code === 94) tone = "accent";
+        else if (code === 93) tone = "warning";
+        else if (code === 90) tone = "muted";
+        else tone = "default";
+      } else if (code === 38 && parts[i + 1] === 5) {
+        tone = ansiToneFrom256(parts[i + 2] ?? 0);
+        i += 2;
+      } else if (code === 38 && parts[i + 1] === 2) {
+        tone = ansiToneFromRgb(parts[i + 2] ?? 0, parts[i + 3] ?? 0, parts[i + 4] ?? 0);
+        i += 4;
+      }
+    }
+  };
+
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    const code = raw.charCodeAt(i);
+    if (ch === "") {
+      const next = raw[i + 1];
+      if (next === "[") {
+        let j = i + 2;
+        while (j < raw.length) {
+          const c = raw.charCodeAt(j);
+          if (c >= 0x40 && c <= 0x7e) break;
+          j += 1;
+        }
+        const final = raw[j] ?? "";
+        const params = raw.slice(i + 2, j);
+        if (final === "m") applySgr(params);
+        i = j;
+      } else if (next === "]") {
+        let j = i + 2;
+        while (j < raw.length) {
+          if (raw.charCodeAt(j) === 0x07) break;
+          if (raw[j] === "" && raw[j + 1] === "\\") {
+            j += 1;
+            break;
+          }
+          j += 1;
+        }
+        i = j;
+      } else if (next === "(" || next === ")" || next === "#" || next === "%") {
+        i += 2;
+      } else if (next !== undefined) {
+        i += 1;
+      }
+      continue;
+    }
+    if (ch === "\r") {
+      if (raw[i + 1] === "\n") continue;
+      while (out.length > lineStart) out.pop();
+      continue;
+    }
+    if (ch === "\n") {
+      out.push({ text: "\n", tone: "default", bold: false });
+      lineStart = out.length;
+      continue;
+    }
+    if (ch === "\b") {
+      if (out.length > lineStart) {
+        const last = out[out.length - 1];
+        if (last.text.length > 1) last.text = last.text.slice(0, -1);
+        else out.pop();
+      }
+      continue;
+    }
+    if (ch === "\t") {
+      pushText("    ");
+      continue;
+    }
+    if (code < 0x20 || code === 0x7f) continue;
+    pushText(ch);
+  }
+  return out;
+}
+
+function LogOutput(props: { text: string }) {
+  return (
+    <Scroll
+      class="rounded-xl border border-border bg-muted"
+      style={{ height: 220, width: "100%", maxWidth: "100%" }}
+      contentStyle={{ width: "100%", maxWidth: "100%" }}
+      contentClass="p-3"
+    >
+      <Text class="text-foreground" style={{ fontSize: 12, lineHeight: 18, fontFamily: "Menlo", flexShrink: 1, userSelect: "text" }}>
+        {parseTerminalLog(props.text).map((segment) => (
+          <Text class={logToneClass(segment.tone)} style={{ fontWeight: segment.bold ? "700" : "400" }}>
+            {segment.text}
+          </Text>
+        ))}
+      </Text>
+    </Scroll>
+  );
+}
+
 function compactMiddle(value: string, max = 44): string {
   const text = value.trim();
   if (text.length <= max) return text;
@@ -807,6 +976,7 @@ function App() {
     run("status", async () => {
       const result = await host.call<TextResult>("server.status", { id }, { timeout: 0 });
       log.set(result.text);
+      logsOpen.set(true);
       message.set("status loaded");
     });
 
@@ -2008,16 +2178,15 @@ function App() {
                     disabled={currentBusy() || !current()}
                   />
                 </View>
-                <Scroll
-                  class="rounded-xl border border-border bg-muted"
-                  style={{ height: 220, width: "100%", maxWidth: "100%" }}
-                  contentStyle={{ width: "100%", maxWidth: "100%" }}
-                  contentClass="p-3"
-                >
-                  <Text class="text-foreground" style={{ fontSize: 12, fontFamily: "Menlo", flexShrink: 1 }}>
-                    {log() || tr("暂无日志输出。", "No output yet.")}
-                  </Text>
-                </Scroll>
+                {log() ? (
+                  <LogOutput text={log()} />
+                ) : (
+                  <View class="rounded-xl border border-border bg-muted" style={{ padding: 12 }}>
+                    <Text class="text-muted-foreground" style={{ fontSize: 13 }}>
+                      {tr("暂无日志输出。", "No output yet.")}
+                    </Text>
+                  </View>
+                )}
               </DisclosureSection>
 
               <Section title={tr("备份 / 恢复", "Backup / Restore")}>

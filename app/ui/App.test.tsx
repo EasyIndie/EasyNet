@@ -859,3 +859,41 @@ test("collapsible modules hide safely, preserve reachability and reset on server
   await app.press("id:cost-toggle");
   await app.waitFor("金额");
 });
+
+
+test("terminal log output strips ANSI and control sequences and renders readable lines", async () => {
+  const handlers = {
+    "servers.list": () => ({
+      servers: [{ id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "server.logs": () => ({
+      id: "alpha",
+      text: "\u001b[32mPASS\u001b[0m systemd\r\n\u001b[31;1mERROR\u001b[0m detail\n\u001b]0;title\u0007\u0007bell\nprogress 10%\rprogress 100%\nab\bcd\n",
+    }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("服务器已就绪");
+  await app.press("id:tab-servers");
+  await app.waitFor("日志与输出");
+  await app.press("id:logs-toggle");
+  await app.waitFor("加载日志");
+  await app.press("id:load-logs");
+  await app.waitFor("logs loaded");
+  const output = app.texts().join("\n");
+  expect(output).toContain("PASS");
+  expect(output).toContain("ERROR");
+  expect(output).toContain("progress 100%");
+  expect(output).toContain("acd");
+  expect(output).not.toContain("\u001b");
+  expect(output).not.toContain("[32m");
+  expect(output).not.toContain("\u0007");
+  expect(output).not.toContain("progress 10%");
+});

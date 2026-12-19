@@ -108,6 +108,9 @@
   - 逐 Tab 审查与收口：折叠行增加分隔线，折叠/切换服务器时清除危险确认与临时 pending，
     账户/成本摘要与引导说明压缩为短句，关于移至设置底部；新增折叠/展开/切换服务器回归测试，
     审查矩阵见 `docs/design/ux-ui/README.md` 第 11 节。
+  - 终端日志渲染：日志与状态输出在 UI 端解析终端控制序列，按 monospace 终端样式渲染：
+    剥离 CSI/OSC/其他控制字符，将 ANSI SGR 颜色/加粗映射为语义色，处理 CR 进度覆盖与退格，
+    制表符转 4 空格，支持文本选择复制；服务状态查询自动展开日志区。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 
