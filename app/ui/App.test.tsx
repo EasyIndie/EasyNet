@@ -166,9 +166,9 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   await app.waitFor("deployed");
   await app.scroll("id:main-scroll", 160);
   await app.press("id:logs-toggle");
-  await app.waitFor("加载日志");
+  await app.waitFor("日志类型");
   await app.host.send("deploy.log", { server: "alpha", text: "deploy stream chunk" });
-  await app.waitFor("deploy stream chunk");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("deploy stream chunk")));
   const deployCall = state.calls.find((call) => call.name === "deploy.quick");
   expect(deployCall?.data).toMatchObject({
     id: "alpha",
@@ -207,8 +207,7 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   // Load logs and status from the Servers tab.
   await app.press("id:tab-servers");
   await app.waitFor("日志");
-  await app.press("id:load-logs");
-  await app.waitFor("deploy log line");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("deploy log line")));
   await app.press("id:status-server");
   await app.waitFor("xray active");
 });
@@ -983,12 +982,12 @@ test("terminal log output strips ANSI and control sequences and renders readable
   await app.waitFor("日志");
   await app.scroll("id:main-scroll", 160);
   await app.press("id:logs-toggle");
-  await app.waitFor("加载日志");
+  await app.waitFor("日志类型");
+  expect(app.layout("id:load-logs")).toBeNull();
   expect(app.layout("id:log-service")).toBeNull();
   await app.press("id:log-service-select");
   await app.waitFor("Nginx");
   await app.press("text:Nginx");
-  await app.press("id:load-logs");
   await app.waitFor("配置二维码:");
   expect(logServiceChoice).toBe("nginx");
   const output = app.texts().join("\n");

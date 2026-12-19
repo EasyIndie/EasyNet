@@ -1882,6 +1882,9 @@ function App() {
 
   const logsServer = (id: string) =>
     run("logs", async () => {
+      log.set("");
+      logsNotice.set("");
+      logsNoticeError.set(false);
       const result = await host.call<TextResult>(
         "server.logs",
         { id, service: logService() },
@@ -2804,10 +2807,17 @@ function App() {
                               if (event.value && !currentBusy()) handleWizardZone(event.value);
                             }}
                             accessibilityLabel={tr("Cloudflare 根域名", "Cloudflare root domain")}
-                            popupClass="rounded-xl border border-border bg-card"
-                            itemClass="rounded-lg px-3 py-2 text-foreground selected:bg-muted"
+                            popupClass="rounded-2xl border border-border bg-card p-2"
+                            popupStyle={{ boxShadow: "0 12px 36px rgba(0,0,0,0.24)" }}
+                            backdropClass="bg-black/45"
+                            listClass="p-2"
+                            listStyle={{ gap: 4 }}
+                            itemClass="rounded-xl px-4 py-3 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+                            itemStyle={{ fontSize: 15, minHeight: 48 }}
+                            searchClass="rounded-xl border border-input bg-background"
+                            searchStyle={{ fontSize: 15, paddingLeft: 12, paddingRight: 12, minHeight: 44 }}
                             trigger={
-                              <View class="rounded-xl border border-input bg-background" style={{ minHeight: 44, paddingLeft: 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                              <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                                 <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
                                   {wizardZone().trim() || tr("选择根域名", "Choose root domain")}
                                 </Text>
@@ -3338,7 +3348,11 @@ function App() {
                 title={tr("日志", "Logs")}
                 subtitle={tr("查看部署日志或服务状态日志。", "View deploy logs or service logs.")}
                 open={logsOpen()}
-                onToggle={() => logsOpen.set(!logsOpen())}
+                onToggle={() => {
+                  const next = !logsOpen();
+                  logsOpen.set(next);
+                  if (next && current()) void logsServer(current()!.id);
+                }}
                 testID="logs-toggle"
               >
                 <View style={{ gap: 8 }}>
@@ -3349,12 +3363,20 @@ function App() {
                     testID="log-service-select"
                     items={LOG_SERVICE_OPTIONS.map(([value, label]) => ({ value, title: label }))}
                     value={logService() === "" || logService() === "deploy" ? "" : logService()}
-                    onChange={(event) => logService.set(event.value ?? "")}
+                    onChange={(event) => {
+                      logService.set(event.value ?? "");
+                      if (current()) void logsServer(current()!.id);
+                    }}
                     accessibilityLabel={tr("日志类型", "Log source")}
-                    popupClass="rounded-xl border border-border bg-card"
-                    itemClass="rounded-lg px-3 py-2 text-foreground"
+                    popupClass="rounded-2xl border border-border bg-card p-2"
+                    popupStyle={{ boxShadow: "0 12px 36px rgba(0,0,0,0.24)" }}
+                    backdropClass="bg-black/45"
+                    listClass="p-2"
+                    listStyle={{ gap: 4 }}
+                    itemClass="rounded-xl px-4 py-3 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+                    itemStyle={{ fontSize: 15, minHeight: 48 }}
                     trigger={
-                      <View class="rounded-xl border border-input bg-background" style={{ minHeight: 44, paddingLeft: 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                      <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                         <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
                           {logServiceLabel(logService())}
                         </Text>
@@ -3362,16 +3384,15 @@ function App() {
                       </View>
                     }
                   />
-                  <PrimaryButton
-                    testID="load-logs"
-                    busy={isBusyAction("logs")}
-                    label={tr("加载日志", "Load logs")}
-                    onPress={() => current() && logsServer(current()!.id)}
-                    disabled={currentBusy() || !current()}
-                  />
+                  {busy() === "logs" ? (
+                    <View testID="logs-loading" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <View class="animate-spin rounded-full border-2 border-primary/30 border-t-primary" style={{ width: 14, height: 14 }} />
+                      <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{tr("正在加载日志…", "Loading logs…")}</Text>
+                    </View>
+                  ) : null}
                 </View>
                 <InlineNotice testID="logs-feedback" text={logsNotice()} error={logsNoticeError()} />
-                {log() ? (
+                {busy() === "logs" ? null : log() ? (
                   <LogOutput text={log()} />
                 ) : (
                   <View class="rounded-xl border border-border bg-muted" style={{ padding: 12 }}>
@@ -3746,10 +3767,17 @@ function App() {
                       accessibilityLabel={tr("Cloudflare 区域", "Cloudflare zone")}
                       searchable
                       searchPlaceholder={tr("搜索域名", "Search zones")}
-                      popupClass="rounded-xl border border-border bg-card"
-                      itemClass="rounded-lg px-3 py-2 text-foreground selected:bg-muted"
+                      searchClass="rounded-xl border border-input bg-background"
+                      searchStyle={{ fontSize: 15, paddingLeft: 12, paddingRight: 12, minHeight: 44 }}
+                      popupClass="rounded-2xl border border-border bg-card p-2"
+                      popupStyle={{ boxShadow: "0 12px 36px rgba(0,0,0,0.24)" }}
+                      backdropClass="bg-black/45"
+                      listClass="p-2"
+                      listStyle={{ gap: 4 }}
+                      itemClass="rounded-xl px-4 py-3 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+                      itemStyle={{ fontSize: 15, minHeight: 48 }}
                       trigger={
-                        <View class="rounded-xl border border-input bg-background" style={{ minHeight: 44, paddingLeft: 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                        <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                           <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
                             {dnsDomain().trim() || tr("选择 Cloudflare 区域", "Choose Cloudflare zone")}
                           </Text>
@@ -3779,10 +3807,15 @@ function App() {
                         if (event.value) selectDnsTarget(event.value);
                       }}
                       accessibilityLabel={tr("目标服务器", "Target server")}
-                      popupClass="rounded-xl border border-border bg-card"
-                      itemClass="rounded-lg px-3 py-2 text-foreground selected:bg-muted"
+                      popupClass="rounded-2xl border border-border bg-card p-2"
+                      popupStyle={{ boxShadow: "0 12px 36px rgba(0,0,0,0.24)" }}
+                      backdropClass="bg-black/45"
+                      listClass="p-2"
+                      listStyle={{ gap: 4 }}
+                      itemClass="rounded-xl px-4 py-3 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+                      itemStyle={{ fontSize: 15, minHeight: 48 }}
                       trigger={
-                        <View class="rounded-xl border border-input bg-background" style={{ minHeight: 44, paddingLeft: 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                        <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                           <View style={{ flex: 1, gap: 1, minWidth: 0 }}>
                             <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
                               {dnsTargetServer()?.id || tr("选择目标服务器", "Choose target server")}
@@ -3828,10 +3861,15 @@ function App() {
                         }
                       }}
                       accessibilityLabel={tr("主机名", "Hostname")}
-                      popupClass="rounded-xl border border-border bg-card"
-                      itemClass="rounded-lg px-3 py-2 text-foreground selected:bg-muted"
+                      popupClass="rounded-2xl border border-border bg-card p-2"
+                      popupStyle={{ boxShadow: "0 12px 36px rgba(0,0,0,0.24)" }}
+                      backdropClass="bg-black/45"
+                      listClass="p-2"
+                      listStyle={{ gap: 4 }}
+                      itemClass="rounded-xl px-4 py-3 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+                      itemStyle={{ fontSize: 15, minHeight: 48 }}
                       trigger={
-                        <View class="rounded-xl border border-input bg-background" style={{ minHeight: 44, paddingLeft: 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                        <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                           <View style={{ flex: 1, gap: 3, minWidth: 0 }}>
                             <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
                               {dnsHost().trim() || tr("选择主机名", "Choose hostname")}
