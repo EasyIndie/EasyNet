@@ -909,7 +909,7 @@ test("collapsible modules hide safely, preserve reachability and reset on server
     "servers.list": () => ({
       servers: [
         { id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true, domain: "alpha.example.com" },
-        { id: "beta", host: "203.0.113.20", port: 22, user: "root", profile_fetched: true },
+        { id: "beta", host: "203.0.113.20", port: 22, user: "root", profile_fetched: true, domain: "edge.alt.example.com" },
       ],
       vpn: { status: "disconnected", mode: "tun", server: null },
     }),
@@ -1138,6 +1138,9 @@ test("DNS setup uses zone, hostname and server choices instead of manual fields"
   await app.press("id:dns-host-edge.alt.example.com");
   await app.press("id:dns-target-beta");
   expect(app.texts()).toContain("203.0.113.20");
+  const countTestID = (nodes: any[], id: string): number =>
+    nodes.reduce((sum, node) => sum + (node.testID === id ? 1 : 0) + countTestID(node.children ?? [], id), 0);
+  expect(countTestID(app.layoutTree(), "dns-host-edge.alt.example.com")).toBe(1);
   await app.press("id:dns-prepare");
   await app.waitFor("确认更新 DNS");
   await app.waitFor("id:dns-feedback");

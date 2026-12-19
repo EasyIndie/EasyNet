@@ -196,6 +196,7 @@
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 
+  - 修复 DNS 主机名选项重复：`dnsHostOptions()` 统一大小写不敏感去重，区域默认 `edge.<zone>` 与已保存访问域名相同时只显示一个主机名卡片；新增去重回归断言。
   - Cloudflare A 记录创建/更新改为 `ttl: 1`（自动 TTL）并写入注释 `Managed by EasyNet`；已有记录若 IP
     相同但 TTL/注释非预期仍会 PATCH 修正，写入后同时校验 A 记录内容、DNS-only、自动 TTL 与注释。
     重新执行「确认更新 DNS」即可把旧记录从固定 TTL 升级为自动 TTL 并补上注释。

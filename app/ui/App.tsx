@@ -1256,13 +1256,18 @@ function dnsHostOptions(): string[] {
   const zone = dnsDomain().trim().toLowerCase();
   const server = dnsTargetServer();
   const options: string[] = [];
-  if (zone) options.push(`edge.${zone}`);
+  const add = (value: string) => {
+    const host = value.trim();
+    if (!host) return;
+    if (options.some((item) => item.toLowerCase() === host.toLowerCase())) return;
+    options.push(host);
+  };
+  if (zone) add(`edge.${zone}`);
   if (server?.domain) {
     const domain = server.domain.toLowerCase();
-    if (!zone || domain === zone || domain.endsWith(`.${zone}`)) options.push(server.domain);
+    if (!zone || domain === zone || domain.endsWith(`.${zone}`)) add(server.domain);
   }
-  const current = dnsHost().trim();
-  if (current && !options.includes(current)) options.push(current);
+  add(dnsHost());
   return options;
 }
 
