@@ -144,12 +144,17 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   await app.waitFor("探测主机密钥");
   await app.press("id:probe-key");
   await app.waitFor("SHA256:testfingerprint");
+  expect(app.layout("id:diagnostics-feedback")).not.toBeNull();
+  expect(app.texts()).toContain("已获取主机密钥");
   await app.press("id:trust-key");
   expect(app.texts()).toContain("trusted alpha");
+  expect(app.texts().some((text) => text.includes("正在执行："))).toBe(false);
   await app.press("id:check-server");
   await app.waitFor("PASS · os · ubuntu 24.04");
+  expect(app.texts()).toContain("预检查通过，可以部署");
   await app.press("id:fetch-profile");
   await app.waitFor("fetched singbox, clash, sub");
+  expect(app.layout("id:diagnostics-feedback")).not.toBeNull();
 
   // Deploy redeploys with the active domain; no env path or profile inputs.
   await app.press("id:deploy-toggle");
@@ -975,7 +980,7 @@ test("terminal log output strips ANSI and control sequences and renders readable
   await app.press("id:logs-toggle");
   await app.waitFor("加载日志");
   await app.press("id:load-logs");
-  await app.waitFor("logs loaded");
+  await app.waitFor("配置二维码:");
   const output = app.texts().join("\n");
   expect(output).toContain("PASS");
   expect(output).toContain("ERROR");

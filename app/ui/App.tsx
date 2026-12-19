@@ -273,6 +273,8 @@ const manualAddOpen = signal(false);
 const manualAdvancedOpen = signal(false);
 const sshOpen = signal(false);
 const diagnosticsOpen = signal(false);
+const diagnosticsNotice = signal("");
+const diagnosticsNoticeError = signal(false);
 const deployOpen = signal(false);
 const removeOpen = signal(false);
 const logsOpen = signal(false);
@@ -603,7 +605,7 @@ async function refresh() {
   }
 }
 
-async function run(label: string, action: () => Promise<void>) {
+async function run(label: string, action: () => Promise<void>, onError?: (message: string) => void) {
   busy.set(label);
   message.set("");
   error.set("");
@@ -615,7 +617,9 @@ async function run(label: string, action: () => Promise<void>) {
   try {
     await action();
   } catch (err) {
-    error.set(friendlyError(err));
+    const text = friendlyError(err);
+    if (onError) onError(text);
+    else error.set(text);
   } finally {
     busy.set("");
     stopProgressTimer();
@@ -1314,6 +1318,8 @@ function selectServer(id: string) {
   selected.set(id);
   probe.set(null);
   findings.set([]);
+  diagnosticsNotice.set("");
+  diagnosticsNoticeError.set(false);
   diagnosticsOpen.set(false);
   deployOpen.set(false);
   removeOpen.set(false);
@@ -1723,19 +1729,28 @@ function App() {
       message.set("server removed from inventory");
     });
 
-  const probeServer = (id: string) =>
-    run("probe", async () => {
+  const setDiagnosticsNotice = (text: string, isError = false) => {
+    diagnosticsNotice.set(text);
+    diagnosticsNoticeError.set(isError);
+  };
+  const diagnosticError = (text: string) => setDiagnosticsNotice(text, true);
+
+  const probeServer = (id: string) => {
+    setDiagnosticsNotice("");
+    return run("probe", async () => {
       const result = await host.call<ProbeResult>("server.probe", { id }, { timeout: 0 });
       probe.set(result);
-      message.set(result.trust === "trusted" ? "host key is already trusted" : "host key fetched");
-    });
+      setDiagnosticsNotice(result.trust === "trusted" ? tr("主机密钥已信任", "Host key is already trusted") : tr("已获取主机密钥", "Host key fetched"));
+    }, diagnosticError);
+  };
 
   const trustServer = (id: string) => {
     const currentProbe = probe();
     if (!currentProbe || currentProbe.id !== id) {
-      message.set("probe the host key first");
+      setDiagnosticsNotice(tr("请先探测主机密钥", "Probe the host key first"), true);
       return;
     }
+    setDiagnosticsNotice("");
     return run("trust", async () => {
       const result = await host.call<ServersResult>(
         "server.trust",
@@ -1745,24 +1760,32 @@ function App() {
       applyServers(result);
       const refreshed = await host.call<ProbeResult>("server.probe", { id }, { timeout: 0 });
       probe.set(refreshed);
-      message.set(result.message ?? "trusted");
-    });
+      setDiagnosticsNotice(localizeMessage(result.message ?? tr("主机密钥已信任", "Host key trusted")));
+    }, diagnosticError);
   };
 
-  const checkServer = (id: string) =>
-    run("check", async () => {
+  const checkServer = (id: string) => {
+    setDiagnosticsNotice("");
+    return run("check", async () => {
       const result = await host.call<CheckResult>("server.check", { id }, { timeout: 0 });
       findings.set(result.findings);
-      message.set(result.blocking ? "preflight has blocking failures" : "server is ready for deployment");
-    });
+      if (result.blocking) {
+        setDiagnosticsNotice(tr("预检查未通过：存在阻塞项", "Preflight failed: blocking issues found"), true);
+      } else {
+        setDiagnosticsNotice(tr("预检查通过，可以部署", "Preflight passed; ready to deploy"));
+      }
+    }, diagnosticError);
+  };
 
-  const fetchProfile = (id: string) =>
-    run("fetch", async () => {
+  const fetchProfile = (id: string) => {
+    setDiagnosticsNotice("");
+    return run("fetch", async () => {
       const result = await host.call<ServersResult>("profile.fetch", { id }, { timeout: 0 });
       applyServers(result);
       appendLog(result.message ? `${result.message}\n` : "");
-      message.set(result.message ?? "profile fetched");
-    });
+      setDiagnosticsNotice(localizeMessage(result.message ?? tr("已获取客户端配置", "Client profile fetched")));
+    }, diagnosticError);
+  };
 
   const deployServer = (id: string) =>
     run("deploy", async () => {
@@ -1787,8 +1810,8 @@ function App() {
       const result = await host.call<TextResult>("server.status", { id }, { timeout: 0 });
       log.set(result.text);
       logsOpen.set(true);
-      message.set("status loaded");
-    });
+      setDiagnosticsNotice(tr("服务状态已加载，见下方日志", "Service status loaded — see Logs below"));
+    }, diagnosticError);
 
   const logsServer = (id: string) =>
     run("logs", async () => {
@@ -1798,7 +1821,6 @@ function App() {
         { timeout: 0 },
       );
       log.set(result.text);
-      message.set("logs loaded");
     });
 
   const connect = (id: string) =>
@@ -3173,6 +3195,17 @@ function App() {
                       <PrimaryButton testID="fetch-profile" label={tr("获取配置", "Fetch profile")} onPress={() => fetchProfile(current()!.id)} busy={isBusyAction("fetch")} disabled={currentBusy()} />
                       <PrimaryButton testID="status-server" label={tr("服务状态", "Status")} onPress={() => statusServer(current()!.id)} busy={isBusyAction("status")} disabled={currentBusy()} />
                     </View>
+                    {diagnosticsNotice() ? (
+                      <View
+                        testID="diagnostics-feedback"
+                        class={diagnosticsNoticeError() ? "rounded-xl border border-destructive/40 bg-destructive/5" : "rounded-xl border border-border bg-muted"}
+                        style={{ padding: 10 }}
+                      >
+                        <Text class={diagnosticsNoticeError() ? "text-destructive" : "text-foreground"} style={{ fontSize: 13, lineHeight: 19 }}>
+                          {diagnosticsNotice()}
+                        </Text>
+                      </View>
+                    ) : null}
                     {probeValue() && probeValue()!.id === current()!.id ? (
                       <View class="rounded-xl border border-border" style={{ padding: 12, gap: 4 }}>
                         <Row label={tr("主机指纹", "Fingerprint")} value={probeValue()!.fingerprint} />
