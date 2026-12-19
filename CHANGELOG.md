@@ -101,6 +101,10 @@
     `tone` 计算成普通局部变量，连接/断开/错误状态变化后颜色要切换 Tab 重建才刷新；改为在
     绑定表达式中读取 prop 的样式函数，连接成功、断开、重试、profile 选择等状态颜色即时更新，
     并新增按钮背景色变化的回归测试。
+  - Apple 原生化逐页打磨：采用 16pt 卡片圆角、12pt 按钮/输入圆角、13–14pt 正文与 16pt 分组标题；
+    连接页去重状态行；首次引导增加分组价格卡/临时域名卡；服务器与设置页统一使用可展开行
+    （状态摘要、默认折叠、52pt 触控高度、disclosure 语义）；设置页 Cloud/DNS/成本折叠展示；
+    详见 `docs/design/ux-ui/README.md` 第 10 节（含 HIG 核验日期与证据边界）。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 

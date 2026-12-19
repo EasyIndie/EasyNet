@@ -301,3 +301,22 @@ docs/design/ux-ui/
 ```
 
 > 本设计交付仅包含 `docs/design/ux-ui/`，未改动生产 UI/原生代码；如需进入实现，请确认阶段范围。
+
+## 10. Apple 原生化打磨与实施记录（2026-12-19）
+
+### 官方依据（本次重新核验，DocC JSON 均 HTTP 200）
+- [Buttons](https://developer.apple.com/design/human-interface-guidelines/buttons)、[Text fields](https://developer.apple.com/design/human-interface-guidelines/text-fields)、[Layout](https://developer.apple.com/design/human-interface-guidelines/layout)、[Typography](https://developer.apple.com/design/human-interface-guidelines/typography)
+- [Accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility)、[Color](https://developer.apple.com/design/human-interface-guidelines/color)、[Dark Mode](https://developer.apple.com/design/human-interface-guidelines/dark-mode)、[Materials](https://developer.apple.com/design/human-interface-guidelines/materials)
+
+### 逐页面打磨（已实现）
+- **连接**：顶部只保留一处全局 VPN 状态徽标，就绪卡片移除重复的 VPN 行与重复状态；访问域名、服务器、权限提示、连接/断开主操作形成清晰层级；连接中显示禁用态与“正在连接…”，错误态提供“重试连接”；按钮/徽标颜色通过响应式函数即时更新，不再依赖切换 Tab。
+- **首次引导**：开始页增加欢迎说明卡；API Key 标签简化为 `Vultr API Key`；套餐确认与免费临时域名各自放入分组卡片；保留价格、备份关闭、权限和敏感域名命名提示；正文 13pt、脚注 12pt。
+- **服务器**：列表卡片两行显示名称/状态徽标与域名（无域名则显示地址）；手动添加、连接与诊断、部署与配置、移除服务器、日志与输出统一为 iOS 风格可展开行（52pt 触控高度、展开状态可读、默认折叠）；危险操作独立分区且两步确认；旧服务器访问域名可从本机配置恢复并持久化。
+- **设置**：SSH 凭据保持直达；Cloud/BYOC、Cloudflare DNS、成本记录默认折叠，头部显示当前状态摘要（已配置/未配置、域名、条数/合计）；关于与隐私说明保持顶部；所有字段标签支持中英双语。
+- **全局视觉**：卡片 16pt 圆角、按钮/输入 12pt 圆角、主操作按钮 44pt 最小高度、分组间距 12pt；正文 13–14pt、分节标题 16pt、字段标签 12pt；跟随系统亮/暗外观，不新增应用内外观开关；强调色/边框/背景继续使用 NSH 语义主题 class（不硬编码历史 Apple 蓝）。
+
+### 证据边界
+- 设计稿（`easynet-redesign.html`、`screens/`）是 sRGB 静态参考，不是原生控件渲染证据。
+- 已由 iOS 真机暗色模式截图验证连接页、服务器页、设置页结构与状态切换；**浅色模式、高对比度、减少透明度、Dynamic Type 大字号、VoiceOver 全流程、iPhone SE 1 紧凑布局仍需逐项实机验证**。
+- 当前底部标签为共享 NSH 自定义标签栏，未使用系统 `UITabBar`/Liquid Glass；`nsh/mobile` 的 `TabBar` 可在后续 iOS 专用增强中评估（需保留测试与 Android/macOS 回退）。
+- 交互逻辑由 `app/ui/App.test.tsx` 12 个测试覆盖（含状态颜色即时更新、权限提示、长文本、域名恢复、多服务器切换）。

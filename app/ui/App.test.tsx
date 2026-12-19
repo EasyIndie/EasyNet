@@ -243,11 +243,15 @@ test("cloud key, cost and backup actions flow through the new ops bridge", async
   await app.waitFor("配置域名并连接");
   await app.press("id:tab-settings");
   await app.waitFor("云厂商 / BYOC（Vultr）");
+  await app.press("id:cloud-toggle");
+  await app.waitFor("VULTR API KEY");
   await app.type("id:cloud-key", "test-key");
   await app.press("id:cloud-key-save");
   await app.waitFor("已配置");
   expect(calls.find((call) => call.name === "cloud.auth")?.data).toMatchObject({ provider: "vultr", key: "test-key" });
 
+  await app.press("id:cost-toggle");
+  await app.waitFor("金额");
   await app.type("id:cost-server", "alpha");
   await app.type("id:cost-amount", "3.50");
   await app.type("id:cost-currency", "USD");
