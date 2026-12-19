@@ -119,6 +119,10 @@
   - 成本记录改为服务商真实账单：设置页移除手工成本新增/删除表单，改为从 Vultr Billing API
     实时同步账户余额、待结算费用、当前待结算明细与最近账单记录（provider billing.fetch），
     展开成本区/保存 API Key/顶部刷新/手动“同步账单”时更新；旧 `cost.*` 仅保留兼容 CLI。
+  - 自动化配置收口：备份自动使用当前服务器与最新归档，移除备份来源/归档输入；服务器切换或
+    刷新时自动加载备份列表；DNS 自动解析 Cloudflare Zone ID，并按当前服务器自动填入域名、IPv4
+    与主机名；云厂商页默认引导“在连接页一键创建”，手动 BYOC 参数折叠到“高级”；SSH 凭据支持
+    一键生成密钥并显示可复制公钥。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 

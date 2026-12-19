@@ -274,6 +274,12 @@ test("cloud key, provider billing and backup actions flow through the new ops br
   await app.waitFor("已配置");
   expect(calls.find((call) => call.name === "cloud.auth")?.data).toMatchObject({ provider: "vultr", key: "test-key" });
   expect(calls.find((call) => call.name === "billing.fetch")?.data).toMatchObject({ provider: "vultr" });
+  expect(app.texts()).toContain("在连接页一键创建新服务器");
+  expect(app.texts().some((text) => text.includes("套餐 ID"))).toBe(false);
+  await app.press("id:byoc-advanced-toggle");
+  await app.waitFor("套餐 ID");
+  await app.press("id:byoc-advanced-toggle");
+  expect(app.texts().some((text) => text.includes("套餐 ID"))).toBe(false);
 
   await app.press("id:cost-toggle");
   await app.waitFor("待结算费用");
@@ -291,7 +297,8 @@ test("cloud key, provider billing and backup actions flow through the new ops br
 
   await app.press("id:tab-servers");
   await app.waitFor("备份 / 恢复");
-  await app.type("id:backup-source", "alpha");
+  expect(app.texts().some((text) => text.includes("备份所属服务器"))).toBe(false);
+  expect(app.texts().some((text) => text.includes("归档名"))).toBe(false);
   await app.press("id:backup-load");
   await app.waitFor("已加载 1 个备份");
   await app.press("id:backup-create");
@@ -938,4 +945,31 @@ test("terminal log output strips ANSI and control sequences and renders readable
   expect(app.viewStyle("id:log-qr")?.backgroundColor).toBe("#000000ff");
   expect(app.texts().some((text) => text.includes("日志字号"))).toBe(false);
   expect(app.viewStyle("id:log-scroll")).not.toBeNull();
+});
+
+
+test("manual VPS setup can generate an SSH key without pasting one", async () => {
+  let configured = false;
+  const handlers = {
+    "servers.list": () => ({ servers: [], vpn: { status: "disconnected", mode: "tun", server: null } }),
+    "ssh.status": () => ({ configured, detail: configured ? "应用私钥：id_ed25519" : "未配置" }),
+    "ssh.generate_key": () => {
+      configured = true;
+      return { configured: true, generated: true, public_key: "ssh-ed25519 AAAATEST user@easynet", message: "已生成 SSH 密钥（仅本机保存，mode 600）" };
+    },
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("开始使用");
+  await app.press("id:tab-settings");
+  await app.waitFor("SSH 凭据");
+  await app.press("id:ssh-generate");
+  await app.waitFor("ssh-ed25519 AAAATEST user@easynet");
+  expect(app.texts()).toContain("已配置");
+  expect(app.texts().some((text) => text.includes("自动生成 SSH 密钥"))).toBe(false);
 });

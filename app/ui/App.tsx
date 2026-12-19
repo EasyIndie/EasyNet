@@ -156,6 +156,7 @@ const logService = signal("");
 const sshConfigured = signal(false);
 const sshDetail = signal("");
 const sshKey = signal("");
+const sshPublicKey = signal("");
 const cloudConfigured = signal(false);
 const cloudKey = signal("");
 const cloudPlans = signal<CloudPlan[]>([]);
@@ -172,7 +173,6 @@ const dnsConfigured = signal(false);
 const dnsZones = signal<{ domain: string; zone_id: string }[]>([]);
 const dnsDomain = signal("");
 const dnsToken = signal("");
-const dnsZoneId = signal("");
 const dnsHost = signal("");
 const dnsIp = signal("");
 const dnsPending = signal(false);
@@ -181,8 +181,6 @@ const billingError = signal("");
 const billingLoading = signal(false);
 const billingSyncedAt = signal(0);
 const backups = signal<BackupItem[]>([]);
-const backupSource = signal("");
-const backupArchive = signal("latest");
 const backupPending = signal(false);
 const tab = signal<"connect" | "servers" | "settings">("connect");
 const wizardAdd = signal(false);
@@ -197,6 +195,7 @@ const logManualSize = signal(false);
 const cloudOpen = signal(false);
 const dnsOpen = signal(false);
 const costOpen = signal(false);
+const byocAdvancedOpen = signal(false);
 const wizardStep = signal<"idle" | "created" | "deployed" | "done">("idle");
 const wizardPlan = signal<CloudPlan | null>(null);
 const wizardRegion = signal("");
@@ -401,8 +400,18 @@ async function refreshDns() {
     dnsConfigured.set(Boolean(status.configured));
     const zones = status.zones ?? [];
     dnsZones.set(zones);
-    if (status.configured && zones.length > 0 && !wizardZone().trim()) {
-      wizardZone.set(zones[0].domain);
+    if (status.configured && zones.length > 0) {
+      if (!wizardZone().trim()) wizardZone.set(zones[0].domain);
+      if (!dnsDomain().trim()) dnsDomain.set(zones[0].domain);
+      const server = servers().find((item) => item.id === selected()) ?? servers()[0];
+      const host = server?.host?.trim() ?? "";
+      const ipv4 = /^\d+\.\d+\.\d+\.\d+$/.test(host) ? host : "";
+      if (!dnsIp().trim() && ipv4) dnsIp.set(ipv4);
+      if (!dnsHost().trim()) {
+        if (server?.domain) dnsHost.set(server.domain);
+        else if (ipv4) dnsHost.set(`${ipv4.replace(/\./g, "-")}.sslip.io`);
+        else dnsHost.set(`edge.${zones[0].domain}`);
+      }
     }
   } catch {
     dnsConfigured.set(false);
@@ -430,12 +439,11 @@ async function refreshBilling() {
 }
 
 async function refreshBackups(serverId = "") {
-  const id = backupSource().trim() || serverId || selected();
+  const id = serverId || selected();
   if (!id) {
     backups.set([]);
     return;
   }
-  if (!backupSource()) backupSource.set(id);
   try {
     const result = await host.call<BackupListResult>("backup.list", { id }, { timeout: 15000 });
     backups.set(result.backups ?? []);
@@ -451,6 +459,7 @@ async function refresh() {
     applyServers(result);
     message.set("");
     await Promise.all([refreshSsh(), refreshCloud(), refreshDns()]);
+    await refreshBackups();
     await refreshBilling();
   } catch (err) {
     error.set(friendlyError(err));
@@ -1060,6 +1069,7 @@ function selectServer(id: string) {
   removeOpen.set(false);
   removeConfirm.set("");
   logsOpen.set(false);
+  void refreshBackups(id);
 }
 
 function App() {
@@ -1188,6 +1198,18 @@ function App() {
     if (server) void connect(server.id);
   };
 
+  const generateSshKey = () =>
+    run("ssh-generate", async () => {
+      const result = await host.call<{ configured?: boolean; public_key?: string; message?: string }>(
+        "ssh.generate_key",
+        null,
+        { timeout: 15000 },
+      );
+      await refreshSsh();
+      sshPublicKey.set(result.public_key ?? "");
+      message.set(result.message ?? tr("SSH 密钥已生成（仅本机保存，mode 600）", "SSH key generated (local only, mode 600)"));
+    });
+
   const importSshKey = () =>
     run("ssh", async () => {
       const key = sshKey();
@@ -1292,13 +1314,14 @@ function App() {
   const saveDnsConfig = () =>
     run("dns-auth", async () => {
       if (!dnsDomain().trim() || !dnsToken().trim()) throw new Error(tr("请输入 Cloudflare zone 域名和 API Token", "Enter the Cloudflare zone domain and API Token"));
+      const zone = dnsZones().find((item) => item.domain.toLowerCase() === dnsDomain().trim().toLowerCase());
       const result = await host.call<SshResult>(
         "dns.auth",
         {
           provider: "cloudflare",
           domain: dnsDomain().trim(),
           token: dnsToken().trim(),
-          zone_id: dnsZoneId().trim() || undefined,
+          zone_id: zone?.zone_id,
         },
         { timeout: 30000 },
       );
@@ -1327,13 +1350,13 @@ function App() {
 
   const loadBackups = () =>
     run("backup-list", async () => {
-      await refreshBackups();
+      await refreshBackups(selected());
       message.set(english ? `Loaded ${backups().length} backups` : `已加载 ${backups().length} 个备份`);
     });
 
   const createBackup = () =>
     run("backup-create", async () => {
-      const id = backupSource().trim() || selected();
+      const id = selected();
       if (!id) throw new Error(tr("请选择服务器", "Select a server"));
       const result = await host.call<SshResult>("backup.create", { id }, { timeout: 0 });
       await refreshBackups(id);
@@ -1344,8 +1367,8 @@ function App() {
     run("backup-restore", async () => {
       const id = selected();
       if (!id) throw new Error(tr("请选择目标服务器", "Select a target server"));
-      const sourceServer = backupSource().trim() || id;
-      const archive = backupArchive().trim() || "latest";
+      const sourceServer = id;
+      const archive = "latest";
       if (!backupPending()) {
         backupPending.set(true);
         message.set(english ? `Tap again to restore ${id} from ${archive} on ${sourceServer} (overwrites the server and redeploys)` : `再次点击确认：用 ${sourceServer} 的 ${archive} 恢复 ${id}（会覆盖远端状态并重新部署）`);
@@ -2334,15 +2357,19 @@ function App() {
               </DisclosureSection>
 
               <Section title={tr("备份 / 恢复", "Backup / Restore")}>
-                <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
-                  <Field testID="backup-source" label={tr("备份所属服务器", "Backup source server")} value={backupSource()} onChange={backupSource.set} placeholder={selected() || "test"} grow />
-                  <Field testID="backup-archive" label={tr("归档名", "ARCHIVE")} value={backupArchive()} onChange={backupArchive.set} placeholder="latest" grow />
+                <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
+                  {tr(
+                    `自动使用当前服务器 ${selected() || "—"} 与最新备份；无需选择来源或归档。`,
+                    `Automatically uses the current server ${selected() || "—"} and its latest backup.`,
+                  )}
+                </Text>
+                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                  <PrimaryButton testID="backup-create" label={tr("创建备份", "Create backup")} tone="primary" onPress={createBackup} disabled={currentBusy() || !selected()} />
                   <PrimaryButton testID="backup-load" label={tr("加载备份", "Load backups")} onPress={loadBackups} disabled={currentBusy()} />
-                  <PrimaryButton testID="backup-create" label={tr("创建备份", "Create backup")} tone="primary" onPress={createBackup} disabled={currentBusy() || !(backupSource().trim() || selected())} />
                 </View>
                 {backups().length === 0 ? (
                   <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
-                    {tr("还没有备份。加载备份或创建第一份备份。", "No backups yet. Load backups or create your first one.")}
+                    {tr("还没有备份。点击“创建备份”即可自动生成。", "No backups yet. Tap Create backup to make one.")}
                   </Text>
                 ) : backups().map((item) => (
                   <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
@@ -2380,8 +2407,27 @@ function App() {
               class="rounded-md border border-input bg-background text-foreground"
               style={{ height: 110, paddingLeft: 8, paddingRight: 8, paddingTop: 6, paddingBottom: 6, fontSize: 11 }}
             />
+            {!sshConfigured() ? (
+              <PrimaryButton
+                testID="ssh-generate"
+                label={tr("自动生成 SSH 密钥（推荐）", "Generate SSH key automatically")}
+                tone="primary"
+                onPress={generateSshKey}
+                disabled={currentBusy()}
+              />
+            ) : null}
+            {sshPublicKey() ? (
+              <View style={{ gap: 4 }}>
+                <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                  {tr("公钥（添加到 VPS 的 authorized_keys 后即可连接）", "Public key (add to the VPS authorized_keys to connect)")}
+                </Text>
+                <Text class="text-foreground" style={{ fontSize: 11, fontFamily: "Menlo", userSelect: "text" }}>
+                  {sshPublicKey()}
+                </Text>
+              </View>
+            ) : null}
             <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-              <PrimaryButton testID="ssh-import" label={tr("保存 SSH 私钥", "Save SSH private key")} tone="primary" onPress={importSshKey} disabled={currentBusy() || !sshKey().trim()} />
+              <PrimaryButton testID="ssh-import" label={tr("保存 SSH 私钥", "Save SSH private key")} tone={sshConfigured() ? "primary" : "secondary"} onPress={importSshKey} disabled={currentBusy() || !sshKey().trim()} />
               <PrimaryButton testID="ssh-remove" label={tr("删除应用私钥", "Remove app key")} tone="danger" onPress={removeSshKey} disabled={currentBusy() || !sshConfigured()} />
             </View>
           </Section>
@@ -2411,12 +2457,24 @@ function App() {
               </View>
             ) : (
               <View style={{ gap: 8 }}>
-                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                  <PrimaryButton testID="cloud-plans-load" label={tr("加载套餐", "Load plans")} onPress={loadCloudPlans} disabled={currentBusy()} />
-                  <PrimaryButton testID="cloud-managed-refresh" label={tr("刷新受管实例", "Refresh managed instances")} onPress={() => run("cloud-managed", async () => { await refreshCloud(); message.set(tr("受管实例已刷新", "Managed instances refreshed")); })} disabled={currentBusy()} />
-                </View>
+                <PrimaryButton
+                  testID="cloud-open-wizard"
+                  label={tr("在连接页一键创建新服务器", "Create a server from Connect")}
+                  tone="primary"
+                  onPress={() => {
+                    cloudOpen.set(false);
+                    startAddWizard();
+                  }}
+                  disabled={currentBusy()}
+                />
+                <PrimaryButton
+                  testID="cloud-managed-refresh"
+                  label={tr("刷新受管实例", "Refresh managed instances")}
+                  onPress={() => run("cloud-managed", async () => { await refreshCloud(); message.set(tr("受管实例已刷新", "Managed instances refreshed")); })}
+                  disabled={currentBusy()}
+                />
                 {cloudManaged().map((item) => (
-                  <View class="rounded-lg border border-border" style={{ padding: 10, gap: 4 }}>
+                  <View class="rounded-xl border border-border" style={{ padding: 10, gap: 4 }}>
                     <Row label={`${item.server} / ${item.label}`} value={`${item.region} · ${item.plan} · $${item.monthly_usd.toFixed(2)}/mo`} />
                     <Row label="IP" value={item.host} />
                     <PrimaryButton
@@ -2428,42 +2486,51 @@ function App() {
                     />
                   </View>
                 ))}
-                {cloudPlans().length > 0 ? (
-                  <View class="rounded-lg border border-border" style={{ padding: 10, gap: 3 }}>
-                    {cloudPlans().slice(0, 8).map((plan) => (
-                      <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
-                        {plan.id} · {plan.ram_mb}MB/{plan.disk_gb}GB · ${plan.monthly_usd.toFixed(2)}/mo · {plan.locations.join(",")}
-                      </Text>
-                    ))}
-                  </View>
-                ) : null}
-                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                  <Field testID="cloud-name" label={tr("名称", "NAME")} value={cloudName()} onChange={cloudName.set} placeholder="byoc" grow />
-                  <Field testID="cloud-plan" label={tr("套餐 ID", "PLAN")} value={cloudPlan()} onChange={cloudPlan.set} placeholder="vc2-1c-0.5gb" grow />
-                  <Field testID="cloud-region" label={tr("地区", "REGION")} value={cloudRegion()} onChange={cloudRegion.set} placeholder="ewr" grow />
-                </View>
-                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                  <Field testID="cloud-os" label={tr("系统", "OS")} value={cloudOs()} onChange={cloudOs.set} placeholder="Debian 13 x64 (trixie)" grow />
-                  <Field testID="cloud-label" label={tr("实例标签", "LABEL")} value={cloudLabel()} onChange={cloudLabel.set} placeholder="EasyNet-BYOC" grow />
-                </View>
-                <Field testID="cloud-public-key" label={tr("SSH 公钥（留空用 ~/.ssh/id_ed25519.pub）", "SSH public key (leave empty to use ~/.ssh/id_ed25519.pub)")} value={cloudPublicKey()} onChange={cloudPublicKey.set} placeholder="ssh-ed25519 AAAA..." />
-                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                  <PrimaryButton testID="cloud-price" label={tr("查询并确认价格", "Check & confirm price")} onPress={prepareCloud} disabled={currentBusy() || !cloudPlan().trim() || !cloudRegion().trim()} />
-                  {cloudPending() ? (
-                    <PrimaryButton
-                      testID="cloud-create"
-                      label={english ? `Create for $${cloudPending()!.monthly_usd.toFixed(2)}/month` : `确认创建 $${cloudPending()!.monthly_usd.toFixed(2)}/月`}
-                      tone="primary"
-                      onPress={createCloud}
-                      disabled={currentBusy() || !cloudName().trim()}
-                    />
+                <DisclosureSection
+                  title={tr("高级：手动创建实例", "Advanced: create instance manually")}
+                  subtitle={tr("通常无需填写；推荐使用连接页向导自动选择套餐与系统。", "Usually unnecessary; use the Connect wizard to pick a plan and OS automatically.")}
+                  open={byocAdvancedOpen()}
+                  onToggle={() => byocAdvancedOpen.set(!byocAdvancedOpen())}
+                  testID="byoc-advanced-toggle"
+                >
+                  <PrimaryButton testID="cloud-plans-load" label={tr("加载套餐", "Load plans")} onPress={loadCloudPlans} disabled={currentBusy()} />
+                  {cloudPlans().length > 0 ? (
+                    <View class="rounded-xl border border-border" style={{ padding: 10, gap: 3 }}>
+                      {cloudPlans().slice(0, 8).map((plan) => (
+                        <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                          {plan.id} · {plan.ram_mb}MB/{plan.disk_gb}GB · ${plan.monthly_usd.toFixed(2)}/mo · {plan.locations.join(",")}
+                        </Text>
+                      ))}
+                    </View>
                   ) : null}
-                </View>
-                {cloudPending() ? (
-                  <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                    {tr("套餐", "Plan")} {cloudPending()!.id} · {cloudPending()!.vcpu_count} vCPU / {cloudPending()!.ram_mb}MB / {cloudPending()!.disk_gb}GB · ${cloudPending()!.monthly_usd.toFixed(2)}{tr("/月", "/month")} (${cloudPending()!.hourly_usd.toFixed(3)}{tr("/小时", "/hour")}) · backups disabled
-                  </Text>
-                ) : null}
+                  <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                    <Field testID="cloud-name" label={tr("名称", "NAME")} value={cloudName()} onChange={cloudName.set} placeholder="byoc" grow />
+                    <Field testID="cloud-plan" label={tr("套餐 ID", "PLAN")} value={cloudPlan()} onChange={cloudPlan.set} placeholder="vc2-1c-0.5gb" grow />
+                    <Field testID="cloud-region" label={tr("地区", "REGION")} value={cloudRegion()} onChange={cloudRegion.set} placeholder="ewr" grow />
+                  </View>
+                  <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                    <Field testID="cloud-os" label={tr("系统", "OS")} value={cloudOs()} onChange={cloudOs.set} placeholder="Debian 13 x64 (trixie)" grow />
+                    <Field testID="cloud-label" label={tr("实例标签", "LABEL")} value={cloudLabel()} onChange={cloudLabel.set} placeholder="EasyNet-BYOC" grow />
+                  </View>
+                  <Field testID="cloud-public-key" label={tr("SSH 公钥（留空自动使用应用密钥）", "SSH public key (empty uses app key)")} value={cloudPublicKey()} onChange={cloudPublicKey.set} placeholder="ssh-ed25519 AAAA..." />
+                  <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                    <PrimaryButton testID="cloud-price" label={tr("查询并确认价格", "Check & confirm price")} onPress={prepareCloud} disabled={currentBusy() || !cloudPlan().trim() || !cloudRegion().trim()} />
+                    {cloudPending() ? (
+                      <PrimaryButton
+                        testID="cloud-create"
+                        label={english ? `Create for $${cloudPending()!.monthly_usd.toFixed(2)}/month` : `确认创建 $${cloudPending()!.monthly_usd.toFixed(2)}/月`}
+                        tone="primary"
+                        onPress={createCloud}
+                        disabled={currentBusy() || !cloudName().trim()}
+                      />
+                    ) : null}
+                  </View>
+                  {cloudPending() ? (
+                    <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                      {tr("套餐", "Plan")} {cloudPending()!.id} · {cloudPending()!.vcpu_count} vCPU / {cloudPending()!.ram_mb}MB / {cloudPending()!.disk_gb}GB · ${cloudPending()!.monthly_usd.toFixed(2)}{tr("/月", "/month")} (${cloudPending()!.hourly_usd.toFixed(3)}{tr("/小时", "/hour")}) · backups disabled
+                    </Text>
+                  ) : null}
+                </DisclosureSection>
               </View>
             )}
           </DisclosureSection>
@@ -2488,6 +2555,9 @@ function App() {
             <Row label={tr("状态", "Status")} value={dnsConfigured() ? `${tr("已配置", "Configured")} (${dnsZones().map((z) => z.domain).join(", ")})` : tr("未配置", "Not configured")} />
             {dnsConfigured() ? (
               <View style={{ gap: 8 }}>
+                <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                  {tr("已根据当前服务器自动填入主机名与 IPv4，可直接检查更新。", "Hostname and IPv4 were filled from the current server; review and update.")}
+                </Text>
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
                   <Field testID="dns-host" label={tr("主机名", "HOST")} value={dnsHost()} onChange={dnsHost.set} placeholder="edge.example.com" grow />
                   <Field testID="dns-ip" label="IPv4" value={dnsIp()} onChange={dnsIp.set} placeholder="203.0.113.10" grow />
@@ -2500,10 +2570,7 @@ function App() {
                 </View>
               </View>
             ) : null}
-            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-              <Field testID="dns-domain" label={tr("Cloudflare 根域名", "CLOUDFLARE ZONE")} value={dnsDomain()} onChange={dnsDomain.set} placeholder="example.com" grow />
-              <Field testID="dns-zone-id" label={tr("ZONE ID（可选）", "ZONE ID (optional)")} value={dnsZoneId()} onChange={dnsZoneId.set} placeholder={tr("留空自动查询", "Leave empty to look up")} grow />
-            </View>
+            <Field testID="dns-domain" label={tr("Cloudflare 根域名（自动查询 Zone ID）", "Cloudflare zone (zone ID auto-resolved)")} value={dnsDomain()} onChange={dnsDomain.set} placeholder="example.com" />
             {oauthAvailable() ? (
               <View style={{ gap: 6 }}>
                 <PrimaryButton
