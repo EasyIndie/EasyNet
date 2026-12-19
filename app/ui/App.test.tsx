@@ -1214,3 +1214,29 @@ test("slow actions show busy feedback instead of only greying the button", async
   await app.waitFor("已配置");
   expect(app.accessibility("id:cloud-key-save")).toBeNull();
 });
+
+
+test("compact screens stack form fields instead of squeezing two per row", async () => {
+  const handlers = {
+    "servers.list": () => ({ servers: [], vpn: { status: "disconnected", mode: "tun", server: null } }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("开始使用");
+  await app.press("id:tab-servers");
+  await app.press("id:manual-add-toggle");
+  await app.waitFor("名称");
+  const name = app.layout("id:input-name");
+  const host = app.layout("id:input-host");
+  expect(name).not.toBeNull();
+  expect(host).not.toBeNull();
+  expect(Math.abs((name?.x ?? 0) - (host?.x ?? 1))).toBeLessThan(1);
+  expect((host?.y ?? 0)).toBeGreaterThan((name?.y ?? 0) + 30);
+  expect((name?.width ?? 0)).toBeGreaterThan(250);
+});

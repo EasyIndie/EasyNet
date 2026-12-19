@@ -1,4 +1,4 @@
-import { computed, host, mount, platform, Scroll, signal, Text, View } from "nsh";
+import { computed, host, mount, platform, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Haptics } from "nsh/mobile";
 
@@ -115,6 +115,20 @@ const isAppleMobile = platform.os === "ios" && !platform.desktop;
 const cardRadius = isAndroid ? 20 : platform.desktop ? 12 : 16;
 const controlRadius = isAndroid ? 14 : platform.desktop ? 8 : 12;
 const androidCard = { elevation: 1 };
+
+function compactForm(): boolean {
+  return windowSize().width < 480;
+}
+
+function formRowStyle() {
+  const compact = compactForm();
+  return {
+    flexDirection: compact ? ("column" as const) : ("row" as const),
+    gap: 8,
+    alignItems: compact ? ("stretch" as const) : ("flex-end" as const),
+    flexWrap: compact ? ("nowrap" as const) : ("wrap" as const),
+  };
+}
 function formatUsd(amount: string): string {
   const text = amount.trim();
   return text.startsWith("-") ? `-$${text.slice(1)}` : `$${text}`;
@@ -1078,7 +1092,16 @@ function Field(props: {
   onSubmit?: () => void;
 }) {
   return (
-    <View style={{ flex: props.grow ? 1 : undefined, gap: 4, minWidth: props.grow ? 120 : 0, maxWidth: "100%", flexShrink: 1 }}>
+    <View
+      style={{
+        flex: props.grow && !compactForm() ? 1 : undefined,
+        width: compactForm() ? "100%" : undefined,
+        gap: 4,
+        minWidth: compactForm() ? 0 : (props.grow ? 120 : 0),
+        maxWidth: "100%",
+        flexShrink: 1,
+      }}
+    >
       <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{props.label}</Text>
       <Input
         testID={props.testID}
@@ -2499,7 +2522,7 @@ function App() {
                 testID="manual-add-toggle"
               >
                 <View style={{ gap: 8 }}>
-                  <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+                  <View style={formRowStyle()}>
                     <Field testID="input-name" label={tr("名称", "NAME")} value={newName()} onChange={newName.set} placeholder="test" grow />
                     <Field testID="input-host" label={tr("地址", "HOST")} value={newHost()} onChange={newHost.set} placeholder="server.example.com" grow />
                     <PrimaryButton testID="add-server" label={tr("添加", "Add")} onPress={addServer} disabled={currentBusy()} tone="primary"  busy={isBusyAction("add")} />
@@ -2511,11 +2534,11 @@ function App() {
                     onToggle={() => manualAdvancedOpen.set(!manualAdvancedOpen())}
                     testID="manual-advanced-toggle"
                   >
-                    <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
-                      <View style={{ width: 88 }}>
+                    <View style={formRowStyle()}>
+                      <View style={{ width: compactForm() ? "100%" : 88 }}>
                         <Field testID="input-port" label={tr("端口", "PORT")} value={newPort()} onChange={newPort.set} placeholder="22" />
                       </View>
-                      <View style={{ width: 112 }}>
+                      <View style={{ width: compactForm() ? "100%" : 112 }}>
                         <Field testID="input-user" label={tr("用户", "USER")} value={newUser()} onChange={newUser.set} placeholder="root" />
                       </View>
                     </View>
@@ -2641,7 +2664,7 @@ function App() {
                           />
                         ))}
                       </View>
-                      <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+                      <View style={formRowStyle()}>
                         <Field testID="env-path" label={tr(".env 文件（chmod 600）", ".env FILE (chmod 600)")} value={envPath()} onChange={envPath.set} placeholder="~/easynet/.env" grow />
                         <Field testID="source-path" label={tr("源码目录", "SOURCE DIR")} value={sourcePath()} onChange={sourcePath.set} placeholder="EasyNet checkout" grow />
                         <PrimaryButton testID="deploy-server" label={tr("部署服务器", "Deploy")} tone="primary" onPress={() => deployServer(current()!.id)} busy={isBusyAction("deploy")} disabled={currentBusy()} />
@@ -2694,7 +2717,7 @@ function App() {
                 onToggle={() => logsOpen.set(!logsOpen())}
                 testID="logs-toggle"
               >
-                <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end" }}>
+                <View style={formRowStyle()}>
                   <Field
                     testID="log-service"
                     label={tr("服务名（留空 = 部署日志）", "SERVICE (empty = deploy log)")}
@@ -2843,7 +2866,7 @@ function App() {
           >
             <Row label="Vultr API Key" value={cloudConfigured() ? tr("已配置", "Configured") : tr("未配置", "Not configured")} />
             {!cloudConfigured() ? (
-              <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+              <View style={formRowStyle()}>
                 <Field testID="cloud-key" label="VULTR API KEY" value={cloudKey()} onChange={cloudKey.set} placeholder={tr("仅保存在本机 mode 600", "Stored only on this device, mode 600")} grow />
                 <PrimaryButton testID="cloud-key-save" label={tr("保存 API Key", "Save API Key")} tone="primary" onPress={saveCloudKey} disabled={currentBusy() || !cloudKey().trim()}  busy={isBusyAction("cloud-key")} />
               </View>
@@ -3178,7 +3201,7 @@ function App() {
                   onToggle={() => dnsManualOpen.set(!dnsManualOpen())}
                   testID="dns-manual-toggle"
                 >
-                  <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                  <View style={formRowStyle()}>
                     <Field testID="dns-host" label={tr("主机名", "HOST")} value={dnsHost()} onChange={dnsHost.set} placeholder="edge.example.com" grow />
                     <Field testID="dns-ip" label="IPv4" value={dnsIp()} onChange={dnsIp.set} placeholder="203.0.113.10" grow />
                   </View>

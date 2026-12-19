@@ -167,6 +167,9 @@
     对应操作 key（向导创建/部署/域名、服务器添加/探测/信任/检查/配置/部署/状态/日志、备份、
     SSH、Vultr 套餐/创建/销毁/退出、Cloudflare 连接/DNS/退出、账单同步等）；顶栏继续显示
     正在执行的动作，长操作保留阶段与 elapsed 进度卡；补齐 busyText 动作名称。
+  - 小屏表单布局：窗口宽度小于 480pt 时，所有输入框、输入框+按钮、端口/用户等表单行自动
+    改为单列全宽（Field 宽度 100%、不再横向挤压）；覆盖手动添加 VPS、端口/用户、部署路径、
+    日志服务、Vultr API Key、DNS 手动主机名/IPv4；宽屏保持多列。
   - 验证：`nsh check`/`nsh test`（5 个测试）、Rust core workspace 与 macOS host `cargo check`、
     iOS 真机目标与模拟器构建、Bats 移动发布/identifier guard 通过。
 
