@@ -139,6 +139,7 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   // Select alpha and run probe/trust/check/fetch.
   await app.press("id:server-alpha");
   await app.waitFor("服务器 alpha");
+  expect(app.texts()).toContain("手动 VPS");
   expect(app.layout("id:remove-toggle")).toBeNull();
   expect(app.texts()).toContain("移除 alpha（仅本机）");
   expect(app.texts().some((text) => text.includes("服务器 alpha · 查看部署日志"))).toBe(true);
@@ -301,7 +302,7 @@ test("cloud key, provider billing and backup actions flow through the new ops br
   });
   await app.waitFor("配置域名并连接");
   await app.press("id:tab-settings");
-  await app.waitFor("Vultr 云账户");
+  await app.waitFor("云服务商账户");
   await app.press("id:cloud-toggle");
   await app.waitFor("VULTR API KEY");
   await app.type("id:cloud-key", "test-key");
@@ -865,7 +866,7 @@ test("English locale localizes navigation, onboarding and settings", async () =>
   await app.waitFor("SSH key");
   expect(app.texts()).toContain("About EasyNet");
   expect(app.texts()).toContain("Local-first · no EasyNet account");
-  expect(app.texts()).toContain("Vultr account");
+  expect(app.texts()).toContain("Cloud provider account");
   expect(app.texts()).toContain("Generated automatically when adding a server; no manual setup needed");
 });
 
@@ -1150,11 +1151,13 @@ test("DNS setup uses zone, hostname and server choices, then redeploys with the 
     host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
   });
   await app.waitFor("服务器已就绪");
-  await app.press("id:tab-settings");
-  await app.press("id:dns-toggle");
+  await app.press("id:tab-servers");
+  await app.waitFor("使用 Vultr 创建新服务器");
+  await app.press("id:server-beta");
+  await app.waitFor("服务器 beta");
+  await app.press("id:server-dns-toggle");
   await app.waitFor("Cloudflare 区域");
   expect(app.layout("id:dns-zone-select")).not.toBeNull();
-  expect(app.layout("id:dns-target-select")).not.toBeNull();
   expect(app.texts().some((text) => text.includes("Cloudflare 根域名"))).toBe(false);
   expect(app.texts().some((text) => text.includes("ZONE ID"))).toBe(false);
   await app.press("id:dns-zone-select");
@@ -1162,9 +1165,6 @@ test("DNS setup uses zone, hostname and server choices, then redeploys with the 
   await app.press("text:alt.example.com");
   await app.waitFor("edge.alt.example.com");
   expect(app.layout("id:dns-host-select")).not.toBeNull();
-  await app.press("id:dns-target-select");
-  await app.waitFor("beta");
-  await app.press("text:beta");
   expect(app.texts()).toContain("203.0.113.20");
   expect(app.layout("id:dns-active-domain")).not.toBeNull();
   expect(app.layout("id:dns-host-active-badge")).not.toBeNull();
@@ -1174,7 +1174,6 @@ test("DNS setup uses zone, hostname and server choices, then redeploys with the 
   const hasTestID = (node: any, id: string): boolean =>
     Boolean(node) && (node.testID === id || (node.children ?? []).some((child: any) => hasTestID(child, id)));
   const targetCard = findNode(app.layoutTree(), "dns-target-card");
-  expect(hasTestID(targetCard, "dns-target-select")).toBe(true);
   expect(hasTestID(targetCard, "dns-host-select")).toBe(true);
   expect(hasTestID(targetCard, "dns-prepare")).toBe(true);
   expect(hasTestID(targetCard, "dns-manual-toggle")).toBe(true);
@@ -1239,8 +1238,11 @@ test("DNS redeploy failure can fall back to the temporary domain without keeping
     host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
   });
   await app.waitFor("服务器已就绪");
-  await app.press("id:tab-settings");
-  await app.press("id:dns-toggle");
+  await app.press("id:tab-servers");
+  await app.waitFor("使用 Vultr 创建新服务器");
+  await app.press("id:server-beta");
+  await app.waitFor("服务器 beta");
+  await app.press("id:server-dns-toggle");
   await app.waitFor("当前生效域名");
   await app.press("id:dns-prepare");
   await app.waitFor("确认更新 DNS");
@@ -1407,7 +1409,7 @@ test("immersive shell uses the full viewport and compact top tabs in landscape",
   expect(app.layout("id:floating-tab-bar")).toBeNull();
   expect(app.layout("id:main-content")?.width ?? 0).toBeLessThanOrEqual(761);
   await app.press("id:tab-settings");
-  await app.waitFor("Vultr 云账户");
+  await app.waitFor("云服务商账户");
 });
 
 test("dragging across the tab bar switches tabs and taps still work", async () => {
@@ -1432,9 +1434,9 @@ test("dragging across the tab bar switches tabs and taps still work", async () =
   await app.drag("id:tab-connect", { x: 120, y: 0 });
   await app.waitFor("使用 Vultr 创建新服务器");
   await app.drag("id:tab-servers", { x: 120, y: 0 });
-  await app.waitFor("Vultr 云账户");
+  await app.waitFor("云服务商账户");
   await app.drag("id:tab-settings", { x: 120, y: 0 });
-  expect(app.texts()).toContain("Vultr 云账户");
+  expect(app.texts()).toContain("云服务商账户");
   await app.drag("id:tab-settings", { x: -240, y: 0 });
   await app.waitFor("服务器已就绪");
   await app.press("id:tab-servers");

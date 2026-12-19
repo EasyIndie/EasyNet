@@ -38,6 +38,7 @@ type ServerInfo = {
   user: string;
   profile_fetched: boolean;
   domain?: string | null;
+  provider?: string | null;
 };
 
 type ServersResult = {
@@ -244,6 +245,8 @@ const logsNoticeError = signal(false);
 const sshNotice = signal("");
 const sshNoticeError = signal(false);
 const cloudConfigured = signal(false);
+const cloudProvider = signal("vultr");
+const dnsProvider = signal("cloudflare");
 const cloudNotice = signal("");
 const cloudNoticeError = signal(false);
 const cloudManagedNotice = signal("");
@@ -271,6 +274,8 @@ const dnsIp = signal("");
 const dnsPending = signal(false);
 const dnsNotice = signal("");
 const dnsNoticeError = signal(false);
+const dnsAccountNotice = signal("");
+const dnsAccountNoticeError = signal(false);
 const dnsTokenFallback = signal(false);
 const dnsManualOpen = signal(false);
 const billing = signal<BillingData | null>(null);
@@ -286,6 +291,7 @@ const manualAddOpen = signal(false);
 const manualAdvancedOpen = signal(false);
 const sshOpen = signal(false);
 const diagnosticsOpen = signal(false);
+const serverDnsOpen = signal(false);
 const diagnosticsNotice = signal("");
 const diagnosticsNoticeError = signal(false);
 const logsOpen = signal(false);
@@ -352,6 +358,9 @@ function clearContextStatus() {
   cloudAccountNoticeError.set(false);
   dnsNotice.set("");
   dnsNoticeError.set(false);
+  dnsAccountNotice.set("");
+  dnsAccountNoticeError.set(false);
+  serverDnsOpen.set(false);
 }
 
 function switchTab(next: TabId) {
@@ -558,6 +567,7 @@ async function refreshSsh() {
 async function refreshCloud() {
   try {
     const status = await host.call<CloudStatus>("cloud.status", { provider: "vultr" }, { timeout: 15000 });
+    cloudProvider.set(status.provider ?? "vultr");
     cloudConfigured.set(Boolean(status.configured));
     if (status.configured) {
       const managed = await host.call<CloudManagedResult>("cloud.managed", null, { timeout: 15000 });
@@ -574,6 +584,7 @@ async function refreshCloud() {
 async function refreshDns() {
   try {
     const status = await host.call<DnsStatus>("dns.status", null, { timeout: 15000 });
+    dnsProvider.set(status.provider ?? "cloudflare");
     dnsConfigured.set(Boolean(status.configured));
     const zones = status.zones ?? [];
     dnsZones.set(zones);
@@ -643,8 +654,10 @@ async function refresh() {
 }
 
 function actionErrorNotice(label: string, text: string) {
-  if (["dns-prepare", "dns-set", "dns-fallback-temp", "dns-auth", "dns-logout"].includes(label)) {
+  if (["dns-prepare", "dns-set", "dns-fallback-temp"].includes(label)) {
     dnsNotice.set(text); dnsNoticeError.set(true);
+  } else if (label === "dns-auth" || label === "dns-logout") {
+    dnsAccountNotice.set(text); dnsAccountNoticeError.set(true);
   } else if (label === "cloud-plans") {
     cloudNotice.set(text); cloudNoticeError.set(true);
   } else if (label === "cloud-managed") {
@@ -1385,6 +1398,19 @@ function selectServer(id: string) {
   removeConfirm.set("");
   logsOpen.set(false);
   log.set("");
+  serverDnsOpen.set(false);
+  dnsPending.set(null);
+  dnsNotice.set("");
+  dnsNoticeError.set(false);
+  const next = servers().find((server) => server.id === id);
+  if (next) {
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(next.host)) dnsIp.set(next.host);
+    const zone = dnsDomain().trim().toLowerCase();
+    if (zone && next.domain) {
+      const lower = next.domain.toLowerCase();
+      if (lower === zone || lower.endsWith(`.${zone}`)) dnsHost.set(next.domain);
+    }
+  }
   deployNotice.set("");
   deployNoticeError.set(false);
   logsNotice.set("");
@@ -1483,6 +1509,13 @@ function selectDnsTarget(id: string) {
     const lower = server.domain.toLowerCase();
     if (lower === zone || lower.endsWith(`.${zone}`)) dnsHost.set(server.domain);
   }
+}
+
+function providerLabel(provider?: string | null): string {
+  const value = (provider ?? "").trim().toLowerCase();
+  if (value === "vultr") return "Vultr";
+  if (value === "cloudflare") return "Cloudflare";
+  return tr("手动 VPS", "Manual VPS");
 }
 
 function dnsCleanupSuffix(cleanup: ServersResult["dns_cleanup"]): string {
@@ -1996,8 +2029,8 @@ function App() {
     run("dns-logout", async () => {
       if (dnsLogoutConfirm() !== "cloudflare") {
         dnsLogoutConfirm.set("cloudflare");
-        dnsNoticeError.set(false);
-        dnsNotice.set(tr(
+        dnsAccountNoticeError.set(false);
+        dnsAccountNotice.set(tr(
           "再次点击确认断开 Cloudflare（仅移除本机配置，不删除 DNS 记录）",
           "Tap again to disconnect Cloudflare (removes local settings only; DNS records are unchanged)",
         ));
@@ -2014,8 +2047,8 @@ function App() {
       dnsPending.set(null);
       dnsLogoutConfirm.set("");
       dnsTokenFallback.set(false);
-      dnsNoticeError.set(false);
-      dnsNotice.set(tr("已断开 Cloudflare 连接（仅移除本机配置，不删除 DNS 记录）", "Disconnected Cloudflare (local settings removed; DNS records unchanged)"));
+      dnsAccountNoticeError.set(false);
+      dnsAccountNotice.set(tr("已断开 Cloudflare 连接（仅移除本机配置，不删除 DNS 记录）", "Disconnected Cloudflare (local settings removed; DNS records unchanged)"));
     });
 
   const selectCloudPlan = (plan: CloudPlan) => {
@@ -2103,8 +2136,8 @@ function App() {
       dnsToken.set("");
       dnsTokenFallback.set(false);
       await refreshDns();
-      dnsNoticeError.set(false);
-      dnsNotice.set(result.message ?? tr("Cloudflare 已连接，域名已自动加载", "Cloudflare connected; zones loaded automatically"));
+      dnsAccountNoticeError.set(false);
+      dnsAccountNotice.set(result.message ?? tr("Cloudflare 已连接，域名已自动加载", "Cloudflare connected; zones loaded automatically"));
     });
 
   const prepareDns = () =>
@@ -2988,6 +3021,7 @@ function App() {
                     <Row label={tr("访问域名", "Access domain")} value={simpleReadyServer()!.domain || wizardDomain()} />
                   ) : null}
                   <Row label={tr("服务器", "Server")} value={simpleReadyServer()!.host} />
+                  <Row label={tr("服务商", "Provider")} value={providerLabel(simpleReadyServer()!.provider)} />
                   <InlineNotice testID="connect-feedback" text={connectNotice()} error={connectNoticeError()} />
                   <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
                     {connected()
@@ -3109,7 +3143,8 @@ function App() {
                         <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600", flexShrink: 1 }}>
                           {compactMiddle(server.id, 28)}
                         </Text>
-                        <View style={{ flexDirection: "row", gap: 4, flexShrink: 0 }}>
+                        <View style={{ flexDirection: "row", gap: 4, flexShrink: 0, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                          <Badge label={providerLabel(server.provider)} tone={(server.provider ?? "manual") === "vultr" ? "info" : "muted"} />
                           {selected() === server.id ? <Badge label={tr("当前使用", "Active")} tone="info" /> : null}
                           <Badge
                             label={server.profile_fetched ? tr("已就绪", "Ready") : tr("待配置", "Needs setup")}
@@ -3191,10 +3226,13 @@ function App() {
                     icon={serversIcon}
                     title={tr(`服务器 ${compactMiddle(current()!.id, 24)}`, `Server ${compactMiddle(current()!.id, 24)}`)}
                     accessory={
-                      <Badge
-                        label={current()!.profile_fetched ? tr("已就绪", "Ready") : tr("待配置", "Needs setup")}
-                        tone={current()!.profile_fetched ? "success" : "muted"}
-                      />
+                      <View style={{ flexDirection: "row", gap: 4, flexShrink: 0, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                        <Badge label={providerLabel(current()!.provider)} tone={(current()!.provider ?? "manual") === "vultr" ? "info" : "muted"} />
+                        <Badge
+                          label={current()!.profile_fetched ? tr("已就绪", "Ready") : tr("待配置", "Needs setup")}
+                          tone={current()!.profile_fetched ? "success" : "muted"}
+                        />
+                      </View>
                     }
                   >
                     {current()!.domain ? <Row label={tr("访问域名", "Access domain")} value={current()!.domain ?? ""} /> : null}
@@ -3270,6 +3308,206 @@ function App() {
                       />
                     </View>
                   </Section>
+
+                  <DisclosureSection
+                    icon={globeIcon}
+                    title={tr("域名与解析", "Domain & DNS")}
+                    subtitle={
+                      current()?.domain
+                        ? `${tr("当前生效", "Active")}：${current()!.domain} · ${providerLabel(dnsProvider())}`
+                        : dnsConfigured()
+                          ? `${providerLabel(dnsProvider())} · ${tr("尚未绑定域名", "No domain bound")}`
+                          : tr("未连接域名解析服务", "No DNS provider connected")
+                    }
+                    open={serverDnsOpen()}
+                    onToggle={() => {
+                      if (serverDnsOpen()) {
+                        serverDnsOpen.set(false);
+                        dnsPending.set(null);
+                        resetDnsNotice();
+                        dnsLogoutConfirm.set("");
+                      } else {
+                        serverDnsOpen.set(true);
+                      }
+                    }}
+                    testID="server-dns-toggle"
+                  >
+                    {dnsConfigured() ? (
+                      <View style={{ gap: 12 }}>
+                {dnsZones().length > 0 ? (
+                  <View style={{ gap: 6 }}>
+                    <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>
+                      {tr("Cloudflare 区域", "Cloudflare zone")}
+                    </Text>
+                    <Select
+                      testID="dns-zone-select"
+                      items={dnsZones().map((zone) => ({ value: zone.domain, title: zone.domain }))}
+                      value={dnsZones().find((zone) => zone.domain.toLowerCase() === dnsDomain().trim().toLowerCase())?.domain ?? null}
+                      onChange={(event) => {
+                        if (event.value) selectDnsZone(event.value);
+                      }}
+                      accessibilityLabel={tr("Cloudflare 区域", "Cloudflare zone")}
+                      searchable
+                      searchPlaceholder={tr("搜索域名", "Search zones")}
+                      searchClass="rounded-xl border border-input bg-background"
+                      searchStyle={{ fontSize: 15, paddingLeft: 12, paddingRight: 12, minHeight: 44 }}
+                      popupClass="rounded-2xl border border-border bg-card p-2"
+                      popupStyle={{ boxShadow: "0 12px 36px rgba(0,0,0,0.24)" }}
+                      backdropClass="bg-black/45"
+                      listClass="p-2"
+                      listStyle={{ gap: 4 }}
+                      itemClass="rounded-xl px-4 py-3 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+                      itemStyle={{ fontSize: 15, minHeight: 48 }}
+                      trigger={
+                        <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                          <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
+                            {dnsDomain().trim() || tr("选择 Cloudflare 区域", "Choose Cloudflare zone")}
+                          </Text>
+                          <SelectChevron />
+                        </View>
+                      }
+                    />
+                  </View>
+                ) : null}
+                <View testID="dns-target-card" class="rounded-xl border border-border bg-muted" style={{ padding: 12, gap: 10 }}>
+                  <View style={{ gap: 8 }}>
+                  <Row label="IPv4" value={dnsIp() || "—"} />
+                  <View testID="dns-active-domain" style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 8, width: "100%", maxWidth: "100%" }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0, maxWidth: "45%" }}>
+                      <Text class="text-muted-foreground" style={{ fontSize: 14, lineHeight: 19 }}>{tr("当前生效域名", "Active domain")}</Text>
+                    </View>
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 6, flexWrap: "wrap", flex: 1, flexShrink: 1 }}>
+                      {dnsTargetServer()?.domain ? (
+                        <Badge testID="dns-active-domain-badge" label={tr("当前生效", "Active")} tone="success" dot />
+                      ) : null}
+                      <Text testID="dns-active-domain-value" class="text-foreground" style={{ fontSize: 14, fontWeight: "500", lineHeight: 19, textAlign: "right", flexShrink: 1 }}>
+                        {compactMiddle(dnsTargetServer()?.domain || tr("尚未部署", "Not deployed"))}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={{ gap: 6 }}>
+                    <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>
+                      {tr("主机名", "Hostname")}
+                    </Text>
+                    <Select
+                      testID="dns-host-select"
+                      items={dnsHostOptions().map((host) => ({ value: host, title: host }))}
+                      value={dnsHostOptions().find((host) => isSelectedHostOption(host)) ?? null}
+                      onChange={(event) => {
+                        if (event.value) {
+                          resetDnsNotice();
+                          dnsHost.set(event.value);
+                        }
+                      }}
+                      accessibilityLabel={tr("主机名", "Hostname")}
+                      popupClass="rounded-2xl border border-border bg-card p-2"
+                      popupStyle={{ boxShadow: "0 12px 36px rgba(0,0,0,0.24)" }}
+                      backdropClass="bg-black/45"
+                      listClass="p-2"
+                      listStyle={{ gap: 4 }}
+                      itemClass="rounded-xl px-4 py-3 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+                      itemStyle={{ fontSize: 15, minHeight: 48 }}
+                      trigger={
+                        <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                          <View style={{ flex: 1, gap: 3, minWidth: 0 }}>
+                            <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
+                              {dnsHost().trim() || tr("选择主机名", "Choose hostname")}
+                            </Text>
+                            {dnsHost().trim() ? (
+                              <View style={{ flexDirection: "row", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
+                                {isActiveHostOption(dnsHost()) ? (
+                                  <Badge testID="dns-host-active-badge" label={tr("当前生效", "Active")} tone="success" dot />
+                                ) : null}
+                                {!isActiveHostOption(dnsHost()) ? (
+                                  <Badge label={tr("已选择", "Selected")} tone="info" />
+                                ) : null}
+                                {dnsHostOptions()[0]?.toLowerCase() === dnsHost().trim().toLowerCase() && dnsHost().trim().toLowerCase().startsWith("edge.") && !isActiveHostOption(dnsHost()) ? (
+                                  <Badge label={tr("推荐", "Recommended")} tone="info" />
+                                ) : null}
+                              </View>
+                            ) : null}
+                          </View>
+                          <SelectChevron />
+                        </View>
+                      }
+                    />
+                  </View>
+                  </View>
+                {!dnsIp().trim() ? (
+                  <Text testID="dns-missing-ip" class="text-warning" style={{ fontSize: 12, lineHeight: 17 }}>
+                    {tr("未找到服务器 IPv4，请展开下方“手动设置主机名 / IPv4”填写。", "No server IPv4 found; expand “Set hostname / IPv4 manually” below.")}
+                  </Text>
+                ) : null}
+                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                  <PrimaryButton testID="dns-prepare" label={tr("检查并准备更新", "Check & prepare update")} onPress={prepareDns} disabled={currentBusy() || !dnsHost().trim() || !dnsIp().trim()}  busy={isBusyAction("dns-prepare")} />
+                  {dnsPending() ? (
+                    <PrimaryButton testID="dns-apply" label={tr("确认更新 DNS", "Confirm DNS update")} tone="primary" onPress={applyDns} disabled={currentBusy()}  busy={isBusyAction("dns-set")} />
+                  ) : null}
+                </View>
+                {tempDomainForTarget() && !(isTemporaryDomain(dnsTargetServer()?.domain) && (dnsTargetServer()?.domain ?? "").trim().toLowerCase() === tempDomainForTarget()) ? (
+                  <View style={{ gap: 6 }}>
+                    <PrimaryButton
+                      testID="dns-fallback-temp"
+                      label={tr("回退到临时域名并部署", "Fall back to temporary domain and redeploy")}
+                      onPress={fallbackToTempDomain}
+                      disabled={currentBusy()}
+                      busy={isBusyAction("dns-fallback-temp")}
+                    />
+                    <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                      {tr(
+                        "回退后 VPS 只使用临时域名，自定义域名不再生效，并会清理旧域名的 Cloudflare A/AAAA 记录，避免记录越积越多。",
+                        "After falling back, only the temporary domain is served and the old domain's Cloudflare A/AAAA records are removed to avoid accumulating stale records.",
+                      )}
+                    </Text>
+                  </View>
+                ) : null}
+
+                <DisclosureSection
+                  icon={slidersIcon}
+                  title={tr("手动设置主机名 / IPv4", "Set hostname / IPv4 manually")}
+                  subtitle={tr("通常无需展开；仅自动值不适用时使用。", "Usually unnecessary; use only if automatic values don't fit.")}
+                  open={dnsManualOpen()}
+                  onToggle={() => dnsManualOpen.set(!dnsManualOpen())}
+                  testID="dns-manual-toggle"
+                >
+                  <View style={formRowStyle()}>
+                    <Field testID="dns-host" label={tr("主机名", "HOST")} value={dnsHost()} onChange={(value) => { resetDnsNotice(); dnsHost.set(value); }} placeholder="edge.example.com" grow />
+                    <Field testID="dns-ip" label="IPv4" value={dnsIp()} onChange={(value) => { resetDnsNotice(); dnsIp.set(value); }} placeholder="203.0.113.10" grow />
+                  </View>
+                </DisclosureSection>
+              
+                </View>
+                        <InlineNotice testID="dns-feedback" text={dnsNotice()} error={dnsNoticeError()} />
+                      </View>
+                    ) : (
+                      <View style={{ gap: 8 }}>
+                        <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
+                          {tr("尚未连接域名解析服务。请先在设置中连接 Cloudflare，再回来为这台服务器绑定域名。", "No DNS provider is connected yet. Connect Cloudflare in Settings, then come back to bind a domain to this server.")}
+                        </Text>
+                        <PrimaryButton
+                          testID="open-dns-settings"
+                          label={tr("前往设置连接 Cloudflare", "Connect Cloudflare in Settings")}
+                          onPress={() => {
+                            switchTab("settings");
+                            dnsOpen.set(true);
+                          }}
+                          disabled={currentBusy()}
+                        />
+                        <InlineNotice testID="dns-feedback" text={dnsNotice()} error={dnsNoticeError()} />
+                        {tempDomainForTarget() && !(isTemporaryDomain(current()?.domain) && (current()?.domain ?? "").trim().toLowerCase() === tempDomainForTarget()) ? (
+                          <View style={{ gap: 6 }}>
+                            <PrimaryButton
+                              testID="dns-fallback-temp"
+                              label={tr("回退到临时域名并部署", "Fall back to temporary domain and redeploy")}
+                              onPress={fallbackToTempDomain}
+                              disabled={currentBusy()}
+                              busy={isBusyAction("dns-fallback-temp")}
+                            />
+                          </View>
+                        ) : null}
+                      </View>
+                    )}
+                  </DisclosureSection>
 
                   <DisclosureSection
                     icon={activityIcon}
@@ -3477,13 +3715,16 @@ function App() {
               <PrimaryButton testID="ssh-remove" label={tr("移除 SSH 密钥", "Remove SSH key")} tone="danger" onPress={removeSshKey} disabled={currentBusy()} busy={isBusyAction("ssh-remove")} />
             ) : null}
           </DisclosureSection>
+          <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600", paddingLeft: 4 }}>
+            {tr("服务账户", "Service accounts")}
+          </Text>
           <DisclosureSection
             icon={cloudIcon}
-            title={tr("Vultr 云账户", "Vultr account")}
+            title={tr("云服务商账户", "Cloud provider account")}
             subtitle={
               cloudConfigured()
-                ? tr("API Key 已配置", "API Key configured")
-                : tr("未配置 · 用于一键创建服务器", "Not configured · create servers")
+                ? `${providerLabel(cloudProvider())} · ${tr("API Key 已配置", "API Key configured")}`
+                : `${providerLabel(cloudProvider())} · ${tr("未配置 · 用于一键创建服务器", "Not configured · create servers")}`
             }
             open={cloudOpen()}
             onToggle={() => {
@@ -3497,7 +3738,8 @@ function App() {
             }}
             testID="cloud-toggle"
           >
-            <Row label="Vultr API Key" value={cloudConfigured() ? tr("已配置", "Configured") : tr("未配置", "Not configured")} />
+            <Row label={tr("服务商", "Provider")} value={providerLabel(cloudProvider())} />
+            <Row label={tr("API Key", "API Key")} value={cloudConfigured() ? tr("已配置", "Configured") : tr("未配置", "Not configured")} />
             <InlineNotice testID="cloud-account-feedback" text={cloudAccountNotice()} error={cloudAccountNoticeError()} />
             {!cloudConfigured() ? (
               <View style={formRowStyle()}>
@@ -3713,11 +3955,11 @@ function App() {
           </DisclosureSection>
           <DisclosureSection
             icon={globeIcon}
-            title={tr("域名解析（Cloudflare）", "DNS (Cloudflare)")}
+            title={tr("域名解析服务", "DNS provider")}
             subtitle={
               dnsConfigured()
-                ? `${tr("已配置", "Configured")} · ${dnsZones().map((z) => z.domain).join(", ")}`
-                : tr("未配置 · 自动写入域名 A 记录", "Not configured · sets domain A records")
+                ? `${providerLabel(dnsProvider())} · ${tr("已配置", "Configured")} (${dnsZones().map((z) => z.domain).join(", ")})`
+                : `${providerLabel(dnsProvider())} · ${tr("未配置 · 自动写入域名 A 记录", "Not configured · sets domain A records")}`
             }
             open={dnsOpen()}
             onToggle={() => {
@@ -3733,206 +3975,20 @@ function App() {
             }}
             testID="dns-toggle"
           >
+            <Row label={tr("服务商", "Provider")} value={providerLabel(dnsProvider())} />
             <Row label={tr("状态", "Status")} value={dnsConfigured() ? `${tr("已配置", "Configured")} (${dnsZones().map((z) => z.domain).join(", ")})` : tr("未配置", "Not configured")} />
+            <InlineNotice testID="dns-account-feedback" text={dnsAccountNotice()} error={dnsAccountNoticeError()} />
             {dnsConfigured() ? (
               <View style={{ gap: 12 }}>
                 {dnsZones().length > 0 ? (
-                  <View style={{ gap: 6 }}>
-                    <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>
-                      {tr("Cloudflare 区域", "Cloudflare zone")}
-                    </Text>
-                    <Select
-                      testID="dns-zone-select"
-                      items={dnsZones().map((zone) => ({ value: zone.domain, title: zone.domain }))}
-                      value={dnsZones().find((zone) => zone.domain.toLowerCase() === dnsDomain().trim().toLowerCase())?.domain ?? null}
-                      onChange={(event) => {
-                        if (event.value) selectDnsZone(event.value);
-                      }}
-                      accessibilityLabel={tr("Cloudflare 区域", "Cloudflare zone")}
-                      searchable
-                      searchPlaceholder={tr("搜索域名", "Search zones")}
-                      searchClass="rounded-xl border border-input bg-background"
-                      searchStyle={{ fontSize: 15, paddingLeft: 12, paddingRight: 12, minHeight: 44 }}
-                      popupClass="rounded-2xl border border-border bg-card p-2"
-                      popupStyle={{ boxShadow: "0 12px 36px rgba(0,0,0,0.24)" }}
-                      backdropClass="bg-black/45"
-                      listClass="p-2"
-                      listStyle={{ gap: 4 }}
-                      itemClass="rounded-xl px-4 py-3 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
-                      itemStyle={{ fontSize: 15, minHeight: 48 }}
-                      trigger={
-                        <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                          <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
-                            {dnsDomain().trim() || tr("选择 Cloudflare 区域", "Choose Cloudflare zone")}
-                          </Text>
-                          <SelectChevron />
-                        </View>
-                      }
-                    />
+                  <View class="rounded-xl border border-border bg-muted" style={{ padding: 10, gap: 4 }}>
+                    <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>{tr("已授权区域", "Authorized zones")}</Text>
+                    <Text class="text-foreground" style={{ fontSize: 13, lineHeight: 19 }}>{dnsZones().map((zone) => zone.domain).join("、")}</Text>
                   </View>
                 ) : null}
-                <View testID="dns-target-card" class="rounded-xl border border-border bg-muted" style={{ padding: 12, gap: 10 }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                    <Image src={serversIcon} accessible={false} style={{ width: 18, height: 18, flexShrink: 0, tintColor: token("primary") }} />
-                    <Text class="text-foreground" style={{ fontSize: 15, fontWeight: "700" }}>
-                      {tr("目标服务器与域名", "Target server & domain")}
-                    </Text>
-                  </View>
-                {servers().filter((server) => /^\d+\.\d+\.\d+\.\d+$/.test(server.host)).length > 1 ? (
-                  <View style={{ gap: 6 }}>
-                    <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>
-                      {tr("目标服务器", "Target server")}
-                    </Text>
-                    <Select
-                      testID="dns-target-select"
-                      items={servers().filter((server) => /^\d+\.\d+\.\d+\.\d+$/.test(server.host)).map((server) => ({ value: server.id, title: server.id }))}
-                      value={dnsTargetServer()?.id ?? null}
-                      onChange={(event) => {
-                        if (event.value) selectDnsTarget(event.value);
-                      }}
-                      accessibilityLabel={tr("目标服务器", "Target server")}
-                      popupClass="rounded-2xl border border-border bg-card p-2"
-                      popupStyle={{ boxShadow: "0 12px 36px rgba(0,0,0,0.24)" }}
-                      backdropClass="bg-black/45"
-                      listClass="p-2"
-                      listStyle={{ gap: 4 }}
-                      itemClass="rounded-xl px-4 py-3 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
-                      itemStyle={{ fontSize: 15, minHeight: 48 }}
-                      trigger={
-                        <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                          <View style={{ flex: 1, gap: 1, minWidth: 0 }}>
-                            <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
-                              {dnsTargetServer()?.id || tr("选择目标服务器", "Choose target server")}
-                            </Text>
-                            <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
-                              {dnsTargetServer()?.host || ""}
-                            </Text>
-                          </View>
-                          <SelectChevron />
-                        </View>
-                      }
-                    />
-                  </View>
-                ) : null}
-                  <View style={{ gap: 8 }}>
-                  <Row label={tr("目标服务器", "Target server")} value={dnsTargetServer()?.id || "—"} />
-                  <Row label="IPv4" value={dnsIp() || "—"} />
-                  <View testID="dns-active-domain" style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 8, width: "100%", maxWidth: "100%" }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0, maxWidth: "45%" }}>
-                      <Text class="text-muted-foreground" style={{ fontSize: 14, lineHeight: 19 }}>{tr("当前生效域名", "Active domain")}</Text>
-                    </View>
-                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 6, flexWrap: "wrap", flex: 1, flexShrink: 1 }}>
-                      {dnsTargetServer()?.domain ? (
-                        <Badge testID="dns-active-domain-badge" label={tr("当前生效", "Active")} tone="success" dot />
-                      ) : null}
-                      <Text testID="dns-active-domain-value" class="text-foreground" style={{ fontSize: 14, fontWeight: "500", lineHeight: 19, textAlign: "right", flexShrink: 1 }}>
-                        {compactMiddle(dnsTargetServer()?.domain || tr("尚未部署", "Not deployed"))}
-                      </Text>
-                    </View>
-                  </View>
-                  <View style={{ gap: 6 }}>
-                    <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>
-                      {tr("主机名", "Hostname")}
-                    </Text>
-                    <Select
-                      testID="dns-host-select"
-                      items={dnsHostOptions().map((host) => ({ value: host, title: host }))}
-                      value={dnsHostOptions().find((host) => isSelectedHostOption(host)) ?? null}
-                      onChange={(event) => {
-                        if (event.value) {
-                          resetDnsNotice();
-                          dnsHost.set(event.value);
-                        }
-                      }}
-                      accessibilityLabel={tr("主机名", "Hostname")}
-                      popupClass="rounded-2xl border border-border bg-card p-2"
-                      popupStyle={{ boxShadow: "0 12px 36px rgba(0,0,0,0.24)" }}
-                      backdropClass="bg-black/45"
-                      listClass="p-2"
-                      listStyle={{ gap: 4 }}
-                      itemClass="rounded-xl px-4 py-3 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
-                      itemStyle={{ fontSize: 15, minHeight: 48 }}
-                      trigger={
-                        <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                          <View style={{ flex: 1, gap: 3, minWidth: 0 }}>
-                            <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
-                              {dnsHost().trim() || tr("选择主机名", "Choose hostname")}
-                            </Text>
-                            {dnsHost().trim() ? (
-                              <View style={{ flexDirection: "row", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
-                                {isActiveHostOption(dnsHost()) ? (
-                                  <Badge testID="dns-host-active-badge" label={tr("当前生效", "Active")} tone="success" dot />
-                                ) : null}
-                                {!isActiveHostOption(dnsHost()) ? (
-                                  <Badge label={tr("已选择", "Selected")} tone="info" />
-                                ) : null}
-                                {dnsHostOptions()[0]?.toLowerCase() === dnsHost().trim().toLowerCase() && dnsHost().trim().toLowerCase().startsWith("edge.") && !isActiveHostOption(dnsHost()) ? (
-                                  <Badge label={tr("推荐", "Recommended")} tone="info" />
-                                ) : null}
-                              </View>
-                            ) : null}
-                          </View>
-                          <SelectChevron />
-                        </View>
-                      }
-                    />
-                  </View>
-                  </View>
-                {dnsNotice() ? (
-                  <View
-                    testID="dns-feedback"
-                    class={dnsNoticeError() ? "rounded-xl border border-destructive/40 bg-destructive/5" : "rounded-xl border border-border bg-muted"}
-                    style={{ padding: 10 }}
-                  >
-                    <Text class={dnsNoticeError() ? "text-destructive" : "text-foreground"} style={{ fontSize: 13, lineHeight: 19 }}>
-                      {dnsNotice()}
-                    </Text>
-                  </View>
-                ) : null}
-                {!dnsIp().trim() ? (
-                  <Text testID="dns-missing-ip" class="text-warning" style={{ fontSize: 12, lineHeight: 17 }}>
-                    {tr("未找到服务器 IPv4，请展开下方“手动设置主机名 / IPv4”填写。", "No server IPv4 found; expand “Set hostname / IPv4 manually” below.")}
-                  </Text>
-                ) : null}
-                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                  <PrimaryButton testID="dns-prepare" label={tr("检查并准备更新", "Check & prepare update")} onPress={prepareDns} disabled={currentBusy() || !dnsHost().trim() || !dnsIp().trim()}  busy={isBusyAction("dns-prepare")} />
-                  {dnsPending() ? (
-                    <PrimaryButton testID="dns-apply" label={tr("确认更新 DNS", "Confirm DNS update")} tone="primary" onPress={applyDns} disabled={currentBusy()}  busy={isBusyAction("dns-set")} />
-                  ) : null}
-                </View>
-                {tempDomainForTarget() && !(isTemporaryDomain(dnsTargetServer()?.domain) && (dnsTargetServer()?.domain ?? "").trim().toLowerCase() === tempDomainForTarget()) ? (
-                  <View style={{ gap: 6 }}>
-                    <PrimaryButton
-                      testID="dns-fallback-temp"
-                      label={tr("回退到临时域名并部署", "Fall back to temporary domain and redeploy")}
-                      onPress={fallbackToTempDomain}
-                      disabled={currentBusy()}
-                      busy={isBusyAction("dns-fallback-temp")}
-                    />
-                    <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
-                      {tr(
-                        "回退后 VPS 只使用临时域名，自定义域名不再生效，并会清理旧域名的 Cloudflare A/AAAA 记录，避免记录越积越多。",
-                        "After falling back, only the temporary domain is served and the old domain's Cloudflare A/AAAA records are removed to avoid accumulating stale records.",
-                      )}
-                    </Text>
-                  </View>
-                ) : null}
-
-                <DisclosureSection
-                  icon={slidersIcon}
-                  title={tr("手动设置主机名 / IPv4", "Set hostname / IPv4 manually")}
-                  subtitle={tr("通常无需展开；仅自动值不适用时使用。", "Usually unnecessary; use only if automatic values don't fit.")}
-                  open={dnsManualOpen()}
-                  onToggle={() => dnsManualOpen.set(!dnsManualOpen())}
-                  testID="dns-manual-toggle"
-                >
-                  <View style={formRowStyle()}>
-                    <Field testID="dns-host" label={tr("主机名", "HOST")} value={dnsHost()} onChange={(value) => { resetDnsNotice(); dnsHost.set(value); }} placeholder="edge.example.com" grow />
-                    <Field testID="dns-ip" label="IPv4" value={dnsIp()} onChange={(value) => { resetDnsNotice(); dnsIp.set(value); }} placeholder="203.0.113.10" grow />
-                  </View>
-                </DisclosureSection>
-              
-                </View>
+                <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
+                  {tr("域名绑定、A 记录更新与回退临时域名请在「服务器 → 对应服务器 → 域名与解析」中操作。", "Bind domains, update A records and fall back to a temporary domain under Servers → server → Domain & DNS.")}
+                </Text>
                 <PrimaryButton
                   testID="dns-logout"
                   label={dnsLogoutConfirm() === "cloudflare" ? tr("确认断开 Cloudflare", "Confirm Cloudflare disconnect") : tr("断开 Cloudflare 连接", "Disconnect Cloudflare")}

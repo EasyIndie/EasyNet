@@ -302,6 +302,11 @@ fn servers_value(dirs: &Dirs) -> Result<Value, String> {
             changed = true;
             domain = Some(found);
         }
+        let provider = cloud::load_meta(dirs, &target.id)
+            .ok()
+            .flatten()
+            .map(|meta| meta.provider)
+            .unwrap_or_else(|| "manual".to_string());
         servers.push(json!({
             "id": target.id,
             "host": target.ssh.host,
@@ -309,6 +314,7 @@ fn servers_value(dirs: &Dirs) -> Result<Value, String> {
             "user": target.ssh.user,
             "profile_fetched": profile.has(engine::Format::SingBox),
             "domain": domain,
+            "provider": provider,
         }));
     }
     if changed {
