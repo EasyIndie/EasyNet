@@ -13,43 +13,42 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import os, json, time, base64, urllib.request, subprocess, tempfile, textwrap
-          # use ruby for ES256 signing
+          import os, json, base64, urllib.request, urllib.parse, subprocess
           key = os.environ['ASC_KEY']
           if 'BEGIN PRIVATE KEY' not in key:
               key = base64.b64decode(key).decode()
           with open('/tmp/asc.p8','w') as f: f.write(key)
-          def token():
-              script = r'''
-              require 'openssl'; require 'base64'; require 'json'
-              key = OpenSSL::PKey.read(File.read('/tmp/asc.p8'))
-              h = Base64.urlsafe_encode64({alg:'ES256',kid:ENV['ASC_KEY_ID'],typ:'JWT'}.to_json, padding:false)
-              p = Base64.urlsafe_encode64({iss:ENV['ASC_ISSUER_ID'],iat:Time.now.to_i,exp:Time.now.to_i+600,aud:'appstoreconnect-v1'}.to_json, padding:false)
-              der = key.sign(OpenSSL::Digest::SHA256.new, "#{h}.#{p}")
-              asn1 = OpenSSL::ASN1.decode(der)
-              r = asn1.value[0].value.to_s(2).rjust(32, "\0")
-              s = asn1.value[1].value.to_s(2).rjust(32, "\0")
-              sig = Base64.urlsafe_encode64(r + s, padding:false)
-              puts "#{h}.#{p}.#{sig}"
-              '''
-              return subprocess.check_output(['ruby','-e',script], env=os.environ).decode().strip()
-          tok = token()
+          script = r'''
+          require 'openssl'; require 'base64'; require 'json'
+          key = OpenSSL::PKey.read(File.read('/tmp/asc.p8'))
+          h = Base64.urlsafe_encode64({alg:'ES256',kid:ENV['ASC_KEY_ID'],typ:'JWT'}.to_json, padding:false)
+          p = Base64.urlsafe_encode64({iss:ENV['ASC_ISSUER_ID'],iat:Time.now.to_i,exp:Time.now.to_i+600,aud:'appstoreconnect-v1'}.to_json, padding:false)
+          der = key.sign(OpenSSL::Digest::SHA256.new, "#{h}.#{p}")
+          asn1 = OpenSSL::ASN1.decode(der)
+          r = asn1.value[0].value.to_s(2).rjust(32, "\0")
+          s = asn1.value[1].value.to_s(2).rjust(32, "\0")
+          sig = Base64.urlsafe_encode64(r + s, padding:false)
+          puts "#{h}.#{p}.#{sig}"
+          '''
+          tok = subprocess.check_output(['ruby','-e',script], env=os.environ).decode().strip()
           def get(path):
               req = urllib.request.Request('https://api.appstoreconnect.apple.com'+path, headers={'Authorization':'Bearer '+tok})
               with urllib.request.urlopen(req) as r: return json.load(r)
           for bid in ['com.easynet.ios','com.easynet.ios.tunnel','com.easynet.macos','com.easynet.macos.tunnel']:
-              q='/v1/bundleIds?filter%5Bidentifier%5D='+bid
-              try:
-                  j=get(q)
-                  print('=== bundle', bid, json.dumps(j, indent=2)[:4000])
-                  if j.get('data'):
-                      rid=j['data'][0]['id']
-                      caps=get(f'/v1/bundleIds/{rid}/bundleIdCapabilities?limit=200')
-                      print('CAPS', bid, json.dumps(caps, indent=2)[:8000])
-              except Exception as e:
-                  print('ERR bundle', bid, e)
-          for path in ['/v1/certificates?limit=200','/v1/profiles?limit=200']:
-              try:
-                  print('=== ',path); print(json.dumps(get(path), indent=2)[:12000])
-              except Exception as e: print('ERR',path,e)
+              j=get('/v1/bundleIds?filter%5Bidentifier%5D='+bid)
+              print('=== bundle', bid, [(x['id'], x['attributes'].get('platform'), x['attributes'].get('name')) for x in j.get('data',[])])
+              for x in j.get('data',[]):
+                  rid=x['id']
+                  for path in [f'/v1/bundleIds/{rid}/relationships/bundleIdCapabilities', f'/v1/bundleIdCapabilities?filter%5BbundleId%5D={rid}&limit=200']:
+                      try:
+                          print('CAPS', path, json.dumps(get(path), indent=2))
+                      except Exception as e: print('ERR', path, e)
+          certs=get('/v1/certificates?limit=200')
+          print('=== certs')
+          for c in certs.get('data',[]):
+              a=c['attributes']; print(c['id'], a.get('certificateType'), a.get('name'), a.get('serialNumber'), a.get('expirationDate'))
+          profs=get('/v1/profiles?limit=200')
+          print('=== profiles')
+          for p in profs.get('data',[]):
+              a=p['attributes']; print(p['id'], a.get('profileType'), a.get('profileState'), a.get('name'), a.get('uuid'))
           PY
