@@ -6,6 +6,7 @@ set -euo pipefail
 #   Contents/Resources/ui/bundle/             NSH bundle
 #   Contents/Resources/server/               server-side Bash tool (for deploy)
 #   Contents/Resources/easynet-tunnel-helper  root helper binary
+#   Contents/Resources/easynet-qr-scan        camera QR scanner helper (Swift)
 #   Contents/Resources/sing-box               pinned sing-box binary
 #   Contents/Resources/install-helper.sh      root launchd installer
 #   Contents/Resources/LICENSE
@@ -39,9 +40,17 @@ fi
 HOST="$APP_ROOT/target/release/easynet-macos"
 HELPER="$APP_ROOT/target/release/easynet-tunnel-helper"
 UI_BUNDLE="$APP_ROOT/ui/bundle"
+QR_SOURCE="$ROOT/qr-scan/main.swift"
+QR_PLIST="$ROOT/qr-scan/Info.plist"
 
 [[ -x "$HOST" ]] || { echo "host binary missing: $HOST" >&2; exit 1; }
 [[ -x "$HELPER" ]] || { echo "helper binary missing: $HELPER" >&2; exit 1; }
+if [[ ! -f "$QR_SOURCE" || ! -f "$QR_PLIST" ]]; then
+  echo "QR scanner source missing under $ROOT/qr-scan" >&2
+  exit 1
+fi
+command -v swiftc >/dev/null || { echo "swiftc is required to build the macOS QR scanner helper" >&2; exit 1; }
+
 if [[ -z "$SING_BOX" ]]; then
   ARCH="$(uname -m)"
   case "$ARCH" in
@@ -95,6 +104,11 @@ cp -R "$REPO_ROOT/server/." "$RESOURCES/server/"
 cp "$HELPER" "$RESOURCES/easynet-tunnel-helper"
 cp "$SING_BOX" "$RESOURCES/sing-box"
 cp "$ROOT/install-helper.sh" "$RESOURCES/install-helper.sh"
+swiftc -O -swift-version 5 -target "$HOST_ARCH-apple-macosx14.0" \
+  -framework AVFoundation -framework AppKit -framework CoreImage \
+  -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$QR_PLIST" \
+  "$QR_SOURCE" -o "$RESOURCES/easynet-qr-scan"
+chmod 0755 "$RESOURCES/easynet-qr-scan"
 cp "$ROOT/AppIcon.icns" "$RESOURCES/AppIcon.icns"
 cp "$APP_ROOT/THIRD_PARTY_NOTICES.md" "$RESOURCES/THIRD_PARTY_NOTICES.md"
 cp "$ROOT/third_party/sing-box-LICENSE" "$RESOURCES/sing-box-LICENSE"
@@ -117,6 +131,7 @@ cat > "$CONTENTS/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+  <key>NSCameraUsageDescription</key><string>扫描订阅二维码以导入第三方配置。</string>
 </dict>
 </plist>
 PLIST
@@ -129,7 +144,7 @@ elif [[ "$IDENTITY" == "-" ]]; then
 else
   # Sign nested Mach-O binaries first with hardened runtime + secure timestamp,
   # then the app bundle itself.
-  for nested in "$RESOURCES/easynet-tunnel-helper" "$RESOURCES/sing-box"; do
+  for nested in "$RESOURCES/easynet-tunnel-helper" "$RESOURCES/easynet-qr-scan" "$RESOURCES/sing-box"; do
     codesign --force --options runtime --timestamp --sign "$IDENTITY" "$nested" >/dev/null
   done
   codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP" >/dev/null

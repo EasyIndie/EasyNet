@@ -23,6 +23,7 @@ class MainActivity : Activity() {
     internal lateinit var controller: AndroidVPNController
     internal val mainHandler = Handler(Looper.getMainLooper())
     internal var activeServer: String? = null
+    private var qrReply: NshHostReply? = null
     internal val stateDir: String get() = File(filesDir, "state").absolutePath
     private val coreExecutor = Executors.newFixedThreadPool(4) { runnable ->
         Thread(runnable, "EasyNetCore").apply { isDaemon = true }
@@ -189,6 +190,24 @@ class MainActivity : Activity() {
             nsh.handle(method) { data, reply -> handleCore(method, data, reply) }
         }
         nsh.handle("deploy.start") { data, reply -> handleCore("deploy.start", data, reply, deployLog = true) }
+        nsh.handle("qr.scan") { _, reply ->
+            if (qrReply != null) {
+                reply.reject("扫描已在进行中")
+                return@handle
+            }
+            qrReply = reply
+            mainHandler.post {
+                try {
+                    startActivityForResult(
+                        Intent(this, QRScannerActivity::class.java),
+                        QR_REQUEST,
+                    )
+                } catch (error: Throwable) {
+                    qrReply = null
+                    reply.reject("无法打开相机扫描：${error.message ?: error.toString()}")
+                }
+            }
+        }
         nsh.handle("clipboard.write") { data, reply ->
             val text = (data as? Map<*, *>)?.get("text") as? String
             if (text.isNullOrEmpty()) {
@@ -241,6 +260,19 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Android API 35; platform API without AndroidX")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == QR_REQUEST) {
+            val reply = qrReply
+            qrReply = null
+            if (reply == null) return
+            val text = data?.getStringExtra(QRScannerActivity.EXTRA_TEXT)?.trim().orEmpty()
+            if (resultCode == RESULT_OK && text.isNotEmpty()) {
+                reply.resolve(mapOf("text" to text))
+            } else {
+                val error = data?.getStringExtra(QRScannerActivity.EXTRA_ERROR)?.trim().orEmpty()
+                reply.reject(error.ifEmpty { "已取消扫描二维码" })
+            }
+            return
+        }
         if (requestCode != AndroidVPNController.REQUEST_VPN) return
         controller.onConsentResult(resultCode == RESULT_OK)
         scheduleRefresh(8)
@@ -255,5 +287,6 @@ class MainActivity : Activity() {
 
     companion object {
         private const val TAG = "EasyNetAndroid"
+        private const val QR_REQUEST = 4216
     }
 }

@@ -28,6 +28,17 @@ setup_file() {
   grep -q 'offline_access' "$REPO_ROOT/app/ios/EasyNetHost/CloudflareOAuth.swift"
   grep -q '\"qr.scan\"' "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
   grep -q 'NSCameraUsageDescription' "$REPO_ROOT/app/ios/EasyNetHost/Info.plist"
+  grep -q '\"qr.scan\"' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
+  grep -q 'QRScannerActivity' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
+  grep -q 'android.permission.CAMERA' "$REPO_ROOT/app/android/AndroidManifest.xml"
+  grep -q 'com.google.zxing' "$REPO_ROOT/app/android/src/com/easynet/android/QrDecoder.kt"
+  grep -q 'ZXING_CORE_VERSION="3.5.3"' "$REPO_ROOT/app/android/build-android.sh"
+  grep -q '8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82' "$REPO_ROOT/app/android/build-android.sh"
+  grep -q '\"qr.scan\"' "$REPO_ROOT/app/macos/host/src/main.rs"
+  grep -q 'easynet-qr-scan' "$REPO_ROOT/app/macos/package.sh"
+  grep -q 'NSCameraUsageDescription' "$REPO_ROOT/app/macos/package.sh"
+  grep -q 'AVCaptureMetadataOutputObjectsDelegate' "$REPO_ROOT/app/macos/qr-scan/main.swift"
+  grep -q 'ZXing core' "$REPO_ROOT/app/THIRD_PARTY_NOTICES.md"
   # Release builds must exclude device automation/dev-server hooks.
   grep -q 'easynet-autotest' "$REPO_ROOT/app/ios/build-ios.sh"
   grep -q 'EASYNET_SUB_AUTOTEST' "$REPO_ROOT/app/ios/build-ios.sh"
@@ -65,6 +76,12 @@ setup_file() {
   grep -q 'easynet-logo-light-rounded.png' "$REPO_ROOT/README.md"
 }
 
+@test "Android versionCode formula matches between local build and release workflow" {
+  grep -q '10#${BASH_REMATCH\[1\]} \* 10000 + 10#${BASH_REMATCH\[2\]} \* 100 + 10#${BASH_REMATCH\[3\]}' "$REPO_ROOT/app/android/build-android.sh"
+  grep -q '10#${major} \* 10000 + 10#${minor} \* 100 + 10#${patch}' "$REPO_ROOT/.github/workflows/android-release.yml"
+  grep -q '`0.9.0` → `900`' "$REPO_ROOT/docs/mobile-release.md"
+}
+
 @test "Android app has launcher icons and release AAB workflow" {
   [ -s "$REPO_ROOT/app/android/res/mipmap-mdpi/ic_launcher.png" ]
   [ -s "$REPO_ROOT/app/android/res/mipmap-xxxhdpi/ic_launcher.png" ]
@@ -79,7 +96,20 @@ setup_file() {
   bash -n "$REPO_ROOT/app/ios/build-ios.sh" \
     "$REPO_ROOT/app/ios/release-ios.sh" \
     "$REPO_ROOT/app/ios/dev-hot.sh" \
-    "$REPO_ROOT/app/android/build-android.sh"
+    "$REPO_ROOT/app/android/build-android.sh" \
+    "$REPO_ROOT/app/macos/package.sh"
+}
+
+@test "macOS privileged helper installer renders restricted launchd configuration" {
+  run bash "$REPO_ROOT/app/macos/install-helper.sh" --print-plist
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"com.easynet.tunnelhelper"* ]]
+  [[ "$output" == *"--host-requirement"* ]]
+  [[ "$output" == *"com.easynet.tunnelhelper.require"* ]]
+  grep -q 'root mode requires --host-requirement' "$REPO_ROOT/app/macos/helper/src/main.rs"
+  run env EASYNET_SINGBOX=/bin/true bash "$REPO_ROOT/app/macos/install-helper.sh"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"run with sudo"* ]]
 }
 
 @test "app identifiers stay unified across platforms" {

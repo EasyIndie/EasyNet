@@ -29,7 +29,7 @@ setup() {
     while IFS= read -r method; do
         [ -z "$method" ] && continue
         case "$method" in
-            qr.scan|dns.oauth_login) continue ;;
+            dns.oauth_login) continue ;;
         esac
         rg -q "\"${method//./\\.}\"" "$PROJECT_ROOT/app/ios/EasyNetHost/EmbedViewController.swift" || {
             echo "iOS host missing $method" >&3; return 1;
@@ -41,7 +41,7 @@ setup() {
     while IFS= read -r method; do
         [ -z "$method" ] && continue
         case "$method" in
-            qr.scan|dns.oauth_login) continue ;;
+            dns.oauth_login) continue ;;
         esac
         rg -q "\"${method//./\\.}\"" "$PROJECT_ROOT/app/macos/host/src/main.rs" || {
             echo "macOS host missing $method" >&3; return 1;

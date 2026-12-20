@@ -55,8 +55,17 @@ BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
 ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
 OUT="$ROOT/build"
 VERSION_NAME="${VERSION_NAME:-$(cat "$REPO_ROOT/VERSION" 2>/dev/null || echo 0.9.0)}"
-VERSION_CODE="${VERSION_CODE:-900}"
+if [[ -z "${VERSION_CODE:-}" ]]; then
+  if [[ "$VERSION_NAME" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+    VERSION_CODE=$((10#${BASH_REMATCH[1]} * 10000 + 10#${BASH_REMATCH[2]} * 100 + 10#${BASH_REMATCH[3]}))
+  else
+    VERSION_CODE=0
+  fi
+fi
 BUNDLETOOL_JAR="${BUNDLETOOL_JAR:-$HOME/.easynet/bundletool-all-1.18.3.jar}"
+ZXING_CORE_VERSION="3.5.3"
+ZXING_CORE_SHA256="8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82"
+ZXING_CORE_JAR="${ZXING_CORE_JAR:-$VENDOR/zxing/core-${ZXING_CORE_VERSION}.jar}"
 if [[ "$RELEASE" == true ]]; then
   APK_OUT="${APK_OUT:-$ROOT/EasyNetAndroid-${VERSION_NAME}.apk}"
   AAB_OUT="${AAB_OUT:-$ROOT/EasyNetAndroid-${VERSION_NAME}.aab}"
@@ -92,6 +101,28 @@ export PATH="$JAVA_HOME/bin:/opt/homebrew/bin:$PATH"
 [[ -f "$LIBBOX_AAR" ]] || { echo "missing $LIBBOX_AAR"; exit 1; }
 [[ -x "$KOTLINC" ]] || { echo "missing kotlinc at $KOTLINC"; exit 1; }
 [[ -f "$KOTLIN_STDLIB" ]] || { echo "missing kotlin-stdlib at $KOTLIN_STDLIB"; exit 1; }
+if [[ ! -f "$ZXING_CORE_JAR" ]]; then
+  mkdir -p "$(dirname "$ZXING_CORE_JAR")"
+  zxing_tmp="$ZXING_CORE_JAR.tmp.$$"
+  curl -fsSL --retry 3 \
+    "https://repo1.maven.org/maven2/com/google/zxing/core/${ZXING_CORE_VERSION}/core-${ZXING_CORE_VERSION}.jar" \
+    -o "$zxing_tmp" || { rm -f "$zxing_tmp"; echo "cannot download ZXing core ${ZXING_CORE_VERSION}" >&2; exit 1; }
+  if command -v shasum >/dev/null 2>&1; then
+    printf '%s  %s\n' "$ZXING_CORE_SHA256" "$zxing_tmp" | shasum -a 256 -c --strict -
+  else
+    printf '%s  %s\n' "$ZXING_CORE_SHA256" "$zxing_tmp" | sha256sum -c --strict -
+  fi || { rm -f "$zxing_tmp"; exit 1; }
+  mv "$zxing_tmp" "$ZXING_CORE_JAR"
+fi
+if command -v shasum >/dev/null 2>&1; then
+  printf '%s  %s\n' "$ZXING_CORE_SHA256" "$ZXING_CORE_JAR" | shasum -a 256 -c --strict - >/dev/null || {
+    echo "ZXing core checksum mismatch: $ZXING_CORE_JAR" >&2; exit 1;
+  }
+else
+  printf '%s  %s\n' "$ZXING_CORE_SHA256" "$ZXING_CORE_JAR" | sha256sum -c --strict - >/dev/null || {
+    echo "ZXing core checksum mismatch: $ZXING_CORE_JAR" >&2; exit 1;
+  }
+fi
 if [[ "$BUILD_AAB" == true ]]; then
   [[ -f "$BUNDLETOOL_JAR" ]] || { echo "missing bundletool jar at $BUNDLETOOL_JAR (set BUNDLETOOL_JAR)"; exit 1; }
   command -v "$JAVA_HOME/bin/java" >/dev/null || { echo "missing java at $JAVA_HOME/bin/java"; exit 1; }
@@ -176,7 +207,7 @@ fi
 echo "==> 4/8 compile Kotlin host"
 mapfile -t KOTLIN_SOURCES < <(find "$KOTLIN_SRC" -name '*.kt' -type f | sort)
 "$KOTLINC" -jvm-target 17 -no-reflect \
-  -classpath "$ANDROID_JAR:$NSH_CLASSES_JAR:$LIBBOX_CLASSES_JAR" \
+  -classpath "$ANDROID_JAR:$NSH_CLASSES_JAR:$LIBBOX_CLASSES_JAR:$ZXING_CORE_JAR" \
   -d "$OUT/classes" \
   "${KOTLIN_SOURCES[@]}"
 
@@ -190,6 +221,7 @@ done < <(find "$OUT/classes" -name '*.class')
   "${CLASS_FILES[@]}" \
   "$NSH_CLASSES_JAR" \
   "$LIBBOX_CLASSES_JAR" \
+  "$ZXING_CORE_JAR" \
   "$KOTLIN_STDLIB"
 
 echo "==> 6/8 package APK"

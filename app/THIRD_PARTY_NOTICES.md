@@ -19,5 +19,8 @@ The macOS app bundle includes or links the following third-party components:
   sha2 (MIT OR Apache-2.0), base64 (MIT OR Apache-2.0), flate2 (MIT OR
   Apache-2.0), tar (MIT OR Apache-2.0), tempfile (MIT OR Apache-2.0).
 
+- **ZXing core** (`com.google.zxing:core` 3.5.3, Android QR scanning),
+  Apache-2.0 — https://github.com/zxing/zxing
+
 The server-side Bash tool in `scripts/` is independent from the app bundle and
 runs on the user's own VPS; see the repository for its notices.

@@ -195,7 +195,7 @@ Tunnel / Android VpnService / macOS helper 对 TUN 的要求。
 | `profiles.delete` | `{id}` | `{message}` |
 | `profiles.export` | `{id}` | `{links:[{format:"source", url, qr_payload, qr:{width,lines}}]}` |
 | `subscription.server_links` | `{id}` | `{links:[{format:"uri"\|"clash"\|"singbox", url, qr_payload, qr:{width,lines}}]}` |
-| `qr.scan` | `{}` | `{text}`（iOS 宿主相机扫描订阅 URL 二维码） |
+| `qr.scan` | `{}` | `{text}`（iOS / Android / macOS 宿主相机扫描订阅 URL 二维码；macOS 使用打包的 `easynet-qr-scan` 辅助程序，Android 使用 ZXing core） |
 | `vpn.prepare` | `{id, kind?}` | `{id, engine, config}` |
 | `vpn.connect` | `{id, kind?}` | VPN status payload |
 
