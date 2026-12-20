@@ -82,7 +82,8 @@ EasyNet/
 │   └── ios-ffi/         #   iOS 静态库 + C ABI
 ├── app/                 # 客户端
 │   ├── ui/              #   共享 NSH TSX UI
-│   ├── macos/           #   Rust NSH 宿主 + 特权 sing-box helper + package.sh
+│   ├── shared/apple/    #   iOS/macOS 共用 PacketTunnelProvider.swift
+│   ├── macos/           #   Rust NSH 宿主 + Network Extension System Extension + package.sh
 │   ├── ios/             #   Swift NshAppView 宿主 + Packet Tunnel 扩展
 │   └── android/         #   Kotlin NshView 宿主 + VpnService/libbox
 ├── tools/spikes/        # 历史 spike 与 NSH/libbox vendor 构建辅助

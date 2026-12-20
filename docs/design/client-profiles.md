@@ -150,7 +150,7 @@ Phase 1/2 注册表只有 `sing-box`；后续可增加 `mihomo` / `xray` adapter
 ## 平台 TUN 适配契约
 
 目标：执行第三方安全白名单内的 `inbound` / `route` / `dns` 子集，同时满足 iOS Packet
-Tunnel / Android VpnService / macOS helper 对 TUN 的要求。
+Tunnel / Android VpnService / macOS System Extension 对 TUN 的要求。
 
 ### sing-box JSON
 

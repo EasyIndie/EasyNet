@@ -35,8 +35,8 @@ app/ui (shared NSH TSX)  -> host.call bridge -> app/macos | app/ios | app/androi
      (`cloud.*`, `cost.*`, `backup.*`, `dns.*`, `server.*`,
      `subscription.server_links`, `vpn.prepare`, `ssh.*`, `deploy.start`,
      `profiles.*`) used by all three hosts (iOS, Android and macOS). The macOS
-     host only keeps platform-specific helper/VPN/QR/clipboard adapters and
-     forwards every other bridge call to this shared service; its deploy calls
+     host only keeps platform-specific Network Extension/QR/clipboard adapters
+     and forwards every other bridge call to this shared service; its deploy calls
      use `call_json_with_events` for live log streaming.
      `scripts/check_version_consistency.sh` and `tests/test_bridge_contract.bats`
      guard capability/host drift.
@@ -48,10 +48,11 @@ app/ui (shared NSH TSX)  -> host.call bridge -> app/macos | app/ios | app/androi
    - `core/android-jni/` and `core/ios-ffi/` are thin wrappers around
      `mobile-bridge`.
 3. **app/** — thin clients: shared `app/ui` TSX + platform hosts.
-   - `app/macos` — Rust NSH `AppView` host + privileged sing-box helper over a
-     Unix socket.
-   - `app/ios` — Swift `NshAppView` host + Packet Tunnel/libbox extension,
-     linking `libeasynet_core_ios.a`.
+   - `app/macos` — Rust NSH `AppView` host + Network Extension System Extension
+     (`com.easynet.macos.tunnel`) using the shared `app/shared/apple` provider
+     and libbox; no root helper.
+   - `app/ios` — Swift `NshAppView` host + Packet Tunnel/libbox extension using
+     the same shared provider, linking `libeasynet_core_ios.a`.
    - `app/android` — Kotlin `NshView` host + `VpnService`/libbox, linking JNI.
    - UI code never builds engine-specific configs; it calls bridge methods and
      renders generic server/cloud/cost/backup/DNS/VPN state.
