@@ -85,10 +85,11 @@
 - GitHub Release：`0.9.0`（tag `74f1879`）已发布，包含
   `easynet.tar.gz` + `.sha256` + `.sigstore.json`（3 个资产均由 cosign keyless OIDC 签名）、
   `EasyNet-0.9.0.ipa`、`EasyNetAndroid-0.9.0.apk` / `.aab` 及 SHA-256 校验文件。
-- TestFlight 构建：0.9.0 (12) 已上传且为 VALID（Build ID `2bf2f745-8757-4908-a118-f08112c9d177`），
-  已写入 en-US Beta App 描述与 Build 12 What's New；内部“内测”组自动可见全部有效构建。
+- TestFlight 构建：0.9.0 (13) 已上传且为 VALID（Build ID `19fca92b-b364-480c-a0d2-1c6737619e21`），
+  包含 Cloudflare OAuth（offline_access/refresh_token、支持 Cloudflare SSO/Apple ID/Google 登录跳转）修复；
+  内部“内测”组自动可见全部有效构建。已通过 asc 将 App Store 版本关联到 Build 13。
 - 已通过 `asc`（App Store Connect API）写入/关联：
-  - App Store 版本从 `1.0` 更新为 `0.9.0`，版权 `2026 EasyIndie`，已关联 Build 12；
+  - App Store 版本从 `1.0` 更新为 `0.9.0`，版权 `2026 EasyIndie`，已关联 Build 13；
   - App 信息本地化：名称 `EasyNet Connect`、副标题 `Manage your own VPS`、
     隐私政策 `https://easynet.jokerhub.cn/privacy.html`；
   - en-US 版本本地化：新版描述（订阅/二维码、密钥加密等）、Keywords、Promotional Text、
@@ -96,7 +97,10 @@
   - 内容版权声明 `DOES_NOT_USE_THIRD_PARTY_CONTENT`；
   - App Review 联系备注（无账号、需自有 VPS；demo account not required）；
   - 上传并放置 1 张 App Store 截图（1206×2622，`IPHONE_DYNAMIC_ISLAND_MEDIUM_PROFILE`：
-    `docs/assets/store/ios/01-connect.png`，中文界面、无真实服务器信息）；
+    `docs/assets/store/ios/01-connect.png`，中文界面、无真实服务器信息）；asc readiness 已显示截图集通过；
+  - 2026-12-20 真机验证：设置 → 域名解析服务 → Cloudflare OAuth（Cloudflare SSO + Apple ID）
+    登录成功，`dns/cloudflare.json` 已写入且为 `EASYNET-SECRET-V1` 加密文件；
+    `asc versions check-readiness` 返回 `isReadyToSubmit: true`（build 13 valid/linked、定价通过、年龄分级通过、截图通过）。
   - 年龄分级 `4+` 全 NONE、销售范围 174 地区、CHN 关闭、定价检查通过均保持不变。
 - 仍待人工/外部完成：App Review 联系人电话/邮箱、App Privacy 问卷（asc 公共 API 不提供，
   需在 App Store Connect 网页或 iris 会话填写）、补充商店截图（建议英语版 3–5 张并加入
