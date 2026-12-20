@@ -12,7 +12,7 @@ setup() {
     rg -q "sigstore/cosign-installer@[0-9a-f]{40}" "$workflow"
     rg -q "cosign-release: v3\." "$workflow"
     rg -q "cosign sign-blob --yes" "$workflow"
-    rg -q "--bundle" "$workflow"
+    rg -q -- "--bundle" "$workflow"
     rg -q "sigstore\.json" "$workflow"
     rg -q "id-token: write" "$workflow"
     rg -q "easynet-install\.sh\.sigstore\.json" "$workflow"
