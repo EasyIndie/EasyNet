@@ -66,8 +66,19 @@ chmod 0755 "$SCRIPTS/postinstall"
 
 mkdir -p "$OUT"
 UNSIGNED="$TMP/EasyNet-${VERSION}-unsigned.pkg"
+COMPONENTS="$TMP/components.plist"
+pkgbuild --analyze --root "$STAGE" "$COMPONENTS" >/dev/null
+# Never relocate the app to an existing copy elsewhere on disk (e.g. a local
+# development build): the payload must always install to /Applications so the
+# postinstall helper path is stable.
+if /usr/libexec/PlistBuddy -c "Print :0:BundleIsRelocatable" "$COMPONENTS" >/dev/null 2>&1; then
+  /usr/libexec/PlistBuddy -c "Set :0:BundleIsRelocatable false" "$COMPONENTS"
+else
+  /usr/libexec/PlistBuddy -c "Add :0:BundleIsRelocatable bool false" "$COMPONENTS"
+fi
 pkgbuild \
   --root "$STAGE" \
+  --component-plist "$COMPONENTS" \
   --scripts "$SCRIPTS" \
   --identifier "$PKG_ID" \
   --version "$VERSION" \
