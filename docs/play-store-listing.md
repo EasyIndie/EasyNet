@@ -16,8 +16,8 @@ APK/AAB 到 GitHub Release，不会上传 Play。待验证通过后按本文清�
 - 支持页面：https://easynet.jokerhub.cn/support.html
 - 营销页面：https://easynet.jokerhub.cn/
 - 源代码：https://github.com/EasyIndie/EasyNet
-- 商店素材目录：`docs/assets/store/android/`（由本仓库生成；包含 512 图标、1024×500 Feature Graphic、
-  手机截图 1080×1920 或更高）
+- 商店素材目录：`docs/assets/store/android/`（已生成 512 图标与 1024×500 Feature Graphic；
+  手机截图待从真机/模拟器采集，见 `screenshots/README.md`）
 
 ## 商店文案（英文，en-US）
 
@@ -79,9 +79,9 @@ EasyNet Connect 不提供托管服务器、网络节点或有偿网络服务，�
 
 | 素材 | 要求 | 仓库文件 |
 |---|---|---|
-| 应用图标 | 512×512 PNG，32-bit | `docs/assets/store/android/icon-512.png` |
-| Feature graphic | 1024×500 PNG/JPG，无 alpha | `docs/assets/store/android/feature-graphic-1024x500.png` |
-| 手机截图 | 4–8 张，16:9 或 9:16，最短边 ≥320px、最长边 ≤3840px；展示真实应用界面 | `docs/assets/store/android/screenshots/01-connect.png` 等 |
+| 应用图标 | 512×512 PNG，32-bit | `docs/assets/store/android/icon-512.png`（已生成） |
+| Feature graphic | 1024×500 PNG/JPG，无 alpha | `docs/assets/store/android/feature-graphic-1024x500.png`（已生成） |
+| 手机截图 | 2–8 张（建议 4 张），16:9 或 9:16，最短边 ≥320px、最长边 ≤3840px；展示真实应用界面 | 待采集：`docs/assets/store/android/screenshots/`（见该目录 README） |
 | 平板截图（可选） | 7"/10" 横竖屏 | 可暂不提供 |
 | Promo video | 可选 YouTube 链接 | 无 |
 | 商店文案 | 英文/中文 | 见本文 |
