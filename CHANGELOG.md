@@ -117,9 +117,9 @@
   - 修复服务器页「订阅链接与二维码」报错：订阅链接改为直接调用服务端现有 `subscription.sh`
     辅助函数输出 JSON，兼容旧部署；iOS/Android 更新时会同步刷新内置 server 脚本，后续部署生效。
     未部署服务器时给出明确提示。
-  - Cloudflare OAuth 仅请求免费 DNS 权限 `zone.read dns.read dns.write`（不请求 Cloudflare 客户端
-    未授权的 `offline_access`，修复登录报 `invalid_scope`）；若 token 响应包含 refresh_token 则自动刷新，
-    否则 access token 到期后重新登录。
+  - Cloudflare OAuth 请求 `zone.read dns.read dns.write offline_access`（需在 Cloudflare OAuth Client
+    启用 `refresh_token` grant type，Cloudflare 会自动允许 `offline_access`；若未启用会报 `invalid_scope`）；
+    token 响应包含 refresh_token 时自动保存并在到期前刷新。
   - 修复「自动配置域名并部署」失败反馈不可见：错误/进度从卡片顶部移到域名操作按钮附近，并补充
     Cloudflare OAuth 过期提示；同步修复云服务商创建/销毁/退出、DNS 登录/断开、备份恢复、
     订阅链接复制、已导入配置操作等按钮的错误与确认反馈位置，避免在长卡片中滚到顶部才看到结果。
