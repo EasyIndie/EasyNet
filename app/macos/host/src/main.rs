@@ -342,7 +342,8 @@ impl CoreState {
     fn connect(&self, id: &str) -> Value {
         let prepared = (|| -> Result<String, String> {
             let args = json!({"id": id}).to_string();
-            let response = easynet_mobile_bridge::call_json("vpn.prepare", &args, &self.state_dir());
+            let response =
+                easynet_mobile_bridge::call_json("vpn.prepare", &args, &self.state_dir());
             let value: Value = serde_json::from_str(&response)
                 .map_err(|error| format!("invalid bridge response: {error}"))?;
             if value.get("ok").and_then(Value::as_bool) != Some(true) {
@@ -374,11 +375,12 @@ impl CoreState {
             let mut helper = self.helper.lock().unwrap_or_else(|e| e.into_inner());
             helper.start(&config_text, &self.mode)
         };
-        *self.active_server.lock().unwrap_or_else(|e| e.into_inner()) = if payload.get("status").and_then(Value::as_str) == Some("connected") {
-            Some(id.to_string())
-        } else {
-            None
-        };
+        *self.active_server.lock().unwrap_or_else(|e| e.into_inner()) =
+            if payload.get("status").and_then(Value::as_str) == Some("connected") {
+                Some(id.to_string())
+            } else {
+                None
+            };
         let helper = self.helper.lock().unwrap_or_else(|e| e.into_inner());
         let mut result = self.vpn_payload_locked(&helper);
         result["status"] = payload.get("status").cloned().unwrap_or(Value::Null);
@@ -425,7 +427,11 @@ fn qr_helper() -> PathBuf {
         }
     }
     let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../qr-scan/easynet-qr-scan");
-    if dev.is_file() { dev } else { PathBuf::from("easynet-qr-scan") }
+    if dev.is_file() {
+        dev
+    } else {
+        PathBuf::from("easynet-qr-scan")
+    }
 }
 
 fn probe_proxy_http(target: &str) -> Result<String, String> {
@@ -625,7 +631,10 @@ fn main() -> ExitCode {
                         });
                     }
                     Err(error) => {
-                        call.reject(format!("无法启动 macOS 扫码组件 {}: {error}", helper.display()));
+                        call.reject(format!(
+                            "无法启动 macOS 扫码组件 {}: {error}",
+                            helper.display()
+                        ));
                     }
                 }
             });
@@ -636,7 +645,8 @@ fn main() -> ExitCode {
         host.handle("servers.list", move |call| {
             let state = Arc::clone(&state);
             thread::spawn(move || {
-                let response = easynet_mobile_bridge::call_json("servers.list", "{}", &state.state_dir());
+                let response =
+                    easynet_mobile_bridge::call_json("servers.list", "{}", &state.state_dir());
                 match serde_json::from_str::<Value>(&response) {
                     Ok(mut value) if value.get("ok").and_then(Value::as_bool) == Some(true) => {
                         let mut result = value
@@ -718,8 +728,7 @@ fn main() -> ExitCode {
                 call.data().to_string()
             };
             thread::spawn(move || {
-                let response =
-                    easynet_mobile_bridge::call_json(&method, &args, &state.state_dir());
+                let response = easynet_mobile_bridge::call_json(&method, &args, &state.state_dir());
                 resolve_bridge_response(&response, call);
             });
         });
@@ -744,10 +753,7 @@ fn main() -> ExitCode {
                 .to_string();
             thread::spawn(move || {
                 let mut on_event = |chunk: &str| {
-                    let _ = events.send(
-                        "deploy.log",
-                        json!({"server": id, "text": chunk}),
-                    );
+                    let _ = events.send("deploy.log", json!({"server": id, "text": chunk}));
                 };
                 let response = easynet_mobile_bridge::call_json_with_events(
                     &method,
@@ -780,10 +786,7 @@ fn main() -> ExitCode {
             let events = events.clone();
             let data = call.data().clone();
             thread::spawn(move || {
-                let id = data
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .map(str::to_string);
+                let id = data.get("id").and_then(Value::as_str).map(str::to_string);
                 let Some(id) = id else {
                     call.reject("missing id".to_string());
                     return;
