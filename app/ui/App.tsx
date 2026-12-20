@@ -22,6 +22,7 @@ import plusIcon from "./icons/plus.svg";
 import slidersIcon from "./icons/sliders-horizontal.svg";
 import chevronDownIcon from "./icons/chevron-down.svg";
 import linkIcon from "./icons/link.svg";
+import alertTriangleIcon from "./icons/alert-triangle.svg";
 
 type VPN = {
   status: string;
@@ -1441,6 +1442,58 @@ function PrimaryButton(props: { label: string; onPress: () => void; disabled?: b
   );
 }
 
+function ConfirmPanel(props: {
+  testID: string;
+  cancelTestID?: string;
+  title: string;
+  message?: string;
+  confirmLabel: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+  busy?: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <View
+      testID={`${props.testID}-panel`}
+      class="bg-destructive/10"
+      style={{ padding: 12, gap: 10, borderWidth: 2, borderColor: token("destructive"), borderRadius: controlRadius }}
+    >
+      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
+        <Image
+          src={alertTriangleIcon}
+          accessible={false}
+          style={{ width: 18, height: 18, flexShrink: 0, marginTop: 1, tintColor: token("destructive") }}
+        />
+        <View style={{ flex: 1, gap: 4, minWidth: 0 }}>
+          <Text class="text-destructive" style={{ fontSize: 14, fontWeight: "700", lineHeight: 19 }}>
+            {props.title}
+          </Text>
+          {props.message ? (
+            <Text class="text-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+              {props.message}
+            </Text>
+          ) : null}
+        </View>
+      </View>
+      <PrimaryButton
+        testID={props.testID}
+        label={props.confirmLabel}
+        tone="danger"
+        onPress={props.onConfirm}
+        busy={props.busy}
+        disabled={props.disabled}
+      />
+      <PrimaryButton
+        testID={props.cancelTestID ?? `${props.testID}-cancel`}
+        label={tr("取消", "Cancel")}
+        onPress={props.onCancel}
+        disabled={props.busy}
+      />
+    </View>
+  );
+}
+
 function Field(props: {
   label: string;
   value: string;
@@ -2682,13 +2735,7 @@ function App() {
       if (cloudLogoutConfirm() !== confirmKey) {
         cloudLogoutConfirm.set(confirmKey);
         cloudManagedNoticeError.set(false);
-        cloudManagedNotice.set(
-          english
-            ? `Tap again to confirm signing out of ${label} (removes the local API key only; cloud instances are unchanged)`
-            : label === "Vultr"
-              ? tr("再次点击确认退出 Vultr 账户（仅移除本机 API Key，不删除云端实例）", "Tap again to confirm signing out of Vultr (removes the local API key only; cloud instances are unchanged)")
-              : `再次点击确认退出 ${label} 账户（仅移除本机 API Key，不删除云端实例）`,
-        );
+        cloudManagedNotice.set("");
         return;
       }
       cloudLogoutConfirm.set("");
@@ -2728,13 +2775,7 @@ function App() {
       if (dnsLogoutConfirm() !== confirmKey) {
         dnsLogoutConfirm.set(confirmKey);
         dnsAccountNoticeError.set(false);
-        dnsAccountNotice.set(
-          english
-            ? `Tap again to disconnect ${label} (removes local settings only; DNS records are unchanged)`
-            : label === "Cloudflare"
-              ? tr("再次点击确认断开 Cloudflare（仅移除本机配置，不删除 DNS 记录）", "Tap again to disconnect Cloudflare (removes local settings only; DNS records are unchanged)")
-              : `再次点击确认断开 ${label}（仅移除本机配置，不删除 DNS 记录）`,
-        );
+        dnsAccountNotice.set("");
         return;
       }
       dnsLogoutConfirm.set("");
@@ -2846,7 +2887,7 @@ function App() {
         cloudDestroyConfirm.set(name);
         cloudDestroyTarget.set(name);
         cloudDestroyNoticeError.set(false);
-        cloudDestroyNotice.set(english ? `Tap again to confirm destroy ${name}` : `再次点击确认销毁 ${name}`);
+        cloudDestroyNotice.set("");
         return;
       }
       cloudDestroyConfirm.set("");
@@ -3026,7 +3067,7 @@ function App() {
       if (!backupPending()) {
         backupPending.set(true);
         backupRestoreNoticeError.set(false);
-        backupRestoreNotice.set(english ? `Tap again to restore ${id} from ${archive} on ${sourceServer} (overwrites the server and redeploys)` : `再次点击确认：用 ${sourceServer} 的 ${archive} 恢复 ${id}（会覆盖远端状态并重新部署）`);
+        backupRestoreNotice.set("");
         return;
       }
       backupPending.set(false);
@@ -3376,7 +3417,7 @@ function App() {
       if (!wizardRebuildConfirm()) {
         wizardRebuildConfirm.set(true);
         connectNoticeError.set(false);
-        connectNotice.set(tr("再次点击确认：销毁当前服务器实例并回到第 1 步重新创建（新实例会重新计费）", "Tap again to confirm: destroy this server instance and return to step 1 to recreate it (a new instance will be billed)."));
+        connectNotice.set("");
         return;
       }
       wizardRebuildConfirm.set(false);
@@ -3858,14 +3899,32 @@ function App() {
                     </View>
                   ) : null}
                   {wizardManagedName() && connectNoticeError() ? (
-                    <PrimaryButton
-                      testID="wizard-rebuild"
-                      label={wizardRebuildConfirm() ? tr("再次点击确认销毁并重新创建", "Tap again to confirm destroy & recreate") : tr("服务器连接异常？销毁并重新创建", "Server connection issue? Destroy & recreate")}
-                      tone="danger"
-                      onPress={rebuildWizardServer}
-                      disabled={currentBusy()}
-                    busy={isBusyAction("wizard-rebuild")}
-                  />
+                    wizardRebuildConfirm() ? (
+                      <ConfirmPanel
+                        testID="wizard-rebuild"
+                        cancelTestID="wizard-rebuild-cancel"
+                        title={tr("确认销毁并重新创建？", "Destroy and recreate?")}
+                        message={tr("将销毁当前 Vultr 实例并回到第 1 步重新创建，新实例会重新计费。", "This destroys the current Vultr instance and returns to step 1 to recreate it; a new instance will be billed.")}
+                        confirmLabel={tr("确认销毁并重新创建", "Confirm destroy & recreate")}
+                        onConfirm={() => void rebuildWizardServer()}
+                        onCancel={() => {
+                          wizardRebuildConfirm.set(false);
+                          connectNotice.set("");
+                          connectNoticeError.set(false);
+                        }}
+                        disabled={currentBusy()}
+                        busy={isBusyAction("wizard-rebuild")}
+                      />
+                    ) : (
+                      <PrimaryButton
+                        testID="wizard-rebuild"
+                        label={tr("服务器连接异常？销毁并重新创建", "Server connection issue? Destroy & recreate")}
+                        tone="danger"
+                        onPress={rebuildWizardServer}
+                        disabled={currentBusy()}
+                        busy={isBusyAction("wizard-rebuild")}
+                      />
+                    )
                   ) : null}
                   <PrimaryButton testID="open-advanced-created" label={tr("稍后在“服务器”中继续", "Continue later in Servers")} onPress={() => switchTab("servers")} disabled={currentBusy()} />
                 </Section>
@@ -4179,25 +4238,29 @@ function App() {
                         text={profileNoticeTarget() === profile.id ? profilesNotice() : ""}
                         error={profilesNoticeError()}
                       />
-                      <PrimaryButton
-                        testID={`profile-delete-${profile.id}`}
-                        label={
-                          profileDeleteConfirm() === profile.id
-                            ? tr("确认删除本地订阅", "Confirm delete local subscription")
-                            : tr("删除本地订阅", "Delete local subscription")
-                        }
-                        tone="danger"
-                        onPress={() => {
-                          if (currentBusy()) return;
-                          if (profileDeleteConfirm() === profile.id) {
-                            void deleteProfile(profile.id);
-                          } else {
-                            profileDeleteConfirm.set(profile.id);
-                          }
-                        }}
-                        disabled={currentBusy()}
-                        busy={isBusyAction("profile-delete")}
-                      />
+                      {profileDeleteConfirm() === profile.id ? (
+                        <ConfirmPanel
+                          testID={`profile-delete-${profile.id}`}
+                          cancelTestID={`profile-delete-${profile.id}-cancel`}
+                          title={tr("确认删除本地订阅？", "Delete local subscription?")}
+                          message={tr("仅删除本机保存的订阅与配置，不会修改第三方订阅服务。", "Removes the subscription and configs stored on this device only; the third-party subscription service is unchanged.")}
+                          confirmLabel={tr("确认删除本地订阅", "Confirm delete local subscription")}
+                          onConfirm={() => void deleteProfile(profile.id)}
+                          onCancel={() => profileDeleteConfirm.set("")}
+                          disabled={currentBusy()}
+                          busy={isBusyAction("profile-delete")}
+                        />
+                      ) : (
+                        <PrimaryButton
+                          testID={`profile-delete-${profile.id}`}
+                          label={tr("删除本地订阅", "Delete local subscription")}
+                          tone="danger"
+                          onPress={() => {
+                            if (!currentBusy()) profileDeleteConfirm.set(profile.id);
+                          }}
+                          disabled={currentBusy()}
+                        />
+                      )}
                     </View>
                   );
                 })}
@@ -4885,14 +4948,32 @@ function App() {
                 ) : null}
                 <View style={{ gap: 8 }}>
                   <InlineNotice testID="backup-restore-feedback" text={backupRestoreNotice()} error={backupRestoreNoticeError()} />
-                  <PrimaryButton
-                    testID="backup-restore"
-                    label={backupPending() ? tr("确认恢复（覆盖远端状态）", "Confirm restore (overwrites server)") : tr("恢复到当前服务器最新备份", "Restore latest backup to current server")}
-                    tone="danger"
-                    onPress={restoreBackup}
-                    disabled={currentBusy() || !current()}
-                    busy={isBusyAction("backup-restore")}
-                  />
+                  {backupPending() ? (
+                    <ConfirmPanel
+                      testID="backup-restore"
+                      cancelTestID="backup-restore-cancel"
+                      title={tr("确认恢复备份？", "Restore backup?")}
+                      message={tr("将用最新备份覆盖当前服务器的远端状态并重新部署，请确认重要数据已备份。", "This overwrites the current server state with the latest backup and redeploys it; make sure important data is backed up.")}
+                      confirmLabel={tr("确认恢复（覆盖远端状态）", "Confirm restore (overwrites server)")}
+                      onConfirm={() => void restoreBackup()}
+                      onCancel={() => {
+                        backupPending.set(false);
+                        backupRestoreNotice.set("");
+                        backupRestoreNoticeError.set(false);
+                      }}
+                      disabled={currentBusy() || !current()}
+                      busy={isBusyAction("backup-restore")}
+                    />
+                  ) : (
+                    <PrimaryButton
+                      testID="backup-restore"
+                      label={tr("恢复到当前服务器最新备份", "Restore latest backup to current server")}
+                      tone="danger"
+                      onPress={restoreBackup}
+                      disabled={currentBusy() || !current()}
+                      busy={isBusyAction("backup-restore")}
+                    />
+                  )}
                 </View>
               </DisclosureSection>
 
@@ -4906,26 +4987,33 @@ function App() {
                 iconTone="danger"
                 testID="remove-toggle"
               >
-                  <PrimaryButton
-                    testID="remove-server"
-                    busy={isBusyAction("remove")}
-                    label={
-                      removeConfirm() === current()!.id
-                        ? tr(`确认移除 ${current()!.id}（仅本机）`, `Confirm remove ${current()!.id} (local only)`)
-                        : tr(`移除 ${current()!.id}（仅本机）`, `Remove ${current()!.id} (local only)`)
-                    }
-                    tone="danger"
-                    onPress={() => {
-                      if (currentBusy()) return;
-                      if (removeConfirm() === current()!.id) {
+                  {removeConfirm() === current()!.id ? (
+                    <ConfirmPanel
+                      testID="remove-server"
+                      cancelTestID="remove-server-cancel"
+                      title={tr("确认移除服务器？", "Remove server?")}
+                      message={tr("仅从本机列表移除，不会删除远端服务器、VPS 实例或 DNS 记录。", "Removes this server from this device only; the remote server, VPS instance and DNS records are untouched.")}
+                      confirmLabel={tr(`确认移除 ${current()!.id}（仅本机）`, `Confirm remove ${current()!.id} (local only)`)}
+                      onConfirm={() => {
+                        if (currentBusy()) return;
                         removeConfirm.set("");
-                        removeServer(current()!.id);
-                      } else {
-                        removeConfirm.set(current()!.id);
-                      }
-                    }}
-                    disabled={currentBusy()}
-                  />
+                        void removeServer(current()!.id);
+                      }}
+                      onCancel={() => removeConfirm.set("")}
+                      disabled={currentBusy()}
+                      busy={isBusyAction("remove")}
+                    />
+                  ) : (
+                    <PrimaryButton
+                      testID="remove-server"
+                      label={tr(`移除 ${current()!.id}（仅本机）`, `Remove ${current()!.id} (local only)`)}
+                      tone="danger"
+                      onPress={() => {
+                        if (!currentBusy()) removeConfirm.set(current()!.id);
+                      }}
+                      disabled={currentBusy()}
+                    />
+                  )}
               </DisclosureSection>
                 </View>
               ) : null}
@@ -5016,14 +5104,32 @@ function App() {
                     onPress={() => run("cloud-managed", async () => { await refreshCloud(); cloudManagedNoticeError.set(false); cloudManagedNotice.set(tr("受管实例已刷新", "Managed instances refreshed")); })}
                     disabled={currentBusy()}
                   />
-                  <PrimaryButton
-                    testID="cloud-logout"
-                    label={cloudLogoutButtonLabel()}
-                    tone="danger"
-                    onPress={logoutCloud}
-                    disabled={currentBusy()}
-                    busy={isBusyAction("cloud-logout")}
-                  />
+                  {cloudLogoutConfirm() === cloudLogoutKey() ? (
+                    <ConfirmPanel
+                      testID="cloud-logout"
+                      cancelTestID="cloud-logout-cancel"
+                      title={tr(`确认退出 ${selectedCloudAccountLabel()} 账户？`, `Sign out of ${selectedCloudAccountLabel()}?`)}
+                      message={tr("仅移除本机 API Key，不删除云端实例。", "Removes the local API key only; cloud instances are unchanged.")}
+                      confirmLabel={cloudLogoutButtonLabel()}
+                      onConfirm={() => void logoutCloud()}
+                      onCancel={() => {
+                        cloudLogoutConfirm.set("");
+                        cloudManagedNotice.set("");
+                        cloudManagedNoticeError.set(false);
+                      }}
+                      disabled={currentBusy()}
+                      busy={isBusyAction("cloud-logout")}
+                    />
+                  ) : (
+                    <PrimaryButton
+                      testID="cloud-logout"
+                      label={cloudLogoutButtonLabel()}
+                      tone="danger"
+                      onPress={logoutCloud}
+                      disabled={currentBusy()}
+                      busy={isBusyAction("cloud-logout")}
+                    />
+                  )}
                 </View>
 
                 <View style={{ gap: 8 }}>
@@ -5072,14 +5178,33 @@ function App() {
                             disabled={currentBusy()}
                           />
                         ) : null}
-                        <PrimaryButton
-                          testID={`cloud-destroy-${item.server}`}
-                          label={cloudDestroyConfirm() === item.server ? tr("确认销毁（不可恢复）", "Confirm destroy (irreversible)") : tr("销毁实例", "Destroy instance")}
-                          tone="danger"
-                          onPress={() => destroyCloud(item.server)}
-                          disabled={currentBusy()}
-                          busy={isBusyAction("cloud-destroy")}
-                        />
+                        {cloudDestroyConfirm() === item.server ? (
+                          <ConfirmPanel
+                            testID={`cloud-destroy-${item.server}`}
+                            cancelTestID={`cloud-destroy-${item.server}-cancel`}
+                            title={tr(`确认销毁 ${item.label || item.server}？`, `Destroy ${item.label || item.server}?`)}
+                            message={tr("销毁后不可恢复，云端实例与数据将被删除。", "Irreversible: the cloud instance and its data will be deleted.")}
+                            confirmLabel={tr("确认销毁（不可恢复）", "Confirm destroy (irreversible)")}
+                            onConfirm={() => void destroyCloud(item.server)}
+                            onCancel={() => {
+                              cloudDestroyConfirm.set("");
+                              cloudDestroyTarget.set("");
+                              cloudDestroyNotice.set("");
+                              cloudDestroyNoticeError.set(false);
+                            }}
+                            disabled={currentBusy()}
+                            busy={isBusyAction("cloud-destroy")}
+                          />
+                        ) : (
+                          <PrimaryButton
+                            testID={`cloud-destroy-${item.server}`}
+                            label={tr("销毁实例", "Destroy instance")}
+                            tone="danger"
+                            onPress={() => destroyCloud(item.server)}
+                            disabled={currentBusy()}
+                            busy={isBusyAction("cloud-destroy")}
+                          />
+                        )}
                         <InlineNotice
                           testID={`cloud-destroy-feedback-${item.server}`}
                           text={cloudDestroyTarget() === item.server ? cloudDestroyNotice() : ""}
@@ -5320,14 +5445,32 @@ function App() {
                     ) : null}
                   </View>
                 ) : null}
-                <PrimaryButton
-                  testID="dns-logout"
-                  label={dnsLogoutButtonLabel()}
-                  tone="danger"
-                  onPress={logoutDns}
-                  disabled={currentBusy()}
-                  busy={isBusyAction("dns-logout")}
-                />
+                {dnsLogoutConfirm() === dnsLogoutKey() ? (
+                  <ConfirmPanel
+                    testID="dns-logout"
+                    cancelTestID="dns-logout-cancel"
+                    title={tr(`确认断开 ${selectedDnsAccountLabel()}？`, `Disconnect ${selectedDnsAccountLabel()}?`)}
+                    message={tr("仅移除本机配置，不删除 DNS 记录。", "Removes local settings only; DNS records are unchanged.")}
+                    confirmLabel={dnsLogoutButtonLabel()}
+                    onConfirm={() => void logoutDns()}
+                    onCancel={() => {
+                      dnsLogoutConfirm.set("");
+                      dnsAccountNotice.set("");
+                      dnsAccountNoticeError.set(false);
+                    }}
+                    disabled={currentBusy()}
+                    busy={isBusyAction("dns-logout")}
+                  />
+                ) : (
+                  <PrimaryButton
+                    testID="dns-logout"
+                    label={dnsLogoutButtonLabel()}
+                    tone="danger"
+                    onPress={logoutDns}
+                    disabled={currentBusy()}
+                    busy={isBusyAction("dns-logout")}
+                  />
+                )}
               </View>
             ) : (
               <View style={{ gap: 10 }}>

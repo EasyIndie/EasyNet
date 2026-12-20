@@ -1444,6 +1444,11 @@ test("provider accounts and domain connection can be signed out symmetrically", 
   await app.waitFor("退出 Vultr 账户");
   await app.press("id:cloud-logout");
   await app.waitFor("确认退出 Vultr 账户");
+  expect(app.layout("id:cloud-logout-panel")).not.toBeNull();
+  await app.press("id:cloud-logout-cancel");
+  expect(app.layout("id:cloud-logout-panel")).toBeNull();
+  await app.press("id:cloud-logout");
+  await app.waitFor("确认退出 Vultr 账户");
   await app.press("id:cloud-logout");
   await app.waitFor("VULTR API KEY");
   expect(calls.find((call) => call.name === "cloud.logout")?.data).toMatchObject({ provider: "vultr" });
