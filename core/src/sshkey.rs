@@ -12,7 +12,7 @@ pub const PUBLIC_KEY_FILE: &str = "id_ed25519.pub";
 /// Generates an unencrypted Ed25519 key pair under `<state>/ssh` (mode 600)
 /// and returns the OpenSSH public key line.
 pub fn generate_ed25519(root: &Path) -> Result<String, String> {
-    let mut rng = ssh_key::rand_core::OsRng;
+    let mut rng = ssh_key::rand_core::UnwrapErr(ssh_key::getrandom::SysRng);
     let key = PrivateKey::random(&mut rng, Algorithm::Ed25519)
         .map_err(|e| format!("generate SSH key failed: {e}"))?;
     let private = key

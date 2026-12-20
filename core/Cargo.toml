@@ -15,7 +15,7 @@ libc = "0.2"
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision"] }
-ssh-key = { version = "0.6.7", features = ["ed25519", "getrandom"] }
+ssh-key = { version = "0.7.1", features = ["ed25519", "getrandom"] }
 sha2 = "0.10"
 ssh2 = { version = "0.9", features = ["vendored-openssl"] }
 tar = "0.4"

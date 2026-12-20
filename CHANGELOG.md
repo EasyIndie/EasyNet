@@ -48,6 +48,9 @@
 ### 服务端与发布验收修复
 - Protocol 模块部署脚本在 `EASYNET_SUBSCRIPTION_QUIET=true` 时隐藏客户端配置、密钥与二维码，
   部署日志不再泄漏订阅链接或节点凭据；部署工具会写入远端 `VERSION` 供 `easynet version` 显示。
+- 依赖审计：`ssh-key` 升级到 0.7.1（`ed25519-dalek` 3 / `curve25519-dalek` 5.1），清除
+  RustSec `rsa` / `crypto-bigint` / `curve25519-dalek` 告警；iOS 脚本适配 macOS Bash 3.2
+  空数组在 `set -u` 下的展开。
 - 修复 `app/ios/release-ios.sh --export` 在 build-release 目录不存在时失败的问题；新增 Debug 构建
   订阅导入/连接/删除自动化冒烟入口与文档（Release 字符串断言扩展覆盖新钩子）。
 - 测试 VPS（`compat`）完成新版部署、SSH 自动加固、UFW 默认策略、订阅 0640 权限、静默日志、

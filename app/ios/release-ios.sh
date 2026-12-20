@@ -92,7 +92,7 @@ PLIST
     -archivePath "$ARCHIVE_PATH" \
     -exportPath "$EXPORT_DIR" \
     -exportOptionsPlist "$EXPORT_OPTIONS" \
-    -allowProvisioningUpdates "${AUTH_ARGS[@]}"
+    -allowProvisioningUpdates ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"}
   [[ -f "$IPA_PATH" ]] || { echo "IPA not found at $IPA_PATH" >&2; exit 1; }
   echo "exported $IPA_PATH"
 fi
