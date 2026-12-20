@@ -2164,15 +2164,70 @@ function subscriptionFormatHint(format: string): string {
   return "";
 }
 
+type QrRun = { margin: number; length: number };
+
+function qrRows(qr: QrMatrix): boolean[][] {
+  const rows: boolean[][] = Array.from({ length: qr.width }, () =>
+    Array.from({ length: qr.width }, () => false),
+  );
+  qr.lines.forEach((line, lineIndex) => {
+    const chars = Array.from(line);
+    chars.forEach((char, x) => {
+      const top = char === "█" || char === "▀";
+      const bottom = char === "█" || char === "▄";
+      if (lineIndex * 2 < qr.width) rows[lineIndex * 2][x] = top;
+      if (lineIndex * 2 + 1 < qr.width) rows[lineIndex * 2 + 1][x] = bottom;
+    });
+  });
+  return rows;
+}
+
+function qrDarkRuns(row: boolean[]): QrRun[] {
+  const runs: QrRun[] = [];
+  let previousEnd = 0;
+  let index = 0;
+  while (index < row.length) {
+    while (index < row.length && !row[index]) index += 1;
+    if (index >= row.length) break;
+    const start = index;
+    while (index < row.length && row[index]) index += 1;
+    runs.push({ margin: start - previousEnd, length: index - start });
+    previousEnd = index;
+  }
+  return runs;
+}
+
 function QrMatrixView(props: { qr: QrMatrix; testID?: string }) {
+  const cell = Math.max(3, Math.min(6, Math.floor(176 / Math.max(props.qr.width, 1))));
+  const pixels = cell * props.qr.width;
   return (
-    <View testID={props.testID} style={{ alignItems: "center", gap: 6 }}>
-      <View class="rounded-xl" style={{ backgroundColor: "#000000", padding: 10, alignItems: "center" }}>
-        {props.qr.lines.map((line) => (
-          <Text class="whitespace-nowrap" style={{ color: "#FFFFFF", fontSize: 7, lineHeight: 7, fontFamily: "Menlo" }}>
-            {line}
-          </Text>
-        ))}
+    <View testID={props.testID} style={{ alignItems: "center", gap: 8 }}>
+      <View
+        style={{
+          backgroundColor: "#FFFFFF",
+          padding: 12,
+          borderRadius: 18,
+          borderWidth: 1,
+          borderColor: token("border"),
+          boxShadow: "0 4px 18px rgba(0,0,0,0.10)",
+        }}
+      >
+        <View accessible={false} style={{ width: pixels, height: pixels, backgroundColor: "#FFFFFF" }}>
+          {qrRows(props.qr).map((row) => (
+            <View style={{ flexDirection: "row", width: pixels, height: cell, backgroundColor: "#FFFFFF" }}>
+              {qrDarkRuns(row).map((run) => (
+                <View
+                  style={{
+                    marginLeft: run.margin * cell,
+                    width: run.length * cell,
+                    height: cell,
+                    backgroundColor: "#0B1220",
+                  }}
+                />
+              ))}
+            </View>
+          ))}
+        </View>
       </View>
       <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
         {tr("使用对应客户端扫描二维码", "Scan with the matching client")}
