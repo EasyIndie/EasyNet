@@ -12,8 +12,10 @@ import hashlib
 import json
 import os
 import plistlib
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -224,27 +226,31 @@ def main() -> None:
             print(f"  profile {profile['id']}: created")
 
         content = base64.b64decode(profile["attributes"]["profileContent"])
-        decoded = subprocess.run(
-            ["security", "cms", "-D", "-i", "/dev/stdin"],
-            input=content,
-            capture_output=True,
-        )
-        if decoded.returncode != 0:
-            # openssl can decode CMS on Linux as well.
-            decoded = subprocess.run(
-                ["openssl", "cms", "-verify", "-noverify", "-inform", "DER"],
-                input=content,
-                capture_output=True,
-            )
-        if decoded.returncode == 0:
-            try:
-                plist = plistlib.loads(decoded.stdout)
-                print(
-                    "  entitlements:",
-                    json.dumps(plist.get("Entitlements", {}), sort_keys=True),
+        with tempfile.NamedTemporaryFile(delete=False) as handle:
+            handle.write(content)
+            profile_tmp = handle.name
+        try:
+            if shutil.which("security"):
+                decoded = subprocess.run(
+                    ["security", "cms", "-D", "-i", profile_tmp],
+                    capture_output=True,
                 )
-            except Exception as error:
-                print(f"  could not parse profile: {error}")
+            else:
+                decoded = subprocess.run(
+                    ["openssl", "cms", "-verify", "-noverify", "-inform", "DER", "-in", profile_tmp],
+                    capture_output=True,
+                )
+            if decoded.returncode == 0:
+                try:
+                    plist = plistlib.loads(decoded.stdout)
+                    print(
+                        "  entitlements:",
+                        json.dumps(plist.get("Entitlements", {}), sort_keys=True),
+                    )
+                except Exception as error:
+                    print(f"  could not parse profile: {error}")
+        finally:
+            os.unlink(profile_tmp)
         path = os.path.join(out, f"{spec['stem']}.provisionprofile")
         with open(path, "wb") as handle:
             handle.write(content)
