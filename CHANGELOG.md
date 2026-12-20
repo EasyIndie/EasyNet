@@ -7,14 +7,42 @@
 
 ## [Unreleased]
 
+### 安全与质量加固
+- **发布安全**：Android release 构建移除设备自动化入口并校验 APK 不含 autotest 后门字符串；
+  iOS release 用 `#if DEBUG` 隔离 dev server/autotest，归档后自动校验可执行文件不含调试钩子。
+- **订阅导入边界**：强制 HTTPS 并校验公网解析、手动校验重定向目标（防 SSRF/私网访问）；
+  拒绝 `insecure`/`skip-cert-verify`/`allowInsecure` 节点；净化 sing-box 导入配置
+  （仅保留回环 mixed/socks/http，剥离 TUN/experimental/services/远程 rule_set/日志输出路径，
+  校验 outbound 白名单）；刷新支持 ETag/Last-Modified 条件请求。
+- **本地状态边界**：backup 恢复强制要求匹配 manifest 与 SHA256 校验、限制归档名；
+  dns/cloud account 与 backup server 参数统一校验，阻止路径遍历；costs/access-domains/
+  profile index 等读改写使用文件锁；备份流式哈希避免整文件入内存。
+- **macOS root helper**：增加 peer uid + 代码签名 requirement 校验、根专用 0700 运行时目录、
+  `create_new` 0600 临时配置、日志 0600 与配置 schema/inbound 校验；安装脚本写入 root-only
+  designated requirement；host helper 日志移入私有状态目录。
+- **隐私与平台**：更新 `PRIVACY.md` 相机说明；iOS 状态目录排除 iCloud/Finder 备份并设置文件保护；
+  iOS VPN 扩展关闭 release libbox debug、日志轮转限长并限制权限；修复 Cloudflare OAuth
+  重复 query 崩溃、限制登录页 Cloudflare 域名、改用非持久化 WebView 并在退出时清理网站数据；
+  Cloud API 强制同源 HTTPS、禁止自动重定向；FFI/JNI panic 转为结构化错误。
+- **服务端基线**：UFW 显式默认 deny incoming/allow outgoing/deny routed；SSH 加固默认随部署应用
+  （部署成功后自动确认，失败保留回滚定时器，可 `EASYNET_HARDEN_SSH=false` 关闭）；Edge 订阅
+  路径前缀严格白名单；订阅凭据文件 0640 且部署日志静默隐藏订阅链接/二维码；首次引导后跳过
+  重复 `apt upgrade`/依赖安装；installer 解压加 `--no-same-owner` 并支持固定
+  `EASYNET_TARBALL_SHA256`。
+- **质量与性能**：版本号统一由 `VERSION` 驱动并加一致性检查；新增 bridge capability/三端 host
+  契约测试；CI 增加 UI `nsh check/test`（固定 NSH 0.10.0 校验和）、Clippy `-D warnings`、
+  Rust locked 测试、依赖审计与 gitleaks 历史扫描，GitHub Actions 固定 commit SHA；日志改为
+  有界缓冲与批量刷新、减少重复解析；启动不再自动拉取账单和备份；Android bridge 改用有界线程池；
+  QR 渲染缓存几何数据；原生日志轮转限长。
+
 ### 变更
 - **通用客户端（Phase 2：第三方订阅导入与连接，iOS 优先）**：
   - 支持订阅 URL 与 iOS 二维码扫描导入 sing-box JSON、Clash YAML 子集、URI/Base64 URI；
     仅支持订阅链接/二维码导入导出，不做文本/文件导入导出。
   - 协议安全筛选：VLESS+Reality（非 XHTTP）、Hysteria2 推荐；Shadowsocks 2022 支持但强风险提示；
     XHTTP/AWG 标注当前引擎不支持；VMess/Trojan/TUIC 等不支持；旧 SS cipher/无 TLS 拒绝。
-  - 导入的 sing-box 配置保留并执行 inbound / route / dns / experimental；仅做平台 TUN 最小适配
-    与节点直连绕过，本地代理入站限制回环地址；Clash/URI 生成 EasyNet 默认策略配置。
+  - 导入的 sing-box 配置执行安全白名单内的 inbound / route / dns 子集（剥离 experimental、
+    远程 rule_set 等危险字段）；仅做平台 TUN 最小适配与节点直连绕过，本地代理入站限制回环地址。
   - 新增 profiles.* bridge（list/import/refresh/select_node/delete/export）与 vpn.prepare
     imported profile 支持；连接页新增「导入的配置 / 订阅」区域：节点选择、风险提示、跳过原因、
     手动刷新、连接/断开、订阅链接/二维码导出与本地删除。

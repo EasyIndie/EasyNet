@@ -9,7 +9,9 @@ setup_file() {
   local method
   for method in $(jq -r '.capabilities.host[]' "$REPO_ROOT/app/ui/nsh.json" | grep -E '^(cloud|cost|backup|dns)\.'); do
     grep -q "\"$method\"" "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
-    grep -q "\"$method\"" "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
+    if [ "$method" != "dns.oauth_login" ]; then
+      grep -q "\"$method\"" "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
+    fi
   done
   for method in subscription.server_links clipboard.write; do
     grep -q "\"$method\"" "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
@@ -26,6 +28,9 @@ setup_file() {
   grep -q 'offline_access' "$REPO_ROOT/app/ios/EasyNetHost/CloudflareOAuth.swift"
   grep -q '\"qr.scan\"' "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
   grep -q 'NSCameraUsageDescription' "$REPO_ROOT/app/ios/EasyNetHost/Info.plist"
+  # Release builds must exclude device automation/dev-server hooks.
+  grep -q 'easynet-autotest' "$REPO_ROOT/app/ios/build-ios.sh"
+  grep -q 'easynet_autotest' "$REPO_ROOT/app/android/build-android.sh"
   for method in ssh.generate_key deploy.quick; do
     grep -q "\"$method\"" "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
     grep -q "\"$method\"" "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"

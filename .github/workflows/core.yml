@@ -27,17 +27,58 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
-          components: rustfmt
-      - name: Format and test core
+          components: rustfmt, clippy
+      - name: Format, lint and test core
         run: |
           cd core
           cargo fmt -- --check
-          cargo test --workspace
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
       - name: Check macOS host crate
         if: runner.os == 'macOS'
         run: |
           cd app
-          cargo check --workspace
+          cargo check --workspace --locked
+
+  ui:
+    name: Shared UI checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install pinned NSH
+        run: |
+          set -euo pipefail
+          NSH_ARCHIVE="$RUNNER_TEMP/nsh-linux-x86_64.tar.gz"
+          curl -fsSL --retry 3 \
+            https://github.com/longbridge/nsh/releases/download/v0.10.0/nsh-linux-x86_64.tar.gz \
+            -o "$NSH_ARCHIVE"
+          printf '%s  %s\n' \
+            e3cf02629ba3efc781f76a60a29b7a85d89c5fba700dc868f346136f987e7f01 \
+            "$NSH_ARCHIVE" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/nsh"
+          tar -xzf "$NSH_ARCHIVE" -C "$RUNNER_TEMP/nsh"
+          echo "$RUNNER_TEMP/nsh/nsh/bin" >> "$GITHUB_PATH"
+      - name: Bundle check and headless UI tests
+        run: |
+          cd app/ui
+          nsh check
+          nsh test
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2.0.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          working-directory: core
+      - uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2.0.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          working-directory: app

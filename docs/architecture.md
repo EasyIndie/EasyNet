@@ -33,9 +33,10 @@ app/ui (shared NSH TSX)  -> host.call bridge -> app/macos | app/ios | app/androi
      `docs/design/client-profiles.md`), separate from server inventory.
    - `core/mobile-bridge/` — shared JSON-in/JSON-out API
      (`cloud.*`, `cost.*`, `backup.*`, `dns.*`, `server.*`,
-     `subscription.server_links`, `vpn.prepare`, `ssh.*`, `deploy.start`;
-     `profiles.*` planned per `docs/design/client-profiles.md`). Platform hosts
-     must call this instead of reimplementing logic.
+     `subscription.server_links`, `vpn.prepare`, `ssh.*`, `deploy.start`,
+     `profiles.*`). Platform hosts must call this instead of reimplementing logic;
+     `scripts/check_version_consistency.sh` and `tests/test_bridge_contract.bats`
+     guard capability/host drift.
    - `core/android-jni/` and `core/ios-ffi/` are thin wrappers around
      `mobile-bridge`.
 3. **app/** — thin clients: shared `app/ui` TSX + platform hosts.
@@ -62,6 +63,10 @@ app/ui (shared NSH TSX)  -> host.call bridge -> app/macos | app/ios | app/androi
   provider must not change the CLI/UI/bridge contract.
 - Secrets stay outside the repository in local state files mode 600
   (`<state>/providers/`, `<state>/dns/`, `<state>/ssh/`) or environment variables.
+  iOS excludes the state root from device backups and applies file protection;
+  Android sets `allowBackup=false`. Credential storage remains protected by
+  platform sandbox + 0600/0700 permissions; full Keychain/Keystore migration is
+  tracked as follow-up hardening.
 
 ## State layout (local)
 
@@ -69,7 +74,7 @@ app/ui (shared NSH TSX)  -> host.call bridge -> app/macos | app/ios | app/androi
 <state>/inventory/          SQLite inventory (schema shared with CLI/apps)
 <state>/known_hosts         app-owned trusted SSH host keys
 <state>/profiles/<id>/      singbox, clash, sub (owned server profiles)
-<state>/subscriptions/      imported subscription profiles (planned; see docs/design/client-profiles.md)
+<state>/subscriptions/      imported subscription profiles (see docs/design/client-profiles.md)
 <state>/ssh/                imported unencrypted SSH key(s), mode 600
 <state>/backups/<server>/   .tar.gz + manifest.json, mode 600
 <state>/costs.json          manual cost ledger, mode 600

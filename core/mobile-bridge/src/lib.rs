@@ -243,12 +243,18 @@ fn record_access_domain(dirs: &Dirs, id: &str, domain: &str) -> Result<(), Strin
     if domain.is_empty() {
         return Ok(());
     }
+    let _lock = state::lock_exclusive(&dirs.root.join("access-domains.json.lock"))
+        .map_err(|e| e.to_string())?;
     let mut domains = read_access_domains(dirs);
     domains.insert(id.to_string(), domain.to_string());
     write_access_domains(dirs, &domains)
 }
 
 fn forget_access_domain(dirs: &Dirs, id: &str) {
+    let _lock = match state::lock_exclusive(&dirs.root.join("access-domains.json.lock")) {
+        Ok(lock) => lock,
+        Err(_) => return,
+    };
     let mut domains = read_access_domains(dirs);
     if domains.remove(id).is_some() {
         let _ = write_access_domains(dirs, &domains);
@@ -275,12 +281,20 @@ fn write_server_dns_bindings(
 }
 
 fn record_server_dns_account(dirs: &Dirs, id: &str, account: &str) {
+    let Ok(_lock) = state::lock_exclusive(&dirs.root.join("accounts").join("server-dns.json.lock"))
+    else {
+        return;
+    };
     let mut bindings = read_server_dns_bindings(dirs);
     bindings.insert(id.to_string(), account.to_string());
     let _ = write_server_dns_bindings(dirs, &bindings);
 }
 
 fn forget_server_dns_account(dirs: &Dirs, id: &str) {
+    let Ok(_lock) = state::lock_exclusive(&dirs.root.join("accounts").join("server-dns.json.lock"))
+    else {
+        return;
+    };
     let mut bindings = read_server_dns_bindings(dirs);
     if bindings.remove(id).is_some() {
         let _ = write_server_dns_bindings(dirs, &bindings);
@@ -288,6 +302,10 @@ fn forget_server_dns_account(dirs: &Dirs, id: &str) {
 }
 
 fn clear_server_dns_account(dirs: &Dirs, account: &str) {
+    let Ok(_lock) = state::lock_exclusive(&dirs.root.join("accounts").join("server-dns.json.lock"))
+    else {
+        return;
+    };
     let mut bindings = read_server_dns_bindings(dirs);
     let before = bindings.len();
     bindings.retain(|_, value| value != account);
@@ -1100,6 +1118,9 @@ fn account_dir(dirs: &Dirs, kind: &str, id: &str) -> PathBuf {
 }
 
 fn read_account_meta(dirs: &Dirs, kind: &str, id: &str) -> Option<Value> {
+    if !valid_account_id(id) {
+        return None;
+    }
     let path = account_dir(dirs, kind, id).join("account.json");
     fs::read_to_string(path)
         .ok()
@@ -1113,6 +1134,15 @@ fn write_account_meta(
     provider: &str,
     label: &str,
 ) -> Result<(), String> {
+    if !valid_account_id(id) {
+        return Err(format!("invalid account id {id:?}"));
+    }
+    if kind == "cloud" && !cloud::PROVIDERS.contains(&provider) {
+        return Err(format!("unknown cloud provider {provider:?}"));
+    }
+    if kind == "dns" && provider != "cloudflare" {
+        return Err(format!("unknown DNS provider {provider:?}"));
+    }
     let dir = account_dir(dirs, kind, id);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let data = serde_json::to_vec_pretty(&json!({
@@ -1145,20 +1175,6 @@ fn now_unix_pub() -> u64 {
         .unwrap_or(0)
 }
 
-fn cloud_account_dirs(dirs: &Dirs, id: &str) -> Result<Dirs, String> {
-    if id == "vultr" {
-        return Ok(Dirs {
-            root: dirs.root.clone(),
-        });
-    }
-    if !valid_account_id(id) || read_account_meta(dirs, "cloud", id).is_none() {
-        return Err(format!("unknown cloud account {id:?}"));
-    }
-    Ok(Dirs {
-        root: account_dir(dirs, "cloud", id),
-    })
-}
-
 fn cloud_accounts(dirs: &Dirs) -> Result<Value, String> {
     let mut accounts: Vec<Value> = Vec::new();
     if cloud::load_key(dirs, "vultr").is_ok() {
@@ -1181,6 +1197,9 @@ fn cloud_accounts(dirs: &Dirs) -> Result<Value, String> {
             let Some(id) = path.file_name().and_then(|name| name.to_str()) else {
                 continue;
             };
+            if !valid_account_id(id) {
+                continue;
+            }
             let Some(meta) = read_account_meta(dirs, "cloud", id) else {
                 continue;
             };
@@ -1189,6 +1208,9 @@ fn cloud_accounts(dirs: &Dirs) -> Result<Value, String> {
                 .and_then(Value::as_str)
                 .unwrap_or("vultr")
                 .to_string();
+            if !cloud::PROVIDERS.contains(&provider.as_str()) {
+                continue;
+            }
             let label = meta
                 .get("label")
                 .and_then(Value::as_str)
@@ -1219,6 +1241,9 @@ fn cloud_provider(
             let provider = cloud::provider(dirs, &name).map_err(|e| e.to_string())?;
             return Ok((account, name, provider));
         }
+        if !valid_account_id(&account) {
+            return Err(format!("invalid cloud account {account:?}"));
+        }
         let meta = read_account_meta(dirs, "cloud", &account)
             .ok_or_else(|| format!("unknown cloud account {account:?}"))?;
         let name = meta
@@ -1226,6 +1251,9 @@ fn cloud_provider(
             .and_then(Value::as_str)
             .unwrap_or("vultr")
             .to_string();
+        if !cloud::PROVIDERS.contains(&name.as_str()) {
+            return Err(format!("unknown cloud provider {name:?}"));
+        }
         let key_path = account_dir(dirs, "cloud", &account)
             .join("providers")
             .join(format!("{name}.key"));
@@ -1270,6 +1298,9 @@ fn cloud_status(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         let configured = if account == "vultr" {
             cloud::load_key(dirs, &name).is_ok()
         } else {
+            if !valid_account_id(&account) {
+                return Err(format!("invalid cloud account {account:?}"));
+            }
             read_account_meta(dirs, "cloud", &account)
                 .map(|meta| {
                     let provider = meta
@@ -1291,6 +1322,9 @@ fn cloud_status(dirs: &Dirs, data: &Value) -> Result<Value, String> {
 
 fn cloud_auth(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let provider_name = optional_string(data, "provider").unwrap_or_else(|| "vultr".into());
+    if !cloud::PROVIDERS.contains(&provider_name.as_str()) {
+        return Err(format!("unknown cloud provider {provider_name:?}"));
+    }
     let key = string_field(data, "key")?;
     if let Some(account) = optional_string(data, "account")
         .map(|value| value.trim().to_string())
@@ -1305,6 +1339,9 @@ fn cloud_auth(dirs: &Dirs, data: &Value) -> Result<Value, String> {
                 "message": format!("API key saved ({} mode 600)", path.display())
             }));
         }
+        if !valid_account_id(&account) {
+            return Err(format!("invalid cloud account {account:?}"));
+        }
         let meta = read_account_meta(dirs, "cloud", &account)
             .ok_or_else(|| format!("unknown cloud account {account:?}"))?;
         let provider = meta
@@ -1312,6 +1349,9 @@ fn cloud_auth(dirs: &Dirs, data: &Value) -> Result<Value, String> {
             .and_then(Value::as_str)
             .unwrap_or(provider_name.as_str())
             .to_string();
+        if !cloud::PROVIDERS.contains(&provider.as_str()) {
+            return Err(format!("unknown cloud provider {provider:?}"));
+        }
         let acct_dirs = Dirs {
             root: account_dir(dirs, "cloud", &account),
         };
@@ -1348,6 +1388,9 @@ fn cloud_auth(dirs: &Dirs, data: &Value) -> Result<Value, String> {
 
 fn cloud_logout(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let provider = optional_string(data, "provider").unwrap_or_else(|| "vultr".into());
+    if !cloud::PROVIDERS.contains(&provider.as_str()) {
+        return Err(format!("unknown cloud provider {provider:?}"));
+    }
     if let Some(account) = optional_string(data, "account")
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
@@ -1368,6 +1411,10 @@ fn cloud_logout(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         }
         let dir = account_dir(dirs, "cloud", &account);
         let removed = if dir.exists() {
+            let meta = fs::symlink_metadata(&dir).map_err(|e| e.to_string())?;
+            if !meta.file_type().is_dir() || meta.file_type().is_symlink() {
+                return Err(format!("cloud account path {account:?} is unsafe"));
+            }
             fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
             true
         } else {
@@ -1775,8 +1822,7 @@ fn cloud_destroy(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         ));
     };
     let provider = if let Some(account) = meta.account_id.clone() {
-        let (_account, _name, provider) =
-            cloud_provider(dirs, &json!({"account": account})).map_err(|e| e)?;
+        let (_account, _name, provider) = cloud_provider(dirs, &json!({"account": account}))?;
         provider
     } else {
         cloud::provider(dirs, &meta.provider).map_err(|e| e.to_string())?
@@ -1794,9 +1840,9 @@ fn cloud_destroy(dirs: &Dirs, data: &Value) -> Result<Value, String> {
             ));
             let _ = remove_server_if_present(dirs, &name);
             let dns_note = cleanup_dns_for_server(dirs, &name);
-            return Ok(json!({
+            Ok(json!({
                 "message": format!("instance {} already absent; metadata removed{}", meta.instance_id, dns_note)
-            }));
+            }))
         }
         Some(instance) => {
             if instance.id != meta.instance_id || instance.label != meta.label {
@@ -1863,6 +1909,9 @@ fn cost_remove(dirs: &Dirs, data: &Value) -> Result<Value, String> {
 
 fn backup_list(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let id = string_field(data, "id")?;
+    if !inventory::valid_id(&id) {
+        return Err(format!("invalid server id {id:?}"));
+    }
     let manifests = backup::backup_list(dirs, &id).map_err(|e| e.to_string())?;
     let backups: Vec<Value> = manifests
         .into_iter()
@@ -1887,7 +1936,13 @@ fn backup_create(dirs: &Dirs, data: &Value) -> Result<Value, String> {
 fn backup_restore(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     require_confirm(data)?;
     let id = string_field(data, "id")?;
+    if !inventory::valid_id(&id) {
+        return Err(format!("invalid server id {id:?}"));
+    }
     let backup_server = optional_string(data, "backup_server").unwrap_or_else(|| id.clone());
+    if !inventory::valid_id(&backup_server) {
+        return Err(format!("invalid backup server {backup_server:?}"));
+    }
     let archive_arg = optional_string(data, "archive").unwrap_or_else(|| "latest".into());
     let backup_dir = dirs.root.join("backups").join(&backup_server);
     let archive_path = if archive_arg == "latest" {
@@ -1897,11 +1952,16 @@ fn backup_restore(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         };
         backup_dir.join(&latest.archive)
     } else {
-        let direct = PathBuf::from(&archive_arg);
-        if direct.is_file() {
-            direct
-        } else if backup_dir.join(&archive_arg).is_file() {
-            backup_dir.join(&archive_arg)
+        if archive_arg.contains('/')
+            || archive_arg.contains('\\')
+            || archive_arg.starts_with('.')
+            || archive_arg.contains("..")
+        {
+            return Err("backup archive must be a file name under the backup directory".into());
+        }
+        let candidate = backup_dir.join(&archive_arg);
+        if candidate.is_file() {
+            candidate
         } else {
             return Err(format!("backup archive not found: {archive_arg}"));
         }
@@ -1947,10 +2007,7 @@ fn backup_restore(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     out["message"] = json!(format!(
         "restored {} (sha256 {})\n{}",
         archive_path.display(),
-        manifest
-            .as_ref()
-            .map(|m| m.sha256.as_str())
-            .unwrap_or("(unverified)"),
+        manifest.sha256,
         fetched
     ));
     out["log"] = json!(String::from_utf8_lossy(&log));
@@ -2112,8 +2169,15 @@ fn dns_logout(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         .filter(|value| !value.is_empty());
     if let Some(account) = requested {
         if account != "cloudflare" {
+            if !valid_account_id(&account) {
+                return Err(format!("invalid DNS account {account:?}"));
+            }
             let dir = account_dir(dirs, "dns", &account);
             if dir.exists() {
+                let meta = fs::symlink_metadata(&dir).map_err(|e| e.to_string())?;
+                if !meta.file_type().is_dir() || meta.file_type().is_symlink() {
+                    return Err(format!("DNS account path {account:?} is unsafe"));
+                }
                 fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
             }
             clear_server_dns_account(dirs, &account);
@@ -2499,6 +2563,59 @@ mod tests {
         let status = call_json("dns.status", "{}", &path);
         let status: Value = serde_json::from_str(&status).unwrap();
         assert_eq!(status["result"]["accounts"].as_array().unwrap().len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rejects_path_traversal_in_accounts_backups_and_archives() {
+        let dir = std::env::temp_dir().join(format!(
+            "easynet-mobile-traversal-{}-{}",
+            std::process::id(),
+            now_unix_pub()
+        ));
+        let path = dir.to_string_lossy().to_string();
+        let dirs = Dirs::resolve(Some(&path)).unwrap();
+        dirs.ensure_root().unwrap();
+        let victim = dir.join("victim");
+        fs::create_dir_all(&victim).unwrap();
+        fs::write(victim.join("keep.txt"), b"keep").unwrap();
+
+        let out = call_json("dns.logout", r#"{"account":"../../victim"}"#, &path);
+        let value: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(value["ok"], false, "{out}");
+        assert!(
+            victim.join("keep.txt").is_file(),
+            "traversal deleted victim"
+        );
+
+        let out = call_json(
+            "cloud.status",
+            r#"{"provider":"vultr","account":"../../victim"}"#,
+            &path,
+        );
+        let value: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(value["ok"], false, "{out}");
+
+        let out = call_json("backup.list", r#"{"id":"../../victim"}"#, &path);
+        let value: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(value["ok"], false, "{out}");
+
+        let out = call_json(
+            "backup.restore",
+            r#"{"id":"alpha","backup_server":"../victim","confirmed":true}"#,
+            &path,
+        );
+        let value: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(value["ok"], false, "{out}");
+
+        let out = call_json(
+            "backup.restore",
+            r#"{"id":"alpha","archive":"/tmp/anything.tar.gz","confirmed":true}"#,
+            &path,
+        );
+        let value: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(value["ok"], false, "{out}");
+        assert!(victim.join("keep.txt").is_file());
         let _ = fs::remove_dir_all(&dir);
     }
 

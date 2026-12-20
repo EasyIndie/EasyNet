@@ -8,7 +8,7 @@
 
 EasyNet 客户端目前只连接自己 SSH 管理的服务器，profile 是服务器生成的客户端配置
 文件。下一阶段需要支持第三方订阅 URL / 二维码导入、节点选择、刷新、自有服务器订阅
-链接/二维码导出，并执行第三方配置中的 inbound / route / dns / experimental。
+链接/二维码导出，并执行第三方配置中经过安全净化的 inbound / route / dns 子集。
 
 同时需要保留将来切换统一客户端引擎（sing-box 默认，后续可评估 mihomo / Xray）
 的能力，避免把 sing-box 专有格式写死在 UI、桥接和本地状态中。
@@ -20,7 +20,7 @@ EasyNet 客户端目前只连接自己 SSH 管理的服务器，profile 是服�
 2. **导入/导出仅使用订阅 URL 与二维码**：不支持配置文本/本地文件导入导出，不做系统
    文件分享；自有服务器也只导出三种订阅链接与二维码。
 3. **执行第三方配置语义**：sing-box JSON 保留并执行 `inbound` / `route` / `dns` /
-   `experimental`；只做平台 TUN 必需的最小适配和节点直连绕过，不静默删除不兼容字段。
+   `experimental` 与远程 `rule_set`；只做平台 TUN 必需的最小适配和节点直连绕过，并在导入时明确提示被剥离字段。
 4. **引擎边界**：`Engine` 抽象包含引擎 ID、能力声明、验证/渲染/运行；`vpn.prepare`
    返回 `{engine, config}`，宿主按引擎分派；Phase 1/2 只实现 sing-box，后续按平台
    spike 后再接入第二引擎。
@@ -30,7 +30,7 @@ EasyNet 客户端目前只连接自己 SSH 管理的服务器，profile 是服�
 6. **Clash YAML**：首期由 sing-box adapter 支持子集转换，未支持字段在 preview 中明确
    提示；若后续接入 mihomo 可原生执行 Clash 配置。
 7. **刷新与节点选择**：手动刷新 + 打开时按需刷新，不做后台定时；节点选择只修改安全
-   的入口出站，不重写第三方 route/dns/experimental。
+   的入口出站，不重写净化后的第三方 route/dns。
 
 ## 影响
 

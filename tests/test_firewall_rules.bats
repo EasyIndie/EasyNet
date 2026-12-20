@@ -85,3 +85,12 @@ teardown() {
     run firewall_metadata_rules
     echo "$output" | grep -qx "443/udp"
 }
+
+@test "Firewall apply enforces explicit default policies before enabling" {
+    run rg -q 'ufw --force default deny incoming' "$PROJECT_ROOT/scripts/core/firewall.sh"
+    [ "$status" -eq 0 ]
+    run rg -q 'ufw --force default allow outgoing' "$PROJECT_ROOT/scripts/core/firewall.sh"
+    [ "$status" -eq 0 ]
+    run rg -q 'ufw --force default deny routed' "$PROJECT_ROOT/scripts/core/firewall.sh"
+    [ "$status" -eq 0 ]
+}

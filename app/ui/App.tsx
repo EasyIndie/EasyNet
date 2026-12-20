@@ -520,9 +520,11 @@ function friendlyError(error: unknown): string {
   if (/sub:\/\/ 链接解析失败|sub:\/\/ 链接缺少/.test(raw)) {
     return tr("sub:// 链接解析失败，请确认它是 Shadowrocket 导出的有效订阅链接。", "Could not decode the sub:// link. Make sure it is a valid subscription link exported by Shadowrocket.");
   }
-  if (/订阅链接仅支持|订阅链接无效|订阅链接格式|订阅内容为空|订阅内容不是有效|订阅请求失败|订阅内容超过/.test(raw)) {
+  if (/订阅链接仅支持|必须使用 HTTPS|私有或本地网络|订阅链接无效|订阅链接格式|订阅内容为空|订阅内容不是有效|订阅请求失败|订阅内容超过/.test(raw)) {
     if (!english) return raw;
     if (/5 MB/.test(raw)) return "Subscription is larger than the 5 MB limit.";
+    if (/必须使用 HTTPS/.test(raw)) return "Subscription URLs must use HTTPS.";
+    if (/私有或本地网络/.test(raw)) return "The subscription host resolves to a private or local network and was blocked.";
     if (/订阅请求失败/.test(raw)) return "Could not fetch the subscription. Check the URL and network.";
     return "Invalid or unsupported subscription URL/content.";
   }
@@ -647,9 +649,49 @@ function applyServers(result: ServersResult) {
   }
 }
 
+const LOG_MAX_CHARS = 160000;
+const LOG_FLUSH_DELAY_MS = 50;
+let pendingDeployLog = "";
+let pendingDeployLogTimer: number | undefined;
+
+function boundLog(text: string): string {
+  if (text.length <= LOG_MAX_CHARS) return text;
+  const cutoff = text.length - LOG_MAX_CHARS;
+  const newline = text.indexOf("\n", cutoff);
+  return text.slice(newline >= 0 && newline - cutoff < 4096 ? newline + 1 : cutoff);
+}
+
 function appendLog(text: string) {
   if (!text) return;
-  log.update((current) => current + text);
+  log.set(boundLog(log() + text));
+}
+
+function queueDeployLog(text: string) {
+  if (!text) return;
+  if (typeof setTimeout !== "function") {
+    appendLog(text);
+    return;
+  }
+  pendingDeployLog = boundLog(pendingDeployLog + text);
+  if (pendingDeployLogTimer !== undefined) return;
+  pendingDeployLogTimer = setTimeout(() => {
+    const chunk = pendingDeployLog;
+    pendingDeployLog = "";
+    pendingDeployLogTimer = undefined;
+    appendLog(chunk);
+  }, LOG_FLUSH_DELAY_MS);
+}
+
+function flushDeployLog() {
+  if (pendingDeployLogTimer !== undefined) {
+    clearTimeout(pendingDeployLogTimer);
+    pendingDeployLogTimer = undefined;
+  }
+  if (pendingDeployLog) {
+    const chunk = pendingDeployLog;
+    pendingDeployLog = "";
+    appendLog(chunk);
+  }
 }
 
 host.on<VPN>("vpn.status", (payload) => {
@@ -676,7 +718,7 @@ host.on<VPN>("vpn.status", (payload) => {
 });
 
 host.on<DeployLog>("deploy.log", (payload) => {
-  if (payload.text) appendLog(payload.text);
+  if (payload.text) queueDeployLog(payload.text);
 });
 
 async function refreshSsh() {
@@ -835,8 +877,6 @@ async function refresh() {
     const result = await host.call<ServersResult>("servers.list", null, { timeout: 15000 });
     applyServers(result);
     await Promise.all([refreshSsh(), refreshCloud(), refreshDns(), refreshProfiles()]);
-    await refreshBackups();
-    await refreshBilling();
   } catch (err) {
     connectNotice.set(friendlyError(err));
     connectNoticeError.set(true);
@@ -1093,8 +1133,7 @@ function isQrLine(line: LogSegment[]): boolean {
   return blocks >= 1 && text.trim().length >= 8;
 }
 
-function qrFittedFontSize(raw: string, baseSize: number): number {
-  const lines = splitLogLines(parseTerminalLog(raw));
+function qrFittedFontSize(lines: LogSegment[][], baseSize: number): number {
   const qrWidths = lines.filter(isQrLine).map((line) => logLineText(line).length);
   if (qrWidths.length === 0) return baseSize;
   const maxColumns = Math.max(...qrWidths, 1);
@@ -1104,7 +1143,7 @@ function qrFittedFontSize(raw: string, baseSize: number): number {
 
 function renderTerminalLog(raw: string, baseSize: number, autoFitQr: boolean) {
   const lines = splitLogLines(parseTerminalLog(raw));
-  const fontSize = autoFitQr ? qrFittedFontSize(raw, baseSize) : baseSize;
+  const fontSize = autoFitQr && raw.length <= 60000 ? qrFittedFontSize(lines, baseSize) : baseSize;
   const lineHeight = Math.round(fontSize * 1.5 * 10) / 10;
   const groups: { kind: "text" | "qr"; lines: LogSegment[][] }[] = [];
   for (const line of lines) {
@@ -2272,6 +2311,22 @@ function qrDarkRuns(row: boolean[]): QrRun[] {
   return runs;
 }
 
+const qrRunCache = new Map<string, QrRun[][]>();
+const QR_RUN_CACHE_LIMIT = 8;
+
+function qrRowRuns(qr: QrMatrix): QrRun[][] {
+  const key = `${qr.width}:${qr.lines.join("|")}`;
+  const cached = qrRunCache.get(key);
+  if (cached) return cached;
+  const runs = qrRows(qr).map(qrDarkRuns);
+  if (qrRunCache.size >= QR_RUN_CACHE_LIMIT) {
+    const oldest = qrRunCache.keys().next().value;
+    if (oldest !== undefined) qrRunCache.delete(oldest);
+  }
+  qrRunCache.set(key, runs);
+  return runs;
+}
+
 function QrMatrixView(props: { qr: QrMatrix; testID?: string }) {
   const cell = Math.max(3, Math.min(6, Math.floor(176 / Math.max(props.qr.width, 1))));
   const pixels = cell * props.qr.width;
@@ -2288,9 +2343,9 @@ function QrMatrixView(props: { qr: QrMatrix; testID?: string }) {
         }}
       >
         <View accessible={false} style={{ width: pixels, height: pixels, backgroundColor: "#FFFFFF" }}>
-          {qrRows(props.qr).map((row) => (
+          {qrRowRuns(props.qr).map((runs) => (
             <View style={{ flexDirection: "row", width: pixels, height: cell, backgroundColor: "#FFFFFF" }}>
-              {qrDarkRuns(row).map((run) => (
+              {runs.map((run) => (
                 <View
                   style={{
                     marginLeft: run.margin * cell,
@@ -2575,8 +2630,8 @@ function App() {
     run("profile-scan", async () => {
       const scanned = await host.call<{ text?: string }>("qr.scan", null, { timeout: 0 });
       const text = (scanned.text ?? "").trim();
-      if (!/^(https?:|sub:)\/\//i.test(text)) {
-        throw new Error(tr("二维码内容不是 http/https 或 sub:// 订阅链接", "The QR code is not an http/https or sub:// subscription URL"));
+      if (!/^(https:|sub:)\/\//i.test(text)) {
+        throw new Error(tr("二维码内容不是 HTTPS 或 sub:// 订阅链接", "The QR code is not an HTTPS or sub:// subscription URL"));
       }
       profileUrl.set(text);
       await importProfileRequest(text);
@@ -4062,8 +4117,8 @@ function App() {
               >
                 <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
                   {tr(
-                    "通过订阅链接或二维码导入第三方配置（支持 http/https 与 Shadowrocket 的 sub:// 链接）；支持切换节点连接并执行配置语义，不提供文本/文件导入导出。",
-                    "Import third-party profiles from subscription URLs or QR (http/https and Shadowrocket sub:// links); supports node selection and config semantics, without text/file import or export.",
+                    "通过订阅链接或二维码导入第三方配置（仅支持 HTTPS 与 Shadowrocket 的 sub:// 链接）；支持切换节点连接并执行安全的本地代理/路由/ DNS 子集，不提供文本/文件导入导出。",
+                    "Import third-party profiles from subscription URLs or QR (HTTPS and Shadowrocket sub:// links only); supports node selection and a sanitized local-proxy/route/DNS subset, without text/file import or export.",
                   )}
                 </Text>
                 {profileNoticeTarget() ? null : (
@@ -4105,8 +4160,8 @@ function App() {
                 </View>
                 <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
                   {tr(
-                    "仅支持 VLESS+Reality（非 XHTTP）、Hysteria2、Shadowsocks 2022；SS2022 会标注风险。导入后执行 sing-box 配置的 inbound / route / dns / experimental。",
-                    "Supports VLESS+Reality (non-XHTTP), Hysteria2 and Shadowsocks 2022; SS2022 is flagged with a risk warning. Imported sing-box inbound / route / dns / experimental are executed.",
+                    "仅支持 VLESS+Reality（非 XHTTP）、Hysteria2、Shadowsocks 2022；SS2022 会标注风险。导入后会剥离 experimental/远程 rule_set 并移除不安全 TLS 节点。",
+                    "Supports VLESS+Reality (non-XHTTP), Hysteria2 and Shadowsocks 2022; SS2022 is flagged with a risk warning. Imported experimental/remote rule-sets are stripped and insecure-TLS nodes are rejected.",
                   )}
                 </Text>
                 {importedProfiles().map((profile) => {
@@ -4957,7 +5012,11 @@ function App() {
                 title={tr("备份 / 恢复", "Backup / Restore")}
                 subtitle={tr(`服务器 ${current()!.id} · 创建、查看与恢复备份。`, `Server ${current()!.id} · create, view and restore backups.`)}
                 open={backupsOpen()}
-                onToggle={() => backupsOpen.set(!backupsOpen())}
+                onToggle={() => {
+                  const next = !backupsOpen();
+                  backupsOpen.set(next);
+                  if (next && current()) void refreshBackups(current()!.id);
+                }}
                 testID="backups-toggle"
               >
                 <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
@@ -5843,7 +5902,7 @@ function App() {
               <Section icon={infoIcon} title={tr("关于 EasyNet", "About EasyNet")}>
                 <Row label={tr("模式", "Mode")} value={tr("本地优先 · 无 EasyNet 账号", "Local-first · no EasyNet account")} />
                 <Row label={tr("隐私", "Privacy")} value={tr("密钥与配置只保存在本机", "Keys and configs stay on this device")} />
-                <Row label={tr("版本", "Version")} value="0.9 Beta" />
+                <Row label={tr("版本", "Version")} value="0.9.0" />
               </Section>
             </View>
           ) : null}

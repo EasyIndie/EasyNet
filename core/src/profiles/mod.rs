@@ -335,6 +335,7 @@ pub fn summarize(profile: &ImportedProfile) -> ProfileSummary {
 }
 
 pub fn rebuild_index(dirs: &Dirs) -> Result<ProfileIndex, ProfileError> {
+    let _lock = state::lock_exclusive(&subscriptions_root(dirs).join("index.lock"))?;
     let profiles = list_profiles(dirs)?
         .iter()
         .map(summarize)
@@ -412,7 +413,7 @@ pub fn qr_matrix(data: &str) -> Result<QrMatrix, ProfileError> {
         }
         colors[(y - quiet) * width + (x - quiet)] != qrcode::Color::Light
     };
-    let mut lines = Vec::with_capacity((total + 1) / 2);
+    let mut lines = Vec::with_capacity(total.div_ceil(2));
     let mut y = 0;
     while y < total {
         let mut line = String::with_capacity(total * 3);
@@ -620,7 +621,7 @@ mod tests {
     fn qr_matrix_has_quiet_zone_and_half_block_rows() {
         let qr = qr_matrix("https://edge.example.com/sub/token").unwrap();
         assert!(qr.width >= 21 + 4);
-        assert_eq!(qr.lines.len(), (qr.width + 1) / 2);
+        assert_eq!(qr.lines.len(), qr.width.div_ceil(2));
         assert!(qr.lines.iter().all(|line| line.chars().count() == qr.width));
         assert!(qr.lines.iter().any(|line| line.contains('█')));
         assert!(qr.lines[0].chars().all(|ch| ch == ' '));

@@ -285,3 +285,33 @@ JSON
     rg -q "location = ${old_prefix}/sub" "$STATE_DIR/exposure/edge/routes/subscription.conf"
     rm -rf "$TMP_DIR"
 }
+
+@test "Quiet subscription generation hides links and QR secrets in deploy output" {
+    local tmp state web
+    tmp=$(mktemp -d)
+    state="$tmp/state"
+    web="$tmp/web"
+    mkdir -p "$state/modules/example" "$state/exposure/edge"
+    cat > "$state/modules/example/metadata.json" <<'JSON'
+{"schemaVersion":1,"module":"xray-reality","enabled":true,"protocol":"vless","port":8443,"client":{"uri":"vless://example","clash":{"name":"Example","type":"vless","server":"203.0.113.10","port":8443,"uuid":"11111111-1111-4111-8111-111111111111","network":"tcp","flow":"xtls-rprx-vision","servername":"www.example.com","client-fingerprint":"chrome","reality-opts":{"public-key":"pk","short-id":"sid"}}}}
+JSON
+    echo "edge.example.com" > "$state/exposure/edge/domain.txt"
+    echo "https" > "$state/exposure/edge/scheme.txt"
+    echo "443" > "$state/exposure/edge/port.txt"
+    echo "/s/0123456789abcdef0123456789abcdef" > "$state/exposure/edge/subscription_path_prefix.txt"
+    run env EASYNET_STATE_DIR="$state" EASYNET_WEB_ROOT="$web" EASYNET_SUBSCRIPTION_QUIET=true bash "$PROJECT_ROOT/scripts/generate_subscription.sh"
+    [ "$status" -eq 0 ]
+    echo "$output" | rg -q '已生成并隐藏'
+    ! echo "$output" | grep -q '0123456789abcdef0123456789abcdef'
+    ! echo "$output" | grep -q '二维码'
+    for file in sub clash singbox; do
+        [ -s "$web/$file" ]
+        mode="$(stat -c '%a' "$web/$file" 2>/dev/null || stat -f '%Lp' "$web/$file")"
+        [ "$mode" = "640" ] || [ "$mode" = "600" ] || {
+            echo "unexpected mode $mode for $file" >&3
+            rm -rf "$tmp"
+            return 1
+        }
+    done
+    rm -rf "$tmp"
+}

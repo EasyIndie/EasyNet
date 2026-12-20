@@ -22,25 +22,37 @@ fn into_c_string(value: String) -> *mut c_char {
         .into_raw()
 }
 
+fn guarded_json<F: FnOnce() -> String>(f: F) -> String {
+    const PANIC_RESPONSE: &str = r#"{"ok":false,"error":"internal error"}"#;
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(value) => value,
+        Err(_) => PANIC_RESPONSE.to_string(),
+    }
+}
+
 /// Calls the shared mobile bridge. The returned pointer must be freed with
-/// `easynet_free_string`.
+/// `easynet_free_string`. Panics never cross the C ABI boundary.
 #[unsafe(no_mangle)]
 pub extern "C" fn easynet_call(
     method: *const c_char,
     args: *const c_char,
     state_dir: *const c_char,
 ) -> *mut c_char {
-    let method = read_c_string(method);
-    let args = if args.is_null() {
-        "null".to_string()
-    } else {
-        read_c_string(args)
-    };
-    let state_dir = read_c_string(state_dir);
-    into_c_string(easynet_mobile_bridge::call_json(&method, &args, &state_dir))
+    let body = guarded_json(|| {
+        let method = read_c_string(method);
+        let args = if args.is_null() {
+            "null".to_string()
+        } else {
+            read_c_string(args)
+        };
+        let state_dir = read_c_string(state_dir);
+        easynet_mobile_bridge::call_json(&method, &args, &state_dir)
+    });
+    into_c_string(body)
 }
 
 /// Frees a string previously returned by `easynet_call`.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 #[unsafe(no_mangle)]
 pub extern "C" fn easynet_free_string(ptr: *mut c_char) {
     if !ptr.is_null() {
@@ -68,6 +80,14 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(&response).unwrap();
         assert_eq!(value["ok"], false);
         assert!(value["error"].as_str().unwrap().contains("unknown method"));
+    }
+
+    #[test]
+    fn panics_become_error_json() {
+        let response = guarded_json(|| panic!("boom"));
+        let value: serde_json::Value = serde_json::from_str(&response).unwrap();
+        assert_eq!(value["ok"], false);
+        assert_eq!(value["error"], "internal error");
     }
 
     #[test]

@@ -8,7 +8,7 @@ set -euo pipefail
 #   --export  export a signed IPA from the archive (default when no flags)
 #   --upload  upload the IPA to App Store Connect / TestFlight with an API key
 # Env:
-#   VERSION_NAME (default 0.8.0), BUILD_NUMBER (default 1)
+#   VERSION_NAME (default 0.9.0), BUILD_NUMBER (default 1)
 #   TEAM_ID (default 2N62934Y28)
 #   ASC_API_KEY_PATH, ASC_API_KEY_ID, ASC_ISSUER_ID (required for --upload;
 #     also passed to xcodebuild automatic signing when all three are set)
@@ -20,7 +20,7 @@ ARCHIVE_PATH="${ARCHIVE_PATH:-$BUILD_DIR/EasyNet.xcarchive}"
 EXPORT_DIR="${EXPORT_DIR:-$BUILD_DIR/export}"
 EXPORT_OPTIONS="$BUILD_DIR/ExportOptions.plist"
 IPA_PATH="$EXPORT_DIR/EasyNet.ipa"
-VERSION_NAME="${VERSION_NAME:-0.8.0}"
+VERSION_NAME="${VERSION_NAME:-0.9.0}"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
 TEAM_ID="${TEAM_ID:-2N62934Y28}"
 

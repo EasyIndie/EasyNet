@@ -22,6 +22,7 @@ PLIST="/Library/LaunchDaemons/$LABEL.plist"
 SOCKET="/var/run/easynet-helper.sock"
 SOCKET_UID="${EASYNET_SOCKET_UID:-${SUDO_UID:-$(id -u)}}"
 LOG="/var/log/easynet-helper.log"
+REQUIREMENT_FILE="/Library/PrivilegedHelperTools/$LABEL.require"
 
 if [[ -x "$ROOT/easynet-tunnel-helper" && -x "$ROOT/sing-box" ]]; then
   BUNDLED=1
@@ -48,6 +49,7 @@ render_plist() {
     <string>--socket-uid</string><string>$SOCKET_UID</string>
     <string>--sing-box</string><string>$SING_BOX_DST</string>
     <string>--log</string><string>$LOG</string>
+    <string>--host-requirement</string><string>$REQUIREMENT_FILE</string>
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
@@ -71,6 +73,25 @@ if [[ ! -x "$SING_BOX_SRC" ]]; then
   exit 1
 fi
 
+HOST_APP=""
+if [[ "$BUNDLED" -eq 1 && -f "$ROOT/../Info.plist" && -f "$ROOT/../../Contents/Info.plist" ]]; then
+  HOST_APP="$(cd "$ROOT/../.." && pwd)"
+elif [[ "$BUNDLED" -eq 1 && -f "$ROOT/../Info.plist" ]]; then
+  HOST_APP="$(cd "$ROOT/.." && pwd)"
+fi
+HOST_REQUIREMENT="${EASYNET_HOST_REQUIREMENT:-}"
+if [[ -z "$HOST_REQUIREMENT" && -n "$HOST_APP" ]]; then
+  HOST_REQUIREMENT="$(codesign -d -r- "$HOST_APP" 2>&1 | sed -n 's/^designated => //p' | head -n1 || true)"
+fi
+if [[ -z "$HOST_REQUIREMENT" && "$BUNDLED" -eq 1 ]]; then
+  echo "cannot read host app designated requirement from ${HOST_APP:-unknown}; refusing to install an unrestricted root helper" >&2
+  exit 1
+fi
+if [[ -z "$HOST_REQUIREMENT" ]]; then
+  HOST_REQUIREMENT='identifier "com.easynet.macos"'
+  echo "warning: dev/source install uses identifier-only host requirement" >&2
+fi
+
 if [[ "$BUNDLED" -eq 1 ]]; then
   HELPER_BUILT="$HELPER_SRC"
 else
@@ -82,13 +103,16 @@ fi
 install -d -o root -g wheel -m 0755 "/Library/PrivilegedHelperTools"
 install -o root -g wheel -m 0755 "$HELPER_BUILT" "$HELPER_DST"
 install -o root -g wheel -m 0755 "$SING_BOX_SRC" "$SING_BOX_DST"
+printf '%s\n' "$HOST_REQUIREMENT" > "$REQUIREMENT_FILE"
+chown root:wheel "$REQUIREMENT_FILE"
+chmod 0600 "$REQUIREMENT_FILE"
 render_plist > "$PLIST"
 chown root:wheel "$PLIST"
 chmod 0644 "$PLIST"
 plutil -lint "$PLIST"
 touch "$LOG"
 chown root:wheel "$LOG"
-chmod 0644 "$LOG"
+chmod 0600 "$LOG"
 rm -f "$SOCKET"
 launchctl bootout "system/$LABEL" 2>/dev/null || true
 launchctl bootstrap system "$PLIST"

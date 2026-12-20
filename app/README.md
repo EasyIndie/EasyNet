@@ -44,7 +44,7 @@ Notarization is run by `.github/workflows/notarize-preview.yml` (manual
 `APPLE_ASC_API_KEY_ID`, `APPLE_ASC_ISSUER_ID`, `APPLE_ASC_API_KEY`): imports
 the Developer ID certificate into a temporary keychain, builds/signs the app
 and nested helper/sing-box via `package.sh`, submits with `notarytool`,
-staples, runs `spctl`, and uploads `EasyNet-0.2.0-notarized.zip` plus SHA-256
+staples, runs `spctl`, and uploads `EasyNet-0.9.0-notarized.zip` plus SHA-256
 and notary result for 14 days:
 
 ```sh

@@ -178,6 +178,7 @@ fn supported_node(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_vless(
     tag: &str,
     server: String,
@@ -323,6 +324,18 @@ fn build_hysteria2(
 ) -> ParsedNode {
     if server.trim().is_empty() || port == 0 {
         return skipped_node(tag, "hysteria2", "Hysteria2 节点字段不完整");
+    }
+    if insecure {
+        return ParsedNode {
+            node: profile_node(
+                tag,
+                "hysteria2",
+                false,
+                "unsafe",
+                "不安全：节点关闭了 TLS 证书校验，拒绝连接",
+            ),
+            outbound: None,
+        };
     }
     let mut outbound = json!({
         "type": "hysteria2",
@@ -533,10 +546,9 @@ fn parse_uri_line(
             } else {
                 percent_decode(url.password().unwrap_or(""))
             };
-            let insecure = matches!(
-                get("insecure").to_ascii_lowercase().as_str(),
-                "1" | "true" | "yes"
-            );
+            let insecure = ["insecure", "allowinsecure", "skip-cert-verify"]
+                .iter()
+                .any(|key| matches!(get(key).to_ascii_lowercase().as_str(), "1" | "true" | "yes"));
             let mport = if !get("mport").is_empty() {
                 get("mport")
             } else if !get("ports").is_empty() {
@@ -710,7 +722,7 @@ fn ymap<'a>(map: &'a serde_yaml::Mapping, key: &str) -> Option<&'a serde_yaml::M
     map.get(serde_yaml::Value::String(key.to_string()))
         .and_then(|value| value.as_mapping())
 }
-fn ylist<'a>(map: &'a serde_yaml::Mapping, key: &str) -> Vec<String> {
+fn ylist(map: &serde_yaml::Mapping, key: &str) -> Vec<String> {
     map.get(serde_yaml::Value::String(key.to_string()))
         .and_then(|value| value.as_sequence())
         .map(|items| {
@@ -844,10 +856,8 @@ fn parse_clash(raw: &str, selected: Option<&str>) -> Result<ParsedProfile, Profi
                 Some(member.to_string())
             } else if let Some(tag) = proxy_name_to_tag.get(member) {
                 Some(tag.clone())
-            } else if let Some(tag) = group_name_to_tag.get(member) {
-                Some(tag.clone())
             } else {
-                None
+                group_name_to_tag.get(member).cloned()
             };
             match resolved {
                 Some(tag) => {
@@ -1282,10 +1292,11 @@ fn parse_clash_dns(root: &serde_yaml::Mapping, warnings: &mut Vec<String>) -> Op
 fn parse_singbox(raw: &str, selected: Option<&str>) -> Result<ParsedProfile, ProfileError> {
     let mut config: Value = serde_json::from_str(raw)
         .map_err(|error| ProfileError::InvalidData(format!("sing-box JSON 解析失败：{error}")))?;
+    let mut warnings = crate::engine::sanitize_imported_config(&mut config)
+        .map_err(|error| ProfileError::InvalidData(format!("配置校验失败：{error}")))?;
     let object = config
         .as_object_mut()
         .ok_or_else(|| ProfileError::InvalidData("sing-box 配置顶层必须是对象".into()))?;
-    let mut warnings = Vec::new();
     let mut used = HashSet::new();
     let mut nodes = Vec::new();
     let mut kept = Vec::new();
@@ -1327,8 +1338,10 @@ fn parse_singbox(raw: &str, selected: Option<&str>) -> Result<ParsedProfile, Pro
         }
         nodes.push(parsed.node);
     }
-    if let Some(endpoints) = object.remove("endpoints") {
-        if let Some(items) = endpoints.as_array() {
+    if let Some(endpoints) = object.remove("endpoints")
+        && let Some(items) = endpoints.as_array()
+    {
+        {
             for (index, endpoint) in items.iter().enumerate() {
                 let kind = endpoint
                     .get("type")
@@ -1473,9 +1486,33 @@ fn parse_singbox(raw: &str, selected: Option<&str>) -> Result<ParsedProfile, Pro
     })
 }
 
+fn tls_insecure(outbound: &Value) -> bool {
+    outbound
+        .get("tls")
+        .and_then(|tls| tls.get("insecure"))
+        .is_some_and(|value| {
+            value.as_bool() == Some(true)
+                || value.as_str().is_some_and(|text| {
+                    matches!(text.to_ascii_lowercase().as_str(), "1" | "true" | "yes")
+                })
+        })
+}
+
 fn classify_singbox_outbound(outbound: &Value, kind: &str, tag: &str) -> ParsedNode {
     match kind {
         "vless" => {
+            if tls_insecure(outbound) {
+                return ParsedNode {
+                    node: profile_node(
+                        tag,
+                        "vless",
+                        false,
+                        "unsafe",
+                        "不安全：节点关闭了 TLS 证书校验，拒绝连接",
+                    ),
+                    outbound: None,
+                };
+            }
             let transport_kind = outbound
                 .get("transport")
                 .and_then(|transport| transport.get("type"))
@@ -1521,6 +1558,18 @@ fn classify_singbox_outbound(outbound: &Value, kind: &str, tag: &str) -> ParsedN
             supported_node(tag, "vless", "recommended", "", outbound.clone())
         }
         "hysteria2" => {
+            if tls_insecure(outbound) {
+                return ParsedNode {
+                    node: profile_node(
+                        tag,
+                        "hysteria2",
+                        false,
+                        "unsafe",
+                        "不安全：节点关闭了 TLS 证书校验，拒绝连接",
+                    ),
+                    outbound: None,
+                };
+            }
             let tls_enabled = outbound
                 .get("tls")
                 .and_then(|tls| tls.get("enabled"))
@@ -1620,14 +1669,12 @@ fn apply_selection(config: &mut Value, selected: &str, warnings: &mut Vec<String
             if let Some(members) = outbounds[index]
                 .get_mut("outbounds")
                 .and_then(Value::as_array_mut)
-            {
-                if !members
+                && !members
                     .iter()
                     .any(|member| member.as_str() == Some(selected))
-                {
-                    members.push(json!(selected));
-                    added = true;
-                }
+            {
+                members.push(json!(selected));
+                added = true;
             }
             if let Some(selector) = outbounds[index].as_object_mut() {
                 selector.insert("default".into(), json!(selected));
@@ -1897,9 +1944,12 @@ rules:
 }"#;
         let profile = parse_source(raw, Some("SS")).unwrap();
         assert_eq!(profile.format, FORMAT_SINGBOX);
-        assert_eq!(
-            profile.config["experimental"]["cache_file"]["enabled"],
-            true
+        assert!(profile.config.get("experimental").is_none());
+        assert!(
+            profile
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("experimental"))
         );
         assert_eq!(profile.config["dns"]["final"], "dns-local");
         let outbounds = profile.config["outbounds"].as_array().unwrap();
@@ -1914,6 +1964,145 @@ rules:
             profile.config["route"]["rules"].as_array().unwrap().len(),
             2
         );
+        check_generated(&profile);
+    }
+    #[test]
+    fn parser_survives_truncated_and_random_inputs() {
+        let samples = [
+            "{",
+            "{\"outbounds\":",
+            "proxies:\n  - type: vless\n    tls: true",
+            "vless://",
+            "sub://",
+            "\u{feff}{\"inbounds\":[null]}",
+            "ss://@:0",
+            "hysteria2://pass@host:0?insecure=1#x",
+            "proxies: []",
+            "null",
+        ];
+        for sample in samples {
+            let _ = parse_source(sample, None);
+        }
+        let chars = b"{}[]:\"'#?&=%@/._-abcdef0123456789\n ";
+        let mut seed = 0x1234_5678u64;
+        for _ in 0..200 {
+            let mut raw = String::new();
+            let len = (seed % 80) as usize + 1;
+            for _ in 0..len {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                raw.push(chars[(seed >> 32) as usize % chars.len()] as char);
+            }
+            let _ = parse_source(&raw, None);
+        }
+    }
+
+    #[test]
+    fn rejects_insecure_tls_nodes_from_all_formats() {
+        let uri = "hysteria2://pass@edge.example.com:8443?sni=example.com&insecure=1#BadHy2";
+        let parsed = parse_source(uri, None).unwrap_err();
+        assert!(parsed.to_string().contains("no_supported_nodes"));
+
+        let clash = r#"
+proxies:
+  - name: "BadHy2"
+    type: hysteria2
+    server: edge.example.com
+    port: 8443
+    password: pass
+    sni: example.com
+    skip-cert-verify: true
+  - name: "GoodHy2"
+    type: hysteria2
+    server: edge.example.com
+    port: 8443
+    password: pass
+    sni: example.com
+"#;
+        let profile = parse_source(clash, None).unwrap();
+        assert!(
+            profile
+                .nodes
+                .iter()
+                .any(|n| n.name == "BadHy2" && n.risk == "unsafe" && !n.supported)
+        );
+        assert!(
+            profile
+                .nodes
+                .iter()
+                .any(|n| n.name == "GoodHy2" && n.supported)
+        );
+
+        let raw = r#"{
+  "outbounds": [
+    {"type": "hysteria2", "tag": "Bad", "server": "edge.example.com", "server_port": 443,
+     "password": "x", "tls": {"enabled": true, "server_name": "example.com", "insecure": true}},
+    {"type": "hysteria2", "tag": "Good", "server": "edge.example.com", "server_port": 443,
+     "password": "x", "tls": {"enabled": true, "server_name": "example.com"}}
+  ],
+  "route": {"final": "Good"}
+}"#;
+        let profile = parse_source(raw, None).unwrap();
+        assert!(
+            profile
+                .nodes
+                .iter()
+                .any(|n| n.name == "Bad" && n.risk == "unsafe" && !n.supported)
+        );
+        assert_eq!(profile.selected_node_id, "Good");
+        assert!(
+            !profile.config["outbounds"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|o| o["tag"] == "Bad")
+        );
+    }
+
+    #[test]
+    fn sanitizes_malicious_singbox_inbounds_experimental_and_rules() {
+        let raw = r#"{
+  "log": {"level": "info", "output": "/tmp/leak.log"},
+  "services": [{"type": "ssh-server", "listen": "0.0.0.0"}],
+  "experimental": {"clash_api": {"external_controller": "0.0.0.0:9090"}},
+  "inbounds": [
+    {"type": "mixed", "tag": "local", "listen_port": 7890},
+    {"type": "mixed", "tag": "tun-import", "listen": "0.0.0.0", "listen_port": 7891},
+    {"type": "tun", "tag": "evil-tun", "auto_route": true},
+    {"type": "socks", "tag": "bad-port", "listen_port": 70000}
+  ],
+  "dns": {"servers": [{"type": "udp", "tag": "dns-local", "server": "203.0.113.53"}], "final": "dns-local",
+    "rules": [{"rule_set": "remote", "server": "dns-local"}]},
+  "outbounds": [
+    {"type": "selector", "tag": "Proxy", "outbounds": ["Good"]},
+    {"type": "hysteria2", "tag": "Good", "server": "edge.example.com", "server_port": 443, "password": "x",
+     "tls": {"enabled": true, "server_name": "example.com"}},
+    {"type": "direct", "tag": "DIRECT"}
+  ],
+  "route": {
+    "rule_set": [{"tag": "remote", "type": "remote", "url": "http://127.0.0.1/"}],
+    "rules": [
+      {"inbound": "local", "action": "sniff"},
+      {"rule_set": "remote", "outbound": "Proxy"},
+      {"domain_suffix": ["example.com"], "outbound": "Proxy"}
+    ],
+    "final": "Proxy"
+  }
+}"#;
+        let profile = parse_source(raw, None).unwrap();
+        let config = &profile.config;
+        assert!(config.get("experimental").is_none());
+        assert!(config.get("services").is_none());
+        assert!(config["log"].get("output").is_none());
+        assert!(config["route"].get("rule_set").is_none());
+        assert_eq!(config["route"]["rules"].as_array().unwrap().len(), 2);
+        assert!(config["dns"]["rules"].as_array().is_none_or(Vec::is_empty));
+        let inbounds = config["inbounds"].as_array().unwrap();
+        assert_eq!(inbounds.len(), 2);
+        assert_eq!(inbounds[0]["listen"], "127.0.0.1");
+        assert_eq!(inbounds[0]["listen_port"], 7890);
+        assert_eq!(inbounds[1]["tag"], "tun-import");
+        assert_eq!(inbounds[1]["listen"], "127.0.0.1");
+        assert!(!inbounds.iter().any(|inbound| inbound["type"] == "tun"));
         check_generated(&profile);
     }
 }

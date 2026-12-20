@@ -190,6 +190,7 @@ pub fn add(
         ));
     }
     let amount = normalize_amount(amount)?;
+    let _lock = state::lock_exclusive(&root.join("costs.json.lock"))?;
     let mut file = load(root)?;
     let id = file.entries.iter().map(|entry| entry.id).max().unwrap_or(0) + 1;
     let entry = CostEntry {
@@ -217,6 +218,7 @@ pub fn list(root: &Path, server: Option<&str>) -> Result<Vec<CostEntry>, CostErr
 }
 
 pub fn remove(root: &Path, id: u64) -> Result<CostEntry, CostError> {
+    let _lock = state::lock_exclusive(&root.join("costs.json.lock"))?;
     let mut file = load(root)?;
     let Some(position) = file.entries.iter().position(|entry| entry.id == id) else {
         return Err(CostError::Invalid(format!("no cost entry with id {id}")));

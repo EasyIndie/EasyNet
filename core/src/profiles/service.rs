@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 
 use crate::engine;
 
-use super::fetch;
+use super::fetch::{self, FetchOutcome};
 use super::parse::{self, ENGINE_SINGBOX};
 use super::{
     ImportedProfile, ProfileError, ProfileFile, ProfileNode, QrMatrix, RefreshState,
@@ -84,8 +84,14 @@ pub fn import_url(
     url: &str,
     name: Option<&str>,
 ) -> Result<ImportedProfile, ProfileError> {
-    let url = fetch::resolve_subscription_url(url)?;
-    let url = url.as_str();
+    #[cfg(test)]
+    let resolved = fetch::resolve_subscription_url_test(url)?;
+    #[cfg(not(test))]
+    let resolved = fetch::resolve_subscription_url(url)?;
+    let url = resolved.as_str();
+    #[cfg(test)]
+    let fetched = fetch::fetch_subscription_test(url)?;
+    #[cfg(not(test))]
     let fetched = fetch::fetch_subscription(url)?;
     let raw = parse_bytes(&fetched.body)?;
     let parsed = parse::parse_source(&raw, None)?;
@@ -126,8 +132,37 @@ pub fn refresh_profile(dirs: &Dirs, id: &str) -> Result<ImportedProfile, Profile
     let mut profile = load_profile(dirs, id)?
         .ok_or_else(|| ProfileError::InvalidData(format!("找不到已导入的订阅：{id}")))?;
     let now = now_unix();
-    let fetched = match fetch::fetch_subscription(&profile.source_url) {
-        Ok(fetched) => fetched,
+    #[cfg(test)]
+    let outcome = fetch::fetch_subscription_conditional_test(
+        &profile.source_url,
+        &profile.last_refresh.etag,
+        &profile.last_refresh.last_modified,
+    );
+    #[cfg(not(test))]
+    let outcome = fetch::fetch_subscription_conditional(
+        &profile.source_url,
+        &profile.last_refresh.etag,
+        &profile.last_refresh.last_modified,
+    );
+    let fetched = match outcome {
+        Ok(FetchOutcome::Fetched(fetched)) => fetched,
+        Ok(FetchOutcome::NotModified {
+            etag,
+            last_modified,
+        }) => {
+            profile.updated_at = now;
+            profile.last_refresh.unix = now;
+            if !etag.trim().is_empty() {
+                profile.last_refresh.etag = etag;
+            }
+            if !last_modified.trim().is_empty() {
+                profile.last_refresh.last_modified = last_modified;
+            }
+            profile.last_refresh.error.clear();
+            profile.error.clear();
+            save_profile(dirs, &profile)?;
+            return Ok(profile);
+        }
         Err(error) => {
             profile.error = error.to_string();
             profile.last_refresh.unix = now;
@@ -229,17 +264,24 @@ pub fn export_link(dirs: &Dirs, id: &str) -> Result<SubscriptionLink, ProfileErr
 pub fn rendered_config(dirs: &Dirs, id: &str) -> Result<String, ProfileError> {
     let profile = load_profile(dirs, id)?
         .ok_or_else(|| ProfileError::InvalidData(format!("找不到已导入的订阅：{id}")))?;
-    let data = read_profile_file(dirs, id, ProfileFile::RenderedSingBox)?
-        .ok_or_else(|| ProfileError::InvalidData("订阅配置尚未生成，请刷新订阅".into()))?;
-    let text = String::from_utf8(data)
-        .map_err(|_| ProfileError::InvalidData("生成的配置不是有效 UTF-8".into()))?;
     if profile.engine != ENGINE_SINGBOX {
         return Err(ProfileError::InvalidData(format!(
             "当前平台暂不支持引擎：{}",
             profile.engine
         )));
     }
-    Ok(text)
+    // Always re-parse raw + re-run the sanitizer/prepare pipeline so profiles
+    // rendered by older app versions cannot bypass the current security policy.
+    let data = read_profile_file(dirs, id, ProfileFile::Raw)?
+        .ok_or_else(|| ProfileError::InvalidData("订阅原始内容缺失，请刷新订阅".into()))?;
+    let raw = String::from_utf8(data)
+        .map_err(|_| ProfileError::InvalidData("订阅内容不是有效的 UTF-8 文本".into()))?;
+    let parsed = parse::parse_source(&raw, Some(&profile.selected_node_id))?;
+    let base = serde_json::to_vec(&parsed.config)?;
+    let rendered = engine::prepare_imported_tun(&base)
+        .map_err(|error| ProfileError::InvalidData(format!("配置校验失败：{error}")))?;
+    String::from_utf8(rendered)
+        .map_err(|_| ProfileError::InvalidData("生成的配置不是有效 UTF-8".into()))
 }
 
 pub fn remove_profile(dirs: &Dirs, id: &str) -> Result<bool, ProfileError> {
@@ -338,13 +380,12 @@ mod tests {
         assert_eq!(profile.nodes.iter().filter(|n| !n.supported).count(), 0);
         let rendered = rendered_config(&dirs, &profile.id).unwrap();
         let config: serde_json::Value = serde_json::from_str(&rendered).unwrap();
-        assert_eq!(config["inbounds"][0]["type"], "tun");
         assert!(
             config["inbounds"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|i| i["tag"] == "easynet-tun-in")
+                .any(|i| i["type"] == "tun" && i["tag"] == "easynet-tun-in")
         );
         assert_eq!(config["outbounds"][0]["default"], "Hy2");
 
@@ -368,11 +409,10 @@ mod tests {
         let exported = export_link(&dirs, &profile.id).unwrap();
         assert_eq!(exported.url, url);
         assert!(!exported.qr.lines.is_empty());
-        assert_eq!(
+        assert!(
             rendered_config(&dirs, &profile.id)
                 .unwrap()
-                .contains("SS2022"),
-            true
+                .contains("SS2022")
         );
 
         *status.lock().unwrap() = 500;

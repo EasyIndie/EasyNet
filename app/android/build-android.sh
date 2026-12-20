@@ -54,8 +54,8 @@ NDK="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/28.1.13356709}"
 BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
 ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
 OUT="$ROOT/build"
-VERSION_NAME="${VERSION_NAME:-0.8.0}"
-VERSION_CODE="${VERSION_CODE:-800}"
+VERSION_NAME="${VERSION_NAME:-$(cat "$REPO_ROOT/VERSION" 2>/dev/null || echo 0.9.0)}"
+VERSION_CODE="${VERSION_CODE:-900}"
 BUNDLETOOL_JAR="${BUNDLETOOL_JAR:-$HOME/.easynet/bundletool-all-1.18.3.jar}"
 if [[ "$RELEASE" == true ]]; then
   APK_OUT="${APK_OUT:-$ROOT/EasyNetAndroid-${VERSION_NAME}.apk}"
@@ -133,14 +133,34 @@ LIBBOX_CLASSES_JAR="$OUT/aar-libbox/classes.jar"
 
 echo "==> 3/8 compile resources + link manifest + assets"
 "$BUILD_TOOLS/aapt2" compile --dir "$ROOT/res" -o "$OUT/resources.zip"
-MANIFEST="$ROOT/AndroidManifest.xml"
+MANIFEST="$OUT/AndroidManifest.xml"
 if [[ "$RELEASE" == true ]]; then
-  MANIFEST="$OUT/AndroidManifest.xml"
-  sed 's/android:debuggable="true"/android:debuggable="false"/' "$ROOT/AndroidManifest.xml" > "$MANIFEST"
+  sed 's/android:debuggable="false"/android:debuggable="false"/' "$ROOT/AndroidManifest.xml" > "$MANIFEST"
   grep -q 'android:debuggable="false"' "$MANIFEST" || {
-    echo "failed to disable android:debuggable for release build" >&2
+    echo "failed to keep android:debuggable disabled for release build" >&2
     exit 1
   }
+else
+  sed 's/android:debuggable="false"/android:debuggable="true"/' "$ROOT/AndroidManifest.xml" > "$MANIFEST"
+  grep -q 'android:debuggable="true"' "$MANIFEST" || {
+    echo "failed to enable android:debuggable for debug build" >&2
+    exit 1
+  }
+fi
+KOTLIN_SRC="$OUT/kt-src"
+mkdir -p "$KOTLIN_SRC/com/easynet/android"
+cp "$ROOT"/src/com/easynet/android/*.kt "$KOTLIN_SRC/com/easynet/android/"
+if [[ "$RELEASE" == true ]]; then
+  cat > "$KOTLIN_SRC/com/easynet/android/DebugHooks.kt" <<'KOTLIN'
+package com.easynet.android
+
+/** Release stub: no device-automation entry points are compiled into release builds. */
+object DebugHooks {
+    fun onCreated(activity: MainActivity) {}
+}
+KOTLIN
+else
+  cp "$ROOT"/src-debug/com/easynet/android/*.kt "$KOTLIN_SRC/com/easynet/android/"
 fi
 "$BUILD_TOOLS/aapt2" link \
   -o "$OUT/base.apk" \
@@ -154,10 +174,11 @@ fi
   --version-name "$VERSION_NAME"
 
 echo "==> 4/8 compile Kotlin host"
+mapfile -t KOTLIN_SOURCES < <(find "$KOTLIN_SRC" -name '*.kt' -type f | sort)
 "$KOTLINC" -jvm-target 17 -no-reflect \
   -classpath "$ANDROID_JAR:$NSH_CLASSES_JAR:$LIBBOX_CLASSES_JAR" \
   -d "$OUT/classes" \
-  "$ROOT"/src/com/easynet/android/*.kt
+  "${KOTLIN_SOURCES[@]}"
 
 echo "==> 5/8 dex classes"
 CLASS_FILES=()
@@ -250,6 +271,10 @@ echo "==> 9/9 verify APK"
 if [[ "$RELEASE" == true ]]; then
   if "$BUILD_TOOLS/aapt2" dump badging "$APK_OUT" | grep -q '^application-debuggable'; then
     echo "release APK is still debuggable" >&2
+    exit 1
+  fi
+  if unzip -p "$APK_OUT" classes.dex | strings | grep -Eq 'easynet_autotest|easynet_ssh_key_base64|easynet_ops_autotest|EASYNET_AUTOTEST'; then
+    echo "release APK contains debug device-automation hooks" >&2
     exit 1
   fi
 fi

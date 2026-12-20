@@ -212,7 +212,7 @@ EASYNET_UNINSTALL_MODULE=edge ./server/uninstall.sh
 - [统一跨平台客户端方案](./docs/unified-client-analysis.md) — Flutter + sing-box 核心的 7 平台方案（仅方案）
 - [第三轮全面审计（2026-09-27）](./docs/audit-round3.md) — 重置后复验 + 历史问题闭环核验（31 项）
 - [第二轮全面审计（2026-09-27）](./docs/audit-2026-09-27.md) — 重置后全新部署验收 + 安全/稳定/性能/客户端体验
-- [SSH 加固（可选）](./server/security/harden_ssh.sh) — `check\|apply\|confirm\|revert`，带 10 分钟自动回滚保险
+- [SSH 加固](./server/security/harden_ssh.sh) — 部署默认应用（`EASYNET_HARDEN_SSH=false` 可关闭），部署成功后自动确认，失败保留 10 分钟自动回滚保险
 - [运维 Runbook](./docs/runbooks/) — [VPS 运行时审计](./docs/runbooks/vps-audit.md)、[SSH 加固手册](./docs/runbooks/ssh-hardening.md)、[监控告警配置](./docs/runbooks/monitoring.md)
 
 ## 贡献指南

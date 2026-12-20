@@ -17,7 +17,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 APP_ROOT="$(cd "$ROOT/.." && pwd)"
 REPO_ROOT="$(cd "$APP_ROOT/.." && pwd)"
-VERSION="0.2.0"
+VERSION="$(cat "$REPO_ROOT/VERSION" 2>/dev/null || echo 0.9.0)"
 IDENTITY="${EASYNET_CODESIGN_IDENTITY:--}"
 SING_BOX="${EASYNET_SINGBOX:-}"
 OUT="$APP_ROOT/dist"

@@ -44,6 +44,7 @@ final class EmbedViewController: UIViewController {
         }
         registerHandlers()
 
+        #if DEBUG
         if let devServer = launchArgument("--easynet-dev-server"),
            let url = URL(string: devServer)
         {
@@ -53,7 +54,17 @@ final class EmbedViewController: UIViewController {
             } catch {
                 NSLog("EasyNetNSH cannot connect dev server: \(error.localizedDescription)")
             }
-        } else if let url = Bundle.main.url(forResource: "bundle", withExtension: "nshc", subdirectory: "nsh") {
+        } else {
+            loadBundledUI()
+        }
+        runAutotestIfNeeded()
+        #else
+        loadBundledUI()
+        #endif
+    }
+
+    private func loadBundledUI() {
+        if let url = Bundle.main.url(forResource: "bundle", withExtension: "nshc", subdirectory: "nsh") {
             do {
                 try appView.loadBundle(at: url)
             } catch {
@@ -62,7 +73,6 @@ final class EmbedViewController: UIViewController {
         } else {
             NSLog("EasyNetNSH missing bundle.nshc in main bundle")
         }
-        runAutotestIfNeeded()
     }
 
     private func vpnPayload() -> [String: Any] {
@@ -80,6 +90,9 @@ final class EmbedViewController: UIViewController {
     private func callCore(_ method: String, _ data: Any?) async throws -> Any? {
         let args = data as? [String: Any] ?? [:]
         let result = try await core.callAsync(method, args)
+        if method == "dns.logout" {
+            Task { await CloudflareOAuth.clearWebsiteData() }
+        }
         if method == "deploy.start" {
             let id = args["id"] as? String ?? ""
             let text = result["log"] as? String ?? ""
@@ -213,6 +226,7 @@ final class EmbedViewController: UIViewController {
         }
     }
 
+#if DEBUG
     private func launchArgument(_ flag: String) -> String? {
         let args = ProcessInfo.processInfo.arguments
         guard let index = args.firstIndex(of: flag), index + 1 < args.count else { return nil }
@@ -518,4 +532,6 @@ final class EmbedViewController: UIViewController {
             NSLog("EASYNET_OPS cost.remove=\(removed["message"] as? String ?? "ok")")
         }
     }
+#endif
+
 }

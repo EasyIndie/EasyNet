@@ -118,8 +118,8 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
                     commandServerListenPort = 0
                     logMaxLines = 500
                     crashReportSource = "Android"
-                    appVersion = "0.3.0"
-                    appMarketingVersion = "0.3.0"
+                    appVersion = "0.9.0"
+                    appMarketingVersion = "0.9.0"
                     oomKillerEnabled = false
                     oomKillerDisabled = true
                 },

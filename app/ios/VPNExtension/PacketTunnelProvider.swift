@@ -14,19 +14,35 @@ final class PacketTunnelProvider: NEPacketTunnelProvider,
     private var pathMonitor: NWPathMonitor?
     private var lastNetworkPath: String = ""
 
+    private static let maxLogBytes = 256 * 1024
+    private static let logQueue = DispatchQueue(label: "com.easynet.ios.tunnel.log", qos: .utility)
+
     private func extLog(_ message: String) {
         NSLog("EasyNetTunnel %@", message)
-        let fm = FileManager.default
-        guard let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
-        let url = docs.appendingPathComponent("EasyNetTunnel.log")
         let line = "\(Date().timeIntervalSince1970) \(message)\n"
         guard let data = line.data(using: .utf8) else { return }
-        if fm.fileExists(atPath: url.path), let handle = try? FileHandle(forWritingTo: url) {
-            _ = try? handle.seekToEnd()
-            try? handle.write(contentsOf: data)
-            try? handle.close()
-        } else {
-            try? data.write(to: url)
+        Self.logQueue.async {
+            let fm = FileManager.default
+            guard let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+            let url = docs.appendingPathComponent("EasyNetTunnel.log")
+            if let attrs = try? fm.attributesOfItem(atPath: url.path),
+               let size = attrs[.size] as? NSNumber,
+               size.intValue + data.count > Self.maxLogBytes
+            {
+                try? fm.removeItem(at: url)
+            }
+            if fm.fileExists(atPath: url.path), let handle = try? FileHandle(forWritingTo: url) {
+                _ = try? handle.seekToEnd()
+                try? handle.write(contentsOf: data)
+                try? handle.close()
+            } else {
+                try? data.write(to: url, options: [.atomic])
+                var values = URLResourceValues()
+                values.isExcludedFromBackup = true
+                var mutableURL = url
+                try? mutableURL.setResourceValues(values)
+                try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+            }
         }
     }
 
@@ -71,7 +87,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider,
             setupOptions.tempPath = tmp
             setupOptions.crashReportSource = "NetworkExtension"
             setupOptions.logMaxLines = 500
-            setupOptions.debug = true
+            setupOptions.debug = false
             setupOptions.oomKillerEnabled = false
             setupOptions.oomKillerDisabled = true
             var setupError: NSError?
@@ -454,9 +470,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider,
     func triggerNativeCrash() throws {}
 
     func writeDebugMessage(_ message: String?) {
+        #if DEBUG
         if let message {
             extLog("libbox: \(message)")
         }
+        #else
+        _ = message
+        #endif
     }
 
     func connectSSHAgent(_ ret0_: UnsafeMutablePointer<Int32>?) throws {

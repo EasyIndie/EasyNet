@@ -25,11 +25,11 @@ jobs:
         os: [ubuntu-24.04, ubuntu-26.04]
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Cache shellcheck
         id: cache-shellcheck
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: /usr/local/bin/shellcheck
           key: shellcheck-${{ runner.os }}-v0.11.0
@@ -79,6 +79,30 @@ jobs:
           --filter-tags '!client'
           tests/*.bats
 
+  secret-scan:
+    name: Secret history scan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Install pinned gitleaks
+        run: |
+          set -euo pipefail
+          GITLEAKS_VERSION="8.30.1"
+          ARCHIVE="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl -fsSL --retry 3 \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            -o "$ARCHIVE"
+          printf '%s  %s\n' \
+            551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb \
+            "$ARCHIVE" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$ARCHIVE" -C "$RUNNER_TEMP/gitleaks"
+          echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
+      - name: Scan git history for committed secrets
+        run: gitleaks detect --source . --config .gitleaks.toml --redact --no-banner --exit-code 1
+
   integration-test:
     name: Integration test (config generation)
     runs-on: ${{ matrix.os }}
@@ -87,7 +111,7 @@ jobs:
         os: [ubuntu-24.04, ubuntu-26.04]
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install test dependencies
         run: |
@@ -119,7 +143,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install test dependencies
         run: |
@@ -127,7 +151,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends jq bats
 
       - name: Cache pinned client binaries
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/easynet/client-bin
           key: clientbins-${{ runner.os }}-${{ hashFiles('server/core/pins.sh') }}
@@ -147,7 +171,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 

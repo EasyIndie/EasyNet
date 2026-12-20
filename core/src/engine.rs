@@ -5,6 +5,7 @@
 //! which format it consumes and turns it into a runnable local config; UI and
 //! core code never build engine-specific JSON themselves (ADR-006).
 
+use std::collections::HashSet;
 use std::fmt;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -169,6 +170,266 @@ pub fn default_engine() -> Box<dyn Engine> {
     Box::new(SingBox)
 }
 
+/// Sanitizes untrusted imported sing-box configuration. Only safe top-level
+/// sections, loopback local proxy inbounds, safe experimental-free routing and
+/// DNS are retained. Returns human-readable warnings for removed parts.
+pub fn sanitize_imported_config(
+    config: &mut serde_json::Value,
+) -> Result<Vec<String>, EngineError> {
+    let mut warnings = Vec::new();
+    let object = config.as_object_mut().ok_or_else(|| {
+        EngineError::new("invalid sing-box config: top-level value must be an object")
+    })?;
+    let keys: Vec<String> = object.keys().cloned().collect();
+    for key in keys {
+        if !matches!(
+            key.as_str(),
+            "log" | "dns" | "inbounds" | "outbounds" | "route"
+        ) && object.remove(&key).is_some()
+        {
+            warnings.push(format!("已移除导入配置中的 {key}（安全策略）"));
+        }
+    }
+    if let Some(log) = object.get_mut("log") {
+        if let Some(log_obj) = log.as_object_mut() {
+            if log_obj.remove("output").is_some() {
+                warnings.push("已移除导入配置的日志输出文件路径".into());
+            }
+            log_obj.retain(|key, _| matches!(key.as_str(), "level" | "timestamp"));
+        } else {
+            object.remove("log");
+        }
+    }
+    let mut clean_inbounds = Vec::new();
+    let mut used_tags = HashSet::new();
+    if let Some(inbounds) = object.remove("inbounds") {
+        if let Some(items) = inbounds.as_array() {
+            for (index, inbound) in items.iter().enumerate() {
+                let Some(inbound) = inbound.as_object() else {
+                    warnings.push("已跳过无效的 inbound".into());
+                    continue;
+                };
+                let kind = inbound
+                    .get("type")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("");
+                if kind == "tun" {
+                    warnings.push("已移除导入配置中的 TUN inbound（改由平台生成）".into());
+                    continue;
+                }
+                if !matches!(kind, "mixed" | "socks" | "http") {
+                    warnings.push(format!("已移除不支持的 inbound 类型：{kind}"));
+                    continue;
+                }
+                let port = inbound
+                    .get("listen_port")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0);
+                if !(1..=65535).contains(&port) {
+                    warnings.push(format!("已移除端口无效的 {kind} inbound"));
+                    continue;
+                }
+                let raw_tag = inbound
+                    .get("tag")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::trim)
+                    .filter(|tag| !tag.is_empty())
+                    .map(str::to_string)
+                    .unwrap_or_else(|| format!("easynet-{kind}-{}", index + 1));
+                let mut tag = raw_tag.clone();
+                if tag == "easynet-tun-in" || used_tags.contains(&tag) {
+                    let mut counter = 2;
+                    loop {
+                        let candidate = format!("{raw_tag}-{counter}");
+                        if candidate != "easynet-tun-in" && !used_tags.contains(&candidate) {
+                            tag = candidate;
+                            break;
+                        }
+                        counter += 1;
+                    }
+                    warnings.push(format!("已重命名重复 inbound tag：{raw_tag}"));
+                }
+                used_tags.insert(tag.clone());
+                let mut clean = serde_json::Map::new();
+                clean.insert("type".into(), serde_json::Value::String(kind.into()));
+                clean.insert("tag".into(), serde_json::Value::String(tag));
+                clean.insert(
+                    "listen".into(),
+                    serde_json::Value::String("127.0.0.1".into()),
+                );
+                clean.insert("listen_port".into(), serde_json::json!(port));
+                // Keep only a small allowlist of non-network-settings fields.
+                for key in [
+                    "users",
+                    "udp",
+                    "udp_timeout",
+                    "udp_fragment",
+                    "sniff",
+                    "sniff_override_destination",
+                    "domain_strategy",
+                    "tcp_fast_open",
+                ] {
+                    if let Some(value) = inbound.get(key)
+                        && !(key == "users" && kind != "mixed" && kind != "socks" && kind != "http")
+                    {
+                        clean.insert(key.into(), value.clone());
+                    }
+                }
+                clean_inbounds.push(serde_json::Value::Object(clean));
+            }
+        } else {
+            warnings.push("已移除无效的 inbounds".into());
+        }
+    }
+    if clean_inbounds.is_empty() {
+        object.remove("inbounds");
+    } else {
+        object.insert("inbounds".into(), serde_json::Value::Array(clean_inbounds));
+    }
+    if let Some(route) = object.get_mut("route") {
+        if let Some(route_obj) = route.as_object_mut() {
+            if route_obj.remove("rule_set").is_some() {
+                warnings.push("已移除导入配置的 rule_set（安全策略）".into());
+            }
+            if let Some(rules) = route_obj
+                .get_mut("rules")
+                .and_then(serde_json::Value::as_array_mut)
+            {
+                let before = rules.len();
+                rules.retain(|rule| {
+                    let Some(rule_obj) = rule.as_object() else {
+                        return false;
+                    };
+                    if rule_obj.contains_key("rule_set") {
+                        return false;
+                    }
+                    if let Some(action) = rule_obj.get("action").and_then(serde_json::Value::as_str)
+                        && !matches!(
+                            action,
+                            "route"
+                                | "sniff"
+                                | "resolve"
+                                | "reject"
+                                | "hijack-dns"
+                                | "route-options"
+                        )
+                    {
+                        return false;
+                    }
+                    true
+                });
+                if rules.len() != before {
+                    warnings.push(format!(
+                        "已移除 {} 条引用 rule_set 或不受支持 action 的路由规则",
+                        before - rules.len()
+                    ));
+                }
+            }
+        } else {
+            object.remove("route");
+            warnings.push("已移除无效的 route 配置".into());
+        }
+    }
+    if let Some(dns) = object.get_mut("dns") {
+        if let Some(dns_obj) = dns.as_object_mut() {
+            if let Some(rules) = dns_obj
+                .get_mut("rules")
+                .and_then(serde_json::Value::as_array_mut)
+            {
+                let before = rules.len();
+                rules.retain(|rule| {
+                    rule.as_object()
+                        .map(|obj| !obj.contains_key("rule_set"))
+                        .unwrap_or(false)
+                });
+                if rules.len() != before {
+                    warnings.push(format!(
+                        "已移除 {} 条引用 rule_set 的 DNS 规则",
+                        before - rules.len()
+                    ));
+                }
+            }
+            if let Some(servers) = dns_obj
+                .get_mut("servers")
+                .and_then(serde_json::Value::as_array_mut)
+            {
+                let before = servers.len();
+                servers.retain(|server| {
+                    let Some(obj) = server.as_object() else {
+                        return false;
+                    };
+                    let kind = obj
+                        .get("type")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("");
+                    matches!(
+                        kind,
+                        "udp"
+                            | "tcp"
+                            | "tls"
+                            | "https"
+                            | "quic"
+                            | "h3"
+                            | "local"
+                            | "hosts"
+                            | "fakeip"
+                    )
+                });
+                if servers.len() != before {
+                    warnings.push(format!(
+                        "已移除 {} 个不受支持的 DNS 服务器类型",
+                        before - servers.len()
+                    ));
+                }
+            }
+        } else {
+            object.remove("dns");
+            warnings.push("已移除无效的 dns 配置".into());
+        }
+    }
+    Ok(warnings)
+}
+
+/// Rejects outbound types unsupported by the imported-profile contract and any
+/// TLS configuration that disables certificate verification.
+pub fn validate_imported_outbounds(config: &serde_json::Value) -> Result<(), EngineError> {
+    let Some(outbounds) = config
+        .get("outbounds")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(());
+    };
+    for outbound in outbounds {
+        let kind = outbound
+            .get("type")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        if !matches!(
+            kind,
+            "selector"
+                | "urltest"
+                | "direct"
+                | "block"
+                | "dns"
+                | "vless"
+                | "hysteria2"
+                | "shadowsocks"
+        ) {
+            return Err(EngineError::new(format!("不支持的出站类型：{kind}")));
+        }
+        if outbound
+            .get("tls")
+            .and_then(|tls| tls.get("insecure"))
+            .is_some_and(|value| value.as_bool() == Some(true) || value.as_str() == Some("true"))
+        {
+            return Err(EngineError::new(
+                "不安全：节点关闭了 TLS 证书校验，拒绝连接",
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub fn get(name: &str) -> Result<Box<dyn Engine>, EngineError> {
     match name {
         "sing-box" => Ok(Box::new(SingBox)),
@@ -321,10 +582,10 @@ impl SingBox {
                 }
             }
         }
-        if !has_direct {
-            if let Some(outbounds) = object.get_mut("outbounds").and_then(|v| v.as_array_mut()) {
-                outbounds.push(serde_json::json!({"type": "direct", "tag": direct_tag}));
-            }
+        if !has_direct
+            && let Some(outbounds) = object.get_mut("outbounds").and_then(|v| v.as_array_mut())
+        {
+            outbounds.push(serde_json::json!({"type": "direct", "tag": direct_tag}));
         }
         let bypass_rule = if !bypass_domains.is_empty() || !bypass_cidrs.is_empty() {
             let mut rule = serde_json::Map::new();
@@ -409,12 +670,14 @@ impl SingBox {
     }
 
     /// Prepares a third-party sing-box profile for system TUN while preserving
-    /// the imported inbounds, route, dns and experimental semantics. Only the
-    /// platform-required TUN inbound, node bypass rule and routing defaults are
-    /// added when missing.
+    /// safe imported route/dns/local-proxy semantics. Imported TUN inbounds,
+    /// experimental blocks, remote rule sets and non-loopback listeners are
+    /// stripped/rejected by [`sanitize_imported_config`].
     pub fn prepare_imported(src: &[u8]) -> Result<Vec<u8>, EngineError> {
         let mut config: serde_json::Value = serde_json::from_slice(src)
             .map_err(|error| EngineError::new(format!("invalid sing-box config: {error}")))?;
+        sanitize_imported_config(&mut config)?;
+        validate_imported_outbounds(&config)?;
         let object = config.as_object_mut().ok_or_else(|| {
             EngineError::new("invalid sing-box config: top-level value must be an object")
         })?;
@@ -424,25 +687,18 @@ impl SingBox {
             .and_then(|value| value.as_array())
             .cloned()
             .unwrap_or_default();
-        let mut tun_tags: Vec<String> = inbounds
-            .iter()
-            .filter(|inbound| inbound.get("type").and_then(|value| value.as_str()) == Some("tun"))
-            .filter_map(|inbound| inbound.get("tag").and_then(|value| value.as_str()))
-            .map(str::to_string)
-            .collect();
-        if tun_tags.is_empty() {
-            let tag = "easynet-tun-in".to_string();
-            inbounds.push(serde_json::json!({
-                "type": "tun",
-                "tag": tag,
-                "address": ["172.19.0.1/30"],
-                "auto_route": true,
-                "strict_route": false,
-                "stack": "gvisor",
-                "mtu": 1500
-            }));
-            tun_tags.push(tag);
-        }
+        let mut tun_tags: Vec<String> = Vec::new();
+        let tag = "easynet-tun-in".to_string();
+        inbounds.push(serde_json::json!({
+            "type": "tun",
+            "tag": tag,
+            "address": ["172.19.0.1/30"],
+            "auto_route": true,
+            "strict_route": false,
+            "stack": "gvisor",
+            "mtu": 1500
+        }));
+        tun_tags.push(tag);
         let proxy_tags: Vec<String> = inbounds
             .iter()
             .filter(|inbound| {
@@ -454,19 +710,6 @@ impl SingBox {
             .filter_map(|inbound| inbound.get("tag").and_then(|value| value.as_str()))
             .map(str::to_string)
             .collect();
-        // Imported local proxy inbounds remain usable but bind to loopback only;
-        // never expose an imported proxy listener to the LAN from a phone.
-        for inbound in inbounds.iter_mut() {
-            if let Some(inbound) = inbound.as_object_mut()
-                && inbound.get("type").and_then(|value| value.as_str()) != Some("tun")
-                && inbound.contains_key("listen")
-            {
-                inbound.insert(
-                    "listen".into(),
-                    serde_json::Value::String("127.0.0.1".into()),
-                );
-            }
-        }
         object.insert("inbounds".into(), serde_json::Value::Array(inbounds));
 
         // Find or add a direct outbound for the node-endpoint bypass rule.
@@ -946,7 +1189,7 @@ mod tests {
 }"#;
         let prepared = prepare_imported_tun(source.as_bytes()).unwrap();
         let config: serde_json::Value = serde_json::from_slice(&prepared).unwrap();
-        assert_eq!(config["experimental"]["cache_file"]["enabled"], true);
+        assert!(config.get("experimental").is_none());
         assert_eq!(config["dns"]["final"], "dns-local");
         assert_eq!(config["dns"]["servers"][0]["server"], "203.0.113.53");
         let inbounds = config["inbounds"].as_array().unwrap();
@@ -967,6 +1210,51 @@ mod tests {
             fs::write(&path, prepared).unwrap();
             engine.check(&path).unwrap();
         }
+    }
+
+    #[test]
+    fn prepare_imported_strips_dangerous_sections_and_loopbacks() {
+        let source = r#"{
+  "services": [{"type": "ssh-server"}],
+  "experimental": {"clash_api": {"external_controller": "0.0.0.0:9090"}},
+  "inbounds": [
+    {"type": "mixed", "tag": "local", "listen": "0.0.0.0", "listen_port": 7890},
+    {"type": "tun", "tag": "imported-tun", "auto_route": true},
+    {"type": "socks", "tag": "socks", "listen_port": 7891},
+    {"type": "http", "tag": "missing-port"}
+  ],
+  "outbounds": [
+    {"type": "selector", "tag": "Proxy", "outbounds": ["node"]},
+    {"type": "hysteria2", "tag": "node", "server": "edge.example.com", "server_port": 443, "password": "x",
+     "tls": {"enabled": true, "server_name": "edge.example.com"}}
+  ],
+  "route": {"rule_set": [{"tag": "bad", "type": "remote", "url": "http://127.0.0.1/"}], "final": "Proxy",
+    "rules": [{"rule_set": "bad", "outbound": "Proxy"}, {"domain": ["example.com"], "outbound": "node"}]}
+}"#;
+        let prepared = prepare_imported_tun(source.as_bytes()).unwrap();
+        let config: serde_json::Value = serde_json::from_slice(&prepared).unwrap();
+        assert!(config.get("services").is_none());
+        assert!(config.get("experimental").is_none());
+        assert!(config["route"].get("rule_set").is_none());
+        assert_eq!(config["route"]["rules"].as_array().unwrap().len(), 2);
+        let inbounds = config["inbounds"].as_array().unwrap();
+        assert_eq!(inbounds.len(), 3);
+        assert!(inbounds[0..2].iter().all(|i| i["listen"] == "127.0.0.1"));
+        assert_eq!(inbounds[2]["type"], "tun");
+        assert_eq!(inbounds[2]["tag"], "easynet-tun-in");
+    }
+
+    #[test]
+    fn prepare_imported_rejects_insecure_tls() {
+        let source = r#"{
+  "outbounds": [
+    {"type": "hysteria2", "tag": "node", "server": "edge.example.com", "server_port": 443, "password": "x",
+     "tls": {"enabled": true, "server_name": "edge.example.com", "insecure": true}}
+  ],
+  "route": {"final": "node"}
+}"#;
+        let error = prepare_imported_tun(source.as_bytes()).unwrap_err().0;
+        assert!(error.contains("证书校验"), "{error}");
     }
 
     #[test]

@@ -7,8 +7,8 @@
 
 - iOS：`VERSION_NAME`（`MARKETING_VERSION`）与 `BUILD_NUMBER`（`CURRENT_PROJECT_VERSION`）
   通过环境变量传给 `app/ios/build-ios.sh` / `release-ios.sh`；同一版本每次上传 TestFlight
-  必须使用递增的 build number。当前默认版本 `0.8.0`。
-- Android：`VERSION_NAME` 与 `VERSION_CODE` 控制 APK/AAB manifest；默认版本 `0.8.0`，
+  必须使用递增的 build number。当前默认版本 `0.9.0`。
+- Android：`VERSION_NAME` 与 `VERSION_CODE` 控制 APK/AAB manifest；默认版本 `0.9.0`，
   versionCode `8000` 规则由 workflow 按 `major*10000 + minor*100 + patch` 计算。
 - tag 触发时使用 tag 名（去掉前导 `v`）作为版本名。
 
@@ -22,7 +22,7 @@ Go `1.26.10`（首次构建 libbox 时使用）；vendor 目录可复用已有
 
 ```sh
 # 生成 EasyNet.xcarchive 并导出 Distribution 签名 IPA
-VERSION_NAME=0.8.0 BUILD_NUMBER=1 app/ios/release-ios.sh --build
+VERSION_NAME=0.9.0 BUILD_NUMBER=1 app/ios/release-ios.sh --build
 
 # 只重新导出已有 archive
 app/ios/release-ios.sh --export
@@ -54,7 +54,7 @@ app/ios/release-ios.sh --upload
 workflow：`.github/workflows/ios-release.yml`
 
 - `workflow_dispatch` 输入：`ref`、`version`、`build_number`、`upload_testflight`、`release_tag`
-- 推送版本 tag（如 `0.8.0`）时自动构建 IPA 并附加到 GitHub Release，默认不上传 TestFlight
+- 推送版本 tag（如 `0.9.0`）时自动构建 IPA 并附加到 GitHub Release，默认不上传 TestFlight
 - 构建过程会下载并校验 NSH embed iOS zip，必要时从 sing-box `v1.14.2` 构建并缓存
   `Libbox.xcframework`；导入 Apple Distribution 证书并自动签名/导出。
 
@@ -102,7 +102,7 @@ set -a
 source "$HOME/.easynet/android-release/credentials.env"
 set +a
 BUNDLETOOL_JAR=/path/to/bundletool-all-1.18.3.jar \
-  VERSION_NAME=0.8.0 VERSION_CODE=8000 \
+  VERSION_NAME=0.9.0 VERSION_CODE=8000 \
   app/android/build-android.sh --release --aab
 ```
 

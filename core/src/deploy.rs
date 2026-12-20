@@ -323,7 +323,9 @@ pub fn upload_env_cmd() -> String {
 
 /// Runs the non-interactive deployment through the server-side wrapper.
 pub fn run_deploy_cmd() -> String {
-    format!("cd {INSTALL_DIR} && bash scripts/easynet deploy </dev/null")
+    format!(
+        "cd {INSTALL_DIR} && EASYNET_SUBSCRIPTION_QUIET=true bash scripts/easynet deploy </dev/null"
+    )
 }
 
 /// Runs the server-side ops CLI with fixed, validated arguments.

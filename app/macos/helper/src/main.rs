@@ -15,10 +15,10 @@
 
 use std::{
     env,
-    fs::{self, OpenOptions},
+    fs::{self, DirBuilder, OpenOptions},
     io::{BufRead, BufReader, Write},
     os::unix::{
-        fs::PermissionsExt,
+        fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
         net::{UnixListener, UnixStream},
         process::CommandExt,
     },
@@ -37,6 +37,337 @@ unsafe extern "C" {
 
 fn is_root() -> bool {
     unsafe { geteuid() == 0 }
+}
+
+fn secure_runtime_dir() -> Result<PathBuf, String> {
+    let dir = if is_root() {
+        PathBuf::from("/var/run/easynet-helper")
+    } else {
+        let uid = unsafe { geteuid() };
+        env::temp_dir().join(format!("easynet-helper-{uid}"))
+    };
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)
+        .map_err(|e| format!("cannot create helper runtime dir {}: {e}", dir.display()))?;
+    let meta = fs::symlink_metadata(&dir)
+        .map_err(|e| format!("cannot inspect helper runtime dir {}: {e}", dir.display()))?;
+    if !meta.file_type().is_dir() || meta.file_type().is_symlink() {
+        return Err(format!("helper runtime dir {} is unsafe", dir.display()));
+    }
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
+        .map_err(|e| format!("cannot secure helper runtime dir: {e}"))?;
+    if meta.permissions().mode() & 0o077 != 0 {
+        // Re-check after chmod in case it belonged to someone else (best effort).
+        let updated = fs::symlink_metadata(&dir).map_err(|e| e.to_string())?;
+        if updated.permissions().mode() & 0o077 != 0 {
+            return Err(format!(
+                "helper runtime dir {} is not private",
+                dir.display()
+            ));
+        }
+    }
+    Ok(dir)
+}
+
+fn prepare_log(path: &Path) -> Result<(), String> {
+    if let Ok(meta) = fs::symlink_metadata(path)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+    {
+        return Err(format!("helper log path {} is unsafe", path.display()));
+    }
+    let mut opts = OpenOptions::new();
+    opts.write(true).create(true).truncate(true).mode(0o600);
+    let _ = opts
+        .open(path)
+        .map_err(|e| format!("cannot prepare helper log: {e}"))?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+        .map_err(|e| format!("cannot secure helper log: {e}"))?;
+    Ok(())
+}
+
+fn validated_config(config: &str) -> Result<(), String> {
+    let value: Value =
+        serde_json::from_str(config).map_err(|e| format!("invalid helper config JSON: {e}"))?;
+    let object = value
+        .as_object()
+        .ok_or_else(|| "helper config top-level must be an object".to_string())?;
+    for key in object.keys() {
+        if !matches!(
+            key.as_str(),
+            "log" | "dns" | "inbounds" | "outbounds" | "route" | "endpoints" | "http_clients"
+        ) {
+            return Err(format!("helper config contains unsupported section: {key}"));
+        }
+    }
+    if object.contains_key("experimental") {
+        return Err("helper config must not contain experimental settings".into());
+    }
+    if let Some(services) = object.get("services")
+        && services.as_array().is_some_and(|items| !items.is_empty())
+    {
+        return Err("helper config must not start extra services".into());
+    }
+    if let Some(inbounds) = object.get("inbounds") {
+        let items = inbounds
+            .as_array()
+            .ok_or_else(|| "inbounds must be an array".to_string())?;
+        for inbound in items {
+            let obj = inbound
+                .as_object()
+                .ok_or_else(|| "inbound must be an object".to_string())?;
+            let kind = obj.get("type").and_then(Value::as_str).unwrap_or("");
+            if kind == "tun" {
+                continue;
+            }
+            if !matches!(kind, "mixed" | "socks" | "http") {
+                return Err(format!("helper config refuses inbound type: {kind}"));
+            }
+            let listen = obj.get("listen").and_then(Value::as_str).unwrap_or("");
+            let local = matches!(listen, "127.0.0.1" | "::1" | "[::1]");
+            if !local {
+                return Err(format!(
+                    "helper config refuses non-loopback inbound listen address: {listen:?}"
+                ));
+            }
+            let port = obj.get("listen_port").and_then(Value::as_u64).unwrap_or(0);
+            if !(1..=65535).contains(&port) {
+                return Err("helper config inbound has invalid port".into());
+            }
+        }
+    }
+    if let Some(route) = object.get("route").and_then(Value::as_object)
+        && let Some(rule_sets) = route.get("rule_set").and_then(Value::as_array)
+    {
+        for rule_set in rule_sets {
+            if let Some(url) = rule_set.get("url").and_then(Value::as_str)
+                && !url.starts_with("https://")
+            {
+                return Err("helper config rule_set URL must use HTTPS".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+mod macos_peer {
+    use std::ffi::{CString, c_char, c_int, c_void};
+    use std::os::unix::io::AsRawFd;
+    use std::os::unix::net::UnixStream;
+
+    type OSStatus = i32;
+    type CFTypeRef = *const c_void;
+    type CFStringRef = *const c_void;
+    type CFDictionaryRef = *const c_void;
+    type CFNumberRef = *const c_void;
+    type SecCodeRef = *mut c_void;
+    type SecRequirementRef = *const c_void;
+
+    const SOL_LOCAL: c_int = 0;
+    const LOCAL_PEERPID: c_int = 0x002;
+    const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
+    const K_CF_NUMBER_SINT32_TYPE: c_int = 3;
+
+    #[link(name = "Security", kind = "framework")]
+    unsafe extern "C" {
+        fn SecCodeCopyGuestWithAttributes(
+            code: SecCodeRef,
+            attributes: CFDictionaryRef,
+            flags: u32,
+            out: *mut SecCodeRef,
+        ) -> OSStatus;
+        fn SecCodeCheckValidity(
+            code: SecCodeRef,
+            flags: u32,
+            requirement: SecRequirementRef,
+        ) -> OSStatus;
+        fn SecRequirementCreateWithString(
+            text: CFStringRef,
+            flags: u32,
+            out: *mut SecRequirementRef,
+        ) -> OSStatus;
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFDictionaryCreate(
+            allocator: *const c_void,
+            keys: *const CFTypeRef,
+            values: *const CFTypeRef,
+            num_values: isize,
+            key_callbacks: *const c_void,
+            value_callbacks: *const c_void,
+        ) -> CFDictionaryRef;
+        fn CFStringCreateWithCString(
+            allocator: *const c_void,
+            text: *const c_char,
+            encoding: u32,
+        ) -> CFStringRef;
+        fn CFNumberCreate(
+            allocator: *const c_void,
+            number_type: c_int,
+            value: *const c_void,
+        ) -> CFNumberRef;
+        fn CFRelease(value: CFTypeRef);
+        fn getpeereid(fd: c_int, euid: *mut u32, egid: *mut u32) -> c_int;
+        fn getsockopt(
+            fd: c_int,
+            level: c_int,
+            optname: c_int,
+            optval: *mut c_void,
+            optlen: *mut u32,
+        ) -> c_int;
+        static kSecGuestAttributePid: CFTypeRef;
+        static kCFTypeDictionaryKeyCallBacks: u8;
+        static kCFTypeDictionaryValueCallBacks: u8;
+    }
+
+    pub fn peer_uid(stream: &UnixStream) -> Result<u32, String> {
+        let mut uid = 0u32;
+        let mut gid = 0u32;
+        let rc = unsafe { getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) };
+        if rc != 0 {
+            return Err("cannot determine peer uid".into());
+        }
+        Ok(uid)
+    }
+
+    fn peer_pid(stream: &UnixStream) -> Result<i32, String> {
+        let mut pid: i32 = 0;
+        let mut len = std::mem::size_of::<i32>() as u32;
+        let rc = unsafe {
+            getsockopt(
+                stream.as_raw_fd(),
+                SOL_LOCAL,
+                LOCAL_PEERPID,
+                &mut pid as *mut i32 as *mut c_void,
+                &mut len,
+            )
+        };
+        if rc != 0 || pid <= 0 {
+            return Err("cannot determine peer pid".into());
+        }
+        Ok(pid)
+    }
+
+    pub fn verify_requirement(stream: &UnixStream, requirement: &str) -> Result<(), String> {
+        let pid = peer_pid(stream)?;
+        let requirement_c = CString::new(requirement).map_err(|_| "invalid host requirement")?;
+        let mut code: SecCodeRef = std::ptr::null_mut();
+        let mut req: SecRequirementRef = std::ptr::null();
+        let mut dict: CFDictionaryRef = std::ptr::null();
+        let mut req_string: CFStringRef = std::ptr::null();
+        let mut pid_number: CFNumberRef = std::ptr::null();
+        let result = (|| -> Result<(), String> {
+            let string = unsafe {
+                CFStringCreateWithCString(
+                    std::ptr::null(),
+                    requirement_c.as_ptr(),
+                    K_CF_STRING_ENCODING_UTF8,
+                )
+            };
+            if string.is_null() {
+                return Err("cannot create host requirement string".into());
+            }
+            req_string = string;
+            let status = unsafe { SecRequirementCreateWithString(req_string, 0, &mut req) };
+            if status != 0 || req.is_null() {
+                return Err(format!("invalid host code requirement (OSStatus {status})"));
+            }
+            let pid_value = pid;
+            let number = unsafe {
+                CFNumberCreate(
+                    std::ptr::null(),
+                    K_CF_NUMBER_SINT32_TYPE,
+                    &pid_value as *const i32 as *const c_void,
+                )
+            };
+            if number.is_null() {
+                return Err("cannot create peer pid attribute".into());
+            }
+            pid_number = number;
+            let keys = [unsafe { kSecGuestAttributePid }];
+            let values = [pid_number as CFTypeRef];
+            let dictionary = unsafe {
+                CFDictionaryCreate(
+                    std::ptr::null(),
+                    keys.as_ptr(),
+                    values.as_ptr(),
+                    1,
+                    std::ptr::addr_of!(kCFTypeDictionaryKeyCallBacks) as *const c_void,
+                    std::ptr::addr_of!(kCFTypeDictionaryValueCallBacks) as *const c_void,
+                )
+            };
+            if dictionary.is_null() {
+                return Err("cannot create peer attributes dictionary".into());
+            }
+            dict = dictionary;
+            let status =
+                unsafe { SecCodeCopyGuestWithAttributes(std::ptr::null_mut(), dict, 0, &mut code) };
+            if status != 0 || code.is_null() {
+                return Err(format!(
+                    "peer process has no valid code signature (OSStatus {status})"
+                ));
+            }
+            let status = unsafe { SecCodeCheckValidity(code, 0, req) };
+            if status != 0 {
+                return Err(format!(
+                    "peer code signature does not satisfy EasyNet host requirement (OSStatus {status})"
+                ));
+            }
+            Ok(())
+        })();
+        unsafe {
+            if !pid_number.is_null() {
+                CFRelease(pid_number as CFTypeRef);
+            }
+            if !req_string.is_null() {
+                CFRelease(req_string as CFTypeRef);
+            }
+            if !dict.is_null() {
+                CFRelease(dict as CFTypeRef);
+            }
+            if !req.is_null() {
+                CFRelease(req as CFTypeRef);
+            }
+            if !code.is_null() {
+                CFRelease(code as CFTypeRef);
+            }
+        }
+        result
+    }
+
+    pub fn authorize(
+        stream: &UnixStream,
+        allowed_uid: u32,
+        requirement: Option<&str>,
+    ) -> Result<(), String> {
+        let uid = peer_uid(stream)?;
+        if uid != allowed_uid {
+            return Err(format!(
+                "peer uid {uid} is not allowed (expected {allowed_uid})"
+            ));
+        }
+        if let Some(requirement) = requirement {
+            verify_requirement(stream, requirement)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+mod macos_peer {
+    use std::os::unix::net::UnixStream;
+
+    pub fn authorize(
+        _stream: &UnixStream,
+        _allowed_uid: u32,
+        _requirement: Option<&str>,
+    ) -> Result<(), String> {
+        Err("helper peer authentication is only implemented on macOS".into())
+    }
 }
 
 struct State {
@@ -147,36 +478,68 @@ impl State {
                     .into();
             return self.payload();
         }
-        if self.log_path.as_os_str().is_empty() {
-            let _ = fs::write("/tmp/easynet-helper.log", b"");
-        } else {
-            let _ = fs::write(&self.log_path, b"");
+        if let Err(err) = validated_config(config_content) {
+            self.status = "error".into();
+            self.detail = err;
+            return self.payload();
         }
-        let config_path = env::temp_dir().join(format!(
-            "easynet-helper-{}-{}.json",
+        let log_target = if self.log_path.as_os_str().is_empty() {
+            match secure_runtime_dir() {
+                Ok(dir) => dir.join("helper.log"),
+                Err(err) => {
+                    self.status = "error".into();
+                    self.detail = err;
+                    return self.payload();
+                }
+            }
+        } else {
+            self.log_path.clone()
+        };
+        if let Err(err) = prepare_log(&log_target) {
+            self.status = "error".into();
+            self.detail = err;
+            return self.payload();
+        }
+        let runtime_dir = match secure_runtime_dir() {
+            Ok(dir) => dir,
+            Err(err) => {
+                self.status = "error".into();
+                self.detail = err;
+                return self.payload();
+            }
+        };
+        let config_path = runtime_dir.join(format!(
+            "config-{}-{}.json",
             std::process::id(),
             now_nanos()
         ));
-        if let Err(e) = fs::write(&config_path, config_content.as_bytes()) {
+        let mut create_opts = OpenOptions::new();
+        create_opts.write(true).create_new(true).mode(0o600);
+        let mut config_file = match create_opts.open(&config_path) {
+            Ok(file) => file,
+            Err(e) => {
+                self.status = "error".into();
+                self.detail = format!("cannot create secure temp config: {e}");
+                return self.payload();
+            }
+        };
+        if let Err(e) = config_file.write_all(config_content.as_bytes()) {
+            let _ = fs::remove_file(&config_path);
             self.status = "error".into();
             self.detail = format!("cannot write temp config: {e}");
             return self.payload();
         }
-        let _ = fs::set_permissions(&config_path, fs::Permissions::from_mode(0o600));
+        drop(config_file);
         if let Err(err) = self.check_config(&config_path) {
             let _ = fs::remove_file(&config_path);
             self.status = "error".into();
             self.detail = err;
             return self.payload();
         }
-        let log_target = if self.log_path.as_os_str().is_empty() {
-            PathBuf::from("/tmp/easynet-helper.log")
-        } else {
-            self.log_path.clone()
-        };
         let log = match OpenOptions::new()
             .create(true)
             .append(true)
+            .mode(0o600)
             .open(&log_target)
         {
             Ok(file) => file,
@@ -300,7 +663,14 @@ fn serve(
     socket_uid: Option<u32>,
     sing_box: PathBuf,
     log_path: PathBuf,
+    host_requirement: Option<String>,
 ) -> ExitCode {
+    let allowed_uid =
+        socket_uid.unwrap_or_else(|| if is_root() { 0 } else { unsafe { geteuid() } });
+    if is_root() && host_requirement.is_none() {
+        eprintln!("helper: root mode requires --host-requirement (refusing to start)");
+        return ExitCode::from(2);
+    }
     if let Some(parent) = socket.parent() {
         let _ = fs::create_dir_all(parent);
     }
@@ -314,11 +684,11 @@ fn serve(
         }
     };
     let _ = fs::set_permissions(&socket, fs::Permissions::from_mode(0o600));
-    if let Some(uid) = socket_uid {
-        if let Ok(cpath) = std::ffi::CString::new(socket.as_os_str().as_encoded_bytes()) {
-            unsafe {
-                let _ = chown(cpath.as_ptr(), uid, u32::MAX);
-            }
+    if let Some(uid) = socket_uid
+        && let Ok(cpath) = std::ffi::CString::new(socket.as_os_str().as_encoded_bytes())
+    {
+        unsafe {
+            let _ = chown(cpath.as_ptr(), uid, u32::MAX);
         }
     }
     eprintln!(
@@ -332,6 +702,14 @@ fn serve(
         let Ok(mut stream) = stream else {
             continue;
         };
+        if let Err(error) = macos_peer::authorize(&stream, allowed_uid, host_requirement.as_deref())
+        {
+            let _ = send_json(
+                &mut stream,
+                &json!({"status":"error","detail":format!("helper refused client: {error}")}),
+            );
+            continue;
+        }
         let mut line = String::new();
         let mut reader = match stream.try_clone() {
             Ok(clone) => BufReader::new(clone),
@@ -368,6 +746,7 @@ fn main() -> ExitCode {
         let mut socket_uid: Option<u32> = None;
         let mut sing_box = default_sing_box();
         let mut log_path = PathBuf::new();
+        let mut host_requirement: Option<String> = None;
         let mut it = args.into_iter();
         while let Some(arg) = it.next() {
             match arg.as_str() {
@@ -379,6 +758,18 @@ fn main() -> ExitCode {
                     }
                 }
                 "--log" => log_path = it.next().map(PathBuf::from).unwrap_or_default(),
+                "--host-requirement" => {
+                    let value = it
+                        .next()
+                        .or_else(|| env::var("EASYNET_HELPER_HOST_REQUIREMENT").ok());
+                    host_requirement = value.map(|value| {
+                        fs::read_to_string(&value)
+                            .map(|text| text.trim().to_string())
+                            .ok()
+                            .filter(|text| !text.is_empty())
+                            .unwrap_or(value)
+                    });
+                }
                 other => {
                     eprintln!("helper: unknown serve argument {other}");
                     return ExitCode::from(2);
@@ -389,7 +780,7 @@ fn main() -> ExitCode {
             eprintln!("helper: serve requires --socket");
             return ExitCode::from(2);
         };
-        return serve(socket, socket_uid, sing_box, log_path);
+        return serve(socket, socket_uid, sing_box, log_path, host_requirement);
     }
 
     let mut config: Option<PathBuf> = None;
@@ -451,4 +842,51 @@ fn default_sing_box() -> PathBuf {
     env::var_os("EASYNET_SINGBOX")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/opt/homebrew/bin/sing-box"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn config_validation_enforces_loopback_and_safe_sections() {
+        let good = json!({
+            "log": {"level": "info"},
+            "inbounds": [
+                {"type": "mixed", "tag": "mixed-in", "listen": "127.0.0.1", "listen_port": 7890},
+                {"type": "tun", "tag": "tun-in"}
+            ],
+            "outbounds": [{"type": "direct", "tag": "DIRECT"}],
+            "route": {"final": "DIRECT"}
+        });
+        assert!(validated_config(&good.to_string()).is_ok());
+
+        let mut lan = good.clone();
+        lan["inbounds"][0]["listen"] = json!("0.0.0.0");
+        assert!(validated_config(&lan.to_string()).is_err());
+
+        let mut experimental = good.clone();
+        experimental["experimental"] =
+            json!({"clash_api": {"external_controller": "0.0.0.0:9090"}});
+        assert!(validated_config(&experimental.to_string()).is_err());
+
+        let mut unknown_inbound = good.clone();
+        unknown_inbound["inbounds"][0]["type"] = json!("shadowsocks");
+        assert!(validated_config(&unknown_inbound.to_string()).is_err());
+
+        let mut remote_plain = good.clone();
+        remote_plain["route"]["rule_set"] =
+            json!([{"type": "remote", "url": "http://127.0.0.1/x"}]);
+        assert!(validated_config(&remote_plain.to_string()).is_err());
+    }
+
+    #[test]
+    fn peer_uid_check_rejects_mismatch() {
+        // A fresh socket pair has a valid peer uid; mismatched expectations fail.
+        let (a, _b) = std::os::unix::net::UnixStream::pair().unwrap();
+        let uid = macos_peer::peer_uid(&a).unwrap();
+        assert!(macos_peer::authorize(&a, uid, None).is_ok());
+        assert!(macos_peer::authorize(&a, uid.wrapping_add(1), None).is_err());
+    }
 }

@@ -158,12 +158,12 @@ struct Helper {
 }
 
 impl Helper {
-    fn new(args: &Args) -> Self {
+    fn new(args: &Args, state_root: &Path) -> Self {
         Self {
             socket: args.socket.clone(),
             helper: args.helper.clone(),
             sing_box: args.sing_box.clone(),
-            helper_log: env::temp_dir().join("easynet-macos-helper.log"),
+            helper_log: state_root.join("logs").join("macos-helper.log"),
             child: None,
             status: "disconnected".into(),
             detail: String::new(),
@@ -197,15 +197,18 @@ impl Helper {
         if self.request(&json!({"action": "status"})).is_ok() {
             return Ok(());
         }
-        if self.socket == PathBuf::from(SYSTEM_SOCKET) {
+        if self.socket == Path::new(SYSTEM_SOCKET) {
             return Err(format!(
                 "privileged helper socket {} is not available; install/launch the helper with sudo",
                 self.socket.display()
             ));
         }
-        let _ = fs::write(&self.helper_log, b"");
+        if let Some(parent) = self.helper_log.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("create helper log dir: {e}"))?;
+        }
+        state::write_private(&self.helper_log, b"")
+            .map_err(|e| format!("prepare helper log: {e}"))?;
         let log = fs::OpenOptions::new()
-            .create(true)
             .append(true)
             .open(&self.helper_log)
             .map_err(|e| format!("open helper log: {e}"))?;
@@ -526,7 +529,7 @@ impl CoreState {
             snapshot.generation,
         )
         .map_err(describe_inventory)?;
-        Ok(self.servers_value()?)
+        self.servers_value()
     }
 
     fn probe_key(&self, data: &Value) -> Result<Value, String> {
@@ -1056,6 +1059,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let state_root_for_helper = dirs.root.clone();
     let bundle_dir = args.bundle_dir.clone();
     let bundle_js = bundle_dir.join("bundle.js");
     let bundle = match Bundle::read(&bundle_js) {
@@ -1070,7 +1074,7 @@ fn main() -> ExitCode {
     let state = Arc::new(CoreState {
         dirs,
         mode: args.mode.clone(),
-        helper: Mutex::new(Helper::new(&args)),
+        helper: Mutex::new(Helper::new(&args, &state_root_for_helper)),
         active_server: Mutex::new(None),
         source_dir: args.source_dir.clone(),
     });

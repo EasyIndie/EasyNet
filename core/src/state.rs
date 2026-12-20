@@ -10,6 +10,7 @@ use std::fmt;
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::io::AsRawFd;
 use std::path::{Component, Path, PathBuf};
 
 #[derive(Debug)]
@@ -125,6 +126,40 @@ fn default_root() -> Result<String, StateError> {
         StateError::InvalidRoot("could not determine the user config directory".into())
     })?;
     Ok(format!("{home}/Library/Application Support/EasyNet"))
+}
+
+/// Advisory exclusive lock for read-modify-write state files. The lock is
+/// released when the returned file handle is dropped.
+pub struct StateLock {
+    _file: fs::File,
+}
+
+pub fn lock_exclusive(lock_path: &Path) -> Result<StateLock, StateError> {
+    let parent = lock_path
+        .parent()
+        .ok_or_else(|| StateError::InvalidRoot("lock path has no parent".into()))?;
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(parent)?;
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(lock_path)?;
+    loop {
+        let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
+        if rc == 0 {
+            return Ok(StateLock { _file: file });
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() == io::ErrorKind::Interrupted {
+            continue;
+        }
+        return Err(StateError::Io(error));
+    }
 }
 
 /// Writes data to path with mode 0600, creating parent dirs 0700, atomically.

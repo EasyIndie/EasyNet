@@ -155,7 +155,15 @@ generate_singbox_config() {
         + (if ($node_endpoints | length) > 0 then { endpoints: $node_endpoints } else {} end)
         + (if ($rule_sets | length) > 0 then { http_clients: $http_clients } else {} end))' > "$output_file"
 
-    chmod 644 "$output_file"
+    secure_subscription_file "$output_file"
+}
+
+secure_subscription_file() {
+    local file="$1"
+    chmod 0640 "$file" 2>/dev/null || true
+    if getent group www-data >/dev/null 2>&1; then
+        chown root:www-data "$file" 2>/dev/null || true
+    fi
 }
 
 publish_singbox_client_installer() {
@@ -248,6 +256,12 @@ show_subscription_links() {
     local sub_scheme="$2"
     local sub_port="$3"
     local origin sub_path clash_path singbox_path installer_path sub_url clash_url singbox_url installer_url
+    if [ "${EASYNET_SUBSCRIPTION_QUIET:-false}" = "true" ]; then
+        if [ -n "$sub_domain" ]; then
+            echo "订阅链接与二维码已生成并隐藏（请在 EasyNet 客户端中查看或运行 easynet sub）。"
+        fi
+        return 0
+    fi
     if [ -z "$sub_domain" ]; then
         echo ""
         log_warn "订阅文件已生成，但没有可公开访问的订阅域名，因此不打印订阅链接和订阅二维码。"
@@ -308,7 +322,7 @@ publish_singbox_client_installer
 
 if [ -s "$LINKS_FILE_SAFE" ]; then
     base64_no_wrap < "$LINKS_FILE_SAFE" > "$SUB_FILE"
-    chmod 644 "$SUB_FILE"
+    secure_subscription_file "$SUB_FILE"
 fi
 
 generate_clash_config "$CLASH_FILE" "$CLASH_PROXIES_SAFE" "$CLASH_NAMES_SAFE"

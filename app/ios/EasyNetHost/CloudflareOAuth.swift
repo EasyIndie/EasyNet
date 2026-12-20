@@ -99,11 +99,14 @@ final class CloudflareOAuth: NSObject {
     }
 
     private func handleCallback(_ url: URL) {
-        let items = Dictionary(
-            uniqueKeysWithValues: (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map {
-                ($0.name, $0.value ?? "")
+        var items: [String: String] = [:]
+        for item in URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? [] {
+            // Keep the first occurrence; duplicate query keys must never crash
+            // the OAuth callback parser.
+            if items[item.name] == nil {
+                items[item.name] = item.value ?? ""
             }
-        )
+        }
         if let error = items["error"], !error.isEmpty {
             let detail = items["error_description"].flatMap { $0.isEmpty ? nil : $0 } ?? error
             finish(.failure(NSError(domain: "EasyNetOAuth", code: 8, userInfo: [
@@ -142,6 +145,14 @@ final class CloudflareOAuth: NSObject {
         case .failure(let error):
             pending?.resume(throwing: error)
         }
+    }
+
+    static func clearWebsiteData() async {
+        let store = WKWebsiteDataStore.default()
+        await store.removeData(
+            ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+            modifiedSince: .distantPast
+        )
     }
 
     private static func topViewController(from window: UIWindow?) -> UIViewController? {
@@ -197,7 +208,7 @@ private final class OAuthWebViewController: UIViewController, WKNavigationDelega
         self.onFailure = onFailure
         self.onCancel = onCancel
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .default()
+        configuration.websiteDataStore = .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
         self.webView = WKWebView(frame: .zero, configuration: configuration)
         super.init(nibName: nil, bundle: nil)
@@ -252,19 +263,35 @@ private final class OAuthWebViewController: UIViewController, WKNavigationDelega
         onCancel()
     }
 
+    private func isAllowedPage(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased() else { return false }
+        if scheme == "about" { return true }
+        guard scheme == "https", let host = url.host?.lowercased() else { return false }
+        return host == "dash.cloudflare.com"
+            || host == "cloudflare.com"
+            || host.hasSuffix(".cloudflare.com")
+    }
+
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = navigationAction.request.url else {
-            decisionHandler(.allow)
+            decisionHandler(.cancel)
             return
         }
         let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
-        if isMainFrame && isCallbackURL(url) {
+        if isCallbackURL(url) {
             decisionHandler(.cancel)
-            onCallback(url)
+            if isMainFrame {
+                onCallback(url)
+            }
             return
         }
-        if let scheme = url.scheme?.lowercased(), scheme != "http", scheme != "https", scheme != "about" {
+        if !isAllowedPage(url) {
             decisionHandler(.cancel)
+            if isMainFrame {
+                onFailure(NSError(domain: "EasyNetOAuth", code: 13, userInfo: [
+                    NSLocalizedDescriptionKey: "Cloudflare 登录页尝试跳转到不受信任的站点",
+                ]))
+            }
             return
         }
         if isMainFrame {
@@ -274,7 +301,7 @@ private final class OAuthWebViewController: UIViewController, WKNavigationDelega
     }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
+        if navigationAction.targetFrame == nil, let url = navigationAction.request.url, isAllowedPage(url) {
             webView.load(URLRequest(url: url))
         }
         return nil

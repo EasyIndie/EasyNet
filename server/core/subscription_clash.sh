@@ -82,7 +82,7 @@ rules:
   - MATCH,Proxy
 RULES
 
-    chmod 644 "$output_file"
+    chmod 0640 "$output_file"
 }
 
 # ============================================================

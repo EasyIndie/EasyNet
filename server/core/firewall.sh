@@ -81,6 +81,12 @@ firewall_apply_rules() {
         return 0
     fi
 
+    # Enforce an explicit baseline before opening any service ports: the image
+    # may have shipped with permissive defaults.
+    ufw --force default deny incoming
+    ufw --force default allow outgoing
+    ufw --force default deny routed
+
     local rule
     while IFS= read -r rule; do
         [ -z "$rule" ] && continue

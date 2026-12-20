@@ -20,15 +20,15 @@
   不直接内嵌大段配置。
 - 二维码扫描结果必须是 `http://`、`https://` 或 Shadowrocket 导出的 `sub://` 包装 URL；
   扫描到原始配置文本或节点 URI 时返回明确错误（首期不支持）。
-- `sub://` 包装会先在本地按 Base64 解码为真实 `http/https` 订阅 URL，再继续拉取；
+- `sub://` 包装会先在本地按 Base64 解码为真实 HTTPS 订阅 URL，再继续拉取；
   不存储/请求包装之外的内容，解码失败返回明确错误。
-- 输入 URL 限制：仅 http/https；超时 20 秒；最多 5 次重定向；响应体上限 5 MB；
+- 输入 URL 限制：仅 HTTPS（严格禁止明文 HTTP），主机解析结果必须为公网地址；手动校验每次重定向（最多 5 次，目标同样必须为公网 HTTPS），超时 20 秒，响应体上限 5 MB；支持 ETag / Last-Modified 条件请求（304 保留旧配置）；
   gzip 可解压后校验，超限拒绝；TLS 证书校验必须开启。
 - 格式嗅探顺序：去 BOM/首尾空白 → JSON（`{` / `[`）→ Clash YAML（`proxies:` /
   `proxy-groups:`）→ Base64 解码（纯 Base64 且解码后是 URI 行）→ URI 列表；
   无法识别返回 `format_unsupported`。
 - 刷新：手动刷新 + 打开页面按需刷新，不做后台定时刷新。
-- 路由/DNS：执行第三方配置里的 `inbound` / `route` / `dns` / `experimental`；
+- 路由/DNS/入站：只保留安全子集：平台生成唯一 TUN 入站；第三方 `mixed`/`socks`/`http` 入站强制 `listen=127.0.0.1` 并校验端口，其他入站类型剥离；剥离 `experimental`、`services`、远程/本地 `rule_set` 与引用它们的规则、日志输出路径；执行保留的 `route` / `dns` 子集。
   不做高级路由编辑器或额外路由导入 UI。
 - 协议策略见下文。
 
@@ -44,7 +44,7 @@
 | VLESS + Reality + XHTTP | 是 | 是 | 当前引擎不支持连接；保留/预览，后续引擎评估 |
 | AmneziaWG | 是 | 是 | 当前引擎不支持连接；保留/预览，后续引擎评估 |
 | Trojan / VMess / TUIC | 否 | 否 | 直接不支持；解析识别后跳过并说明 |
-| 无 TLS VLESS/VMess、明文 SOCKS/HTTP、旧版 SS cipher | — | 否 | 直接拒绝导入/连接 |
+| 无 TLS VLESS/VMess、关闭 TLS 证书校验 (`insecure`/`skip-cert-verify`)、明文 SOCKS/HTTP、旧版 SS cipher | — | 否 | 直接拒绝导入/连接 |
 
 - 混合订阅：保留支持节点，返回 `skipped_nodes: [{name, protocol, reason}]`；
   没有支持节点则拒绝保存。
@@ -130,7 +130,7 @@ pub trait Engine {
 
 - 支持的输入格式：`singbox` / `clash` / `uri`
 - 支持的协议列表
-- 是否支持原样执行 `inbound` / `route` / `dns` / `experimental`
+- 是否支持安全白名单内的 `inbound` / `route` / `dns` 子集（`experimental` 一律剥离）
 - 是否支持 TUN/proxy 模式
 - 是否支持用户节点选择
 
@@ -142,19 +142,19 @@ Phase 1/2 注册表只有 `sing-box`；后续可增加 `mihomo` / `xray` adapter
 
 - 导入配置默认完整执行原配置语义；节点列表用于展示/选择。
 - 如果原配置已有 `selector` 且路由最终指向该 selector，用户选择只更新 selector 的
-  默认/选中节点，不重写 `route` / `dns` / `experimental`。
+  默认/选中节点，在保留安全白名单内的 `route` / `dns` 子集的同时剥离危险字段。
 - 没有安全的选择入口时（例如路由直接指向固定出站），返回只读节点列表或明确说明
   “该配置使用原始选路”，不静默改写第三方路由语义。
 - URI/Base64 列表没有选路信息，由 sing-box adapter 生成包含节点的最小配置并允许选择。
 
 ## 平台 TUN 适配契约
 
-目标：执行第三方 `inbound` / `route` / `dns` / `experimental`，同时满足 iOS Packet
+目标：执行第三方安全白名单内的 `inbound` / `route` / `dns` 子集，同时满足 iOS Packet
 Tunnel / Android VpnService / macOS helper 对 TUN 的要求。
 
 ### sing-box JSON
 
-1. 保留导入的 `outbounds` / `endpoints` / `inbounds` / `route` / `dns` / `experimental`。
+1. 过滤/净化导入的 `outbounds` / `inbounds` / `route` / `dns`；移除 `endpoints`/`experimental` 和远程 `rule_set`。
 2. 如果配置已有 tun inbound：
    - 保留其字段，平台 listener 使用该 tun inbound 的选项；
    - 若平台无法接受某些字段，校验/preview 阶段报错，不静默删除。
@@ -164,7 +164,7 @@ Tunnel / Android VpnService / macOS helper 对 TUN 的要求。
    - 保留原 inbound（如 mixed/socks/http）继续可用；
    - 将原配置中指向受支持代理入站 tag 的 `route.rules` inbound 条件扩展为包含
      `easynet-tun-in`，保证系统 TUN 流量也命中导入规则；原 tag 规则仍保留。
-4. 保留导入的 `dns` 和 `experimental`，不替换为 EasyNet 默认 DNS。
+4. 保留净化后的导入 `dns`（缺失时使用默认安全 DNS）。
 5. 平台最小必需注入：
    - 在路由规则最前插入节点服务器域名/IP 的 `direct` 绕过规则，避免节点连接经 TUN
      回环；preview 中提示此平台适配；
@@ -210,7 +210,7 @@ Tunnel / Android VpnService / macOS helper 对 TUN 的要求。
 
 ### 错误分类
 
-- `invalid_url`：非 http/https、空 URL
+- `invalid_url`：非 HTTPS、私网/本地地址、空 URL 或包含凭据的 URL
 - `fetch_failed`：网络/超时/TLS/HTTP 状态异常
 - `format_unsupported`：无法识别为 singbox/clash/uri
 - `unsafe_protocol`：仅包含不安全协议

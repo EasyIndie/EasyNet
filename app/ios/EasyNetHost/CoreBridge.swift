@@ -13,13 +13,28 @@ final class CoreBridge: @unchecked Sendable {
         let root = support.appendingPathComponent("EasyNet", isDirectory: true)
         let state = root.appendingPathComponent("state", isDirectory: true)
         let source = root.appendingPathComponent("source", isDirectory: true)
+        let protection: [FileAttributeKey: Any] = [
+            .posixPermissions: 0o700,
+            .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication,
+        ]
         for dir in [root, state, source] {
-            try? fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: protection)
+            try? fm.setAttributes(protection, ofItemAtPath: dir.path)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            var mutableDir = dir
+            try? mutableDir.setResourceValues(values)
         }
         self.stateDir = state.path
         self.sourceDir = source.path
         copyBundledScripts(into: source, fileManager: fm)
+        for dir in [root, state, source] {
+            try? fm.setAttributes(protection, ofItemAtPath: dir.path)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            var mutableDir = dir
+            try? mutableDir.setResourceValues(values)
+        }
     }
 
     func call(_ method: String, _ args: [String: Any] = [:]) throws -> [String: Any] {

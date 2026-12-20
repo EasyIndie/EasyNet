@@ -65,6 +65,7 @@ EasyNet 自举安装器 — 无需 git clone 的一键部署
 环境变量:
   EASYNET_VERSION          指定版本 tag（默认 latest）
   EASYNET_INSTALL_DIR      安装目录（默认 /opt/easynet）
+  EASYNET_TARBALL_SHA256   固定校验值（独立于 release 内的 .sha256 文件）
   EASYNET_SKIP_SHA256      设为 true 跳过校验（仅开发，不推荐）
   EASYNET_INSTALL_ONLY     设为 true 只安装不部署（便于先配置 .env）
   EASYNET_REPO             仓库名（默认 ${REPO}）
@@ -138,8 +139,15 @@ verify_checksum() {
     local work_dir="$1"
     local checksum_file="$work_dir/$CHECKSUM_NAME"
 
+    local pinned_sha="${EASYNET_TARBALL_SHA256:-}"
+    if [ -n "$pinned_sha" ]; then
+        log "校验安装包 SHA256（使用 EASYNET_TARBALL_SHA256 固定值）..."
+        printf '%s  %s\n' "$pinned_sha" "$TARBALL_NAME" | (cd "$work_dir" && sha256sum -c -) ||
+            die "SHA256 校验失败，拒绝安装。请检查网络/镜像来源后重试"
+        return 0
+    fi
     [ -s "$checksum_file" ] ||
-        die "校验文件缺失或为空，拒绝安装。确认无误后可设置 EASYNET_SKIP_SHA256=true 跳过（不推荐）"
+        die "校验文件缺失或为空，拒绝安装。可设置 EASYNET_TARBALL_SHA256 固定值，或 EASYNET_SKIP_SHA256=true 跳过（不推荐）"
 
     log "校验安装包 SHA256..."
     (cd "$work_dir" && sha256sum -c "$CHECKSUM_NAME") ||
@@ -157,14 +165,16 @@ install_package() {
     if [ "$SKIP_SHA256" = "true" ]; then
         warn "已跳过 SHA256 校验 (EASYNET_SKIP_SHA256=true)，仅建议开发环境使用"
     else
-        download "$(release_url "$CHECKSUM_NAME")" "$work_dir/$CHECKSUM_NAME" ||
-            die "下载校验文件失败: $(release_url "$CHECKSUM_NAME")"
+        if [ -z "${EASYNET_TARBALL_SHA256:-}" ]; then
+            download "$(release_url "$CHECKSUM_NAME")" "$work_dir/$CHECKSUM_NAME" ||
+                die "下载校验文件失败: $(release_url "$CHECKSUM_NAME")"
+        fi
         verify_checksum "$work_dir"
     fi
 
     log "解压安装包..."
     mkdir -p "$work_dir/extract"
-    tar -xzf "$work_dir/$TARBALL_NAME" -C "$work_dir/extract"
+    tar --no-same-owner -xzf "$work_dir/$TARBALL_NAME" -C "$work_dir/extract"
     [ -f "$work_dir/extract/scripts/deploy.sh" ] ||
         die "安装包结构异常：缺少 scripts/deploy.sh"
 

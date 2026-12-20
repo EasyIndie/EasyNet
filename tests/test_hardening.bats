@@ -106,13 +106,15 @@ setup() {
     rg -q 'sshd -t' "$PROJECT_ROOT/scripts/security/harden_ssh.sh"
 }
 
-@test "SSH hardening is opt-in and never called by the deploy pipeline" {
-    # deploy.sh must never reference it at all
-    run rg -l 'harden_ssh' "$PROJECT_ROOT/scripts/deploy.sh"
-    [ "$status" -eq 1 ]
-    # core modules may only *index* it (hub symlink) — never execute it
-    run rg -l 'bash .*/harden_ssh\.sh' "$PROJECT_ROOT/scripts/core"
-    [ "$status" -eq 1 ]
+@test "SSH hardening auto-applies with rollback insurance and can be disabled" {
+    run rg -q 'EASYNET_HARDEN_SSH' "$PROJECT_ROOT/scripts/deploy.sh"
+    [ "$status" -eq 0 ]
+    run rg -q 'apply_ssh_hardening' "$PROJECT_ROOT/scripts/deploy.sh"
+    [ "$status" -eq 0 ]
+    run rg -q 'harden_ssh\.sh' "$PROJECT_ROOT/scripts/deploy.sh"
+    [ "$status" -eq 0 ]
+    run rg -q 'confirm_ssh_hardening' "$PROJECT_ROOT/scripts/deploy.sh"
+    [ "$status" -eq 0 ]
     run rg -q 'scripts/security/harden_ssh\.sh' "$PROJECT_ROOT/scripts/core/hub.sh"
     [ "$status" -eq 0 ]
 }
