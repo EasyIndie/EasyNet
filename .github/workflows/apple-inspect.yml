@@ -34,21 +34,12 @@ jobs:
           def get(path):
               req = urllib.request.Request('https://api.appstoreconnect.apple.com'+path, headers={'Authorization':'Bearer '+tok})
               with urllib.request.urlopen(req) as r: return json.load(r)
-          for bid in ['com.easynet.ios','com.easynet.ios.tunnel','com.easynet.macos','com.easynet.macos.tunnel']:
-              j=get('/v1/bundleIds?filter%5Bidentifier%5D='+bid)
-              print('=== bundle', bid, [(x['id'], x['attributes'].get('platform'), x['attributes'].get('name')) for x in j.get('data',[])])
-              for x in j.get('data',[]):
-                  rid=x['id']
-                  for path in [f'/v1/bundleIds/{rid}/relationships/bundleIdCapabilities', f'/v1/bundleIdCapabilities?filter%5BbundleId%5D={rid}&limit=200']:
-                      try:
-                          print('CAPS', path, json.dumps(get(path), indent=2))
-                      except Exception as e: print('ERR', path, e)
+          for path in ['/v1/bundleIdCapabilities/YB2HMT2XY4_NETWORK_EXTENSIONS','/v1/bundleIds/YB2HMT2XY4/bundleIdCapabilities/YB2HMT2XY4_NETWORK_EXTENSIONS','/v1/bundleIds/VRQ38VY5T3/bundleIdCapabilities/VRQ38VY5T3_NETWORK_EXTENSIONS']:
+              try:
+                  print('=== ', path); print(json.dumps(get(path), indent=2))
+              except Exception as e: print('ERR', path, e)
           certs=get('/v1/certificates?limit=200')
-          print('=== certs')
-          for c in certs.get('data',[]):
-              a=c['attributes']; print(c['id'], a.get('certificateType'), a.get('name'), a.get('serialNumber'), a.get('expirationDate'))
+          print('=== certs count', len(certs.get('data',[])))
           profs=get('/v1/profiles?limit=200')
-          print('=== profiles')
-          for p in profs.get('data',[]):
-              a=p['attributes']; print(p['id'], a.get('profileType'), a.get('profileState'), a.get('name'), a.get('uuid'))
+          print('=== profiles count', len(profs.get('data',[])))
           PY
