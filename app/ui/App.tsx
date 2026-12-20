@@ -294,6 +294,10 @@ const dnsAddOpen = signal(false);
 const cloudNotice = signal("");
 const cloudNoticeError = signal(false);
 const cloudManagedNotice = signal("");
+const cloudManagedNoticeError = signal(false);
+const cloudDestroyNotice = signal("");
+const cloudDestroyNoticeError = signal(false);
+const cloudDestroyTarget = signal("");
 const cloudAccountNotice = signal("");
 const cloudAccountNoticeError = signal(false);
 const cloudKey = signal("");
@@ -328,6 +332,8 @@ const billingLoading = signal(false);
 const billingSyncedAt = signal(0);
 const backups = signal<BackupItem[]>([]);
 const backupPending = signal(false);
+const backupRestoreNotice = signal("");
+const backupRestoreNoticeError = signal(false);
 const tab = signal<"connect" | "servers" | "settings">("connect");
 const wizardAdd = signal(false);
 const removeConfirm = signal("");
@@ -350,6 +356,7 @@ const importedProfiles = signal<ImportedProfile[]>([]);
 const profileUrl = signal("");
 const profilesNotice = signal("");
 const profilesNoticeError = signal(false);
+const profileNoticeTarget = signal("");
 const profileExport = signal<SubscriptionLink | null>(null);
 const profileExportId = signal("");
 const profileDeleteConfirm = signal("");
@@ -411,6 +418,7 @@ function clearContextStatus() {
   subscriptionLinksOpen.set(false);
   profilesNotice.set("");
   profilesNoticeError.set(false);
+  profileNoticeTarget.set("");
   profileExport.set(null);
   profileExportId.set("");
   profileDeleteConfirm.set("");
@@ -421,6 +429,10 @@ function clearContextStatus() {
   cloudNotice.set("");
   cloudNoticeError.set(false);
   cloudManagedNotice.set("");
+  cloudManagedNoticeError.set(false);
+  cloudDestroyNotice.set("");
+  cloudDestroyNoticeError.set(false);
+  cloudDestroyTarget.set("");
   cloudAccountNotice.set("");
   cloudAccountNoticeError.set(false);
   dnsNotice.set("");
@@ -449,6 +461,9 @@ function friendlyError(error: unknown): string {
   }
   if (/SSH authentication failed|Username\/PublicKey combination invalid|publickey/i.test(raw)) {
     return tr("服务器拒绝了应用的 SSH 密钥（常见于旧版本创建的实例使用了同名旧密钥）。请点击下方“服务器连接异常？销毁并重新创建”，或到高级设置销毁后重新创建；新版本已修复该问题。", "The server rejected the app SSH key (usually an older instance reusing a stale key with the same name). Tap “Server connection issue? Destroy and recreate” below, or destroy and recreate it from Servers; newer app versions fix this.");
+  }
+  if (/OAuth session expired|OAuth refresh failed|Cloudflare OAuth/i.test(raw)) {
+    return tr("Cloudflare 授权已过期或失效，请到设置重新登录 Cloudflare，或改用 API Token。", "Cloudflare authorization expired or is no longer valid. Sign in to Cloudflare again in Settings, or use an API Token.");
   }
   if (/Cloudflare 登录页加载超时|Cloudflare 登录超时|无法打开 Cloudflare 登录页|dash\.cloudflare\.com/i.test(raw)) {
     return tr("当前网络无法打开 Cloudflare 登录页（常见于中国大陆网络）。已切换到 API Token 方式；请在有代理/海外网络创建 Token 后粘贴，或改用手动解析 / 免费临时域名。", "This network cannot open the Cloudflare sign-in page (common on mainland China networks). Switched to the API Token option; create a token on a network where dash.cloudflare.com is reachable and paste it, or use manual DNS / a free temporary domain.");
@@ -812,10 +827,12 @@ function actionErrorNotice(label: string, text: string) {
     dnsNotice.set(text); dnsNoticeError.set(true);
   } else if (label === "dns-auth" || label === "dns-logout") {
     dnsAccountNotice.set(text); dnsAccountNoticeError.set(true);
-  } else if (label === "cloud-plans") {
+  } else if (label === "cloud-plans" || label === "cloud-create") {
     cloudNotice.set(text); cloudNoticeError.set(true);
-  } else if (label === "cloud-managed") {
-    cloudManagedNotice.set(text);
+  } else if (label === "cloud-managed" || label === "cloud-logout") {
+    cloudManagedNotice.set(text); cloudManagedNoticeError.set(true);
+  } else if (label === "cloud-destroy") {
+    cloudDestroyNotice.set(text); cloudDestroyNoticeError.set(true);
   } else if (label.startsWith("cloud-")) {
     cloudAccountNotice.set(text); cloudAccountNoticeError.set(true);
   } else if (label.startsWith("backup-")) {
@@ -1641,6 +1658,8 @@ function selectServer(id: string) {
   logsNoticeError.set(false);
   backupNotice.set("");
   backupNoticeError.set(false);
+  backupRestoreNotice.set("");
+  backupRestoreNoticeError.set(false);
   void refreshBackups(id);
 }
 
@@ -2381,6 +2400,7 @@ function App() {
   const importProfileRequest = async (url: string) => {
     const result = await host.call<ProfilesResult>("profiles.import", { url }, { timeout: 0 });
     importedProfiles.set(result.profiles ?? importedProfiles());
+    profileNoticeTarget.set("");
     profilesNoticeError.set(false);
     profilesNotice.set(result.message ?? tr("订阅已导入", "Subscription imported"));
   };
@@ -2404,8 +2424,9 @@ function App() {
       await importProfileRequest(text);
     }, setProfileError);
 
-  const connectProfile = (id: string) =>
-    run("connect", async () => {
+  const connectProfile = (id: string) => {
+    profileNoticeTarget.set(id);
+    return run("connect", async () => {
       profilesNoticeError.set(false);
       profilesNotice.set(tr("正在启动 VPN 隧道…", "Starting the VPN tunnel…"));
       const payload = await host.call<VPN>("vpn.connect", { id }, { timeout: 0 });
@@ -2413,25 +2434,32 @@ function App() {
       profilesNoticeError.set(payload.status === "error");
       profilesNotice.set(connectionProgressMessage(payload, id));
     }, setProfileError);
+  };
 
-  const disconnectProfile = () =>
-    run("disconnect", async () => {
+  const disconnectProfile = () => {
+    const target = vpn().server ?? "";
+    profileNoticeTarget.set(target);
+    return run("disconnect", async () => {
       const payload = await host.call<VPN>("vpn.disconnect", null, { timeout: 15000 });
       vpn.set(payload);
       profilesNoticeError.set(false);
       profilesNotice.set(tr("已断开连接", "Disconnected"));
     }, setProfileError);
+  };
 
-  const refreshProfile = (id: string) =>
-    run("profile-refresh", async () => {
+  const refreshProfile = (id: string) => {
+    profileNoticeTarget.set(id);
+    return run("profile-refresh", async () => {
       const result = await host.call<ProfilesResult>("profiles.refresh", { id }, { timeout: 0 });
       importedProfiles.set(result.profiles ?? importedProfiles());
       profilesNoticeError.set(false);
       profilesNotice.set(result.message ?? tr("订阅已刷新", "Subscription refreshed"));
     }, setProfileError);
+  };
 
-  const selectProfileNode = (id: string, nodeId: string) =>
-    run("profile-select", async () => {
+  const selectProfileNode = (id: string, nodeId: string) => {
+    profileNoticeTarget.set(id);
+    return run("profile-select", async () => {
       const result = await host.call<ProfilesResult>(
         "profiles.select_node",
         { id, node_id: nodeId },
@@ -2441,12 +2469,15 @@ function App() {
       profilesNoticeError.set(false);
       profilesNotice.set(result.message ?? tr("节点已切换", "Node selected"));
     }, setProfileError);
+  };
 
-  const deleteProfile = (id: string) =>
-    run("profile-delete", async () => {
+  const deleteProfile = (id: string) => {
+    profileNoticeTarget.set(id);
+    return run("profile-delete", async () => {
       const result = await host.call<ProfilesResult>("profiles.delete", { id }, { timeout: 15000 });
       importedProfiles.set(result.profiles ?? importedProfiles());
       profileDeleteConfirm.set("");
+      profileNoticeTarget.set("");
       if (profileExportId() === id) {
         profileExportId.set("");
         profileExport.set(null);
@@ -2454,9 +2485,11 @@ function App() {
       profilesNoticeError.set(false);
       profilesNotice.set(result.message ?? tr("订阅已删除", "Subscription deleted"));
     }, setProfileError);
+  };
 
-  const toggleProfileExport = (profile: ImportedProfile) =>
-    run("profile-export", async () => {
+  const toggleProfileExport = (profile: ImportedProfile) => {
+    profileNoticeTarget.set(profile.id);
+    return run("profile-export", async () => {
       if (profileExportId() === profile.id) {
         profileExportId.set("");
         profileExport.set(null);
@@ -2473,13 +2506,16 @@ function App() {
       profilesNoticeError.set(false);
       profilesNotice.set(link ? tr("已生成订阅链接与二维码", "Subscription link and QR ready") : "");
     }, setProfileError);
+  };
 
-  const copyProfileExport = (link: SubscriptionLink) =>
-    run("clipboard-write", async () => {
+  const copyProfileExport = (profileId: string, link: SubscriptionLink) => {
+    profileNoticeTarget.set(profileId);
+    return run("clipboard-write", async () => {
       await host.call("clipboard.write", { text: link.url }, { timeout: 15000 });
       profilesNoticeError.set(false);
       profilesNotice.set(tr("已复制订阅链接", "Subscription link copied"));
     }, setProfileError);
+  };
 
   const generateSshKey = () =>
     run("ssh-generate", async () => {
@@ -2534,8 +2570,8 @@ function App() {
       const label = selectedCloudAccountLabel();
       if (cloudLogoutConfirm() !== confirmKey) {
         cloudLogoutConfirm.set(confirmKey);
-        cloudAccountNoticeError.set(false);
-        cloudAccountNotice.set(
+        cloudManagedNoticeError.set(false);
+        cloudManagedNotice.set(
           english
             ? `Tap again to confirm signing out of ${label} (removes the local API key only; cloud instances are unchanged)`
             : label === "Vultr"
@@ -2560,14 +2596,17 @@ function App() {
         billingError.set("");
         billingSyncedAt.set(0);
       }
-      cloudAccountNoticeError.set(false);
-      cloudAccountNotice.set(
-        result.configured
-          ? tr("本机 Key 已移除，但环境变量中的 Vultr Key 仍生效", "Local key removed, but an environment Vultr key is still active")
-          : label === "Vultr"
-            ? tr("已退出 Vultr 账户（仅移除本机 Key，云端实例不受影响）", "Signed out of Vultr (local key removed; cloud instances are unchanged)")
-            : tr(`已退出 ${label} 账户（仅移除本机 Key，云端实例不受影响）`, `Signed out of ${label} (local key removed; cloud instances are unchanged)`),
-      );
+      const loggedOutText = result.configured
+        ? tr("本机 Key 已移除，但环境变量中的 Vultr Key 仍生效", "Local key removed, but an environment Vultr key is still active")
+        : label === "Vultr"
+          ? tr("已退出 Vultr 账户（仅移除本机 Key，云端实例不受影响）", "Signed out of Vultr (local key removed; cloud instances are unchanged)")
+          : tr(`已退出 ${label} 账户（仅移除本机 Key，云端实例不受影响）`, `Signed out of ${label} (local key removed; cloud instances are unchanged)`);
+      cloudManagedNoticeError.set(false);
+      cloudManagedNotice.set(loggedOutText);
+      if (!cloudConfigured()) {
+        cloudAccountNoticeError.set(false);
+        cloudAccountNotice.set(loggedOutText);
+      }
     });
 
   const logoutDns = () =>
@@ -2623,6 +2662,11 @@ function App() {
     cloudPending.set(null);
     cloudAccountNotice.set("");
     cloudAccountNoticeError.set(false);
+    cloudManagedNotice.set("");
+    cloudManagedNoticeError.set(false);
+    cloudDestroyNotice.set("");
+    cloudDestroyNoticeError.set(false);
+    cloudDestroyTarget.set("");
     void refreshCloud(id).then(() => refreshBilling());
   };
 
@@ -2680,8 +2724,8 @@ function App() {
       applyServers(result);
       appendLog(result.log ?? "");
       cloudPending.set(null);
-      cloudAccountNoticeError.set(false);
-      cloudAccountNotice.set(result.message ?? tr("BYOC 实例已创建", "BYOC instance created"));
+      cloudNoticeError.set(false);
+      cloudNotice.set(result.message ?? tr("BYOC 实例已创建", "BYOC instance created"));
       await refreshCloud();
     });
 
@@ -2689,15 +2733,25 @@ function App() {
     run("cloud-destroy", async () => {
       if (cloudDestroyConfirm() !== name) {
         cloudDestroyConfirm.set(name);
-        cloudAccountNoticeError.set(false);
-        cloudAccountNotice.set(english ? `Tap again to confirm destroy ${name}` : `再次点击确认销毁 ${name}`);
+        cloudDestroyTarget.set(name);
+        cloudDestroyNoticeError.set(false);
+        cloudDestroyNotice.set(english ? `Tap again to confirm destroy ${name}` : `再次点击确认销毁 ${name}`);
         return;
       }
       cloudDestroyConfirm.set("");
+      cloudDestroyTarget.set(name);
+      cloudDestroyNoticeError.set(false);
+      cloudDestroyNotice.set("");
       const result = await host.call<SshResult>("cloud.destroy", { id: name, confirmed: true }, { timeout: 60000 });
       await Promise.all([refreshCloud(), refresh()]);
-      cloudAccountNoticeError.set(false);
-      cloudAccountNotice.set(result.message ?? tr("实例销毁请求已提交", "Instance destroy request submitted"));
+      cloudDestroyNotice.set("");
+      cloudDestroyTarget.set("");
+      cloudManagedNoticeError.set(false);
+      cloudManagedNotice.set(result.message ?? tr("实例销毁请求已提交", "Instance destroy request submitted"));
+    }, (text) => {
+      cloudDestroyTarget.set(name);
+      cloudDestroyNoticeError.set(true);
+      cloudDestroyNotice.set(text);
     });
 
   const saveDnsConfig = (newAccount = false) =>
@@ -2860,11 +2914,12 @@ function App() {
       const archive = "latest";
       if (!backupPending()) {
         backupPending.set(true);
-        backupNoticeError.set(false);
-        backupNotice.set(english ? `Tap again to restore ${id} from ${archive} on ${sourceServer} (overwrites the server and redeploys)` : `再次点击确认：用 ${sourceServer} 的 ${archive} 恢复 ${id}（会覆盖远端状态并重新部署）`);
+        backupRestoreNoticeError.set(false);
+        backupRestoreNotice.set(english ? `Tap again to restore ${id} from ${archive} on ${sourceServer} (overwrites the server and redeploys)` : `再次点击确认：用 ${sourceServer} 的 ${archive} 恢复 ${id}（会覆盖远端状态并重新部署）`);
         return;
       }
       backupPending.set(false);
+      backupRestoreNotice.set("");
       const result = await host.call<CloudResult>(
         "backup.restore",
         {
@@ -2879,8 +2934,11 @@ function App() {
       applyServers(result);
       appendLog(result.log ?? "");
       await refreshBackups(id);
-      backupNoticeError.set(false);
-      backupNotice.set(result.message ?? tr("恢复完成", "Restore completed"));
+      backupRestoreNoticeError.set(false);
+      backupRestoreNotice.set(result.message ?? tr("恢复完成", "Restore completed"));
+    }, (text) => {
+      backupRestoreNoticeError.set(true);
+      backupRestoreNotice.set(text);
     });
 
   const prepareWizard = () =>
@@ -3066,23 +3124,44 @@ function App() {
 
   const loginCloudflare = (newAccount = false) =>
     run("wizard-oauth", async () => {
+      const inSettings = tab() !== "connect";
       try {
         const payload = newAccount && dnsAccountsEnabled() ? { label: nextAccountLabel(dnsProvider(), dnsAccounts()) } : null;
         const status = await host.call<DnsStatus>("dns.oauth_login", payload, { timeout: 0 });
         if (newAccount) dnsAddOpen.set(false);
         await refreshDns(status.account ?? undefined);
-        const zones = status.zones && status.zones.length > 0 ? status.zones : dnsZones();
-        if (!wizardZone().trim() && zones.length > 0) {
-          handleWizardZone(zones[0].domain);
-        } else if (zones.length === 1 && wizardZone().trim() === zones[0].domain && !wizardDomain().trim()) {
-          wizardDomain.set(`edge.${zones[0].domain}`);
+        if (!inSettings) {
+          const zones = status.zones && status.zones.length > 0 ? status.zones : dnsZones();
+          if (!wizardZone().trim() && zones.length > 0) {
+            handleWizardZone(zones[0].domain);
+          } else if (zones.length === 1 && wizardZone().trim() === zones[0].domain && !wizardDomain().trim()) {
+            wizardDomain.set(`edge.${zones[0].domain}`);
+          }
         }
-        connectNoticeError.set(false);
-        connectNotice.set(status.message ?? tr("已通过 Cloudflare 登录，仅使用免费 DNS 权限", "Signed in with Cloudflare using free DNS permissions only"));
+        const message = status.message ?? tr("已通过 Cloudflare 登录，仅使用免费 DNS 权限", "Signed in with Cloudflare using free DNS permissions only");
+        if (inSettings) {
+          dnsAccountNoticeError.set(false);
+          dnsAccountNotice.set(message);
+        } else {
+          connectNoticeError.set(false);
+          connectNotice.set(message);
+        }
       } catch (err) {
-        wizardOwnDomain.set(true);
-        wizardTokenFallback.set(true);
+        if (inSettings) {
+          dnsTokenFallback.set(true);
+        } else {
+          wizardOwnDomain.set(true);
+          wizardTokenFallback.set(true);
+        }
         throw err;
+      }
+    }, (text) => {
+      if (tab() === "connect") {
+        connectNotice.set(text);
+        connectNoticeError.set(true);
+      } else {
+        dnsAccountNotice.set(text);
+        dnsAccountNoticeError.set(true);
       }
     });
 
@@ -3420,14 +3499,18 @@ function App() {
                 <Section icon={globeIcon} title={tr("配置域名并连接", "Configure domain & connect")} accessory={<Badge label={tr("待完成", "To do")} tone="muted" />}>
                   <Row label={tr("服务器 IP", "Server IP")} value={wizardHost() || simpleResumable()?.host || ""} />
                   <PermissionHint />
-                  <InlineNotice testID="connect-feedback" text={connectNotice()} error={connectNoticeError()} />
-                  <ProgressCard
-                    testID="wizard-progress"
-                    active={busy() === "wizard-deploy" || busy() === "wizard-temp" || busy() === "wizard-dns"}
-                    title={busyText(busy())}
-                    phase={waitPhase()}
-                    elapsed={waitElapsed()}
-                  />
+                  {!wizardOwnDomain() ? (
+                    <>
+                      <InlineNotice testID="connect-feedback" text={connectNotice()} error={connectNoticeError()} />
+                      <ProgressCard
+                        testID="wizard-progress"
+                        active={busy() === "wizard-deploy" || busy() === "wizard-temp" || busy() === "wizard-dns"}
+                        title={busyText(busy())}
+                        phase={waitPhase()}
+                        elapsed={waitElapsed()}
+                      />
+                    </>
+                  ) : null}
                   <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
                     {tr("没有域名也能继续：使用免费临时域名（基于服务器 IP 自动解析），无需注册或配置 DNS。", "No domain? Continue with a free temporary domain that resolves from the server IP automatically. No signup or DNS setup needed.")}
                   </Text>
@@ -3629,6 +3712,14 @@ function App() {
                           </View>
                         ) : null}
                       </View>
+                      <InlineNotice testID="wizard-own-domain-feedback" text={connectNotice()} error={connectNoticeError()} />
+                      <ProgressCard
+                        testID="wizard-own-domain-progress"
+                        active={busy() === "wizard-deploy" || busy() === "wizard-temp" || busy() === "wizard-dns"}
+                        title={busyText(busy())}
+                        phase={waitPhase()}
+                        elapsed={waitElapsed()}
+                      />
                       <PrimaryButton
                         testID="wizard-auto-dns"
                         label={tr("自动配置域名并部署", "Configure domain & deploy")}
@@ -3800,7 +3891,9 @@ function App() {
                     "Import third-party profiles from subscription URLs or QR; supports node selection and config semantics, without text/file import or export.",
                   )}
                 </Text>
-                <InlineNotice testID="profiles-feedback" text={profilesNotice()} error={profilesNoticeError()} />
+                {profileNoticeTarget() ? null : (
+                  <InlineNotice testID="profiles-feedback" text={profilesNotice()} error={profilesNoticeError()} />
+                )}
                 <Field
                   testID="profile-url"
                   label={tr("订阅链接", "SUBSCRIPTION URL")}
@@ -3960,7 +4053,7 @@ function App() {
                           <PrimaryButton
                             testID={`profile-export-copy-${profile.id}`}
                             label={tr("复制订阅链接", "Copy subscription link")}
-                            onPress={() => copyProfileExport(profileExport()!)}
+                            onPress={() => copyProfileExport(profile.id, profileExport()!)}
                             disabled={currentBusy()}
                           />
                           {profileExport()!.qr ? (
@@ -3968,6 +4061,11 @@ function App() {
                           ) : null}
                         </View>
                       ) : null}
+                      <InlineNotice
+                        testID={`profile-feedback-${profile.id}`}
+                        text={profileNoticeTarget() === profile.id ? profilesNotice() : ""}
+                        error={profilesNoticeError()}
+                      />
                       <PrimaryButton
                         testID={`profile-delete-${profile.id}`}
                         label={
@@ -4466,7 +4564,6 @@ function App() {
                     }}
                     testID="subscription-links-toggle"
                   >
-                    <InlineNotice testID="subscription-links-feedback" text={subscriptionNotice()} error={subscriptionNoticeError()} />
                     {isBusyAction("subscription-links") ? (
                       <View testID="subscription-links-loading" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                         <View class="animate-spin rounded-full border-2 border-primary/30 border-t-primary" style={{ width: 14, height: 14 }} />
@@ -4518,6 +4615,7 @@ function App() {
                         ) : null}
                       </View>
                     ))}
+                    <InlineNotice testID="subscription-links-feedback" text={subscriptionNotice()} error={subscriptionNoticeError()} />
                     <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
                       {tr(
                         "订阅链接包含访问凭据，请勿公开分享；如链接泄露，请在服务器上轮换订阅路径。",
@@ -4693,6 +4791,7 @@ function App() {
                   />
                 ) : null}
                 <View style={{ gap: 8 }}>
+                  <InlineNotice testID="backup-restore-feedback" text={backupRestoreNotice()} error={backupRestoreNoticeError()} />
                   <PrimaryButton
                     testID="backup-restore"
                     label={backupPending() ? tr("确认恢复（覆盖远端状态）", "Confirm restore (overwrites server)") : tr("恢复到当前服务器最新备份", "Restore latest backup to current server")}
@@ -4829,23 +4928,13 @@ function App() {
                   }}
                   disabled={currentBusy()}
                 />
-                {cloudManagedNotice() ? (
-                  <View
-                    testID="cloud-managed-feedback"
-                    class="rounded-xl border border-border bg-muted"
-                    style={{ padding: 10 }}
-                  >
-                    <Text class="text-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
-                      {cloudManagedNotice()}
-                    </Text>
-                  </View>
-                ) : null}
+                <InlineNotice testID="cloud-managed-feedback" text={cloudManagedNotice()} error={cloudManagedNoticeError()} />
                 <View style={{ gap: 8 }}>
                   <PrimaryButton
                     testID="cloud-managed-refresh"
                     busy={isBusyAction("cloud-managed")}
                     label={tr("刷新受管实例", "Refresh managed instances")}
-                    onPress={() => run("cloud-managed", async () => { await refreshCloud(); cloudManagedNotice.set(tr("受管实例已刷新", "Managed instances refreshed")); cloudNoticeError.set(false); })}
+                    onPress={() => run("cloud-managed", async () => { await refreshCloud(); cloudManagedNoticeError.set(false); cloudManagedNotice.set(tr("受管实例已刷新", "Managed instances refreshed")); })}
                     disabled={currentBusy()}
                   />
                   <PrimaryButton
@@ -4911,6 +5000,11 @@ function App() {
                           onPress={() => destroyCloud(item.server)}
                           disabled={currentBusy()}
                           busy={isBusyAction("cloud-destroy")}
+                        />
+                        <InlineNotice
+                          testID={`cloud-destroy-feedback-${item.server}`}
+                          text={cloudDestroyTarget() === item.server ? cloudDestroyNotice() : ""}
+                          error={cloudDestroyNoticeError()}
                         />
                       </View>
                     </View>
@@ -5055,7 +5149,6 @@ function App() {
           >
             <Row label={tr("服务商", "Provider")} value={providerLabel(dnsProvider())} />
             <Row label={tr("状态", "Status")} value={dnsConfigured() ? `${tr("已配置", "Configured")} (${dnsZones().map((z) => z.domain).join(", ")})` : tr("未配置", "Not configured")} />
-            <InlineNotice testID="dns-account-feedback" text={dnsAccountNotice()} error={dnsAccountNoticeError()} />
             {dnsAccountsEnabled() && dnsAccounts().length > 0 ? (
               <View style={{ gap: 6 }}>
                 <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>{tr("当前解析账户", "Current DNS account")}</Text>
@@ -5208,6 +5301,7 @@ function App() {
                 ) : null}
               </View>
             )}
+            <InlineNotice testID="dns-account-feedback" text={dnsAccountNotice()} error={dnsAccountNoticeError()} />
           </DisclosureSection>
           <DisclosureSection
             icon={receiptIcon}

@@ -924,6 +924,43 @@ test("wizard auto-configures Cloudflare DNS and deploys with visible progress", 
   expect(calls.find((call) => call.name === "vpn.connect")?.data).toEqual({ id: "beta" });
 });
 
+test("auto DNS failure is shown inline next to the wizard action buttons", async () => {
+  const server: Server = {
+    id: "beta", host: "203.0.113.26", port: 22, user: "root", profile_fetched: false,
+  };
+  const handlers = {
+    "servers.list": () => ({
+      servers: [{ ...server }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "dns.auth": () => ({ message: "Cloudflare DNS 已配置" }),
+    "dns.set": () => {
+      throw new Error("Cloudflare OAuth session expired; sign in again");
+    },
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("配置域名并连接");
+  await app.press("id:wizard-own-domain-toggle");
+  await app.type("id:wizard-zone", "example.com");
+  await app.type("id:wizard-dns-token", "test-token");
+  await app.press("id:wizard-custom-domain-toggle");
+  await app.clear("id:wizard-domain");
+  await app.type("id:wizard-domain", "my");
+  expect(app.value("id:wizard-domain")).toBe("my");
+  expect(app.layout("id:connect-feedback")).toBeNull();
+  await app.press("id:wizard-auto-dns");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("Cloudflare 授权已过期或失效")));
+  expect(app.layout("id:wizard-own-domain-feedback")).not.toBeNull();
+  expect(app.texts().some((text) => text.includes("请到设置重新登录 Cloudflare"))).toBe(true);
+});
+
 test("wizard can deploy without a domain using a free sslip.io temporary domain", async () => {
   const calls: { name: string; data: unknown }[] = [];
   const server: Server = {
