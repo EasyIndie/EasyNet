@@ -152,6 +152,194 @@ fn validated_config(config: &str) -> Result<(), String> {
 }
 
 #[cfg(target_os = "macos")]
+const TUN_DNS_SERVER: &str = "172.19.0.2";
+
+#[cfg(target_os = "macos")]
+fn parse_default_interface(output: &str) -> Option<String> {
+    output.lines().find_map(|line| {
+        let value = line.trim().strip_prefix("interface:")?.trim();
+        (!value.is_empty()).then(|| value.to_string())
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn parse_service_for_device(output: &str, device: &str) -> Option<String> {
+    let wanted = format!("Device: {device}");
+    let mut current: Option<String> = None;
+    for line in output.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix('(')
+            && let Some(index) = rest.find(") ")
+        {
+            let name = rest[index + 2..].trim();
+            current = (!name.is_empty() && !name.starts_with('*')).then(|| name.to_string());
+            continue;
+        }
+        if line.contains(&wanted)
+            && line.split_once(&wanted).is_some_and(|(_, rest)| {
+                rest.is_empty() || rest.starts_with(')') || rest.starts_with(',')
+            })
+            && let Some(service) = current.take()
+        {
+            return Some(service);
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn dns_backup_path() -> Result<PathBuf, String> {
+    Ok(secure_runtime_dir()?.join("dns-backup.json"))
+}
+
+#[cfg(target_os = "macos")]
+fn flush_dns_cache() {
+    let _ = Command::new("/usr/bin/dscacheutil")
+        .arg("-flushcache")
+        .output();
+    let _ = Command::new("/usr/bin/killall")
+        .arg("-HUP")
+        .arg("mDNSResponder")
+        .output();
+}
+
+#[cfg(target_os = "macos")]
+fn get_dns_servers(service: &str) -> Result<Vec<String>, String> {
+    let out = Command::new("/usr/sbin/networksetup")
+        .args(["-getdnsservers", service])
+        .output()
+        .map_err(|e| format!("networksetup -getdnsservers failed: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "networksetup -getdnsservers {service} failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    if text.contains("There aren't any DNS Servers") {
+        return Ok(Vec::new());
+    }
+    Ok(text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .collect())
+}
+
+#[cfg(target_os = "macos")]
+fn restore_dns_backup() -> Result<(), String> {
+    let path = dns_backup_path()?;
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(format!("cannot read DNS backup: {error}")),
+    };
+    let value: Value =
+        serde_json::from_str(&text).map_err(|e| format!("invalid DNS backup: {e}"))?;
+    let items = value.as_array().cloned().unwrap_or_default();
+    for item in items {
+        let Some(service) = item.get("service").and_then(Value::as_str) else {
+            continue;
+        };
+        let servers: Vec<String> = item
+            .get("servers")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut command = Command::new("/usr/sbin/networksetup");
+        command.arg("-setdnsservers").arg(service);
+        if servers.is_empty() {
+            command.arg("Empty");
+        } else {
+            for server in &servers {
+                command.arg(server);
+            }
+        }
+        let out = command
+            .output()
+            .map_err(|e| format!("networksetup restore DNS failed: {e}"))?;
+        if !out.status.success() {
+            return Err(format!(
+                "networksetup restore DNS for {service} failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
+    }
+    let _ = fs::remove_file(&path);
+    flush_dns_cache();
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn configure_tun_dns() -> Result<(), String> {
+    // Clear any stale backup from an interrupted helper before recording the
+    // current system resolver values.
+    let _ = restore_dns_backup();
+    let route = Command::new("/sbin/route")
+        .args(["n", "get", "default"])
+        .output()
+        .map_err(|e| format!("route get default failed: {e}"))?;
+    if !route.status.success() {
+        return Err("cannot determine default network interface".into());
+    }
+    let device = parse_default_interface(&String::from_utf8_lossy(&route.stdout))
+        .ok_or_else(|| "default network interface not found".to_string())?;
+    if device.starts_with("utun") {
+        return Err(format!("default route is already on {device}"));
+    }
+    let order = Command::new("/usr/sbin/networksetup")
+        .arg("-listnetworkserviceorder")
+        .output()
+        .map_err(|e| format!("networksetup -listnetworkserviceorder failed: {e}"))?;
+    if !order.status.success() {
+        return Err("cannot list network services".into());
+    }
+    let service = parse_service_for_device(&String::from_utf8_lossy(&order.stdout), &device)
+        .ok_or_else(|| format!("no network service uses default interface {device}"))?;
+    let original = get_dns_servers(&service)?;
+    let backup = json!([{"service": service, "servers": original}]);
+    let path = dns_backup_path()?;
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true).mode(0o600);
+    let mut file = options
+        .open(&path)
+        .map_err(|e| format!("cannot write DNS backup: {e}"))?;
+    file.write_all(backup.to_string().as_bytes())
+        .map_err(|e| format!("cannot write DNS backup: {e}"))?;
+    let out = Command::new("/usr/sbin/networksetup")
+        .args(["-setdnsservers", &service, TUN_DNS_SERVER])
+        .output()
+        .map_err(|e| format!("networksetup set DNS failed: {e}"))?;
+    if !out.status.success() {
+        let _ = restore_dns_backup();
+        return Err(format!(
+            "networksetup set DNS for {service} failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    flush_dns_cache();
+    eprintln!("helper: set {service} DNS to {TUN_DNS_SERVER}");
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn restore_dns_backup() -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn configure_tun_dns() -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
 mod macos_peer {
     use std::ffi::{CString, c_char, c_int, c_void};
     use std::os::unix::io::AsRawFd;
@@ -408,6 +596,9 @@ impl State {
                 self.child = None;
                 self.status = "error".into();
                 self.detail = format!("sing-box exited ({status}): {}", self.log_tail());
+                if is_root() {
+                    let _ = restore_dns_backup();
+                }
             }
             Ok(None) => {}
             Err(e) => {
@@ -435,6 +626,9 @@ impl State {
         }
         if let Some(path) = self.config_path.take() {
             let _ = fs::remove_file(path);
+        }
+        if is_root() {
+            let _ = restore_dns_backup();
         }
         self.status = "disconnected".into();
         self.detail.clear();
@@ -574,6 +768,16 @@ impl State {
                 self.detail = format!("mode={mode}");
                 std::thread::sleep(Duration::from_millis(500));
                 self.refresh();
+                if self.status == "connected"
+                    && self.mode == "tun"
+                    && is_root()
+                    && let Err(error) = configure_tun_dns()
+                {
+                    self.stop_inner();
+                    self.status = "error".into();
+                    self.detail = format!("failed to configure system DNS: {error}");
+                    return self.payload();
+                }
                 if self.status == "connected" {
                     self.detail = format!(
                         "pid={} mode={} root={}",
@@ -669,6 +873,11 @@ fn serve(
     if is_root() && host_requirement.is_none() {
         eprintln!("helper: root mode requires --host-requirement (refusing to start)");
         return ExitCode::from(2);
+    }
+    if is_root()
+        && let Err(error) = restore_dns_backup()
+    {
+        eprintln!("helper: stale DNS backup restore failed: {error}");
     }
     if let Some(parent) = socket.parent() {
         let _ = fs::create_dir_all(parent);
@@ -878,6 +1087,23 @@ mod tests {
         remote_plain["route"]["rule_set"] =
             json!([{"type": "remote", "url": "http://127.0.0.1/x"}]);
         assert!(validated_config(&remote_plain.to_string()).is_err());
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn parse_macos_network_helpers() {
+        let order = "(1) USB LAN\n(Hardware Port: USB, Device: en6)\n\n(2) Wi-Fi\n(Hardware Port: Wi-Fi, Device: en0)\n\n(3) Shadowrocket\n(Hardware Port: tun, Device: )\n";
+        assert_eq!(
+            parse_service_for_device(order, "en0").as_deref(),
+            Some("Wi-Fi")
+        );
+        assert_eq!(
+            parse_service_for_device(order, "en6").as_deref(),
+            Some("USB LAN")
+        );
+        assert_eq!(parse_service_for_device(order, "en99"), None);
+        let route = "   route to: default\ninterface: en0\n    flags: UP\n";
+        assert_eq!(parse_default_interface(route).as_deref(), Some("en0"));
     }
 
     #[test]
