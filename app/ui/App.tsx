@@ -1970,6 +1970,7 @@ function App() {
           >
             <Row label={tr("服务商", "Provider")} value={providerLabel(dnsProvider())} />
             <Row label={tr("状态", "Status")} value={dnsConfigured() ? `${tr("已配置", "Configured")} (${dnsZones().map((z) => z.domain).join(", ")})` : tr("未配置", "Not configured")} />
+            <InlineNotice testID="dns-account-feedback" text={dnsAccountNotice()} error={dnsAccountNoticeError()} />
             {dnsAccountsEnabled() && dnsAccounts().length > 0 ? (
               <View style={{ gap: 6 }}>
                 <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>{tr("当前解析账户", "Current DNS account")}</Text>
@@ -2140,7 +2141,6 @@ function App() {
                 ) : null}
               </View>
             )}
-            <InlineNotice testID="dns-account-feedback" text={dnsAccountNotice()} error={dnsAccountNoticeError()} />
           </DisclosureSection>
           <DisclosureSection
             icon={receiptIcon}

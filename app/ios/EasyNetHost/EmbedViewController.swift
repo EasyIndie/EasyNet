@@ -169,8 +169,14 @@ final class EmbedViewController: UIViewController {
                     args["label"] = label
                 }
             }
-            let result = try await self.core.callAsync("dns.oauth_exchange", args)
-            return self.mapResult(result)
+            do {
+                let result = try await self.core.callAsync("dns.oauth_exchange", args)
+                NSLog("EasyNetOAuth: token exchange succeeded account=%@", (result["account"] as? String) ?? "")
+                return self.mapResult(result)
+            } catch {
+                NSLog("EasyNetOAuth: token exchange failed: %@", error.localizedDescription)
+                throw error
+            }
         }
         appView.handle("vpn.status") { [weak self] _ in
             self?.vpnPayload() ?? [VPNTunnelContract.statusKey: "error"]

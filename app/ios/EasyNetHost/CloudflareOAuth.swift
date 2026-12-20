@@ -109,29 +109,36 @@ final class CloudflareOAuth: NSObject {
         }
         if let error = items["error"], !error.isEmpty {
             let detail = items["error_description"].flatMap { $0.isEmpty ? nil : $0 } ?? error
+            NSLog("EasyNetOAuth: callback error=%@ detail=%@", error, detail)
             finish(.failure(NSError(domain: "EasyNetOAuth", code: 8, userInfo: [
                 NSLocalizedDescriptionKey: "Cloudflare 登录失败：\(detail)",
             ])))
             return
         }
         guard let code = items["code"], !code.isEmpty else {
+            NSLog("EasyNetOAuth: callback missing code")
             finish(.failure(NSError(domain: "EasyNetOAuth", code: 9, userInfo: [
                 NSLocalizedDescriptionKey: "Cloudflare 未返回授权码，请重试",
             ])))
             return
         }
         guard items["state"] == expectedState else {
+            NSLog("EasyNetOAuth: callback state mismatch")
             finish(.failure(NSError(domain: "EasyNetOAuth", code: 10, userInfo: [
                 NSLocalizedDescriptionKey: "Cloudflare 登录校验失败（state 不匹配），请重试",
             ])))
             return
         }
+        NSLog("EasyNetOAuth: callback received authorization code (len=%d)", code.count)
         finish(.success(Authorization(code: code, codeVerifier: codeVerifier)))
     }
 
     private func finish(_ result: Result<Authorization, Error>) {
         guard !finished else { return }
         finished = true
+        if case .failure(let error) = result {
+            NSLog("EasyNetOAuth: finish failure: %@", error.localizedDescription)
+        }
         let active = presentedController
         presentedController = nil
         if let active, active.presentingViewController != nil {
@@ -288,6 +295,8 @@ private final class OAuthWebViewController: UIViewController, WKNavigationDelega
         if !isAllowedPage(url) {
             decisionHandler(.cancel)
             if isMainFrame {
+                NSLog("EasyNetOAuth: blocked navigation scheme=%@ host=%@ path=%@",
+                      url.scheme ?? "", url.host ?? "", url.path)
                 onFailure(NSError(domain: "EasyNetOAuth", code: 13, userInfo: [
                     NSLocalizedDescriptionKey: "Cloudflare 登录页尝试跳转到不受信任的站点",
                 ]))
@@ -330,6 +339,8 @@ private final class OAuthWebViewController: UIViewController, WKNavigationDelega
             return
         }
         spinner.stopAnimating()
+        NSLog("EasyNetOAuth: navigation error domain=%@ code=%d desc=%@",
+              ns.domain, ns.code, ns.localizedDescription)
         onFailure(error)
     }
 
@@ -353,6 +364,7 @@ private final class OAuthWebViewController: UIViewController, WKNavigationDelega
         guard !recoveryInFlight else { return }
         guard recoveryAttempts < maxRecoveryAttempts else {
             recoveryInFlight = true
+            NSLog("EasyNetOAuth: recovery attempts exhausted")
             onFailure(NSError(domain: "EasyNetOAuth", code: 11, userInfo: [
                 NSLocalizedDescriptionKey: "Cloudflare 登录后未返回授权页面，请重试或改用 API Token",
             ]))
