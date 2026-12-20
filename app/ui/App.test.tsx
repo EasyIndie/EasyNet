@@ -378,8 +378,15 @@ test("imported subscription URL flow selects nodes, connects, exports and delete
   await app.waitFor("导入的配置 / 订阅");
   expect(app.layout("id:imported-profile-sub-demo")).toBeNull();
   await app.type("id:profile-url", "sub://aHR0cHM6Ly9zdWJzY3JpcHRpb24uZXhhbXBsZS5jb20vc3ViP3Rva2VuPXNlY3JldA==");
+  expect(app.layout("id:profile-url-clear")).not.toBeNull();
+  await app.press("id:profile-url-clear");
+  expect(app.value("id:profile-url")).toBe("");
+  expect(app.layout("id:profile-url-clear")).toBeNull();
+  await app.type("id:profile-url", "sub://aHR0cHM6Ly9zdWJzY3JpcHRpb24uZXhhbXBsZS5jb20vc3ViP3Rva2VuPXNlY3JldA==");
   await app.press("id:profile-import");
   await app.waitFor("id:imported-profile-sub-demo");
+  expect(app.value("id:profile-url")).toBe("");
+  expect(app.layout("id:profile-url-clear")).toBeNull();
   expect(app.texts()).toContain("已导入 2 个可用节点，跳过 1 个不支持或不安全节点");
   expect(app.layout("id:profile-skipped-sub-demo")).not.toBeNull();
   expect(app.texts().some((text) => text.includes("已跳过 1 个不支持或不安全的节点"))).toBe(true);
@@ -416,14 +423,17 @@ test("imported subscription URL flow selects nodes, connects, exports and delete
   await app.press("id:profile-export-sub-demo");
   expect(app.layout("id:profile-export-card-sub-demo")).toBeNull();
 
+  await app.type("id:profile-url", "https://stale.example.com/sub");
   await app.press("id:profile-delete-sub-demo");
   await app.waitFor("确认删除本地订阅");
   await app.press("id:profile-delete-sub-demo");
   await app.waitUntil(() => app.layout("id:imported-profile-sub-demo") === null);
+  expect(app.value("id:profile-url")).toBe("");
   expect(calls.some((call) => call.name === "profiles.delete")).toBe(true);
 
   await app.press("id:profile-scan");
   await app.waitFor("id:imported-profile-sub-demo");
+  expect(app.value("id:profile-url")).toBe("");
   expect(app.texts()).toContain("已导入 2 个可用节点，跳过 1 个不支持或不安全节点");
   expect(calls.some((call) => call.name === "qr.scan")).toBe(true);
   expect(calls.filter((call) => call.name === "profiles.import").at(-1)?.data).toEqual({

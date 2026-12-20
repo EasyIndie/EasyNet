@@ -1436,6 +1436,7 @@ function Field(props: {
   grow?: boolean;
   testID?: string;
   masked?: boolean;
+  clearable?: boolean;
   onSubmit?: () => void;
 }) {
   return (
@@ -1450,28 +1451,50 @@ function Field(props: {
       }}
     >
       <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{props.label}</Text>
-      <Input
-        testID={props.testID}
-        value={props.value}
-        masked={props.masked}
-        placeholder={props.placeholder ?? ""}
-        autoCapitalize="none"
-        autoCorrect={false}
-        returnKeyType="done"
-        submitBehavior="blurAndSubmit"
-        onSubmit={() => props.onSubmit?.()}
-        onChange={(event) => props.onChange(event.value)}
-        class="rounded-xl border border-input bg-background text-foreground"
-        style={{
-          height: platform.desktop ? 36 : 44,
-          paddingLeft: 10,
-          paddingRight: 10,
-          fontSize: platform.desktop ? 14 : 15,
-          minWidth: 0,
-          maxWidth: "100%",
-          borderRadius: controlRadius,
-        }}
-      />
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, width: "100%" }}>
+        <Input
+          testID={props.testID}
+          value={props.value}
+          masked={props.masked}
+          placeholder={props.placeholder ?? ""}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="done"
+          submitBehavior="blurAndSubmit"
+          onSubmit={() => props.onSubmit?.()}
+          onChange={(event) => props.onChange(event.value)}
+          class="rounded-xl border border-input bg-background text-foreground"
+          style={{
+            flex: 1,
+            height: platform.desktop ? 36 : 44,
+            paddingLeft: 10,
+            paddingRight: 10,
+            fontSize: platform.desktop ? 14 : 15,
+            minWidth: 0,
+            maxWidth: "100%",
+            borderRadius: controlRadius,
+          }}
+        />
+        {props.clearable && props.value ? (
+          <View
+            testID={props.testID ? `${props.testID}-clear` : undefined}
+            role="button"
+            accessibilityLabel={tr("清空", "Clear")}
+            onPress={() => props.onChange("")}
+            class="rounded-xl border border-input bg-background active:bg-muted"
+            style={{
+              width: platform.desktop ? 36 : 44,
+              height: platform.desktop ? 36 : 44,
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
+              borderRadius: controlRadius,
+            }}
+          >
+            <Text class="text-muted-foreground" style={{ fontSize: 20, lineHeight: 22 }}>×</Text>
+          </View>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -2425,6 +2448,7 @@ function App() {
       }
       profileUrl.set(text);
       await importProfileRequest(text);
+      profileUrl.set("");
     }, setProfileError);
 
   const connectProfile = (id: string) => {
@@ -2481,6 +2505,7 @@ function App() {
       importedProfiles.set(result.profiles ?? importedProfiles());
       profileDeleteConfirm.set("");
       profileNoticeTarget.set("");
+      profileUrl.set("");
       if (profileExportId() === id) {
         profileExportId.set("");
         profileExport.set(null);
@@ -3903,6 +3928,7 @@ function App() {
                   value={profileUrl()}
                   onChange={profileUrl.set}
                   placeholder="https://example.com/subscription 或 sub://..."
+                  clearable
                   onSubmit={() => {
                     if (!currentBusy() && profileUrl().trim()) void importProfile();
                   }}
