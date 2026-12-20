@@ -300,6 +300,15 @@ private final class OAuthWebViewController: UIViewController, WKNavigationDelega
         guard let scheme = url.scheme?.lowercased() else { return false }
         if scheme == "about" { return true }
         guard scheme == "https", let host = url.host?.lowercased() else { return false }
+        // Cloudflare Dashboard / OAuth / SSO identity endpoints, plus the
+        // identity providers Cloudflare redirects to for "Sign in with Apple"
+        // and Google SSO. All other navigation is rejected.
+        if host == "oidc.iam.cfapi.net" || host == "cfapi.net" || host.hasSuffix(".cfapi.net") {
+            return true
+        }
+        if host == "appleid.apple.com" || host == "idmsa.apple.com" || host == "accounts.google.com" {
+            return true
+        }
         return host == "dash.cloudflare.com"
             || host == "cloudflare.com"
             || host.hasSuffix(".cloudflare.com")
