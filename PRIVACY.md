@@ -1,6 +1,6 @@
 # EasyNet Connect 隐私说明
 
-Effective date: 2026-12-18
+Effective date: 2026-12-20
 
 EasyNet Connect 是本地优先的自托管服务器与连接管理工具，没有 EasyNet 中央服务。
 
@@ -39,8 +39,8 @@ EasyNet Connect 是本地优先的自托管服务器与连接管理工具，没�
 
 - VPN 权限仅用于按你的操作建立系统 VPN 隧道；
 - 网络权限用于 SSH 管理、配置拉取、云厂商/DNS API 和代理连接；
-- 相机权限仅在 iOS 上扫描订阅二维码时使用，照片与扫描内容只在本机处理；
-- Android 当前不申请相机权限；
+- 相机权限仅在 iOS / Android / macOS 扫描订阅二维码时使用，相机画面与扫描内容只在本机处理，
+  不会保存照片或上传；
 - EasyNet 不请求通讯录、位置、麦克风或广告标识符权限。
 
 ## 联系我们
