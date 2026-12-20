@@ -47,6 +47,20 @@ case "$TASK" in
     echo "=== current images ==="
     asc asset-images list --library-id "$APP_ID" --pretty || true
     ;;
+  upload-screenshots)
+    VERSION_LOC=4c675699-ccde-470e-a224-64580c3ebc11
+    OUT=$(asc asset-images upload --library-id "$APP_ID" --file docs/assets/store/ios/01-connect.png --reference-name "connect-home" --wait --pretty)
+    echo "$OUT"
+    IMAGE_ID=$(printf '%s' "$OUT" | jq -r '.data[0].id // .id // empty' 2>/dev/null || true)
+    if [[ -z "$IMAGE_ID" || "$IMAGE_ID" == "$APP_ID" ]]; then
+      IMAGE_ID=$(printf '%s' "$OUT" | grep -o '"id" *: *"[^"]*"' | sed 's/.*"id" *: *"//;s/"$//' | grep -v "^$APP_ID$" | head -n1)
+    fi
+    echo "IMAGE_ID=$IMAGE_ID"
+    test -n "$IMAGE_ID"
+    asc asset-placements create --localization-id "$VERSION_LOC" --image-id "$IMAGE_ID" --placement-type APP_SCREENSHOT --placement-group IPHONE_DYNAMIC_ISLAND_MEDIUM_PROFILE --pretty
+    echo "=== readiness ==="
+    asc versions check-readiness --version-id e595792a-9645-42d5-bd7b-d462efdd6647 --pretty || true
+    ;;
   sync)
     VERSION_ID=e595792a-9645-42d5-bd7b-d462efdd6647
     APP_INFO_ID=5d32a7e1-4cfb-41e3-9e10-656c57c2ef92
