@@ -158,8 +158,13 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   await app.press("id:server-alpha");
   await app.waitFor("服务器 alpha");
   expect(app.texts()).toContain("手动 VPS");
-  expect(app.layout("id:remove-toggle")).toBeNull();
-  expect(app.texts()).toContain("移除 alpha（仅本机）");
+  expect(app.layout("id:remove-toggle")).not.toBeNull();
+  expect(app.layout("id:remove-server")).toBeNull();
+  expect(app.layout("id:deploy-server")).toBeNull();
+  const sectionOrder = ["server-dns-toggle", "subscription-links-toggle", "deploy-toggle", "diagnostics-toggle", "logs-toggle", "backups-toggle", "remove-toggle"];
+  const sectionYs = sectionOrder.map((id) => app.layout(`id:${id}`)?.y ?? -1);
+  expect(sectionYs.every((y) => y >= 0)).toBe(true);
+  expect(sectionYs.every((y, index) => index === 0 || y > sectionYs[index - 1])).toBe(true);
   expect(app.texts().some((text) => text.includes("服务器 alpha · 查看部署日志"))).toBe(true);
   expect(app.texts().some((text) => text.includes("探测主机密钥"))).toBe(false);
   await app.press("id:diagnostics-toggle");
@@ -192,9 +197,12 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   await app.waitFor("fetched singbox, clash, sub");
   expect(app.layout("id:diagnostics-feedback")).not.toBeNull();
 
-  // Deploy is inside the server card and redeploys with the active domain.
-  expect(app.layout("id:deploy-toggle")).toBeNull();
-  expect(app.texts()).toContain("重新部署 alpha");
+  // Deploy is its own collapsible section and redeploys with the active domain.
+  expect(app.layout("id:deploy-toggle")).not.toBeNull();
+  expect(app.layout("id:deploy-server")).toBeNull();
+  expect(app.texts()).not.toContain("重新部署 alpha");
+  await app.press("id:deploy-toggle");
+  await app.waitFor("重新部署 alpha");
   expect(app.layout("id:env-path")).toBeNull();
   expect(app.layout("id:source-path")).toBeNull();
   expect(app.layout("id:profile-balanced")).toBeNull();

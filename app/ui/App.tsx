@@ -343,6 +343,8 @@ const manualAdvancedOpen = signal(false);
 const sshOpen = signal(false);
 const diagnosticsOpen = signal(false);
 const serverDnsOpen = signal(false);
+const deployOpen = signal(false);
+const removeOpen = signal(false);
 const diagnosticsNotice = signal("");
 const diagnosticsNoticeError = signal(false);
 const logsOpen = signal(false);
@@ -1671,6 +1673,8 @@ function selectServer(id: string) {
   profileExportCopied.set("");
   log.set("");
   serverDnsOpen.set(false);
+  deployOpen.set(false);
+  removeOpen.set(false);
   dnsPending.set(null);
   dnsNotice.set("");
   dnsNoticeError.set(false);
@@ -4365,55 +4369,6 @@ function App() {
                       )}
                       <PrimaryButton testID="open-connect-tab" label={tr("前往连接页", "Open Connect")} onPress={() => switchTab("connect")} disabled={currentBusy()} />
                     </View>
-                    <View style={{ borderTopWidth: 1, borderTopColor: token("border"), paddingTop: 10, gap: 8 }}>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                        <Image src={rocketIcon} accessible={false} style={{ width: 16, height: 16, flexShrink: 0, tintColor: token("primary") }} />
-                        <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600" }}>{tr("部署与更新", "Deploy & update")}</Text>
-                      </View>
-                      <InlineNotice testID="deploy-feedback" text={deployNotice()} error={deployNoticeError()} />
-                      <ProgressCard
-                        testID="deploy-progress"
-                        active={busy() === "deploy"}
-                        title={busyText(busy())}
-                        phase={waitPhase()}
-                        elapsed={waitElapsed()}
-                      />
-                      {!current()?.domain ? (
-                        <Text testID="deploy-missing-domain" class="text-warning" style={{ fontSize: 12, lineHeight: 17 }}>
-                          {tr("请先在连接页或设置 → 域名解析中配置并部署域名，再进行重新部署。", "Configure and deploy a domain from Connect or Settings → DNS before redeploying.")}
-                        </Text>
-                      ) : (
-                        <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
-                          {tr("将保留当前域名与服务器配置，重新上传脚本/应用更新并刷新客户端配置。", "Keeps the active domain and server settings, re-uploads scripts/app updates and refreshes client configs.")}
-                        </Text>
-                      )}
-                      <PrimaryButton testID="deploy-server" label={tr(`重新部署 ${current()!.id}`, `Redeploy ${current()!.id}`)} tone="primary" onPress={() => deployServer(current()!.id)} busy={isBusyAction("deploy")} disabled={currentBusy() || !current()?.domain} />
-                    </View>
-                    <View style={{ borderTopWidth: 1, borderTopColor: token("border"), paddingTop: 10, gap: 6 }}>
-                      <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
-                        {tr("仅从本机移除这台服务器；不会删除远端服务器、VPS 实例或 DNS 记录。", "Removes this server from this device only; the remote server, VPS instance and DNS records are untouched.")}
-                      </Text>
-                      <PrimaryButton
-                        testID="remove-server"
-                        busy={isBusyAction("remove")}
-                        label={
-                          removeConfirm() === current()!.id
-                            ? tr(`确认移除 ${current()!.id}（仅本机）`, `Confirm remove ${current()!.id} (local only)`)
-                            : tr(`移除 ${current()!.id}（仅本机）`, `Remove ${current()!.id} (local only)`)
-                        }
-                        tone="danger"
-                        onPress={() => {
-                          if (currentBusy()) return;
-                          if (removeConfirm() === current()!.id) {
-                            removeConfirm.set("");
-                            removeServer(current()!.id);
-                          } else {
-                            removeConfirm.set(current()!.id);
-                          }
-                        }}
-                        disabled={currentBusy()}
-                      />
-                    </View>
                   </Section>
 
                   <DisclosureSection
@@ -4731,6 +4686,38 @@ function App() {
                   </DisclosureSection>
 
                   <DisclosureSection
+                    icon={rocketIcon}
+                    title={tr("部署与更新", "Deploy & update")}
+                    subtitle={
+                      current()?.domain
+                        ? `${tr("当前域名", "Domain")}：${compactMiddle(current()!.domain ?? "", 32)}`
+                        : tr("尚未配置域名，部署前请先在“域名与解析”中配置。", "No domain yet; configure one under Domain & DNS before deploying.")
+                    }
+                    open={deployOpen()}
+                    onToggle={() => deployOpen.set(!deployOpen())}
+                    testID="deploy-toggle"
+                  >
+                  <InlineNotice testID="deploy-feedback" text={deployNotice()} error={deployNoticeError()} />
+                  <ProgressCard
+                    testID="deploy-progress"
+                    active={busy() === "deploy"}
+                    title={busyText(busy())}
+                    phase={waitPhase()}
+                    elapsed={waitElapsed()}
+                  />
+                  {!current()?.domain ? (
+                    <Text testID="deploy-missing-domain" class="text-warning" style={{ fontSize: 12, lineHeight: 17 }}>
+                      {tr("请先在连接页或设置 → 域名解析中配置并部署域名，再进行重新部署。", "Configure and deploy a domain from Connect or Settings → DNS before redeploying.")}
+                    </Text>
+                  ) : (
+                    <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                      {tr("将保留当前域名与服务器配置，重新上传脚本/应用更新并刷新客户端配置。", "Keeps the active domain and server settings, re-uploads scripts/app updates and refreshes client configs.")}
+                    </Text>
+                  )}
+                  <PrimaryButton testID="deploy-server" label={tr(`重新部署 ${current()!.id}`, `Redeploy ${current()!.id}`)} tone="primary" onPress={() => deployServer(current()!.id)} busy={isBusyAction("deploy")} disabled={currentBusy() || !current()?.domain} />
+                  </DisclosureSection>
+
+                  <DisclosureSection
                     icon={activityIcon}
                     title={tr("连接与检查", "Connection & checks")}
                     subtitle={tr("探测主机指纹、信任密钥、预检查和获取客户端配置。", "Probe the host key, trust it, run checks and fetch the client config.")}
@@ -4907,6 +4894,38 @@ function App() {
                     busy={isBusyAction("backup-restore")}
                   />
                 </View>
+              </DisclosureSection>
+
+              <DisclosureSection
+                icon={trashIcon}
+                title={tr("移除服务器", "Remove server")}
+                subtitle={tr("仅从本机移除，不影响远端服务器、VPS 实例或 DNS 记录。", "Removes this server from this device only; the remote server, VPS instance and DNS records are untouched.")}
+                open={removeOpen()}
+                onToggle={() => removeOpen.set(!removeOpen())}
+                tone="danger"
+                iconTone="danger"
+                testID="remove-toggle"
+              >
+                  <PrimaryButton
+                    testID="remove-server"
+                    busy={isBusyAction("remove")}
+                    label={
+                      removeConfirm() === current()!.id
+                        ? tr(`确认移除 ${current()!.id}（仅本机）`, `Confirm remove ${current()!.id} (local only)`)
+                        : tr(`移除 ${current()!.id}（仅本机）`, `Remove ${current()!.id} (local only)`)
+                    }
+                    tone="danger"
+                    onPress={() => {
+                      if (currentBusy()) return;
+                      if (removeConfirm() === current()!.id) {
+                        removeConfirm.set("");
+                        removeServer(current()!.id);
+                      } else {
+                        removeConfirm.set(current()!.id);
+                      }
+                    }}
+                    disabled={currentBusy()}
+                  />
               </DisclosureSection>
                 </View>
               ) : null}
