@@ -20,6 +20,11 @@ use easynet_core::{
 };
 use serde_json::{Value, json};
 
+/// Installs the platform master key used for local secret encryption at rest.
+pub fn set_secret_key(key: &[u8]) -> bool {
+    easynet_core::state::set_secret_key(key).is_ok()
+}
+
 pub fn call_json(method: &str, args: &str, state_dir: &str) -> String {
     let body = match handle_call(method, args, state_dir) {
         Ok(result) => json!({"ok": true, "result": result}),
@@ -33,6 +38,11 @@ fn handle_call(method: &str, args: &str, state_dir: &str) -> Result<Value, Strin
     let root = PathBuf::from(state_dir);
     let dirs = Dirs::resolve(root.to_str()).map_err(|e| e.to_string())?;
     match method {
+        "state.migrate_secrets" => {
+            let migrated =
+                state::migrate_plaintext_secrets(&dirs.root).map_err(|e| e.to_string())?;
+            Ok(json!({"migrated": migrated}))
+        }
         "servers.list" => servers_value(&dirs),
         "server.add" => add_server(&dirs, &data),
         "server.remove" => remove_server(&dirs, &data),
@@ -84,7 +94,7 @@ fn handle_call(method: &str, args: &str, state_dir: &str) -> Result<Value, Strin
             }
             let ssh_dir = dirs.root.join("ssh");
             fs::create_dir_all(&ssh_dir).map_err(|e| e.to_string())?;
-            state::write_private(
+            state::write_secret(
                 &ssh_dir.join("id_ed25519"),
                 format!("{trimmed}\n").as_bytes(),
             )
@@ -333,7 +343,8 @@ fn hostname_like(value: &str) -> Option<String> {
 }
 
 fn domain_from_profile(dirs: &Dirs, id: &str) -> Option<String> {
-    let text = fs::read_to_string(dirs.profile(id).join("singbox")).ok()?;
+    let bytes = state::read_secret(&dirs.profile(id).join("singbox")).ok()?;
+    let text = String::from_utf8(bytes).ok()?;
     let config: Value = serde_json::from_str(&text).ok()?;
     let outbounds = config.get("outbounds")?.as_array()?;
     for outbound in outbounds {
@@ -459,7 +470,9 @@ fn mobile_auth(dirs: &Dirs) -> Auth {
     let ssh_dir = dirs.root.join("ssh");
     for name in ["id_ed25519", "id_ecdsa", "id_rsa"] {
         let path = ssh_dir.join(name);
-        if let Ok(key) = fs::read_to_string(&path) {
+        if let Ok(bytes) = state::read_secret(&path)
+            && let Ok(key) = String::from_utf8(bytes)
+        {
             methods.push(AuthMethod::Memory { key });
         }
     }
@@ -726,7 +739,7 @@ fn fetch_profile_with(client: &Client, dirs: &Dirs, target: &Target) -> Result<S
                 String::from_utf8_lossy(&err).trim()
             ));
         }
-        state::write_private(&path, &out).map_err(|e| e.to_string())?;
+        state::write_secret(&path, &out).map_err(|e| e.to_string())?;
         got.push(format);
     }
     if got.is_empty() {
@@ -1053,7 +1066,8 @@ fn prepare_vpn(dirs: &Dirs, data: &Value) -> Result<Value, String> {
             "no sing-box config for {id}; run profile fetch first"
         ));
     }
-    let source = fs::read(profile.path(engine::Format::SingBox)).map_err(|e| e.to_string())?;
+    let source =
+        state::read_secret(&profile.path(engine::Format::SingBox)).map_err(|e| e.to_string())?;
     let config = engine::default_engine()
         .prepare(
             &source,
@@ -1257,8 +1271,9 @@ fn cloud_provider(
         let key_path = account_dir(dirs, "cloud", &account)
             .join("providers")
             .join(format!("{name}.key"));
-        let key = fs::read_to_string(&key_path)
+        let key_bytes = state::read_secret(&key_path)
             .map_err(|_| format!("cloud account {account:?} has no saved API key"))?;
+        let key = String::from_utf8(key_bytes).map_err(|_| "saved API key is not UTF-8")?;
         let provider = cloud::provider_with_key(&name, key.trim()).map_err(|e| e.to_string())?;
         return Ok((account, name, provider));
     }

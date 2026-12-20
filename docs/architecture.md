@@ -64,9 +64,11 @@ app/ui (shared NSH TSX)  -> host.call bridge -> app/macos | app/ios | app/androi
 - Secrets stay outside the repository in local state files mode 600
   (`<state>/providers/`, `<state>/dns/`, `<state>/ssh/`) or environment variables.
   iOS excludes the state root from device backups and applies file protection;
-  Android sets `allowBackup=false`. Credential storage remains protected by
-  platform sandbox + 0600/0700 permissions; full Keychain/Keystore migration is
-  tracked as follow-up hardening.
+  Android sets `allowBackup=false`. Sensitive files (SSH keys, API keys/tokens,
+  profiles/subscriptions) are encrypted at rest with XChaCha20-Poly1305 using a
+  per-install master key stored in iOS/macOS Keychain or Android Keystore
+  (AES-GCM-wrapped); plaintext legacy files are migrated on startup. CLI/headless
+  use can provide the same key via `EASYNET_STATE_KEY` (64 hex chars or base64).
 
 ## State layout (local)
 
@@ -78,8 +80,9 @@ app/ui (shared NSH TSX)  -> host.call bridge -> app/macos | app/ios | app/androi
 <state>/ssh/                imported unencrypted SSH key(s), mode 600
 <state>/backups/<server>/   .tar.gz + manifest.json, mode 600
 <state>/costs.json          manual cost ledger, mode 600
-<state>/providers/          cloud/DNS API keys/config, mode 600
+<state>/providers/          cloud/DNS API keys/config, encrypted at rest, mode 600
 <state>/cloud/<server>.json EasyNet-created cloud instance metadata (safe destroy)
+<state>/.lock files         advisory flock files for read-modify-write state
 ```
 
 ## Adding things

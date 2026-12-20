@@ -31,6 +31,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         controller = AndroidVPNController(this)
+        CoreBridge.initialize(applicationContext, stateDir)
         extractScripts()
         nsh = NshView(this).apply {
             setErrorListener { message -> Log.e(TAG, "nsh error: $message") }

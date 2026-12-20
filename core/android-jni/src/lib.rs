@@ -4,8 +4,8 @@
 //! `CoreBridge.nativeCall(method, argsJson, stateDir)` -> `{"ok":...}`.
 
 use jni::JNIEnv;
-use jni::objects::{JClass, JString};
-use jni::sys::jstring;
+use jni::objects::{JByteArray, JClass, JString};
+use jni::sys::{jboolean, jstring};
 
 fn guarded_call<F: FnOnce() -> String>(f: F) -> String {
     const PANIC_RESPONSE: &str = r#"{"ok":false,"error":"internal error"}"#;
@@ -41,4 +41,17 @@ pub extern "system" fn Java_com_easynet_android_CoreBridge_nativeCall(
     env.new_string(body)
         .map(|s| s.into_raw())
         .unwrap_or(std::ptr::null_mut())
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_easynet_android_CoreBridge_nativeSetSecretKey(
+    env: JNIEnv,
+    _class: JClass,
+    key: JByteArray,
+) -> jboolean {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let bytes = env.convert_byte_array(&key).ok()?;
+        Some(easynet_mobile_bridge::set_secret_key(&bytes))
+    }));
+    jboolean::from(result.ok().flatten().unwrap_or(false))
 }

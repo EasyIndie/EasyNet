@@ -198,6 +198,7 @@ EASYNET_UNINSTALL_MODULE=edge ./server/uninstall.sh
 
 - [架构与模块边界](./docs/architecture.md) — 目录分层、依赖规则与扩展方式
 - [移动端发布](./docs/mobile-release.md) — iOS TestFlight / Android Play 打包与发布检查清单
+- [发布签名与校验](./docs/release-signing.md) — cosign 无密钥签名、校验步骤与固定 SHA256 用法
 - [App Store 上架资料](./docs/app-store-listing.md) — EasyNet Connect 商店文案、隐私/审核设置与公开页面
 - [隐私说明](./PRIVACY.md) — 本地优先、不收集用户数据
 - [路线图](./docs/roadmap.md) — 本地管理应用（Rust 核心 + 客户端）路线与里程碑；技术决策见 [docs/adr](./docs/adr/)

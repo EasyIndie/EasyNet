@@ -164,10 +164,11 @@ jobs:
 
   release:
     name: Create GitHub Release
-    needs: [automated-tests, integration-test, client-config-validation]
+    needs: [automated-tests, integration-test, client-config-validation, secret-scan]
     if: startsWith(github.ref, 'refs/tags/')
     permissions:
       contents: write
+      id-token: write
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -200,6 +201,22 @@ jobs:
           cp server/install.sh easynet-install.sh
           ls -l easynet.tar.gz easynet.tar.gz.sha256 easynet-install.sh
 
+      - name: Install pinned cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.7
+
+      - name: Sign release assets (keyless OIDC)
+        run: |
+          set -euo pipefail
+          for asset in easynet.tar.gz easynet.tar.gz.sha256 easynet-install.sh; do
+            cosign sign-blob --yes \
+              --output-signature "${asset}.sig" \
+              --output-certificate "${asset}.pem" \
+              "$asset"
+          done
+          ls -l easynet.tar.gz* easynet-install.sh*
+
       - name: Create Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -211,4 +228,10 @@ jobs:
             --verify-tag \
             easynet.tar.gz \
             easynet.tar.gz.sha256 \
-            easynet-install.sh
+            easynet-install.sh \
+            easynet.tar.gz.sig \
+            easynet.tar.gz.pem \
+            easynet.tar.gz.sha256.sig \
+            easynet.tar.gz.sha256.pem \
+            easynet-install.sh.sig \
+            easynet-install.sh.pem

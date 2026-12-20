@@ -142,7 +142,7 @@ fn load_config(dirs: &Dirs) -> Result<Option<StoredConfig>, DnsError> {
     if !path.is_file() {
         return Ok(None);
     }
-    let data = fs::read(&path).map_err(|e| message(e.to_string()))?;
+    let data = state::read_secret(&path).map_err(|e| message(e.to_string()))?;
     let config: StoredConfig =
         serde_json::from_slice(&data).map_err(|e| message(format!("invalid DNS config: {e}")))?;
     if config.version != 1 {
@@ -154,7 +154,7 @@ fn load_config(dirs: &Dirs) -> Result<Option<StoredConfig>, DnsError> {
 fn save_config(dirs: &Dirs, config: &StoredConfig) -> Result<(), DnsError> {
     dirs.ensure_root()?;
     let data = serde_json::to_vec_pretty(config).map_err(|e| message(e.to_string()))?;
-    state::write_private(&config_path(dirs), &data)?;
+    state::write_secret(&config_path(dirs), &data)?;
     Ok(())
 }
 

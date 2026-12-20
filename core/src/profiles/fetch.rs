@@ -1,9 +1,9 @@
 //! Native HTTPS subscription fetching with strict limits, SSRF protection and
 //! manual redirect validation.
 
-use std::io::Read;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs};
-use std::sync::Arc;
+use std::io::{self, Read};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -189,33 +189,58 @@ fn validate_public_host(url: &Url, policy: FetchPolicy) -> Result<(), ProfileErr
     if policy.allow_insecure_local && is_local_host(host_trimmed) {
         return Ok(());
     }
-    if let Ok(ip) = host_trimmed.parse::<IpAddr>() {
-        if !is_public_ip(ip) {
-            return Err(ProfileError::Fetch(
-                "订阅主机指向私有或本地网络，拒绝访问".into(),
-            ));
-        }
-        return Ok(());
+    if let Ok(ip) = host_trimmed.parse::<IpAddr>()
+        && !is_public_ip(ip)
+    {
+        return Err(ProfileError::Fetch(
+            "订阅主机指向私有或本地网络，拒绝访问".into(),
+        ));
     }
-    let port = url
-        .port_or_known_default()
-        .ok_or_else(|| ProfileError::Fetch("订阅链接端口无效".into()))?;
-    let addresses = (host_trimmed, port)
-        .to_socket_addrs()
-        .map_err(|_| ProfileError::Fetch("无法解析订阅主机".into()))?;
-    let mut found = false;
-    for address in addresses {
-        found = true;
-        if !is_public_ip(address.ip()) {
-            return Err(ProfileError::Fetch(
-                "订阅主机解析到私有或本地网络，拒绝访问".into(),
-            ));
-        }
-    }
-    if !found {
-        return Err(ProfileError::Fetch("无法解析订阅主机".into()));
-    }
+    // Hostnames are validated again by the custom resolver at connection time,
+    // so the check and the actual socket connection use the same DNS answer.
     Ok(())
+}
+
+fn safe_resolver(
+    policy: FetchPolicy,
+    error_slot: Arc<Mutex<Option<String>>>,
+) -> impl Fn(&str) -> io::Result<Vec<SocketAddr>> + Send + Sync + 'static {
+    move |netloc| {
+        let record_error = |message: &str| {
+            if let Ok(mut guard) = error_slot.lock() {
+                *guard = Some(message.to_string());
+            }
+        };
+        let addresses: Vec<SocketAddr> = match netloc.to_socket_addrs() {
+            Ok(iter) => iter.collect(),
+            Err(_) => {
+                record_error("无法解析订阅主机");
+                return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "cannot resolve subscription host",
+                ));
+            }
+        };
+        if addresses.is_empty() {
+            record_error("无法解析订阅主机");
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "subscription host resolved to no addresses",
+            ));
+        }
+        for address in &addresses {
+            let ip = address.ip();
+            let allowed = is_public_ip(ip) || (policy.allow_insecure_local && ip.is_loopback());
+            if !allowed {
+                record_error("订阅主机解析到私有或本地网络，拒绝访问");
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "subscription host resolved to a private or local address",
+                ));
+            }
+        }
+        Ok(addresses)
+    }
 }
 
 fn fetch_error(message: &str) -> ProfileError {
@@ -232,10 +257,12 @@ fn fetch_with_policy(
     let mut current = Url::parse(&resolved).map_err(|_| fetch_error("订阅链接格式不正确"))?;
     validate_public_host(&current, policy)?;
 
+    let resolver_error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     let builder = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(10))
         .timeout(Duration::from_secs(FETCH_TIMEOUT_SECS))
-        .redirects(0);
+        .redirects(0)
+        .resolver(safe_resolver(policy, resolver_error.clone()));
     let agent = if current.scheme() == "https" {
         let connector =
             native_tls::TlsConnector::new().map_err(|_| fetch_error("无法初始化 TLS"))?;
@@ -261,6 +288,9 @@ fn fetch_with_policy(
         }
         if !last_modified.trim().is_empty() {
             request = request.set("If-Modified-Since", last_modified.trim());
+        }
+        if let Ok(mut guard) = resolver_error.lock() {
+            *guard = None;
         }
         let response = match request.call() {
             Ok(response) => response,
@@ -307,6 +337,9 @@ fn fetch_with_policy(
                 return Err(fetch_error(&format!("订阅请求失败（HTTP {status}）")));
             }
             Err(ureq::Error::Transport(_)) => {
+                if let Some(message) = resolver_error.lock().ok().and_then(|guard| guard.clone()) {
+                    return Err(fetch_error(&message));
+                }
                 return Err(fetch_error("订阅请求失败：网络或 TLS 异常"));
             }
         };
@@ -534,6 +567,22 @@ mod tests {
             other => panic!("expected not modified, got {other:?}"),
         }
         thread.join().unwrap();
+    }
+
+    #[test]
+    fn resolver_rejects_private_addresses_and_allows_public_only() {
+        let slot = Arc::new(Mutex::new(None));
+        let strict = safe_resolver(STRICT, slot.clone());
+        assert!(strict("127.0.0.1:443").is_err());
+        assert!(strict("10.0.0.1:443").is_err());
+        assert!(slot.lock().unwrap().as_deref().is_some());
+        let local = FetchPolicy {
+            allow_insecure_local: true,
+        };
+        let test_slot = Arc::new(Mutex::new(None));
+        let test = safe_resolver(local, test_slot);
+        assert!(test("127.0.0.1:8080").is_ok());
+        assert!(test("10.0.0.1:443").is_err());
     }
 
     #[test]

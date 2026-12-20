@@ -209,7 +209,7 @@ pub fn store_key(dirs: &Dirs, provider: &str, key: &str) -> Result<PathBuf, Clou
     }
     dirs.ensure_root()?;
     let path = provider_key_path(dirs, provider);
-    state::write_private(&path, format!("{key}\n").as_bytes())?;
+    state::write_secret(&path, format!("{key}\n").as_bytes())?;
     Ok(path)
 }
 
@@ -237,12 +237,13 @@ pub fn load_key(dirs: &Dirs, provider: &str) -> Result<String, CloudError> {
         }
     }
     let path = provider_key_path(dirs, provider);
-    let data = fs::read_to_string(&path).map_err(|_| {
+    let bytes = state::read_secret(&path).map_err(|_| {
         message(format!(
             "missing {env_name} or provider key file {}; run: easynet-controller cloud auth {provider} --key-file FILE",
             path.display()
         ))
     })?;
+    let data = String::from_utf8(bytes).map_err(|_| message("provider key file is not UTF-8"))?;
     let value = data.trim();
     if value.is_empty() {
         return Err(message(format!(

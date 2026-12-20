@@ -51,6 +51,21 @@ pub extern "C" fn easynet_call(
     into_c_string(body)
 }
 
+/// Installs the 32-byte platform master key for encrypted local secrets.
+/// Never panics across the C ABI.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+#[unsafe(no_mangle)]
+pub extern "C" fn easynet_set_secret_key(key: *const u8, len: usize) -> i32 {
+    if key.is_null() || len != 32 {
+        return 0;
+    }
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let slice = unsafe { std::slice::from_raw_parts(key, len) };
+        easynet_mobile_bridge::set_secret_key(slice)
+    }));
+    i32::from(result.unwrap_or(false))
+}
+
 /// Frees a string previously returned by `easynet_call`.
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 #[unsafe(no_mangle)]
@@ -88,6 +103,16 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(&response).unwrap();
         assert_eq!(value["ok"], false);
         assert_eq!(value["error"], "internal error");
+    }
+
+    #[test]
+    fn invalid_secret_key_lengths_are_rejected() {
+        let short = [0u8; 31];
+        assert_eq!(easynet_set_secret_key(short.as_ptr(), short.len()), 0);
+        assert_eq!(easynet_set_secret_key(std::ptr::null(), 32), 0);
+        let good = [7u8; 32];
+        // Valid key installs for this process; no further file operations needed.
+        assert_eq!(easynet_set_secret_key(good.as_ptr(), good.len()), 1);
     }
 
     #[test]

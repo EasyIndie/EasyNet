@@ -604,7 +604,7 @@ impl App {
                     String::from_utf8_lossy(&err).trim()
                 )));
             }
-            state::write_private(&path, &out)?;
+            state::write_secret(&path, &out)?;
             got.push(format);
         }
         if got.is_empty() {
@@ -663,7 +663,7 @@ impl App {
                 engine.input()
             )));
         }
-        let source = fs::read(profile.path(engine.input()))?;
+        let source = state::read_secret(&profile.path(engine.input()))?;
         let config = engine.prepare(
             &source,
             Options {

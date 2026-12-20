@@ -129,8 +129,12 @@ workflow：`.github/workflows/android-release.yml`
 ## 发布前检查清单
 
 - [ ] 本地 `nsh check` / `nsh test` 通过
-- [ ] `cd core && cargo test --workspace` 通过
+- [ ] `cd core && cargo test --workspace --locked`、`cargo clippy --workspace --all-targets --locked -- -D warnings` 通过
+- [ ] `cd app/ui && nsh check && nsh test` 通过
+- [ ] `bash server/check_version_consistency.sh` 通过
 - [ ] `bash tests/run_all_tests.bash` 通过
+- [ ] 发布产物经过 cosign 签名校验（见 [release-signing.md](./release-signing.md)）
+- [ ] 真机升级验证：Keychain/Keystore 主密钥创建、旧明文状态迁移、SSH 连接/订阅/云账户读取正常
 - [ ] iOS 真机/模拟器安装、启动、VPN 连接与断开正常
 - [ ] Android 真机/模拟器安装、启动、VPN 连接与断开正常
 - [ ] iOS/Android 新 UI 运维入口（云厂商、DNS、成本、备份）在设备上完整走通

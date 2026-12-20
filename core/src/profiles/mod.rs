@@ -259,7 +259,7 @@ pub fn write_profile_file(
         ensure_private_dir(&dir.join("rendered"))?;
     }
     let path = dir.join(file.relative());
-    state::write_private(&path, data)?;
+    state::write_secret(&path, data)?;
     Ok(path)
 }
 
@@ -269,10 +269,10 @@ pub fn read_profile_file(
     file: ProfileFile,
 ) -> Result<Option<Vec<u8>>, ProfileError> {
     let path = profile_file_path(dirs, id, file)?;
-    match fs::read(&path) {
+    match state::read_secret(&path) {
         Ok(data) => Ok(Some(data)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(ProfileError::Io(error)),
+        Err(state::StateError::Io(error)) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(ProfileError::InvalidData(error.to_string())),
     }
 }
 

@@ -14,7 +14,7 @@ setup() {
     while IFS= read -r method; do
         [ -z "$method" ] && continue
         case "$method" in
-            vpn.prepare|dns.oauth_exchange) continue ;;
+            vpn.prepare|dns.oauth_exchange|state.migrate_secrets) continue ;;
         esac
         run jq -e --arg m "$method" '.capabilities.host | index($m) != null' "$CAPS"
         [ "$status" -eq 0 ] || {

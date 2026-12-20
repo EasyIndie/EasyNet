@@ -23,7 +23,7 @@ pub fn generate_ed25519(root: &Path) -> Result<String, String> {
         .to_openssh()
         .map_err(|e| format!("encode SSH public key failed: {e}"))?;
     let ssh_dir = root.join("ssh");
-    state::write_private(&ssh_dir.join(PRIVATE_KEY_FILE), private.as_bytes())
+    state::write_secret(&ssh_dir.join(PRIVATE_KEY_FILE), private.as_bytes())
         .map_err(|e| e.to_string())?;
     state::write_private(
         &ssh_dir.join(PUBLIC_KEY_FILE),

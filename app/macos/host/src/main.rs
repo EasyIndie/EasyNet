@@ -389,7 +389,7 @@ impl CoreState {
         }
         self.dirs.ensure_root().map_err(|error| error.to_string())?;
         let path = self.dirs.root.join("ssh").join("id_ed25519");
-        state::write_private(&path, format!("{trimmed}\n").as_bytes())
+        state::write_secret(&path, format!("{trimmed}\n").as_bytes())
             .map_err(|error| error.to_string())?;
         Ok(json!({"message": "SSH 私钥已保存（仅本机，mode 600）"}))
     }
@@ -697,8 +697,8 @@ impl CoreState {
                     "no sing-box config for {id}; run profile fetch first"
                 ));
             }
-            let source =
-                fs::read(profile.path(Format::SingBox)).map_err(|error| error.to_string())?;
+            let source = state::read_secret(&profile.path(Format::SingBox))
+                .map_err(|error| error.to_string())?;
             let config = engine::default_engine()
                 .prepare(
                     &source,
@@ -823,7 +823,7 @@ fn fetch_profile_with(client: &Client, dirs: &Dirs, target: &Target) -> Result<S
                 String::from_utf8_lossy(&err).trim()
             ));
         }
-        state::write_private(&path, &out).map_err(|e| e.to_string())?;
+        state::write_secret(&path, &out).map_err(|e| e.to_string())?;
         got.push(format);
     }
     if got.is_empty() {
@@ -1060,6 +1060,11 @@ fn main() -> ExitCode {
         }
     };
     let state_root_for_helper = dirs.root.clone();
+    if let Err(error) = state::init_platform_secret_key() {
+        eprintln!("[host] secret storage key unavailable, falling back to plaintext: {error}");
+    } else if let Err(error) = state::migrate_plaintext_secrets(&dirs.root) {
+        eprintln!("[host] secret migration failed: {error}");
+    }
     let bundle_dir = args.bundle_dir.clone();
     let bundle_js = bundle_dir.join("bundle.js");
     let bundle = match Bundle::read(&bundle_js) {

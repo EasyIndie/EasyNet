@@ -32,6 +32,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           components: rustfmt, clippy
+      - name: Check version consistency
+        run: bash server/check_version_consistency.sh
       - name: Format, lint and test core
         run: |
           cd core
@@ -68,6 +70,123 @@ jobs:
           cd app/ui
           nsh check
           nsh test
+
+  android-compile:
+    name: Android debug APK compile check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+      - name: Install Android platform, build-tools and NDK
+        run: sdkmanager --install "platforms;android-35" "build-tools;36.0.0" "ndk;28.1.13356709"
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          targets: aarch64-linux-android
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.10'
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config unzip zip curl ca-certificates perl make
+      - name: Cache libbox.aar
+        id: cache-libbox
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/easynet/libbox.aar
+          key: libbox-arm64-v8a-singbox-v1.14.2
+      - name: Prepare Android vendor artifacts
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          VENDOR="$RUNNER_TEMP/easynet-android-vendor"
+          mkdir -p "$VENDOR/nsh-cli" "$VENDOR/android" "$VENDOR/kotlin"
+          curl -fsSL --retry 3 https://github.com/longbridge/nsh/releases/download/v0.10.0/nsh-linux-x86_64.tar.gz -o "$VENDOR/nsh-linux-x86_64.tar.gz"
+          printf '%s  %s\n' e3cf02629ba3efc781f76a60a29b7a85d89c5fba700dc868f346136f987e7f01 "$VENDOR/nsh-linux-x86_64.tar.gz" | sha256sum --check --strict
+          tar -xzf "$VENDOR/nsh-linux-x86_64.tar.gz" -C "$VENDOR/nsh-cli"
+          curl -fsSL --retry 3 https://github.com/longbridge/nsh/releases/download/v0.10.0/nsh-embed-android.zip -o "$VENDOR/nsh-embed-android.zip"
+          printf '%s  %s\n' d9d15c5fa2893718b47f308d44467ffa748c3b20a48a2e730219576ea9372db8 "$VENDOR/nsh-embed-android.zip" | sha256sum --check --strict
+          unzip -q "$VENDOR/nsh-embed-android.zip" -d "$VENDOR/android"
+          curl -fsSL --retry 3 https://github.com/JetBrains/kotlin/releases/download/v2.5.0/kotlin-compiler-2.5.0.zip -o "$VENDOR/kotlin-compiler-2.5.0.zip"
+          printf '%s  %s\n' eed3e0c994d7588d27f74e80c5623a97118006d78ed2c5bb756af97903815a27 "$VENDOR/kotlin-compiler-2.5.0.zip" | sha256sum --check --strict
+          unzip -q "$VENDOR/kotlin-compiler-2.5.0.zip" -d "$VENDOR/kotlin"
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.1.13356709"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          if [[ ! -f "$HOME/.cache/easynet/libbox.aar" ]]; then
+            mkdir -p "$HOME/.cache/easynet"
+            SING_BOX_SRC="$RUNNER_TEMP/sing-box" LIBBOX_AAR="$HOME/.cache/easynet/libbox.aar" bash tools/spikes/nsh-embed/android/build-libbox.sh
+          fi
+          cp "$HOME/.cache/easynet/libbox.aar" "$VENDOR/android/libbox.aar"
+      - name: Build debug APK
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          VENDOR="$RUNNER_TEMP/easynet-android-vendor"
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.1.13356709"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          export NSH="$VENDOR/nsh-cli/nsh/bin/nsh"
+          export NSH_EMBED_AAR="$VENDOR/android/nsh-embed-android/nsh.aar"
+          export LIBBOX_AAR="$VENDOR/android/libbox.aar"
+          export KOTLINC="$VENDOR/kotlin/kotlinc/bin/kotlinc"
+          export KOTLIN_STDLIB="$VENDOR/kotlin/kotlinc/lib/kotlin-stdlib.jar"
+          export APK_OUT="$RUNNER_TEMP/EasyNetAndroid-debug.apk"
+          app/android/build-android.sh
+
+  ios-compile:
+    name: iOS simulator compile check
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          targets: aarch64-apple-ios-sim
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.10'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install XcodeGen and NSH
+        run: |
+          brew install xcodegen
+          brew install longbridge/tap/nsh
+          nsh --version
+      - name: Cache Libbox.xcframework
+        id: cache-libbox
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/easynet/Libbox.xcframework
+          key: libbox-ios-singbox-v1.14.2-gomobile-v0.1.12-minimal-v1
+      - name: Prepare iOS vendor artifacts
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          VENDOR="$GITHUB_WORKSPACE/tools/spikes/nsh-embed/.vendor/ios"
+          mkdir -p "$VENDOR"
+          curl -fsSL --retry 3 https://github.com/longbridge/nsh/releases/download/v0.10.0/nsh-embed-ios.zip -o "$RUNNER_TEMP/nsh-embed-ios.zip"
+          printf '%s  %s\n' c28876a0d99f7387cf5bbe9baaabc5879d39aa6a7f75b6affff727d2e5b04416 "$RUNNER_TEMP/nsh-embed-ios.zip" | shasum -a 256 -c --strict
+          unzip -q "$RUNNER_TEMP/nsh-embed-ios.zip" -d "$VENDOR"
+          if [[ ! -d "$HOME/.cache/easynet/Libbox.xcframework" ]]; then
+            mkdir -p "$HOME/.cache/easynet"
+            SING_BOX_SRC="$RUNNER_TEMP/sing-box" LIBBOX_XCFRAMEWORK="$HOME/.cache/easynet/Libbox.xcframework" bash tools/spikes/nsh-embed/ios/build-libbox.sh
+          fi
+          rm -rf "$VENDOR/Libbox.xcframework"
+          cp -R "$HOME/.cache/easynet/Libbox.xcframework" "$VENDOR/Libbox.xcframework"
+      - name: Build simulator Debug app (unsigned)
+        run: app/ios/build-ios.sh --simulator --debug
 
   audit:
     name: Dependency audit

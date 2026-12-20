@@ -8,6 +8,16 @@
 ## [Unreleased]
 
 ### 安全与质量加固
+- **平台密钥库加密**：SSH 私钥、云厂商/DNS API Key 与 Token、导入订阅/自有配置等敏感文件
+  使用 XChaCha20-Poly1305 加密保存；iOS/macOS 主密钥存 Keychain，Android 使用 AndroidKeyStore
+  AES-GCM 包装主密钥；启动时自动迁移旧明文文件；CLI 可通过 `EASYNET_STATE_KEY` 提供主密钥。
+- **DNS rebinding 防护**：订阅抓取改用自定义解析器，在 ureq 建立连接时解析并验证每个地址，
+  校验与连接共享同一 DNS 结果；拒绝私有/回环地址并返回明确错误。
+- **本地状态健壮性**：新增 `core/tests/secret_store.rs` 验证加密/解密/旧明文迁移与缺钥失败；
+  公共 SSH 公钥保持明文、敏感私钥/凭据/订阅与配置保持加密，README/架构/隐私说明同步。
+- **发布供应链签名**：release workflow 使用 GitHub OIDC keyless cosign 为 tarball、checksum 与
+  installer 生成 `.sig`/`.pem` 并附带到 GitHub Release；新增验证文档与独立 pinned SHA256 用法。
+- **CI 移动端编译**：PR/push 检查新增 Android debug APK 与 iOS Simulator Debug 编译 job。
 - **发布安全**：Android release 构建移除设备自动化入口并校验 APK 不含 autotest 后门字符串；
   iOS release 用 `#if DEBUG` 隔离 dev server/autotest，归档后自动校验可执行文件不含调试钩子。
 - **订阅导入边界**：强制 HTTPS 并校验公网解析、手动校验重定向目标（防 SSRF/私网访问）；
