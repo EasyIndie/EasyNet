@@ -293,7 +293,6 @@ private final class OAuthWebViewController: UIViewController, WKNavigationDelega
         if !isAllowedPage(url) {
             decisionHandler(.cancel)
             if isMainFrame {
-                      url.scheme ?? "", url.host ?? "", url.path)
                 onFailure(NSError(domain: "EasyNetOAuth", code: 13, userInfo: [
                     NSLocalizedDescriptionKey: "Cloudflare 登录页尝试使用不安全的协议（\(url.scheme ?? "未知")）",
                 ]))
@@ -336,7 +335,6 @@ private final class OAuthWebViewController: UIViewController, WKNavigationDelega
             return
         }
         spinner.stopAnimating()
-              ns.domain, ns.code, ns.localizedDescription)
         onFailure(error)
     }
 
