@@ -10,6 +10,7 @@ pub mod costs;
 pub mod deploy;
 pub mod dns;
 pub mod engine;
+pub mod geo;
 pub mod inventory;
 pub mod privatepath;
 pub mod profiles;

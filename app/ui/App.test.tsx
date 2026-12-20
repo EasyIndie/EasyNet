@@ -13,6 +13,7 @@ const initialServer: Server = {
 
 function handlers(state: { servers: Server[]; deployed: boolean; sshKey: string; calls: { name: string; data: unknown }[] }) {
   return {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({
       servers: state.servers,
       vpn: { status: "disconnected", mode: "tun", server: null },
@@ -333,6 +334,7 @@ test("imported subscription URL flow selects nodes, connects, exports and delete
     last_refresh: { unix: 2, etag: "", last_modified: "", error: "" },
   });
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({ servers: [], vpn: { status: connected ? "connected" : "disconnected", mode: "tun", server: connected ? "sub-demo" : null } }),
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
@@ -498,6 +500,7 @@ test("cloud key, provider billing and backup actions flow through the new ops br
     synced_unix: 1764576000,
   };
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({
       servers: [initialServer],
       vpn: { status: "disconnected", mode: "tun", server: null },
@@ -621,6 +624,7 @@ test("first-run Vultr wizard generates SSH key, creates server and quick-deploys
   let created = false;
   const calls: { name: string; data: unknown }[] = [];
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({
       servers: created ? [{ id: "vps-abc", host: "203.0.113.10", port: 22, user: "root", profile_fetched: false }] : [],
       vpn: { status: "disconnected", mode: "tun", server: null },
@@ -674,7 +678,7 @@ test("first-run Vultr wizard generates SSH key, creates server and quick-deploys
     },
     "vpn.connect": (data: unknown) => {
       calls.push({ name: "vpn.connect", data });
-      return { status: "connected", mode: "tun", server: "vps-abc", detail: "connected" };
+      return { status: "connected", mode: "tun", server: (data as { id: string }).id, detail: "connected" };
     },
     "vpn.disconnect": () => ({ status: "disconnected", mode: "tun", server: null }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
@@ -724,6 +728,7 @@ test("wizard resumes an unfetched server, retries deploy errors and connect with
     id: "beta", host: "203.0.113.20", port: 22, user: "root", profile_fetched: false,
   };
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({
       servers: [{ ...server }],
       vpn: { status: "disconnected", mode: "tun", server: null },
@@ -787,6 +792,7 @@ test("wizard resumes an unfetched server, retries deploy errors and connect with
 test("wizard explains network permission errors and allows retry", async () => {
   let failPlans = true;
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({
       servers: [],
       vpn: { status: "disconnected", mode: "tun", server: null },
@@ -826,6 +832,7 @@ test("wizard custom domain asks only for the subdomain when a root domain is set
     id: "beta", host: "203.0.113.25", port: 22, user: "root", profile_fetched: false,
   };
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({
       servers: [{ ...server }],
       vpn: { status: "disconnected", mode: "tun", server: null },
@@ -892,6 +899,7 @@ test("wizard auto-configures Cloudflare DNS and deploys with visible progress", 
     id: "beta", host: "203.0.113.30", port: 22, user: "root", profile_fetched: false,
   };
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({
       servers: [{ ...server }],
       vpn: { status: "disconnected", mode: "tun", server: null },
@@ -964,6 +972,7 @@ test("auto DNS failure is shown inline next to the wizard action buttons", async
     id: "beta", host: "203.0.113.26", port: 22, user: "root", profile_fetched: false,
   };
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({
       servers: [{ ...server }],
       vpn: { status: "disconnected", mode: "tun", server: null },
@@ -1002,6 +1011,7 @@ test("wizard can deploy without a domain using a free sslip.io temporary domain"
     id: "beta", host: "203.0.113.40", port: 22, user: "root", profile_fetched: false,
   };
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({
       servers: [{ ...server }],
       vpn: { status: "disconnected", mode: "tun", server: null },
@@ -1052,6 +1062,7 @@ test("wizard signs in with Cloudflare OAuth and configures DNS without an API to
     id: "beta", host: "203.0.113.50", port: 22, user: "root", profile_fetched: false,
   };
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({
       servers: [{ ...server }],
       vpn: { status: "disconnected", mode: "tun", server: null },
@@ -1127,6 +1138,7 @@ test("wizard signs in with Cloudflare OAuth and configures DNS without an API to
 
 test("wizard auto-expands API Token fallback when Cloudflare OAuth cannot load", async () => {
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({
       servers: [{ id: "beta", host: "203.0.113.60", port: 22, user: "root", profile_fetched: false }],
       vpn: { status: "disconnected", mode: "tun", server: null },
@@ -1159,6 +1171,7 @@ test("wizard auto-expands API Token fallback when Cloudflare OAuth cannot load",
 test("three-tab navigation supports switching between multiple servers", async () => {
   const calls: { name: string; data: unknown }[] = [];
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({
       servers: [
         { id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true, domain: "alpha.example.com" },
@@ -1199,6 +1212,7 @@ test("three-tab navigation supports switching between multiple servers", async (
 
 test("English locale localizes navigation, onboarding and settings", async () => {
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({ servers: [], vpn: { status: "disconnected", mode: "tun", server: null } }),
     "ssh.status": () => ({ configured: false, detail: "未配置" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
@@ -1227,6 +1241,7 @@ test("English locale localizes navigation, onboarding and settings", async () =>
 
 test("connect progress does not leave raw Packet Tunnel detail after VPN connects", async () => {
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({
       servers: [{ id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true }],
       vpn: { status: "disconnected", mode: "tun", server: null },
@@ -1269,6 +1284,7 @@ test("connect progress does not leave raw Packet Tunnel detail after VPN connect
 
 test("collapsible modules hide safely, preserve reachability and reset on server switch", async () => {
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({
       servers: [
         { id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true, domain: "alpha.example.com" },
@@ -1316,6 +1332,7 @@ test("terminal log output strips ANSI and control sequences and renders readable
   const qrLine2 = "█▀".repeat(24) + "█";
   let logServiceChoice = "";
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({
       servers: [{ id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true }],
       vpn: { status: "disconnected", mode: "tun", server: null },
@@ -1378,6 +1395,7 @@ test("terminal log output strips ANSI and control sequences and renders readable
 test("manual VPS setup can generate an SSH key without pasting one", async () => {
   let configured = false;
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({ servers: [], vpn: { status: "disconnected", mode: "tun", server: null } }),
     "ssh.status": () => ({ configured, detail: configured ? "应用私钥：id_ed25519" : "未配置" }),
     "ssh.generate_key": () => {
@@ -1410,6 +1428,7 @@ test("provider accounts and domain connection can be signed out symmetrically", 
   let dnsConfigured = true;
   const calls: { name: string; data: unknown }[] = [];
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({
       servers: [{ ...initialServer, profile_fetched: true }],
       vpn: { status: "disconnected", mode: "tun", server: null },
@@ -1481,6 +1500,7 @@ test("DNS setup uses zone, hostname and server choices, then redeploys with the 
     ],
   };
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({ servers: state.servers, vpn: { status: "disconnected", mode: "tun", server: null } }),
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
@@ -1580,6 +1600,7 @@ test("DNS redeploy failure can fall back to the temporary domain without keeping
     activeDomain: "edge.alt.example.com",
   };
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({ servers: state.servers, vpn: { status: "disconnected", mode: "tun", server: null } }),
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
@@ -1643,6 +1664,7 @@ test("long lists stay compact until the user asks to show all", async () => {
     profile_fetched: true,
   }));
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({ servers: many, vpn: { status: "disconnected", mode: "tun", server: null } }),
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
@@ -1671,6 +1693,7 @@ test("slow actions show busy feedback instead of only greying the button", async
     release = resolve;
   });
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({
       servers: [{ ...initialServer, profile_fetched: true }],
       vpn: { status: "disconnected", mode: "tun", server: null },
@@ -1715,6 +1738,7 @@ test("slow actions show busy feedback instead of only greying the button", async
 
 test("compact screens stack form fields instead of squeezing two per row", async () => {
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({ servers: [], vpn: { status: "disconnected", mode: "tun", server: null } }),
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
@@ -1743,6 +1767,7 @@ test("compact screens stack form fields instead of squeezing two per row", async
 
 test("immersive shell uses the full viewport and compact top tabs in landscape", async () => {
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({
       servers: [{ id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true }],
       vpn: { status: "disconnected", mode: "tun", server: null },
@@ -1787,6 +1812,7 @@ test("immersive shell uses the full viewport and compact top tabs in landscape",
 
 test("dragging across the tab bar switches tabs and taps still work", async () => {
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({
       servers: [
         { id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true, domain: "edge.example.com" },
@@ -1819,6 +1845,7 @@ test("dragging across the tab bar switches tabs and taps still work", async () =
 
 test("cloud plan feedback stays contextual and clears when switching tabs", async () => {
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({
       servers: [{ id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true, domain: "edge.example.com" }],
       vpn: { status: "disconnected", mode: "tun", server: null },
@@ -1875,6 +1902,7 @@ test("multiple cloud and DNS accounts stay selectable and scoped", async () => {
     { id: "cloudflare-2", provider: "cloudflare", label: "Cloudflare 2", configured: true, oauth: false, zones: [{ domain: "alt.example.com", zone_id: "z2" }] },
   ];
   const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({
       servers: [{ id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true, domain: "edge.alt.example.com", provider: "vultr", dns_account: "cloudflare-2" }],
       vpn: { status: "disconnected", mode: "tun", server: null },
@@ -1963,4 +1991,385 @@ test("multiple cloud and DNS accounts stay selectable and scoped", async () => {
     host: "edge.alt.example.com",
     account: "cloudflare-2",
   });
+});
+
+test("unreachable server blocks misleading connect and can be rechecked", async () => {
+  let reachable = false;
+  let verifyCalls = 0;
+  const handlers = {
+    "servers.list": () => ({
+      servers: [{ id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true, domain: "edge.example.com" }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "server.verify": () => {
+      verifyCalls += 1;
+      if (!reachable) {
+        throw new Error("服务器 alpha 当前无法连接（实例可能已销毁、网络不可达或 SSH 端口不可用）：connection refused");
+      }
+      return { id: "alpha", reachable: true };
+    },
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "vpn.connect": () => ({ status: "connected", mode: "tun", server: "alpha", detail: "connected" }),
+    "vpn.disconnect": () => ({ status: "disconnected", mode: "tun", server: null }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("服务器不可达");
+  expect(app.texts()).toContain("无法连接");
+  expect(app.layout("id:connect-health-feedback")).not.toBeNull();
+  expect(app.texts()).toContain("重新检查服务器");
+  expect(verifyCalls).toBeGreaterThan(0);
+  reachable = true;
+  await app.press("id:wizard-connect");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("服务器已就绪")));
+  expect(app.layout("id:connect-health-feedback")).toBeNull();
+  await app.press("id:wizard-connect");
+  await app.waitFor("已连接");
+});
+
+test("start setup opens the deploy flow for the selected server", async () => {
+  const state = { servers: [initialServer], deployed: false, sshKey: "", calls: [] as { name: string; data: unknown }[] };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers: handlers(state) },
+  });
+  await app.press("id:tab-servers");
+  await app.waitFor("开始配置");
+  await app.press("id:server-start-setup");
+  await app.waitFor("配置域名并连接");
+  expect(app.texts()).toContain("使用免费临时域名并连接");
+  expect(app.texts()).toContain("vps-example-com.sslip.io");
+  expect(app.layout("id:server-start-setup")).toBeNull();
+  expect(app.layout("id:wizard-temp-domain")?.clipped).toBe(false);
+});
+
+test("refresh managed instances removes stale entries and refreshes servers", async () => {
+  let stale = true;
+  const calls: { name: string; data: unknown }[] = [];
+  const ghost = {
+    server: "ghost",
+    provider: "vultr",
+    instance_id: "i-gone",
+    label: "EasyNet-ghost",
+    host: "203.0.113.9",
+    region: "sgp",
+    plan: "vc2-1c-0.5gb",
+    monthly_usd: 3.5,
+    hourly_usd: 0.005,
+  };
+  const handlers = {
+    "servers.list": () => ({
+      servers: stale ? [{ id: "ghost", host: "203.0.113.9", port: 22, user: "root", profile_fetched: false }] : [],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: true }),
+    "cloud.managed": (data: unknown) => {
+      calls.push({ name: "cloud.managed", data });
+      if ((data as { verify?: boolean })?.verify) {
+        stale = false;
+        return { instances: [], removed: [{ server: "ghost", instance_id: "i-gone", label: "EasyNet-ghost", dns: "; no records" }], warnings: [] };
+      }
+      return { instances: stale ? [ghost] : [] };
+    },
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("配置域名并连接");
+  await app.press("id:tab-settings");
+  await app.press("id:cloud-toggle");
+  await app.waitFor("EasyNet-ghost");
+  await app.press("id:cloud-managed-refresh");
+  await app.waitFor("已移除 1 个云端已不存在的受管实例");
+  expect(calls.some((call) => call.name === "cloud.managed" && (call.data as { verify?: boolean })?.verify === true)).toBe(true);
+  expect(app.texts()).toContain("还没有受管实例");
+  await app.press("id:tab-servers");
+  await app.waitUntil(() => app.layout("id:server-ghost") === null);
+});
+
+test("refresh managed instances keeps the list and shows a warning when the cloud API fails", async () => {
+  const ghost = {
+    server: "ghost",
+    provider: "vultr",
+    instance_id: "i-gone",
+    label: "EasyNet-ghost",
+    host: "203.0.113.9",
+    region: "sgp",
+    plan: "vc2-1c-0.5gb",
+    monthly_usd: 3.5,
+    hourly_usd: 0.005,
+  };
+  const handlers = {
+    "servers.list": () => ({
+      servers: [{ id: "ghost", host: "203.0.113.9", port: 22, user: "root", profile_fetched: false }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: true }),
+    "cloud.managed": (data: unknown) =>
+      (data as { verify?: boolean })?.verify
+        ? { instances: [ghost], removed: [], warnings: ["provider offline"] }
+        : { instances: [ghost] },
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("配置域名并连接");
+  await app.press("id:tab-settings");
+  await app.press("id:cloud-toggle");
+  await app.waitFor("EasyNet-ghost");
+  await app.press("id:cloud-managed-refresh");
+  await app.waitFor("受管实例刷新失败：provider offline");
+  expect(app.texts()).toContain("EasyNet-ghost");
+});
+
+test("multi-server deploy entry, visible progress and mutually exclusive connection switching", async () => {
+  const calls: { name: string; data: unknown }[] = [];
+  let connectedServer: string | null = null;
+  let releaseDeploy: (() => void) | null = null;
+  const deployGate = new Promise<void>((resolve) => {
+    releaseDeploy = resolve;
+  });
+  let deployStarted = false;
+  const servers = [
+    { id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true, domain: "edge.example.com" },
+    { id: "beta", host: "203.0.113.20", port: 22, user: "root", profile_fetched: false },
+  ];
+  const handlers = {
+    "servers.list": () => ({
+      servers: servers.map((server) => ({ ...server })),
+      vpn: { status: connectedServer ? "connected" : "disconnected", mode: "tun", server: connectedServer },
+    }),
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "server.probe": (data: unknown) => ({
+      id: (data as { id: string }).id,
+      address: "203.0.113.20:22",
+      algorithm: "ssh-ed25519",
+      fingerprint: "SHA256:test",
+      trust: "trusted",
+      user_known_hosts: "",
+    }),
+    "server.trust": () => ({ message: "trusted" }),
+    "deploy.quick": async (data: unknown) => {
+      calls.push({ name: "deploy.quick", data });
+      if (!deployStarted) {
+        deployStarted = true;
+        await deployGate;
+      }
+      const id = (data as { id: string }).id;
+      const target = servers.find((server) => server.id === id);
+      if (target) target.profile_fetched = true;
+      return { servers: servers.map((server) => ({ ...server })), vpn: { status: "disconnected", mode: "tun", server: null }, message: "deployed" };
+    },
+    "vpn.connect": (data: unknown) => {
+      calls.push({ name: "vpn.connect", data });
+      const id = (data as { id: string }).id;
+      connectedServer = id;
+      return { status: "connected", mode: "tun", server: id, detail: "connected" };
+    },
+    "vpn.disconnect": () => {
+      calls.push({ name: "vpn.disconnect", data: null });
+      connectedServer = null;
+      return { status: "disconnected", mode: "tun", server: null };
+    },
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("服务器已就绪");
+
+  // Switch to the undeployed second server: its own deploy card and temp domain.
+  await app.press("id:switch-server-beta");
+  await app.waitFor("配置域名并连接");
+  expect(app.texts()).toContain("203-0-113-20.sslip.io");
+  const deployPress = app.press("id:wizard-temp-domain");
+  await app.waitUntil(() => app.layout("id:wizard-temp-progress") !== null);
+  const progress = app.layout("id:wizard-temp-progress");
+  expect(progress?.clipped).toBe(false);
+  releaseDeploy?.();
+  await deployPress;
+  await app.waitFor("已连接，网络已就绪");
+  expect(calls.find((call) => call.name === "vpn.connect")?.data).toEqual({ id: "beta" });
+
+  // Switch to the already deployed first server: it is not stuck in the old
+  // wizard state, and clearly offers switching the single active VPN tunnel.
+  await app.press("id:switch-server-alpha");
+  await app.waitFor("已连接其他服务器");
+  expect(app.texts().some((text) => text.includes("当前 VPN 已连接到 beta"))).toBe(true);
+  expect(app.texts()).toContain("切换并连接");
+  await app.press("id:wizard-connect");
+  await app.waitFor("已连接到 alpha（tun）");
+  expect(app.texts().some((text) => text.includes("断开 VPN"))).toBe(true);
+  expect(calls.filter((call) => call.name === "vpn.connect").map((call) => (call.data as { id: string }).id)).toEqual(["beta", "alpha"]);
+
+  // Server detail also reflects the single active tunnel and can switch.
+  await app.press("id:tab-servers");
+  await app.press("id:server-beta");
+  await app.waitFor("服务器 beta");
+  expect(app.layout("id:server-switch-feedback")).not.toBeNull();
+  expect(app.texts()).toContain("切换并连接");
+  await app.press("id:server-quick-connect");
+  await app.waitUntil(() => calls.filter((call) => call.name === "vpn.connect").length === 3);
+  expect(calls.filter((call) => call.name === "vpn.connect").map((call) => (call.data as { id: string }).id)).toEqual(["beta", "alpha", "beta"]);
+});
+
+test("servers and subscription nodes show country flags when available", async () => {
+  const profile = {
+    id: "sub-demo",
+    name: "Test subscription",
+    source_format: "uri",
+    engine: "sing-box",
+    created_at: 1,
+    updated_at: 2,
+    selected_node_id: "n1",
+    selected_node_name: "EasyNet-Reality",
+    node_count: 2,
+    supported_node_count: 2,
+    error: "",
+    warnings: [],
+    nodes: [
+      { id: "n1", name: "EasyNet-Reality", protocol: "vless", supported: true, risk: "recommended", risk_reason: "", country_code: "US", country: "United States" },
+      { id: "n2", name: "🇸🇬 EasyNet-Hysteria2", protocol: "hysteria2", supported: true, risk: "recommended", risk_reason: "", country_code: "SG", country: "Singapore" },
+    ],
+    skipped_nodes: [],
+  };
+  const handlers = {
+    "servers.list": () => ({
+      servers: [{ ...initialServer, profile_fetched: true, country_code: "US", country: "United States" }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "profiles.list": () => ({ profiles: [profile] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("服务器已就绪");
+  expect(app.texts()).toContain("国家/地区");
+  expect(app.texts()).toContain("🇺🇸 美国");
+  expect(app.texts()).toContain("🇺🇸 EasyNet-Reality");
+  await app.press("id:tab-servers");
+  await app.waitFor("服务器 alpha");
+  expect(app.texts()).toContain("国家/地区");
+  expect(app.texts()).toContain("🇺🇸 美国");
+  await app.press("id:tab-connect");
+  await app.waitFor("服务器已就绪");
+  await app.press("id:profile-node-select-sub-demo");
+  await app.waitFor("🇸🇬 EasyNet-Hysteria2");
+  expect(app.texts().some((text) => text.includes("🇸🇬 🇸🇬"))).toBe(false);
+});
+
+test("cloud destroy busy animation is scoped to the targeted instance", async () => {
+  let releaseDestroy: (() => void) | null = null;
+  const gate = new Promise<void>((resolve) => {
+    releaseDestroy = resolve;
+  });
+  const managed = [
+    { server: "alpha", provider: "vultr", instance_id: "i-alpha", label: "EasyNet-alpha", host: "203.0.113.10", region: "sgp", plan: "vc2-1c-0.5gb", monthly_usd: 3.5, hourly_usd: 0.005 },
+    { server: "beta", provider: "vultr", instance_id: "i-beta", label: "EasyNet-beta", host: "203.0.113.20", region: "nrt", plan: "vc2-1c-0.5gb", monthly_usd: 3.5, hourly_usd: 0.005 },
+  ];
+  const handlers = {
+    "servers.list": () => ({ servers: [], vpn: { status: "disconnected", mode: "tun", server: null } }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: true }),
+    "cloud.managed": () => ({ instances: managed }),
+    "cloud.destroy": async () => {
+      await gate;
+      return { message: "destroy requested for i-alpha (EasyNet-alpha)" };
+    },
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("开始使用");
+  await app.press("id:tab-settings");
+  await app.press("id:cloud-toggle");
+  await app.waitFor("EasyNet-alpha");
+  await app.press("id:cloud-destroy-alpha");
+  await app.waitFor("确认销毁 EasyNet-alpha？");
+  const destroyPress = app.press("id:cloud-destroy-alpha");
+  await app.waitUntil(() => app.accessibility("id:cloud-destroy-alpha")?.busy === true);
+  expect(app.accessibility("id:cloud-destroy-beta")?.busy).not.toBe(true);
+  expect(app.accessibility("id:cloud-destroy-beta")?.disabled).toBe(true);
+  releaseDestroy?.();
+  await destroyPress;
+  await app.waitFor("destroy requested for i-alpha (EasyNet-alpha)");
+  expect(app.accessibility("id:cloud-destroy-alpha")?.busy).not.toBe(true);
+  expect(app.accessibility("id:cloud-destroy-beta")?.busy).not.toBe(true);
+});
+
+test("imported profile busy animation is scoped to the targeted profile", async () => {
+  let releaseRefresh: (() => void) | null = null;
+  const gate = new Promise<void>((resolve) => {
+    releaseRefresh = resolve;
+  });
+  const makeProfile = (id: string, name: string) => ({
+    id,
+    name,
+    source_format: "uri",
+    engine: "sing-box",
+    created_at: id === "sub-a" ? 2 : 1,
+    updated_at: 2,
+    selected_node_id: "n1",
+    selected_node_name: "EasyNet-Reality",
+    node_count: 1,
+    supported_node_count: 1,
+    error: "",
+    warnings: [],
+    nodes: [{ id: "n1", name: "EasyNet-Reality", protocol: "vless", supported: true, risk: "recommended", risk_reason: "", country_code: "US", country: "United States" }],
+    skipped_nodes: [],
+  });
+  const profiles = [makeProfile("sub-a", "A"), makeProfile("sub-b", "B")];
+  const handlers = {
+    "servers.list": () => ({ servers: [], vpn: { status: "disconnected", mode: "tun", server: null } }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "profiles.list": () => ({ profiles }),
+    "profiles.refresh": async (data: unknown) => {
+      await gate;
+      const id = (data as { id: string }).id;
+      return { profiles, profile: profiles.find((item) => item.id === id), message: "订阅已刷新" };
+    },
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("开始使用");
+  await app.waitFor("profile-refresh-sub-a");
+  const press = app.press("id:profile-refresh-sub-a");
+  await app.waitUntil(() => app.accessibility("id:profile-refresh-sub-a")?.busy === true);
+  expect(app.accessibility("id:profile-refresh-sub-b")?.busy).not.toBe(true);
+  expect(app.accessibility("id:profile-refresh-sub-b")?.disabled).toBe(true);
+  releaseRefresh?.();
+  await press;
+  await app.waitFor("订阅已刷新");
+  expect(app.accessibility("id:profile-refresh-sub-a")?.busy).not.toBe(true);
+  expect(app.accessibility("id:profile-refresh-sub-b")?.busy).not.toBe(true);
 });

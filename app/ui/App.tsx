@@ -1,4 +1,5 @@
-import { host, Image, mount, platform, Scroll, Text, token, View } from "nsh";
+import { effect, host, Image, mount, platform, Scroll, Text, token, View } from "nsh";
+import type { ScrollRef } from "nsh";
 import { Select } from "nsh/base";
 import { LogOutput } from "./terminal";
 import connectIcon from "./icons/connect.svg";
@@ -24,14 +25,23 @@ import chevronDownIcon from "./icons/chevron-down.svg";
 import linkIcon from "./icons/link.svg";
 import alertTriangleIcon from "./icons/alert-triangle.svg";
 import type { VPN, ServerInfo, ServersResult, ProbeResult, Finding, CheckResult, TextResult, SshStatus, SshResult, DeployLog, CloudStatus, CloudAccount, CloudAccountsResult, CloudPlan, CloudPlansResult, CloudManaged, CloudManagedResult, CloudResult, BillingItem, BillingHistoryEntry, BillingData, BackupItem, BackupListResult, DnsAccount, DnsStatus, DnsResult, QrMatrix, SubscriptionLink, SubscriptionLinksResult, ProfileNode, ImportedProfile, ProfilesResult, ProfileExportResult } from "./types";
-import { params, localeTag, english, tr, isAndroid, cardRadius, controlRadius, androidCard, compactForm, formRowStyle, formatUsd, formatSyncedTime, formatBillingUnit, formatBillingNumber, billingTypeLabel, billingItemDetail, localizeMessage, errorText, friendlyError, busyText, LONG_BUSY_KEYS, compactMiddle, vpnBadgeLabel, accountOptionTitle, nextAccountLabel, providerLabel, dnsCleanupSuffix } from "./env";
-import { hostName, hostMode, servers, selected, vpn, busy, log, probe, findings, sourcePath, newName, newHost, newPort, newUser, logService, sshConfigured, sshDetail, sshPublicKey, connectNotice, connectNoticeError, serverNotice, serverNoticeError, deployNotice, deployNoticeError, backupNotice, backupNoticeError, logsNotice, logsNoticeError, sshNotice, sshNoticeError, cloudConfigured, cloudProvider, cloudAccounts, cloudAccountId, cloudAccountsEnabled, cloudAddOpen, dnsProvider, dnsAccounts, dnsAccountId, dnsAccountsEnabled, dnsAddOpen, cloudNotice, cloudNoticeError, cloudManagedNotice, cloudManagedNoticeError, cloudDestroyNotice, cloudDestroyNoticeError, cloudDestroyTarget, cloudAccountNotice, cloudAccountNoticeError, cloudKey, cloudPlans, cloudManaged, cloudName, cloudPlan, cloudRegion, cloudOs, cloudLabel, cloudPublicKey, cloudPending, cloudDestroyConfirm, cloudLogoutConfirm, dnsLogoutConfirm, dnsConfigured, dnsZones, dnsDomain, dnsToken, dnsHost, dnsIp, dnsPending, dnsNotice, dnsNoticeError, dnsAccountNotice, dnsAccountNoticeError, dnsTokenFallback, dnsManualOpen, billing, billingError, billingLoading, billingSyncedAt, backups, backupPending, backupRestoreNotice, backupRestoreNoticeError, tab, wizardAdd, removeConfirm, addServerOpen, manualAddOpen, manualAdvancedOpen, sshOpen, sshRemoveConfirm, dnsFallbackConfirm, diagnosticsOpen, serverDnsOpen, deployOpen, removeOpen, diagnosticsNotice, diagnosticsNoticeError, logsOpen, backupsOpen, subscriptionLinksOpen, subscriptionLinks, subscriptionQr, subscriptionNotice, subscriptionNoticeError, subscriptionCopied, importedProfiles, profileUrl, profilesNotice, profilesNoticeError, profileNoticeTarget, profileExport, profileExportId, profileExportCopied, profileDeleteConfirm, LOG_MIN_FONT_SIZE, LOG_MAX_FONT_SIZE, logFontSize, logManualSize, cloudOpen, dnsOpen, costOpen, byocAdvancedOpen, serversExpanded, plansExpanded, pendingExpanded, historyExpanded, backupsExpanded, managedExpanded, wizardStep, wizardPlan, wizardRegion, wizardServerId, wizardHost, wizardDomain, wizardZone, wizardDnsToken, wizardOwnDomain, wizardCustomDomain, wizardRebuildConfirm, wizardTokenFallback, oauthAvailable, progressStart, progressNow, LOG_SERVICE_OPTIONS, tabOrder, clearContextStatus, switchTab, startProgressTimer, stopProgressTimer, applyServers, LOG_MAX_CHARS, LOG_FLUSH_DELAY_MS, pendingDeployLog, pendingDeployLogTimer, boundLog, appendLog, queueDeployLog, flushDeployLog, refreshSsh, refreshCloud, refreshDns, refreshBilling, refreshBackups, refreshProfiles, refresh, actionErrorNotice, run, selectedServer, current, probeValue, connected, vpnConnecting, vpnTransitioning, currentBusy, isBusyAction, waitElapsed, waitPhase, vpnStatusText, simpleResumable, simpleReadyServer, tempDomainPreview, wizardManagedName, normalizeWizardDomain, deriveWizardSubdomain, normalizeWizardSubdomain, validWizardSubdomain, wizardSubdomain, wizardSubdomainError, wizardDnsReady, connectionProgressMessage, applyConnectSnapshot, selectServer, visibleServers, dnsTargetServer, isTemporaryDomain, tempDomainForTarget, dnsHostOptions, activeDnsDomain, isActiveHostOption, isSelectedHostOption, resetDnsNotice, selectDnsZone, selectDnsTarget, cloudAccountPayload, dnsAccountPayload, selectedCloudAccountLabel, selectedDnsAccountLabel, cloudLogoutKey, cloudLogoutButtonLabel, dnsLogoutKey, dnsLogoutButtonLabel, phoneLandscape, topTabBar, floatingTabs, logServiceLabel } from "./state";
+import { params, localeTag, english, tr, isAndroid, cardRadius, controlRadius, androidCard, compactForm, formRowStyle, formatUsd, formatSyncedTime, formatBillingUnit, formatBillingNumber, billingTypeLabel, billingItemDetail, localizeMessage, errorText, friendlyError, busyText, LONG_BUSY_KEYS, compactMiddle, countryLabel, withCountryFlag, compactWithFlag, vpnBadgeLabel, accountOptionTitle, nextAccountLabel, providerLabel, dnsCleanupSuffix } from "./env";
+import { hostName, hostMode, servers, selected, vpn, busy, log, probe, findings, sourcePath, newName, newHost, newPort, newUser, logService, sshConfigured, sshDetail, sshPublicKey, connectNotice, connectNoticeError, serverNotice, serverNoticeError, deployNotice, deployNoticeError, backupNotice, backupNoticeError, logsNotice, logsNoticeError, sshNotice, sshNoticeError, cloudConfigured, cloudProvider, cloudAccounts, cloudAccountId, cloudAccountsEnabled, cloudAddOpen, dnsProvider, dnsAccounts, dnsAccountId, dnsAccountsEnabled, dnsAddOpen, cloudNotice, cloudNoticeError, cloudManagedNotice, cloudManagedNoticeError, cloudDestroyNotice, cloudDestroyNoticeError, cloudDestroyTarget, cloudAccountNotice, cloudAccountNoticeError, cloudKey, cloudPlans, cloudManaged, cloudName, cloudPlan, cloudRegion, cloudOs, cloudLabel, cloudPublicKey, cloudPending, cloudDestroyConfirm, cloudLogoutConfirm, dnsLogoutConfirm, dnsConfigured, dnsZones, dnsDomain, dnsToken, dnsHost, dnsIp, dnsPending, dnsNotice, dnsNoticeError, dnsAccountNotice, dnsAccountNoticeError, dnsTokenFallback, dnsManualOpen, billing, billingError, billingLoading, billingSyncedAt, backups, backupPending, backupRestoreNotice, backupRestoreNoticeError, tab, wizardAdd, removeConfirm, addServerOpen, manualAddOpen, manualAdvancedOpen, sshOpen, sshRemoveConfirm, dnsFallbackConfirm, diagnosticsOpen, serverDnsOpen, deployOpen, removeOpen, diagnosticsNotice, diagnosticsNoticeError, logsOpen, backupsOpen, subscriptionLinksOpen, subscriptionLinks, subscriptionQr, subscriptionNotice, subscriptionNoticeError, subscriptionCopied, importedProfiles, profileUrl, profilesNotice, profilesNoticeError, profileNoticeTarget, profileExport, profileExportId, profileExportCopied, profileDeleteConfirm, LOG_MIN_FONT_SIZE, LOG_MAX_FONT_SIZE, logFontSize, logManualSize, cloudOpen, dnsOpen, costOpen, byocAdvancedOpen, serversExpanded, plansExpanded, pendingExpanded, historyExpanded, backupsExpanded, managedExpanded, wizardStep, wizardPlan, wizardRegion, wizardServerId, wizardHost, wizardDomain, wizardZone, wizardDnsToken, wizardOwnDomain, wizardCustomDomain, wizardRebuildConfirm, wizardTokenFallback, oauthAvailable, progressStart, progressNow, LOG_SERVICE_OPTIONS, tabOrder, clearContextStatus, switchTab, startProgressTimer, stopProgressTimer, applyServers, LOG_MAX_CHARS, LOG_FLUSH_DELAY_MS, pendingDeployLog, pendingDeployLogTimer, boundLog, appendLog, queueDeployLog, flushDeployLog, refreshSsh, refreshCloud, refreshDns, refreshBilling, refreshBackups, refreshProfiles, refresh, actionErrorNotice, run, selectedServer, current, probeValue, vpnConnecting, vpnTransitioning, currentBusy, isBusyAction, waitElapsed, waitPhase, vpnStatusText, simpleResumable, simpleReadyServer, tempDomainPreview, wizardManagedName, normalizeWizardDomain, deriveWizardSubdomain, normalizeWizardSubdomain, validWizardSubdomain, wizardSubdomain, wizardSubdomainError, wizardDnsReady, connectionProgressMessage, applyConnectSnapshot, selectServer, visibleServers, dnsTargetServer, isTemporaryDomain, tempDomainForTarget, dnsHostOptions, activeDnsDomain, isActiveHostOption, isSelectedHostOption, resetDnsNotice, selectDnsZone, selectDnsTarget, cloudAccountPayload, dnsAccountPayload, selectedCloudAccountLabel, selectedDnsAccountLabel, cloudLogoutKey, cloudLogoutButtonLabel, dnsLogoutKey, dnsLogoutButtonLabel, phoneLandscape, topTabBar, floatingTabs, logServiceLabel, serverHealthLabel, serverHealthTone, readyServerHealth, readyServerHealthDetail, selectedServerHealth, verifyServerHealth, scrollResetTick, serverConnectionState, otherConnectedServer, selectedConnection, selectedOtherServer, readyConnection, readyOtherServer } from "./state";
 import { badgeBorder, badgeText, badgeDot, Badge, PermissionHint, Row, sectionIconTint, Section, buttonBackground, buttonText, DisclosureSection, ListToggle, buttonSpinner, PrimaryButton, ConfirmPanel, Field, SelectChevron, InlineNotice, ProgressCard } from "./components";
 import { subscriptionFormatLabel, subscriptionFormatHint, qrRows, qrDarkRuns, qrRunCache, QR_RUN_CACHE_LIMIT, qrRowRuns, QrMatrixView, profileRiskLabel, profileRiskTone, profileRiskReason, profileFormatLabel } from "./profiles";
 import { Tabs, AppHeader, LandscapeBar, FloatingTabBar } from "./navigation";
-import { addServer, removeServer, setDiagnosticsNotice, diagnosticError, probeServer, trustServer, checkServer, fetchProfile, loadSubscriptionLinks, copySubscriptionLink, deployServer, statusServer, logsServer, connect, disconnect, toggleVpn, setProfileError, importProfileRequest, importProfile, scanProfile, connectProfile, disconnectProfile, refreshProfile, selectProfileNode, deleteProfile, toggleProfileExport, copyProfileExport, generateSshKey, removeSshKey, saveCloudKey, logoutCloud, logoutDns, selectCloudPlan, selectCloudAccount, selectDnsAccount, loadCloudPlans, createCloud, destroyCloud, saveDnsConfig, prepareDns, applyDns, fallbackToTempDomain, loadBackups, createBackup, restoreBackup, prepareWizard, createWizard, deployWizardAction, deployWizard, useTempDomainAndDeploy, loginCloudflare, handleWizardZone, handleWizardSubdomain, autoDnsAndDeploy, startAddWizard, rebuildWizardServer, connectWizard } from "./actions";
+import { addServer, removeServer, setDiagnosticsNotice, diagnosticError, probeServer, trustServer, checkServer, fetchProfile, loadSubscriptionLinks, copySubscriptionLink, deployServer, statusServer, logsServer, connect, disconnect, toggleVpn, setProfileError, importProfileRequest, importProfile, scanProfile, connectProfile, disconnectProfile, refreshProfile, selectProfileNode, deleteProfile, toggleProfileExport, copyProfileExport, generateSshKey, removeSshKey, saveCloudKey, logoutCloud, logoutDns, selectCloudPlan, selectCloudAccount, selectDnsAccount, loadCloudPlans, createCloud, destroyCloud, saveDnsConfig, prepareDns, applyDns, fallbackToTempDomain, loadBackups, createBackup, restoreBackup, prepareWizard, createWizard, deployWizardAction, deployWizard, useTempDomainAndDeploy, loginCloudflare, handleWizardZone, handleWizardSubdomain, autoDnsAndDeploy, startAddWizard, startServerSetup, rebuildWizardServer, connectWizard } from "./actions";
+
+function profileBusy(id: string, action: string): boolean {
+  return profileNoticeTarget() === id && busy() === action;
+}
 
 function App() {
+  let mainScroll: ScrollRef | null = null;
+  effect(() => {
+    scrollResetTick();
+    setTimeout(() => mainScroll?.scrollTo({ y: 0, animated: false }), 0);
+  });
   return (
     <View
       class="flex-1 bg-background"
@@ -48,6 +58,7 @@ function App() {
       {platform.desktop ? <AppHeader layout="desktop" /> : topTabBar() ? <LandscapeBar /> : null}
 
       <Scroll
+        ref={(node) => { mainScroll = node; }}
         testID="main-scroll"
         class="flex-1"
         style={{ flex: 1, width: "100%", maxWidth: "100%" }}
@@ -80,7 +91,7 @@ function App() {
             <View style={{ gap: 12 }}>
               {servers().length > 1 ? (
                 <Section icon={serversIcon} title={tr("当前服务器", "Current server")}>
-                  <Scroll horizontal scrollbar={false} style={{ width: "100%", maxWidth: "100%", height: 78 }}>
+                  <Scroll horizontal scrollbar={false} style={{ width: "100%", maxWidth: "100%", height: 82 }}>
                     <View style={{ flexDirection: "row", gap: 8, paddingBottom: 2 }}>
                       {servers().map((server) => (
                         <View
@@ -92,10 +103,14 @@ function App() {
                           style={{ paddingLeft: 12, paddingRight: 12, paddingTop: 10, paddingBottom: 10, gap: 6, minHeight: 58, width: 158, flexShrink: 0 }}
                         >
                           <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600", flexShrink: 1 }}>
-                            {compactMiddle(server.id, 22)}
+                            {compactWithFlag(server.id, server.country_code, 22)}
                           </Text>
                           <View style={{ flexDirection: "row", gap: 4, flexWrap: "wrap" }}>
-                            <Badge label={server.profile_fetched ? tr("已就绪", "Ready") : tr("待配置", "Needs setup")} tone={server.profile_fetched ? "success" : "muted"} />
+                            {serverConnectionState(server.id) === "connected" ? (
+                              <Badge label={tr("已连接", "Connected")} tone="success" />
+                            ) : (
+                              <Badge label={serverHealthLabel(server.id, server.profile_fetched)} tone={serverHealthTone(server.id, server.profile_fetched)} />
+                            )}
                             {selected() === server.id ? <Badge label={tr("当前使用", "Active")} tone="info" /> : null}
                           </View>
                         </View>
@@ -229,18 +244,6 @@ function App() {
                 <Section icon={globeIcon} title={tr("配置域名并连接", "Configure domain & connect")} accessory={<Badge label={tr("待完成", "To do")} tone="muted" />}>
                   <Row label={tr("服务器 IP", "Server IP")} value={wizardHost() || simpleResumable()?.host || ""} />
                   <PermissionHint />
-                  {!wizardOwnDomain() ? (
-                    <>
-                      <InlineNotice testID="connect-feedback" text={connectNotice()} error={connectNoticeError()} />
-                      <ProgressCard
-                        testID="wizard-progress"
-                        active={busy() === "wizard-deploy" || busy() === "wizard-temp" || busy() === "wizard-dns"}
-                        title={busyText(busy())}
-                        phase={waitPhase()}
-                        elapsed={waitElapsed()}
-                      />
-                    </>
-                  ) : null}
                   <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
                     {tr("没有域名也能继续：使用免费临时域名（基于服务器 IP 自动解析），无需注册或配置 DNS。", "No domain? Continue with a free temporary domain that resolves from the server IP automatically. No signup or DNS setup needed.")}
                   </Text>
@@ -253,14 +256,24 @@ function App() {
                         {tempDomainPreview() || tr("等待服务器 IP", "Waiting for server IP")}
                       </Text>
                     </View>
+                    <ProgressCard
+                      testID="wizard-temp-progress"
+                      active={busy() === "wizard-temp"}
+                      title={busyText(busy())}
+                      phase={waitPhase()}
+                      elapsed={waitElapsed()}
+                    />
                     <PrimaryButton
                       testID="wizard-temp-domain"
                       label={tr("使用免费临时域名并连接", "Use temporary domain & connect")}
                       tone="primary"
                       onPress={useTempDomainAndDeploy}
                       disabled={currentBusy() || !tempDomainPreview()}
-                    busy={isBusyAction("wizard-temp")}
-                  />
+                      busy={isBusyAction("wizard-temp")}
+                    />
+                    {!wizardOwnDomain() ? (
+                      <InlineNotice testID="connect-feedback" text={connectNotice()} error={connectNoticeError()} />
+                    ) : null}
                     <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
                       {tr("临时域名由 sslip.io 免费提供，会自动指向服务器 IP 并签发 HTTPS 证书；长期使用建议绑定自己的域名。", "The temporary domain is provided free by sslip.io and points to your server IP automatically with an HTTPS certificate. For long-term use, bind your own domain.")}
                     </Text>
@@ -445,7 +458,7 @@ function App() {
                       <InlineNotice testID="wizard-own-domain-feedback" text={connectNotice()} error={connectNoticeError()} />
                       <ProgressCard
                         testID="wizard-own-domain-progress"
-                        active={busy() === "wizard-deploy" || busy() === "wizard-temp" || busy() === "wizard-dns"}
+                        active={busy() === "wizard-dns"}
                         title={busyText(busy())}
                         phase={waitPhase()}
                         elapsed={waitElapsed()}
@@ -462,18 +475,25 @@ function App() {
                           !wizardDomain().trim() ||
                           Boolean(wizardSubdomainError())
                         }
-                    busy={isBusyAction("wizard-dns")}
-                  />
+                        busy={isBusyAction("wizard-dns")}
+                      />
                       <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
                         {tr("首次连接会请求 VPN 权限；中国区请允许“无线局域网与蜂窝网络”。若域名不在 Cloudflare，请在服务商添加 A 记录指向服务器 IP，再点下方手动部署。", "Allow VPN permission on first connect. In mainland China, allow WLAN & Cellular Data. If your domain is not on Cloudflare, add an A record pointing to the server IP, then deploy below.")}
                       </Text>
+                      <ProgressCard
+                        testID="wizard-deploy-progress"
+                        active={busy() === "wizard-deploy"}
+                        title={busyText(busy())}
+                        phase={waitPhase()}
+                        elapsed={waitElapsed()}
+                      />
                       <PrimaryButton
                         testID="wizard-deploy"
                         label={tr("我已手动配置解析，部署并连接", "I added DNS manually — deploy & connect")}
                         onPress={deployWizard}
                         disabled={currentBusy() || !wizardDomain().trim() || Boolean(wizardSubdomainError())}
-                    busy={isBusyAction("wizard-deploy")}
-                  />
+                        busy={isBusyAction("wizard-deploy")}
+                      />
                     </View>
                   ) : null}
                   {wizardManagedName() && connectNoticeError() ? (
@@ -530,11 +550,47 @@ function App() {
                 <Section
                   prominent
                   icon={shieldCheckIcon}
-                  title={connected() ? tr("已连接", "Connected") : vpn().status === "error" ? tr("连接失败", "Connection failed") : tr("服务器已就绪", "Server ready")}
+                  title={
+                    readyServerHealth() === "unreachable"
+                      ? tr("服务器不可达", "Server unreachable")
+                      : readyConnection() === "connected"
+                        ? tr("已连接", "Connected")
+                        : readyConnection() === "connecting"
+                          ? tr("正在连接…", "Connecting…")
+                          : readyOtherServer()
+                            ? tr("已连接其他服务器", "Connected to another server")
+                            : readyServerHealth() === "checking"
+                              ? tr("正在检查服务器…", "Checking server…")
+                              : vpn().status === "error" || connectNoticeError()
+                                ? tr("连接失败", "Connection failed")
+                                : tr("服务器已就绪", "Server ready")
+                  }
                   accessory={
                     <Badge
-                      label={vpnBadgeLabel(vpn().status)}
-                      tone={connected() ? "success" : vpn().status === "error" ? "danger" : "muted"}
+                      label={
+                        readyServerHealth() === "unreachable"
+                          ? tr("无法连接", "Unreachable")
+                          : readyConnection() === "connected"
+                            ? vpnBadgeLabel(vpn().status)
+                            : readyOtherServer()
+                              ? tr("切换可用", "Switch ready")
+                              : readyServerHealth() === "checking"
+                                ? tr("检查中", "Checking")
+                                : vpnBadgeLabel(vpn().status)
+                      }
+                      tone={
+                        readyServerHealth() === "unreachable"
+                          ? "danger"
+                          : readyConnection() === "connected"
+                            ? "success"
+                            : readyOtherServer()
+                              ? "info"
+                              : readyServerHealth() === "checking"
+                                ? "info"
+                                : vpn().status === "error"
+                                  ? "danger"
+                                  : "muted"
+                      }
                     />
                   }
                 >
@@ -542,16 +598,48 @@ function App() {
                     <Row label={tr("访问域名", "Access domain")} value={simpleReadyServer()!.domain || wizardDomain()} />
                   ) : null}
                   <Row label={tr("服务器", "Server")} value={simpleReadyServer()!.host} />
+                  {countryLabel(simpleReadyServer()!.country_code, simpleReadyServer()!.country) ? (
+                    <Row label={tr("国家/地区", "Country")} value={countryLabel(simpleReadyServer()!.country_code, simpleReadyServer()!.country)} />
+                  ) : null}
                   <Row label={tr("服务商", "Provider")} value={providerLabel(simpleReadyServer()!.provider)} />
                   <InlineNotice testID="connect-feedback" text={connectNotice()} error={connectNoticeError()} />
+                  {readyOtherServer() && readyServerHealth() !== "unreachable" ? (
+                    <InlineNotice
+                      testID="connect-switch-feedback"
+                      text={tr(
+                        `当前 VPN 已连接到 ${readyOtherServer()}。连接 ${simpleReadyServer()!.id} 会先断开原连接，再建立新的 VPN 隧道。`,
+                        `VPN is active on ${readyOtherServer()}. Connecting ${simpleReadyServer()!.id} will disconnect it and switch.`,
+                      )}
+                    />
+                  ) : null}
+                  {readyServerHealth() === "unreachable" ? (
+                    <InlineNotice
+                      testID="connect-health-feedback"
+                      text={readyConnection() === "connected"
+                        ? tr("当前 VPN 连接的服务器已无法连接，连接可能已中断（实例可能已销毁、网络变化或 SSH 被阻止）。请断开后到服务器页确认实例状态。", "The server for the current VPN connection is unreachable; the connection may have dropped (instance destroyed, network changed, or SSH blocked). Disconnect and check the instance on the Servers tab.")
+                        : readyServerHealthDetail() || tr("服务器当前不可达：实例可能已销毁、网络不可用或 SSH 端口被阻止。请确认实例仍在运行；如果已销毁，请到服务器页移除该条目。", "The server is unreachable: the instance may have been destroyed, the network is unavailable, or SSH is blocked. Check that the instance is running; if it was destroyed, remove it on the Servers tab.")}
+                      error
+                    />
+                  ) : null}
                   <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
-                    {connected()
-                      ? tr("网络已就绪，可以正常使用；更多管理功能在服务器页。", "Connected. You are ready to go; more tools are on the Servers tab.")
-                      : vpn().status === "error"
-                        ? tr("未能建立 VPN 隧道。可能原因：未允许 VPN 配置，或当前网络无法访问服务器。请检查后重试。", "Couldn't establish the VPN tunnel. This may be because VPN permission wasn't granted or the server is unreachable. Check and try again.")
-                        : tr("服务器已部署并获取配置，点击下方按钮连接 VPN。", "Your server is ready. Tap below to connect VPN.")}
+                    {readyConnection() === "connected"
+                      ? readyServerHealth() === "unreachable"
+                        ? tr("服务器当前不可达，VPN 隧道可能已中断。请断开连接并确认服务器实例仍在运行；若实例已销毁，请在服务器页移除该条目。", "The server is unreachable and the VPN tunnel may have dropped. Disconnect and confirm the instance is still running; if it was destroyed, remove the entry on the Servers tab.")
+                        : tr("网络已就绪，可以正常使用；更多管理功能在服务器页。", "Connected. You are ready to go; more tools are on the Servers tab.")
+                      : readyServerHealth() === "checking"
+                        ? tr("正在确认服务器实例是否仍在线…", "Checking whether the server instance is still online…")
+                        : readyServerHealth() === "unreachable"
+                          ? tr("此服务器的实例可能已被销毁。确认服务器未销毁后，可重新检查；若已销毁，请在服务器页移除该条目。", "This server instance may have been destroyed. Once you confirm it is still running, check again; if it was destroyed, remove the entry on the Servers tab.")
+                          : readyOtherServer()
+                            ? tr(
+                              `当前 VPN 已连接到 ${readyOtherServer()}。连接 ${simpleReadyServer()!.id} 会先断开原连接，再建立新的 VPN 隧道。`,
+                              `VPN is active on ${readyOtherServer()}. Connecting ${simpleReadyServer()!.id} will disconnect it and switch.`,
+                            )
+                            : vpn().status === "error"
+                              ? tr("未能建立 VPN 隧道。可能原因：未允许 VPN 配置，或当前网络无法访问服务器。请检查后重试。", "Couldn't establish the VPN tunnel. This may be because VPN permission wasn't granted or the server is unreachable. Check and try again.")
+                              : tr("服务器已部署并获取配置，点击下方按钮连接 VPN。", "Your server is ready. Tap below to connect VPN.")}
                   </Text>
-                  {!connected() ? (
+                  {readyConnection() !== "connected" && !readyOtherServer() ? (
                     <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
                       {tr("首次连接需要在系统弹窗中允许 VPN 配置。", "On first connect, allow VPN configuration in the system prompt.")}
                     </Text>
@@ -560,18 +648,30 @@ function App() {
                     testID="wizard-connect"
                     large
                     label={
-                      connected()
+                      readyConnection() === "connected"
                         ? tr("断开 VPN", "Disconnect VPN")
-                        : vpnConnecting()
-                          ? tr("正在连接…", "Connecting…")
-                          : vpn().status === "error"
-                            ? tr("重试连接", "Retry connection")
-                            : tr("连接 VPN", "Connect VPN")
+                        : readyServerHealth() === "unreachable"
+                          ? tr("重新检查服务器", "Check server again")
+                          : readyServerHealth() === "checking"
+                            ? tr("正在检查…", "Checking…")
+                            : vpnConnecting()
+                              ? tr("正在连接…", "Connecting…")
+                              : readyOtherServer()
+                                ? tr("切换并连接", "Switch & connect")
+                                : vpn().status === "error" || connectNoticeError()
+                                  ? tr("重试连接", "Retry connection")
+                                  : tr("连接 VPN", "Connect VPN")
                     }
-                    tone={connected() ? "danger" : "primary"}
-                    onPress={toggleVpn}
-                    disabled={currentBusy() || vpnTransitioning()}
-                    busy={vpnConnecting() || isBusyAction("connect") || isBusyAction("disconnect")}
+                    tone={readyConnection() === "connected" ? "danger" : "primary"}
+                    onPress={() => {
+                      if (readyConnection() !== "connected" && readyServerHealth() === "unreachable" && simpleReadyServer()) {
+                        void verifyServerHealth(simpleReadyServer()!.id);
+                        return;
+                      }
+                      toggleVpn();
+                    }}
+                    disabled={currentBusy() || vpnTransitioning() || (readyConnection() !== "connected" && readyServerHealth() === "checking")}
+                    busy={vpnConnecting() || isBusyAction("connect") || isBusyAction("disconnect") || (readyConnection() !== "connected" && readyServerHealth() === "checking")}
                   />
                   <PrimaryButton testID="open-advanced-manage" label={tr("管理服务器", "Manage servers")} onPress={() => switchTab("servers")} disabled={currentBusy()} />
                 </Section>
@@ -579,13 +679,37 @@ function App() {
               {wizardStep() === "done" ? (
                 <Section
                   icon={shieldCheckIcon}
-                  title={connected() ? tr("连接已就绪", "Connection ready") : tr("服务器已就绪", "Server ready")}
-                  accessory={<Badge label={vpnBadgeLabel(vpn().status)} tone={connected() ? "success" : "muted"} />}
+                  title={serverConnectionState(wizardServerId()) === "connected" ? tr("连接已就绪", "Connection ready") : tr("服务器已就绪", "Server ready")}
+                  accessory={
+                    <Badge
+                      label={
+                        serverConnectionState(wizardServerId()) === "connected"
+                          ? vpnBadgeLabel(vpn().status)
+                          : otherConnectedServer(wizardServerId())
+                            ? tr("已连接其他服务器", "Other server connected")
+                            : vpnBadgeLabel(vpn().status)
+                      }
+                      tone={
+                        serverConnectionState(wizardServerId()) === "connected"
+                          ? "success"
+                          : otherConnectedServer(wizardServerId())
+                            ? "info"
+                            : vpn().status === "error"
+                              ? "danger"
+                              : "muted"
+                      }
+                    />
+                  }
                 >
                   <Text class="text-foreground" style={{ fontSize: 13 }}>
-                    {connected()
+                    {serverConnectionState(wizardServerId()) === "connected"
                       ? tr("服务器已部署并连接，网络已就绪。", "Server deployed and connected. Your network is ready.")
-                      : tr("服务器已部署；点击下方按钮重新连接。", "Server deployed. Tap below to reconnect.")}
+                      : otherConnectedServer(wizardServerId())
+                        ? tr(
+                          `服务器已部署。当前已连接到 ${otherConnectedServer(wizardServerId())}，点击下方按钮会先断开并切换。`,
+                          `Server deployed. VPN is active on ${otherConnectedServer(wizardServerId())}; switching will disconnect it first.`,
+                        )
+                        : tr("服务器已部署；点击下方按钮重新连接。", "Server deployed. Tap below to reconnect.")}
                   </Text>
                   {wizardDomain() ? <Row label={tr("访问域名", "Access domain")} value={wizardDomain()} /> : null}
                   <InlineNotice testID="connect-feedback" text={connectNotice()} error={connectNoticeError()} />
@@ -597,14 +721,22 @@ function App() {
                   <PrimaryButton
                     testID="wizard-connect"
                     label={
-                      connected()
+                      serverConnectionState(wizardServerId()) === "connected"
                         ? tr("断开 VPN", "Disconnect VPN")
                         : vpnConnecting()
                           ? tr("正在连接…", "Connecting…")
-                          : tr("连接 VPN", "Connect VPN")
+                          : otherConnectedServer(wizardServerId())
+                            ? tr("切换并连接", "Switch & connect")
+                            : tr("连接 VPN", "Connect VPN")
                     }
-                    tone={connected() ? "danger" : "primary"}
-                    onPress={toggleVpn}
+                    tone={serverConnectionState(wizardServerId()) === "connected" ? "danger" : "primary"}
+                    onPress={() => {
+                      if (serverConnectionState(wizardServerId()) === "connected") {
+                        void disconnect();
+                      } else {
+                        void connectWizard();
+                      }
+                    }}
                     disabled={currentBusy() || vpnTransitioning()}
                     busy={vpnConnecting() || isBusyAction("connect") || isBusyAction("disconnect")}
                   />
@@ -683,7 +815,6 @@ function App() {
                 {importedProfiles().map((profile) => {
                   const supportedNodes = (profile.nodes ?? []).filter((node) => node.supported);
                   const selectedNode = (profile.nodes ?? []).find((node) => node.id === profile.selected_node_id);
-                  const profileConnected = connected() && vpn().server === profile.id;
                   const skipped = profile.skipped_nodes ?? [];
                   const warnings = profile.warnings ?? [];
                   return (
@@ -721,7 +852,7 @@ function App() {
                       ) : null}
                       <Select
                         testID={`profile-node-select-${profile.id}`}
-                        items={supportedNodes.map((node) => ({ value: node.id, title: node.name }))}
+                        items={supportedNodes.map((node) => ({ value: node.id, title: withCountryFlag(node.name, node.country_code) }))}
                         value={supportedNodes.find((node) => node.id === profile.selected_node_id)?.id ?? null}
                         onChange={(event) => {
                           if (event.value && event.value !== profile.selected_node_id && !currentBusy()) {
@@ -740,7 +871,7 @@ function App() {
                           <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                             <View style={{ flex: 1, gap: 3, minWidth: 0 }}>
                               <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
-                                {selectedNode?.name ?? tr("选择节点", "Choose node")}
+                                {selectedNode ? withCountryFlag(selectedNode.name, selectedNode.country_code) : tr("选择节点", "Choose node")}
                               </Text>
                               {selectedNode ? (
                                 <View style={{ flexDirection: "row", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
@@ -761,16 +892,18 @@ function App() {
                       <PrimaryButton
                         testID={`profile-connect-${profile.id}`}
                         label={
-                          profileConnected
+                          serverConnectionState(profile.id) === "connected"
                             ? tr("断开 VPN", "Disconnect VPN")
-                            : vpnConnecting()
-                              ? tr("正在连接…", "Connecting…")
-                              : tr("连接 VPN", "Connect VPN")
+                            : otherConnectedServer(profile.id) && !vpnConnecting()
+                              ? tr("切换并连接", "Switch & connect")
+                              : vpnConnecting()
+                                ? tr("正在连接…", "Connecting…")
+                                : tr("连接 VPN", "Connect VPN")
                         }
-                        tone={profileConnected ? "danger" : "primary"}
-                        onPress={() => (profileConnected ? disconnectProfile() : connectProfile(profile.id))}
+                        tone={serverConnectionState(profile.id) === "connected" ? "danger" : "primary"}
+                        onPress={() => (serverConnectionState(profile.id) === "connected" ? disconnectProfile() : connectProfile(profile.id))}
                         disabled={currentBusy() || vpnTransitioning()}
-                        busy={vpnConnecting() || isBusyAction("connect") || isBusyAction("disconnect")}
+                        busy={profileBusy(profile.id, "profile-connect") || profileBusy(profile.id, "profile-disconnect")}
                       />
                       <View style={{ flexDirection: "row", gap: 8, width: "100%" }}>
                         <View style={{ flex: 1, minWidth: 0 }}>
@@ -779,7 +912,7 @@ function App() {
                             label={tr("刷新订阅", "Refresh")}
                             onPress={() => refreshProfile(profile.id)}
                             disabled={currentBusy()}
-                            busy={isBusyAction("profile-refresh")}
+                            busy={profileBusy(profile.id, "profile-refresh")}
                           />
                         </View>
                         <View style={{ flex: 1, minWidth: 0 }}>
@@ -788,7 +921,7 @@ function App() {
                             label={profileExportId() === profile.id ? tr("隐藏链接", "Hide link") : tr("链接/二维码", "Link / QR")}
                             onPress={() => toggleProfileExport(profile)}
                             disabled={currentBusy()}
-                            busy={isBusyAction("profile-export")}
+                            busy={profileBusy(profile.id, "profile-export")}
                           />
                         </View>
                       </View>
@@ -803,6 +936,7 @@ function App() {
                             label={profileExportCopied() === profile.id ? tr("已复制", "Copied") : tr("复制订阅链接", "Copy subscription link")}
                             onPress={() => copyProfileExport(profile.id, profileExport()!)}
                             disabled={currentBusy()}
+                            busy={profileBusy(profile.id, "profile-copy")}
                           />
                           {profileExport()!.qr ? (
                             <QrMatrixView testID={`profile-export-qr-${profile.id}`} qr={profileExport()!.qr!} />
@@ -824,7 +958,7 @@ function App() {
                           onConfirm={() => void deleteProfile(profile.id)}
                           onCancel={() => profileDeleteConfirm.set("")}
                           disabled={currentBusy()}
-                          busy={isBusyAction("profile-delete")}
+                          busy={profileBusy(profile.id, "profile-delete")}
                         />
                       ) : (
                         <PrimaryButton
@@ -835,6 +969,7 @@ function App() {
                             if (!currentBusy()) profileDeleteConfirm.set(profile.id);
                           }}
                           disabled={currentBusy()}
+                          busy={profileBusy(profile.id, "profile-delete")}
                         />
                       )}
                     </View>
@@ -928,14 +1063,15 @@ function App() {
                     >
                       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                         <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600", flexShrink: 1 }}>
-                          {compactMiddle(server.id, 28)}
+                          {compactWithFlag(server.id, server.country_code, 28)}
                         </Text>
                         <View style={{ flexDirection: "row", gap: 4, flexShrink: 0, flexWrap: "wrap", justifyContent: "flex-end" }}>
                           <Badge label={providerLabel(server.provider)} tone={(server.provider ?? "manual") === "vultr" ? "info" : "muted"} />
+                          {serverConnectionState(server.id) === "connected" ? <Badge label={tr("已连接", "Connected")} tone="success" /> : null}
                           {selected() === server.id ? <Badge label={tr("当前使用", "Active")} tone="info" /> : null}
                           <Badge
-                            label={server.profile_fetched ? tr("已就绪", "Ready") : tr("待配置", "Needs setup")}
-                            tone={server.profile_fetched ? "success" : "muted"}
+                            label={serverHealthLabel(server.id, server.profile_fetched)}
+                            tone={serverHealthTone(server.id, server.profile_fetched)}
                           />
                         </View>
                       </View>
@@ -971,38 +1107,70 @@ function App() {
                     accessory={
                       <View style={{ flexDirection: "row", gap: 4, flexShrink: 0, flexWrap: "wrap", justifyContent: "flex-end" }}>
                         <Badge label={providerLabel(current()!.provider)} tone={(current()!.provider ?? "manual") === "vultr" ? "info" : "muted"} />
+                        {selectedConnection() === "connected" ? <Badge label={tr("已连接", "Connected")} tone="success" /> : null}
                         <Badge
-                          label={current()!.profile_fetched ? tr("已就绪", "Ready") : tr("待配置", "Needs setup")}
-                          tone={current()!.profile_fetched ? "success" : "muted"}
+                          label={serverHealthLabel(current()!.id, current()!.profile_fetched)}
+                          tone={serverHealthTone(current()!.id, current()!.profile_fetched)}
                         />
                       </View>
                     }
                   >
                     {current()!.domain ? <Row label={tr("访问域名", "Access domain")} value={current()!.domain ?? ""} /> : null}
                     <Row label={tr("地址", "Address")} value={`${current()!.user}@${current()!.host}:${current()!.port}`} />
+                    {countryLabel(current()!.country_code, current()!.country) ? (
+                      <Row label={tr("国家/地区", "Country")} value={countryLabel(current()!.country_code, current()!.country)} />
+                    ) : null}
                     <Row label={tr("客户端配置", "Profile")} value={current()!.profile_fetched ? tr("已获取", "Fetched") : tr("未获取", "Not fetched")} />
+                    {selectedServerHealth() === "unreachable" ? (
+                      <InlineNotice
+                        testID="server-health-feedback"
+                        text={tr("服务器当前不可达：实例可能已销毁、网络不可用或 SSH 端口被阻止。请确认实例仍在运行；如果已销毁，请移除该服务器条目。", "The server is unreachable: the instance may have been destroyed, the network is unavailable, or SSH is blocked. Check that the instance is running; if it was destroyed, remove this server entry.")}
+                        error
+                      />
+                    ) : null}
+                    {selectedOtherServer() ? (
+                      <InlineNotice
+                        testID="server-switch-feedback"
+                        text={tr(
+                          `当前 VPN 已连接到 ${selectedOtherServer()}。连接此服务器会先断开原连接并切换。`,
+                          `VPN is active on ${selectedOtherServer()}. Connecting this server will disconnect it and switch.`,
+                        )}
+                      />
+                    ) : null}
                     <View style={{ gap: 8 }}>
                       {current()!.profile_fetched ? (
                         <PrimaryButton
                           testID="server-quick-connect"
                           label={
-                            connected()
+                            selectedConnection() === "connected"
                               ? tr("断开 VPN", "Disconnect VPN")
-                              : vpnConnecting()
-                                ? tr("正在连接…", "Connecting…")
-                                : tr("连接 VPN", "Connect VPN")
+                              : selectedOtherServer() && !vpnConnecting()
+                                ? tr("切换并连接", "Switch & connect")
+                                : selectedServerHealth() === "unreachable"
+                                  ? tr("重新检查服务器", "Check server again")
+                                  : selectedServerHealth() === "checking"
+                                    ? tr("正在检查…", "Checking…")
+                                    : vpnConnecting()
+                                      ? tr("正在连接…", "Connecting…")
+                                      : tr("连接 VPN", "Connect VPN")
                           }
-                          tone={connected() ? "danger" : "primary"}
-                          onPress={toggleVpn}
-                          disabled={currentBusy() || vpnTransitioning()}
-                    busy={vpnConnecting() || isBusyAction("connect") || isBusyAction("disconnect")}
-                  />
+                          tone={selectedConnection() === "connected" ? "danger" : "primary"}
+                          onPress={() => {
+                            if (selectedConnection() !== "connected" && selectedServerHealth() === "unreachable" && current()) {
+                              void verifyServerHealth(current()!.id);
+                              return;
+                            }
+                            toggleVpn();
+                          }}
+                          disabled={currentBusy() || vpnTransitioning() || (selectedConnection() !== "connected" && selectedServerHealth() === "checking")}
+                          busy={vpnConnecting() || isBusyAction("connect") || isBusyAction("disconnect") || (selectedConnection() !== "connected" && selectedServerHealth() === "checking")}
+                        />
                       ) : (
                         <PrimaryButton
                           testID="server-start-setup"
                           label={tr("开始配置", "Start setup")}
                           tone="primary"
-                          onPress={() => diagnosticsOpen.set(true)}
+                          onPress={() => startServerSetup(current()!.id)}
                           disabled={currentBusy()}
                         />
                       )}
@@ -1718,7 +1886,27 @@ function App() {
                     testID="cloud-managed-refresh"
                     busy={isBusyAction("cloud-managed")}
                     label={tr("刷新受管实例", "Refresh managed instances")}
-                    onPress={() => run("cloud-managed", async () => { await refreshCloud(); cloudManagedNoticeError.set(false); cloudManagedNotice.set(tr("受管实例已刷新", "Managed instances refreshed")); })}
+                    onPress={() => run("cloud-managed", async () => {
+                      const result = await refreshCloud(undefined, true);
+                      if (!result) throw new Error(tr("无法读取云账户状态", "Could not read cloud account status"));
+                      const removed = result.removed ?? [];
+                      if (removed.length > 0) {
+                        const listed = await host.call<ServersResult>("servers.list", null, { timeout: 15000 });
+                        applyServers(listed);
+                      }
+                      const warnings = result.warnings ?? [];
+                      if (warnings.length > 0) {
+                        cloudManagedNoticeError.set(true);
+                        cloudManagedNotice.set(tr(`受管实例刷新失败：${warnings[0]}`, `Could not refresh managed instances: ${warnings[0]}`));
+                        return;
+                      }
+                      cloudManagedNoticeError.set(false);
+                      cloudManagedNotice.set(
+                        removed.length > 0
+                          ? tr(`已移除 ${removed.length} 个云端已不存在的受管实例`, `Removed ${removed.length} managed instance${removed.length > 1 ? "s" : ""} no longer present in the cloud`)
+                          : tr("受管实例已刷新", "Managed instances refreshed"),
+                      );
+                    })}
                     disabled={currentBusy()}
                   />
                   {cloudLogoutConfirm() === cloudLogoutKey() ? (
@@ -1810,7 +1998,7 @@ function App() {
                               cloudDestroyNoticeError.set(false);
                             }}
                             disabled={currentBusy()}
-                            busy={isBusyAction("cloud-destroy")}
+                            busy={busy() === "cloud-destroy" && cloudDestroyTarget() === item.server}
                           />
                         ) : (
                           <PrimaryButton
@@ -1819,7 +2007,7 @@ function App() {
                             tone="danger"
                             onPress={() => destroyCloud(item.server)}
                             disabled={currentBusy()}
-                            busy={isBusyAction("cloud-destroy")}
+                            busy={busy() === "cloud-destroy" && cloudDestroyTarget() === item.server}
                           />
                         )}
                         <InlineNotice

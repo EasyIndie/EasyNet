@@ -36,10 +36,6 @@ class AndroidVPNController(private val activity: Activity) : VPNControlling {
         private set
 
     override fun start() {
-        if (EasyNetVpnService.active) {
-            refreshFromService()
-            return
-        }
         val consent = VpnService.prepare(activity)
         if (consent != null) {
             status = VPNTunnelContract.authorizing

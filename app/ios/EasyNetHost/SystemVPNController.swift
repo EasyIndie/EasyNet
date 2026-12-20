@@ -117,6 +117,26 @@ final class SystemVPNController: NSObject, VPNControlling, @unchecked Sendable {
     func start(config: String, server: String) async -> [String: Any] {
         do {
             let manager = try await ensureManager()
+            // Only one tunnel can be active: when switching servers (or
+            // reconnecting), stop the previous tunnel and wait for it to go
+            // down before installing the new configuration.
+            let connection = manager.connection
+            if connection.status != .disconnected && connection.status != .invalid {
+                connection.stopVPNTunnel()
+                let deadline = Date().addingTimeInterval(5)
+                while Date() < deadline {
+                    let current = connection.status
+                    if current == .disconnected || current == .invalid { break }
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                }
+                if connection.status != .disconnected && connection.status != .invalid {
+                    status = "error"
+                    detail = "could not stop the previous VPN connection before switching servers"
+                    serverID = nil
+                    return payload()
+                }
+                serverID = nil
+            }
             let proto = NETunnelProviderProtocol()
             proto.providerBundleIdentifier = VPNTunnelContract.providerBundleID
             proto.serverAddress = "EasyNet"
@@ -136,7 +156,9 @@ final class SystemVPNController: NSObject, VPNControlling, @unchecked Sendable {
         } catch {
             status = "error"
             detail = error.localizedDescription
+            serverID = nil
             NSLog("EasyNetVPN start_error=\(error.localizedDescription)")
+            return payload()
         }
         return refreshPayload()
     }

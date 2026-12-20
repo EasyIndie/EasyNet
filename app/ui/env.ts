@@ -92,6 +92,59 @@ export function errorText(error: unknown): string {
   return String(error);
 }
 
+const COUNTRY_NAMES_ZH: Record<string, string> = {
+  AE: "阿联酋", AR: "阿根廷", AT: "奥地利", AU: "澳大利亚", BE: "比利时", BG: "保加利亚",
+  BR: "巴西", CA: "加拿大", CH: "瑞士", CL: "智利", CN: "中国", CO: "哥伦比亚", CZ: "捷克",
+  DE: "德国", DK: "丹麦", EE: "爱沙尼亚", EG: "埃及", ES: "西班牙", FI: "芬兰", FR: "法国",
+  GB: "英国", GR: "希腊", HK: "中国香港", HR: "克罗地亚", HU: "匈牙利", ID: "印度尼西亚",
+  IE: "爱尔兰", IL: "以色列", IN: "印度", IT: "意大利", JP: "日本", KE: "肯尼亚", KR: "韩国",
+  KZ: "哈萨克斯坦", LT: "立陶宛", LU: "卢森堡", LV: "拉脱维亚", MO: "中国澳门", MX: "墨西哥",
+  MY: "马来西亚", NG: "尼日利亚", NL: "荷兰", NO: "挪威", NZ: "新西兰", PE: "秘鲁",
+  PH: "菲律宾", PK: "巴基斯坦", PL: "波兰", PT: "葡萄牙", RO: "罗马尼亚", RS: "塞尔维亚",
+  SA: "沙特阿拉伯", SE: "瑞典", SG: "新加坡", SI: "斯洛文尼亚", SK: "斯洛伐克", TH: "泰国",
+  TR: "土耳其", TW: "中国台湾", UA: "乌克兰", US: "美国", VN: "越南", ZA: "南非",
+};
+
+export function countryFlag(code?: string | null): string {
+  const upper = (code ?? "").trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(upper)) return "";
+  return String.fromCodePoint(0x1f1e6 + upper.charCodeAt(0) - 65, 0x1f1e6 + upper.charCodeAt(1) - 65);
+}
+
+export function countryLabel(code?: string | null, fallback?: string | null): string {
+  const upper = (code ?? "").trim().toUpperCase();
+  const fallbackName = (fallback ?? "").trim();
+  if (!/^[A-Z]{2}$/.test(upper)) return fallbackName;
+  const name = english ? (fallbackName || upper) : (COUNTRY_NAMES_ZH[upper] || fallbackName || upper);
+  const flag = countryFlag(upper);
+  return flag ? `${flag} ${name}` : name;
+}
+
+export function hasFlagEmoji(text: string): boolean {
+  for (let index = 0; index < text.length; index += 1) {
+    const first = text.codePointAt(index) ?? 0;
+    if (first >= 0x1f1e6 && first <= 0x1f1ff) {
+      const nextIndex = first > 0xffff ? index + 2 : index + 1;
+      const second = text.codePointAt(nextIndex) ?? 0;
+      if (second >= 0x1f1e6 && second <= 0x1f1ff) return true;
+      index = nextIndex - 1;
+    }
+  }
+  return false;
+}
+
+export function withCountryFlag(name: string, code?: string | null): string {
+  const trimmed = name.trim();
+  if (!code || hasFlagEmoji(trimmed)) return trimmed;
+  const flag = countryFlag(code);
+  return flag ? `${flag} ${trimmed}` : trimmed;
+}
+
+export function compactWithFlag(id: string, code?: string | null, max = 22): string {
+  const flag = countryFlag(code);
+  return flag ? `${flag} ${compactMiddle(id, Math.max(8, max - 4))}` : compactMiddle(id, max);
+}
+
 export function friendlyError(error: unknown): string {
   const raw = errorText(error);
   if (/Failed getting banner|handshake failed|Connection reset|Broken pipe|connection lost/i.test(raw)) {
@@ -132,6 +185,9 @@ export function friendlyError(error: unknown): string {
   }
   if (/does not contain server\/deploy\.sh|source.*not found/i.test(raw)) {
     return tr("应用内缺少部署源码，请使用最新版本，或到“高级”设置源码目录。", "The deployment source is missing in this app build. Use the latest version, or set the source directory in Settings.");
+  }
+  if (/当前无法连接（实例可能已销毁|instance may have been destroyed|主机密钥已变化|主机密钥尚未信任/i.test(raw)) {
+    return tr("服务器当前不可达，实例可能已销毁、网络不可用或 SSH 端口被阻止。请确认服务器实例仍在运行；如果实例已销毁，请在服务器页移除该条目。", "The server is unreachable: the instance may have been destroyed, the network is unavailable, or SSH is blocked. Check that the instance is running; if it was destroyed, remove the server entry in Servers.");
   }
   if (/HOST KEY CHANGED|fingerprint|untrusted/i.test(raw)) {
     return tr("服务器主机指纹尚未信任或发生变化，请到“高级”中检查主机指纹后重试。", "The server host key is untrusted or changed. Check the host key in Servers, then try again.");
@@ -192,6 +248,9 @@ export function busyText(key: string): string {
     "profile-scan": tr("扫描订阅二维码", "Scan subscription QR"),
     "profile-refresh": tr("刷新订阅", "Refresh subscription"),
     "profile-select": tr("切换节点", "Select node"),
+    "profile-connect": tr("连接 VPN", "Connect VPN"),
+    "profile-disconnect": tr("断开 VPN", "Disconnect VPN"),
+    "profile-copy": tr("复制订阅链接", "Copy subscription link"),
     "profile-delete": tr("删除订阅", "Delete subscription"),
     "profile-export": tr("获取订阅链接", "Get subscription link"),
     "connect": tr("连接 VPN", "Connect VPN"),

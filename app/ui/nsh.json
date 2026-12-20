@@ -14,6 +14,7 @@
       "server.check",
       "server.status",
       "server.logs",
+      "server.verify",
       "deploy.start",
       "profile.fetch",
       "subscription.server_links",

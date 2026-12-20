@@ -363,6 +363,8 @@ impl CoreState {
             Ok(config) => config,
             Err(error) => {
                 let mut helper = self.helper.lock().unwrap_or_else(|e| e.into_inner());
+                let _ = helper.stop();
+                *self.active_server.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 helper.status = "error".into();
                 helper.detail = error;
                 return self.vpn_payload_locked(&helper);
@@ -372,9 +374,11 @@ impl CoreState {
             let mut helper = self.helper.lock().unwrap_or_else(|e| e.into_inner());
             helper.start(&config_text, &self.mode)
         };
-        if payload.get("status").and_then(Value::as_str) == Some("connected") {
-            *self.active_server.lock().unwrap_or_else(|e| e.into_inner()) = Some(id.to_string());
-        }
+        *self.active_server.lock().unwrap_or_else(|e| e.into_inner()) = if payload.get("status").and_then(Value::as_str) == Some("connected") {
+            Some(id.to_string())
+        } else {
+            None
+        };
         let helper = self.helper.lock().unwrap_or_else(|e| e.into_inner());
         let mut result = self.vpn_payload_locked(&helper);
         result["status"] = payload.get("status").cloned().unwrap_or(Value::Null);
@@ -670,6 +674,7 @@ fn main() -> ExitCode {
         "server.check",
         "server.status",
         "server.logs",
+        "server.verify",
         "profile.fetch",
         "subscription.server_links",
         "profiles.list",

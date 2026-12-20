@@ -464,10 +464,9 @@ impl State {
 
     fn start(&mut self, config_content: &str, mode: &str) -> Value {
         self.refresh();
-        if self.child.is_some() && self.status == "connected" {
-            return self.payload();
-        }
         if self.child.is_some() {
+            // A start request while connected switches servers / reloads the
+            // config: the old sing-box process must stop before starting new.
             self.stop_inner();
         }
         self.mode = mode.to_string();

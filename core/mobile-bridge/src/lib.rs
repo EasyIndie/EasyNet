@@ -13,6 +13,7 @@ use easynet_core::{
     cloud::{self, CloudMeta, CreateRequest, Provider},
     costs, deploy, dns,
     engine::{self, Mode, Options, Profile},
+    geo,
     inventory::{self, InventoryError, Privilege, Ssh, Target},
     profiles,
     remote::{self, Auth, AuthMethod, Client, Endpoint, RemoteError, Trust},
@@ -70,6 +71,7 @@ fn handle_call(
         "server.check" => check_server(&dirs, &data),
         "server.status" => status_server(&dirs, &data),
         "server.logs" => logs_server(&dirs, &data),
+        "server.verify" => verify_server(&dirs, &data),
         "profile.fetch" => {
             let id = string_field(&data, "id")?;
             let message = fetch_profile(&dirs, &id)?;
@@ -398,6 +400,12 @@ fn servers_value(dirs: &Dirs) -> Result<Value, String> {
     let mut domains = read_access_domains(dirs);
     let mut changed = false;
     let mut servers = Vec::new();
+    let hosts: Vec<String> = snapshot
+        .targets
+        .iter()
+        .map(|target| target.ssh.host.clone())
+        .collect();
+    let locations = geo::lookup_hosts(dirs, &hosts);
     for target in &snapshot.targets {
         let profile = Profile::new(dirs.profile(&target.id));
         let mut domain = domains.get(&target.id).cloned();
@@ -413,6 +421,7 @@ fn servers_value(dirs: &Dirs) -> Result<Value, String> {
             .flatten()
             .map(|meta| meta.provider)
             .unwrap_or_else(|| "manual".to_string());
+        let location = locations.get(&target.ssh.host);
         servers.push(json!({
             "id": target.id,
             "host": target.ssh.host,
@@ -422,6 +431,8 @@ fn servers_value(dirs: &Dirs) -> Result<Value, String> {
             "domain": domain,
             "provider": provider,
             "dns_account": server_dns_account(dirs, &target.id),
+            "country_code": location.map(|item| item.country_code.clone()).unwrap_or_default(),
+            "country": location.map(|item| item.country.clone()).unwrap_or_default(),
         }));
     }
     if changed {
@@ -545,6 +556,39 @@ fn dial(dirs: &Dirs, target: &Target) -> Result<Client, String> {
     } else {
         Err(error.to_string())
     }
+}
+
+fn server_reachability(dirs: &Dirs, id: &str) -> Result<Value, String> {
+    let target = target(dirs, id)?;
+    let ep = endpoint(&target);
+    let key = remote::fetch_host_key_timeout(&ep, std::time::Duration::from_secs(4)).map_err(
+        |error| {
+            format!(
+                "服务器 {id} 当前无法连接（实例可能已销毁、网络不可达或 SSH 端口不可用）：{error}"
+            )
+        },
+    )?;
+    let trust = Trust::new(dirs.known_hosts());
+    match trust.check(&ep, &key) {
+        Ok(()) => Ok(json!({
+            "id": id,
+            "reachable": true,
+            "address": ep.addr(),
+            "fingerprint": key.fingerprint,
+        })),
+        Err(RemoteError::HostKeyChanged) => Err(format!(
+            "服务器 {id} 主机密钥已变化，可能已更换实例；请重新探测并确认主机密钥"
+        )),
+        Err(RemoteError::Untrusted) => Err(format!(
+            "服务器 {id} 的主机密钥尚未信任；请先探测主机密钥并信任"
+        )),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn verify_server(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    server_reachability(dirs, &id)
 }
 
 fn probe_key(dirs: &Dirs, data: &Value) -> Result<Value, String> {
@@ -707,6 +751,7 @@ fn logs_server(dirs: &Dirs, data: &Value) -> Result<Value, String> {
 
 fn subscription_server_links(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let id = string_field(data, "id")?;
+    let _ = server_reachability(dirs, &id)?;
     let target = target(dirs, &id)?;
     let client = dial(dirs, &target)?;
     let sudo = target.privilege.mode == "sudo";
@@ -1044,7 +1089,7 @@ fn profile_json(profile: &profiles::ImportedProfile) -> Value {
 }
 
 fn profiles_payload(dirs: &Dirs) -> Result<Value, String> {
-    let listed = profiles::list_profiles(dirs).map_err(|error| error.to_string())?;
+    let listed = profiles::service::backfill_locations(dirs).map_err(|error| error.to_string())?;
     let items: Vec<Value> = listed.iter().map(profile_json).collect();
     Ok(json!({"profiles": items}))
 }
@@ -1131,6 +1176,10 @@ fn prepare_vpn(dirs: &Dirs, data: &Value) -> Result<Value, String> {
             "no sing-box config for {id}; run profile fetch first"
         ));
     }
+    // Refuse to start a local tunnel for a server that no longer exists or
+    // whose host identity changed; otherwise libbox reports "connected" while
+    // every packet is black-holed.
+    let _ = server_reachability(dirs, &id)?;
     let source =
         state::read_secret(&profile.path(engine::Format::SingBox)).map_err(|e| e.to_string())?;
     let config = engine::default_engine()
@@ -1358,6 +1407,45 @@ fn cloud_provider(
     Ok((name.clone(), name, provider))
 }
 
+fn reconcile_managed_group(
+    dirs: &Dirs,
+    provider: &dyn Provider,
+    group: Vec<CloudMeta>,
+    removed: &mut Vec<Value>,
+    warnings: &mut Vec<String>,
+) -> Vec<CloudMeta> {
+    let instances = match provider.instances() {
+        Ok(instances) => instances,
+        Err(error) => {
+            warnings.push(error.to_string());
+            return group;
+        }
+    };
+    let mut kept = Vec::new();
+    for meta in group {
+        if instances
+            .iter()
+            .any(|instance| instance.id == meta.instance_id)
+        {
+            kept.push(meta);
+            continue;
+        }
+        match finalize_destroyed_server(dirs, &meta.server, &meta.host) {
+            Ok(dns_note) => removed.push(json!({
+                "server": meta.server,
+                "instance_id": meta.instance_id,
+                "label": meta.label,
+                "dns": dns_note,
+            })),
+            Err(error) => {
+                warnings.push(format!("{}: {error}", meta.server));
+                kept.push(meta);
+            }
+        }
+    }
+    kept
+}
+
 fn cloud_managed(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let metas = cloud::list_meta(dirs).map_err(|e| e.to_string())?;
     let account = optional_string(data, "account")
@@ -1374,7 +1462,46 @@ fn cloud_managed(dirs: &Dirs, data: &Value) -> Result<Value, String> {
             .filter(|meta| meta.account_id.as_deref() == Some(account.as_str()))
             .collect(),
     };
-    Ok(json!({"instances": metas}))
+    if !data.get("verify").and_then(Value::as_bool).unwrap_or(false) {
+        return Ok(json!({"instances": metas, "removed": [], "warnings": []}));
+    }
+    // Reconcile check: verify each group against its cloud account once.
+    let mut groups: BTreeMap<(Option<String>, String), Vec<CloudMeta>> = BTreeMap::new();
+    for meta in metas {
+        groups
+            .entry((meta.account_id.clone(), meta.provider.clone()))
+            .or_default()
+            .push(meta);
+    }
+    let mut kept = Vec::new();
+    let mut removed = Vec::new();
+    let mut warnings = Vec::new();
+    for ((account_id, provider_name), group) in groups {
+        let provider_args = match account_id.as_deref() {
+            Some(account) => json!({"account": account, "provider": provider_name}),
+            None => json!({"provider": provider_name}),
+        };
+        match cloud_provider(dirs, &provider_args) {
+            Ok((_account, _name, provider)) => kept.extend(reconcile_managed_group(
+                dirs,
+                provider.as_ref(),
+                group,
+                &mut removed,
+                &mut warnings,
+            )),
+            Err(error) => {
+                warnings.push(error);
+                kept.extend(group);
+            }
+        }
+    }
+    kept.sort_by(|a, b| a.server.cmp(&b.server));
+    removed.sort_by(|a, b| {
+        let left = a.get("server").and_then(Value::as_str).unwrap_or("");
+        let right = b.get("server").and_then(Value::as_str).unwrap_or("");
+        left.cmp(right)
+    });
+    Ok(json!({"instances": kept, "removed": removed, "warnings": warnings}))
 }
 
 fn cloud_status(dirs: &Dirs, data: &Value) -> Result<Value, String> {
@@ -1871,38 +1998,109 @@ fn cloud_create(dirs: &Dirs, data: &Value) -> Result<Value, String> {
 
 fn remove_server_if_present(dirs: &Dirs, id: &str) -> Result<(), String> {
     let snapshot = desktop_dirs(dirs)?;
-    if !snapshot.targets.iter().any(|target| target.id == id) {
-        return Ok(());
+    if snapshot.targets.iter().any(|target| target.id == id) {
+        inventory::mutate(
+            &dirs.inventory(),
+            "remove",
+            id,
+            empty_target(),
+            snapshot.generation,
+        )
+        .map_err(describe_inventory)?;
     }
-    inventory::mutate(
-        &dirs.inventory(),
-        "remove",
-        id,
-        empty_target(),
-        snapshot.generation,
-    )
-    .map_err(describe_inventory)?;
     forget_access_domain(dirs, id);
     forget_server_dns_account(dirs, id);
     Ok(())
 }
 
+fn dns_account_roots(dirs: &Dirs, preferred: Option<&str>) -> Vec<Dirs> {
+    let mut roots: Vec<Dirs> = Vec::new();
+    let mut seen: Vec<PathBuf> = Vec::new();
+    let push = |root: Dirs, roots: &mut Vec<Dirs>, seen: &mut Vec<PathBuf>| {
+        if !seen.iter().any(|path| path == &root.root) {
+            seen.push(root.root.clone());
+            roots.push(root);
+        }
+    };
+    if let Some(account) = preferred
+        && let Ok(account_dirs) = dns_account_dirs(dirs, account)
+    {
+        push(account_dirs, &mut roots, &mut seen);
+    }
+    push(
+        Dirs {
+            root: dirs.root.clone(),
+        },
+        &mut roots,
+        &mut seen,
+    );
+    let accounts_root = dirs.root.join("accounts").join("dns");
+    if let Ok(entries) = fs::read_dir(&accounts_root) {
+        let mut paths: Vec<PathBuf> = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.is_dir())
+            .collect();
+        paths.sort();
+        for path in paths {
+            let Some(id) = path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            if !valid_account_id(id) {
+                continue;
+            }
+            if read_account_meta(dirs, "dns", id).is_some() {
+                push(Dirs { root: path }, &mut roots, &mut seen);
+            }
+        }
+    }
+    roots
+}
+
 fn cleanup_dns_for_server(dirs: &Dirs, id: &str) -> String {
-    let Some(host) = read_access_domains(dirs).get(id).cloned() else {
+    let host = read_access_domains(dirs)
+        .get(id)
+        .cloned()
+        .or_else(|| domain_from_profile(dirs, id));
+    let Some(host) = host else {
         return String::new();
     };
-    let account = server_dns_account(dirs, id);
-    let result = if let Some(account) = account.as_deref() {
-        dns_account_dirs(dirs, account)
-            .and_then(|dirs| dns::delete_host_records(&dirs, &host).map_err(|e| e.to_string()))
-    } else {
-        dns::delete_host_records(dirs, &host).map_err(|e| e.to_string())
-    };
-    match result {
-        Ok(0) => format!("; DNS {host}: no records to clean"),
-        Ok(count) => format!("; DNS {host}: removed {count} record(s)"),
-        Err(error) => format!("; DNS cleanup skipped for {host}: {error}"),
+    let host = host.trim().to_ascii_lowercase();
+    if host.is_empty() || host.ends_with(".sslip.io") {
+        return String::new();
     }
+    let preferred = server_dns_account(dirs, id);
+    let roots = dns_account_roots(dirs, preferred.as_deref());
+    let mut removed = 0usize;
+    let mut errors: Vec<String> = Vec::new();
+    for root in roots {
+        match dns::delete_host_records(&root, &host) {
+            Ok(count) => removed += count,
+            Err(error) => {
+                let message = error.to_string();
+                if !message.contains("not under a configured zone") {
+                    errors.push(message);
+                }
+            }
+        }
+    }
+    if removed > 0 {
+        format!("; DNS {host}: removed {removed} record(s)")
+    } else if let Some(error) = errors.first() {
+        format!("; DNS cleanup skipped for {host}: {error}")
+    } else {
+        format!("; DNS {host}: no records to clean")
+    }
+}
+
+fn finalize_destroyed_server(dirs: &Dirs, id: &str, host: &str) -> Result<String, String> {
+    // DNS cleanup must run before remove_server_if_present forgets the
+    // persisted access domain and DNS account binding.
+    let dns_note = cleanup_dns_for_server(dirs, id);
+    cloud::remove_meta(dirs, id).map_err(|e| e.to_string())?;
+    let _ = Trust::new(dirs.known_hosts()).forget(&Endpoint::new(host.to_string(), 22, "root"));
+    let _ = remove_server_if_present(dirs, id);
+    Ok(dns_note)
 }
 
 fn cloud_destroy(dirs: &Dirs, data: &Value) -> Result<Value, String> {
@@ -1924,14 +2122,7 @@ fn cloud_destroy(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         .map_err(|e| e.to_string())?
     {
         None => {
-            cloud::remove_meta(dirs, &name).map_err(|e| e.to_string())?;
-            let _ = Trust::new(dirs.known_hosts()).forget(&Endpoint::new(
-                meta.host.clone(),
-                22,
-                "root",
-            ));
-            let _ = remove_server_if_present(dirs, &name);
-            let dns_note = cleanup_dns_for_server(dirs, &name);
+            let dns_note = finalize_destroyed_server(dirs, &name, &meta.host)?;
             Ok(json!({
                 "message": format!("instance {} already absent; metadata removed{}", meta.instance_id, dns_note)
             }))
@@ -1945,14 +2136,7 @@ fn cloud_destroy(dirs: &Dirs, data: &Value) -> Result<Value, String> {
             provider
                 .delete_instance(&meta.instance_id)
                 .map_err(|e| e.to_string())?;
-            cloud::remove_meta(dirs, &name).map_err(|e| e.to_string())?;
-            let _ = Trust::new(dirs.known_hosts()).forget(&Endpoint::new(
-                meta.host.clone(),
-                22,
-                "root",
-            ));
-            let _ = remove_server_if_present(dirs, &name);
-            let dns_note = cleanup_dns_for_server(dirs, &name);
+            let dns_note = finalize_destroyed_server(dirs, &name, &meta.host)?;
             Ok(json!({
                 "message": format!("destroy requested for {} ({}){}", meta.instance_id, meta.label, dns_note)
             }))
@@ -2530,6 +2714,187 @@ mod tests {
             domain_from_profile(&dirs, "alpha").as_deref(),
             Some("edge.example.com")
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn prepare_refuses_unreachable_server() {
+        let base = fs::canonicalize(std::env::temp_dir()).unwrap();
+        let dir = base.join(format!("easynet-mobile-unreachable-{}", std::process::id()));
+        let path = dir.to_string_lossy().to_string();
+        let added: Value = serde_json::from_str(&call_json(
+            "server.add",
+            r#"{"id":"alpha","host":"127.0.0.1","port":1,"user":"root"}"#,
+            &path,
+        ))
+        .unwrap();
+        assert_eq!(added["ok"], true, "{added}");
+        let dirs = Dirs::resolve(Some(&path)).unwrap();
+        let config = json!({
+            "outbounds": [
+                {"type": "vless", "tag": "proxy", "server": "edge.example.com"}
+            ]
+        });
+        state::write_private(
+            &dirs.profile("alpha").join("singbox"),
+            config.to_string().as_bytes(),
+        )
+        .unwrap();
+        let prepared: Value =
+            serde_json::from_str(&call_json("vpn.prepare", r#"{"id":"alpha"}"#, &path)).unwrap();
+        assert_eq!(prepared["ok"], false, "{prepared}");
+        let error = prepared["error"].as_str().unwrap();
+        assert!(error.contains("当前无法连接"), "{error}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    struct FakeCloudProvider {
+        fail: bool,
+    }
+
+    impl Provider for FakeCloudProvider {
+        fn name(&self) -> &'static str {
+            "vultr"
+        }
+        fn plans(&self) -> Result<Vec<cloud::Plan>, cloud::CloudError> {
+            Err(cloud::message("unused"))
+        }
+        fn regions(&self) -> Result<Vec<cloud::Region>, cloud::CloudError> {
+            Err(cloud::message("unused"))
+        }
+        fn os_images(&self) -> Result<Vec<cloud::OsImage>, cloud::CloudError> {
+            Err(cloud::message("unused"))
+        }
+        fn instances(&self) -> Result<Vec<cloud::CloudInstance>, cloud::CloudError> {
+            if self.fail {
+                Err(cloud::message("provider offline"))
+            } else {
+                Ok(Vec::new())
+            }
+        }
+        fn ensure_ssh_key(
+            &self,
+            _name: &str,
+            _public_key: &str,
+        ) -> Result<String, cloud::CloudError> {
+            Err(cloud::message("unused"))
+        }
+        fn create_instance(
+            &self,
+            _request: &CreateRequest,
+        ) -> Result<cloud::CloudInstance, cloud::CloudError> {
+            Err(cloud::message("unused"))
+        }
+        fn get_instance(
+            &self,
+            _id: &str,
+        ) -> Result<Option<cloud::CloudInstance>, cloud::CloudError> {
+            Err(cloud::message("unused"))
+        }
+        fn delete_instance(&self, _id: &str) -> Result<(), cloud::CloudError> {
+            Err(cloud::message("unused"))
+        }
+        fn billing(&self) -> Result<cloud::ProviderBilling, cloud::CloudError> {
+            Err(cloud::message("unused"))
+        }
+    }
+
+    #[test]
+    fn cloud_managed_reconcile_removes_missing_instances() {
+        let base = fs::canonicalize(std::env::temp_dir()).unwrap();
+        let dir = base.join(format!(
+            "easynet-mobile-managed-reconcile-{}",
+            std::process::id()
+        ));
+        let dirs = Dirs::resolve(Some(&dir.to_string_lossy())).unwrap();
+        dirs.ensure_root().unwrap();
+        let meta = CloudMeta {
+            version: 1,
+            provider: "vultr".into(),
+            server: "ghost".into(),
+            instance_id: "instance-gone".into(),
+            label: "Ghost".into(),
+            host: "203.0.113.10".into(),
+            region: "sgp".into(),
+            plan: "vc2-1c-0.5gb".into(),
+            os_id: 1,
+            monthly_usd: 3.5,
+            hourly_usd: 0.005,
+            created_unix: 1,
+            account_id: None,
+        };
+        cloud::save_meta(&dirs, &meta).unwrap();
+        record_access_domain(&dirs, "ghost", "edge.example.com").unwrap();
+        let mut removed = Vec::new();
+        let mut warnings = Vec::new();
+        let kept = reconcile_managed_group(
+            &dirs,
+            &FakeCloudProvider { fail: false },
+            vec![meta.clone()],
+            &mut removed,
+            &mut warnings,
+        );
+        assert!(kept.is_empty());
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(removed.len(), 1);
+        assert_eq!(removed[0]["server"], "ghost");
+        assert!(cloud::load_meta(&dirs, "ghost").unwrap().is_none());
+        assert!(!read_access_domains(&dirs).contains_key("ghost"));
+
+        cloud::save_meta(&dirs, &meta).unwrap();
+        record_access_domain(&dirs, "ghost", "edge.example.com").unwrap();
+        let kept = reconcile_managed_group(
+            &dirs,
+            &FakeCloudProvider { fail: true },
+            vec![meta],
+            &mut removed,
+            &mut warnings,
+        );
+        assert_eq!(kept.len(), 1);
+        assert_eq!(warnings.len(), 1);
+        assert!(cloud::load_meta(&dirs, "ghost").unwrap().is_some());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cleanup_dns_skips_temporary_domains_and_uses_profile_fallback() {
+        let base = fs::canonicalize(std::env::temp_dir()).unwrap();
+        let dir = base.join(format!(
+            "easynet-mobile-dns-cleanup-fallback-{}",
+            std::process::id()
+        ));
+        let path = dir.to_string_lossy().to_string();
+        let dirs = Dirs::resolve(Some(&path)).unwrap();
+        dirs.ensure_root().unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&dirs.root, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        record_access_domain(&dirs, "temp", "203-0-113-10.sslip.io").unwrap();
+        assert_eq!(cleanup_dns_for_server(&dirs, "temp"), "");
+        let config = json!({
+            "outbounds": [
+                {"type": "vless", "tag": "proxy", "server": "edge.example.com"}
+            ]
+        });
+        state::write_private(
+            &dirs.profile("beta").join("singbox"),
+            config.to_string().as_bytes(),
+        )
+        .unwrap();
+        let note = cleanup_dns_for_server(&dirs, "beta");
+        assert!(note.contains("edge.example.com"), "{note}");
+        assert!(note.contains("no records to clean"), "{note}");
+        // Missing inventory entry must still run DNS cleanup before clearing
+        // stale domain/account bindings.
+        record_access_domain(&dirs, "ghost", "edge.example.com").unwrap();
+        record_server_dns_account(&dirs, "ghost", "cloudflare");
+        let ghost_note = finalize_destroyed_server(&dirs, "ghost", "203.0.113.10").unwrap();
+        assert!(ghost_note.contains("edge.example.com"), "{ghost_note}");
+        assert!(ghost_note.contains("no records to clean"), "{ghost_note}");
+        assert!(!read_access_domains(&dirs).contains_key("ghost"));
+        assert_eq!(server_dns_account(&dirs, "ghost"), None);
         let _ = fs::remove_dir_all(&dir);
     }
 

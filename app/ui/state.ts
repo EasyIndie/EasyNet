@@ -1,6 +1,6 @@
 import { computed, host, platform, signal, windowSize } from "nsh";
 import { Haptics } from "nsh/mobile";
-import type { VPN, ServerInfo, ServersResult, ProbeResult, Finding, CheckResult, TextResult, SshStatus, SshResult, DeployLog, CloudStatus, CloudAccount, CloudAccountsResult, CloudPlan, CloudPlansResult, CloudManaged, CloudManagedResult, CloudResult, BillingItem, BillingHistoryEntry, BillingData, BackupItem, BackupListResult, DnsAccount, DnsStatus, DnsResult, QrMatrix, SubscriptionLink, SubscriptionLinksResult, ProfileNode, ImportedProfile, ProfilesResult, ProfileExportResult } from "./types";
+import type { VPN, ServerInfo, ServersResult, ProbeResult, Finding, CheckResult, TextResult, SshStatus, SshResult, DeployLog, CloudStatus, CloudAccount, CloudAccountsResult, CloudPlan, CloudPlansResult, CloudManaged, CloudManagedResult, CloudResult, BillingItem, BillingHistoryEntry, BillingData, BackupItem, BackupListResult, DnsAccount, DnsStatus, DnsResult, QrMatrix, SubscriptionLink, SubscriptionLinksResult, ProfileNode, ImportedProfile, ProfilesResult, ProfileExportResult, ServerVerifyResult } from "./types";
 import * as _env from "./env";
 const { params, localeTag, english, tr, isAndroid, isAppleMobile, cardRadius, controlRadius, androidCard, compactForm, formRowStyle, formatUsd, formatSyncedTime, formatBillingUnit, formatBillingNumber, billingTypeLabel, billingItemDetail, localizeMessage, errorText, friendlyError, busyText, LONG_BUSY_KEYS, compactMiddle, vpnBadgeLabel, accountOptionTitle, nextAccountLabel, providerLabel, dnsCleanupSuffix } = _env;
 
@@ -12,6 +12,8 @@ export const vpn = signal<VPN>({ status: "disconnected" });
 export const busy = signal("");
 export const log = signal("");
 export const probe = signal<ProbeResult | null>(null);
+export const serverHealth = signal<Record<string, "checking" | "reachable" | "unreachable">>({});
+export const serverHealthDetail = signal<Record<string, string>>({});
 export const findings = signal<Finding[]>([]);
 export const sourcePath = signal(String(params.source_dir ?? ""));
 export const newName = signal("");
@@ -89,6 +91,7 @@ export const backupPending = signal(false);
 export const backupRestoreNotice = signal("");
 export const backupRestoreNoticeError = signal(false);
 export const tab = signal<"connect" | "servers" | "settings">("connect");
+export const scrollResetTick = signal(0);
 export const wizardAdd = signal(false);
 export const removeConfirm = signal("");
 export const addServerOpen = signal(true);
@@ -210,6 +213,7 @@ export function switchTab(next: TabId) {
   Haptics.selection();
   clearContextStatus();
   tab.set(next);
+  scrollResetTick.set(scrollResetTick() + 1);
 }
 let progressTimer: number | undefined;
 
@@ -228,13 +232,48 @@ export function stopProgressTimer() {
   progressStart.set(0);
   progressNow.set(0);
 }
+export function resetWizardState(serverId = selected()) {
+  const server = servers().find((item) => item.id === serverId);
+  wizardAdd.set(false);
+  wizardStep.set("idle");
+  wizardServerId.set(serverId);
+  wizardHost.set(server?.host ?? "");
+  wizardDomain.set(server?.domain ?? "");
+  wizardZone.set("");
+  wizardDnsToken.set("");
+  wizardOwnDomain.set(false);
+  wizardCustomDomain.set(false);
+  wizardRebuildConfirm.set(false);
+  wizardTokenFallback.set(false);
+  connectNotice.set("");
+  connectNoticeError.set(false);
+}
+
 export function applyServers(result: ServersResult) {
+  const previous = servers();
+  const previousSelected = selected();
   const list = result.servers ?? [];
+  const health = { ...serverHealth() };
+  const detail = { ...serverHealthDetail() };
+  for (const id of [...Object.keys(health), ...Object.keys(detail)]) {
+    const before = previous.find((server) => server.id === id);
+    const current = list.find((server) => server.id === id);
+    if (!current || !before || before.host !== current.host || before.port !== current.port) {
+      delete health[id];
+      delete detail[id];
+    }
+  }
+  serverHealth.set(health);
+  serverHealthDetail.set(detail);
   servers.set(list);
   if (result.vpn) vpn.set(result.vpn);
   if (result.mode) hostMode.set(result.mode);
   if (!list.some((server) => server.id === selected())) {
     selected.set(list.length > 0 ? list[0].id : "");
+  }
+  const nextSelected = selected();
+  if (nextSelected !== previousSelected || !list.some((server) => server.id === wizardServerId())) {
+    resetWizardState(nextSelected);
   }
 }
 
@@ -321,7 +360,7 @@ export async function refreshSsh() {
   }
 }
 
-export async function refreshCloud(preferAccount?: string) {
+export async function refreshCloud(preferAccount?: string, verifyManaged = false): Promise<CloudManagedResult | undefined> {
   try {
     let accounts: CloudAccount[] = [];
     let supported = false;
@@ -337,12 +376,16 @@ export async function refreshCloud(preferAccount?: string) {
       cloudAccounts.set(status.configured ? [{ id: "vultr", provider: status.provider ?? "vultr", label: "Vultr", configured: true }] : []);
       cloudAccountId.set(status.configured ? "vultr" : "");
       if (status.configured) {
-        const managed = await host.call<CloudManagedResult>("cloud.managed", null, { timeout: 15000 });
+        const managed = await host.call<CloudManagedResult>(
+          "cloud.managed",
+          verifyManaged ? { verify: true } : null,
+          { timeout: verifyManaged ? 30000 : 15000 },
+        );
         cloudManaged.set(managed.instances ?? []);
-      } else {
-        cloudManaged.set([]);
+        return managed;
       }
-      return;
+      cloudManaged.set([]);
+      return undefined;
     }
     cloudAccountsEnabled.set(true);
     cloudAccounts.set(accounts);
@@ -353,16 +396,22 @@ export async function refreshCloud(preferAccount?: string) {
       cloudProvider.set("vultr");
       cloudConfigured.set(false);
       cloudManaged.set([]);
-      return;
+      return undefined;
     }
     const account = accounts.find((item) => item.id === selected);
     cloudProvider.set(account?.provider ?? "vultr");
     cloudConfigured.set(true);
-    const managed = await host.call<CloudManagedResult>("cloud.managed", { account: selected }, { timeout: 15000 });
+    const managed = await host.call<CloudManagedResult>(
+      "cloud.managed",
+      verifyManaged ? { account: selected, verify: true } : { account: selected },
+      { timeout: verifyManaged ? 30000 : 15000 },
+    );
     cloudManaged.set(managed.instances ?? []);
+    return managed;
   } catch {
     cloudConfigured.set(false);
     cloudManaged.set([]);
+    return undefined;
   }
 }
 
@@ -461,11 +510,46 @@ export async function refreshProfiles() {
   }
 }
 
+export async function verifyServerHealth(id: string) {
+  if (!id || !servers().some((server) => server.id === id)) return;
+  serverHealth.set({ ...serverHealth(), [id]: "checking" });
+  try {
+    const result = await host.call<ServerVerifyResult>("server.verify", { id }, { timeout: 10000 });
+    if (!servers().some((server) => server.id === id)) return;
+    if (result.reachable === false) throw new Error(tr("服务器当前不可达", "Server is unreachable"));
+    serverHealth.set({ ...serverHealth(), [id]: "reachable" });
+    serverHealthDetail.set({ ...serverHealthDetail(), [id]: "" });
+  } catch (error) {
+    if (!servers().some((server) => server.id === id)) return;
+    serverHealth.set({ ...serverHealth(), [id]: "unreachable" });
+    serverHealthDetail.set({ ...serverHealthDetail(), [id]: friendlyError(error) });
+  }
+}
+
+export function serverHealthLabel(id: string, profileFetched: boolean): string {
+  const health = serverHealth()[id] ?? "unknown";
+  if (health === "checking") return tr("检查中", "Checking");
+  if (health === "unreachable") return tr("无法连接", "Unreachable");
+  if (health === "reachable") return profileFetched ? tr("已就绪", "Ready") : tr("在线", "Online");
+  return profileFetched ? tr("已缓存配置", "Cached profile") : tr("待配置", "Needs setup");
+}
+
+export function serverHealthTone(id: string, profileFetched: boolean): "success" | "info" | "danger" | "muted" {
+  const health = serverHealth()[id] ?? "unknown";
+  if (health === "checking") return "info";
+  if (health === "unreachable") return "danger";
+  if (health === "reachable" && profileFetched) return "success";
+  return "muted";
+}
+
 export async function refresh() {
   try {
     const result = await host.call<ServersResult>("servers.list", null, { timeout: 15000 });
     applyServers(result);
     await Promise.all([refreshSsh(), refreshCloud(), refreshDns(), refreshProfiles()]);
+    for (const server of result.servers ?? []) {
+      if (server.profile_fetched) void verifyServerHealth(server.id);
+    }
   } catch (err) {
     connectNotice.set(friendlyError(err));
     connectNoticeError.set(true);
@@ -534,6 +618,25 @@ export const probeValue = computed(() => probe());
 export const connected = computed(() => vpn().status === "connected");
 export const vpnConnecting = computed(() => vpn().status === "connecting");
 export const vpnTransitioning = computed(() => vpn().status === "connecting" || vpn().status === "disconnecting");
+export const activeVpnServer = computed(() => {
+  const status = vpn().status;
+  if (status === "connected" || status === "connecting" || status === "disconnecting") {
+    return vpn().server ?? "";
+  }
+  return "";
+});
+export function serverConnectionState(id: string): "connected" | "connecting" | "disconnecting" | "disconnected" {
+  const status = vpn().status;
+  if (!id || (vpn().server ?? "") !== id) return "disconnected";
+  if (status === "connected") return "connected";
+  if (status === "connecting") return "connecting";
+  if (status === "disconnecting") return "disconnecting";
+  return "disconnected";
+}
+export function otherConnectedServer(id: string): string {
+  const active = activeVpnServer();
+  return active && active !== id ? active : "";
+}
 export const currentBusy = computed(() => busy() !== "");
 export function isBusyAction(key: string): boolean {
   return busy() === key;
@@ -585,6 +688,25 @@ export const simpleReadyServer = computed(() => {
     servers().find((item) => item.id === selected()) ??
     (servers().length === 1 ? servers()[0] : undefined);
   return server && server.profile_fetched ? server : undefined;
+});
+export const selectedServerHealth = computed(() => serverHealth()[selected()] ?? "unknown");
+export const readyServerHealth = computed(() => {
+  const server = simpleReadyServer();
+  return server ? (serverHealth()[server.id] ?? "unknown") : "unknown";
+});
+export const readyServerHealthDetail = computed(() => {
+  const server = simpleReadyServer();
+  return server ? (serverHealthDetail()[server.id] ?? "") : "";
+});
+export const selectedConnection = computed(() => serverConnectionState(selected()));
+export const selectedOtherServer = computed(() => otherConnectedServer(selected()));
+export const readyConnection = computed(() => {
+  const server = simpleReadyServer();
+  return server ? serverConnectionState(server.id) : "disconnected";
+});
+export const readyOtherServer = computed(() => {
+  const server = simpleReadyServer();
+  return server ? otherConnectedServer(server.id) : activeVpnServer();
 });
 export const tempDomainPreview = computed(() => {
   const host = wizardHost().trim() || simpleResumable()?.host?.trim() || "";
@@ -673,6 +795,7 @@ export function applyConnectSnapshot(payload: VPN) {
 export function selectServer(id: string) {
   if (currentBusy() || selected() === id) return;
   selected.set(id);
+  resetWizardState(id);
   probe.set(null);
   findings.set([]);
   diagnosticsNotice.set("");
@@ -722,6 +845,7 @@ export function selectServer(id: string) {
   backupRestoreNotice.set("");
   backupRestoreNoticeError.set(false);
   void refreshBackups(id);
+  if (next?.profile_fetched) void verifyServerHealth(id);
 }
 
 export function visibleServers() {

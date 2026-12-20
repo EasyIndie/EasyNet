@@ -104,7 +104,7 @@ final class EmbedViewController: UIViewController {
     private func registerHandlers() {
         let coreMethods = [
             "servers.list", "server.add", "server.remove", "server.probe",
-            "server.trust", "server.check", "server.status", "server.logs",
+            "server.trust", "server.check", "server.status", "server.logs", "server.verify",
             "profile.fetch", "subscription.server_links",
             "profiles.list", "profiles.import", "profiles.refresh",
             "profiles.select_node", "profiles.delete", "profiles.export",

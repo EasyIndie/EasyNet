@@ -155,6 +155,8 @@ fn profile_node(
         supported,
         risk: risk.to_string(),
         risk_reason: risk_reason.to_string(),
+        country_code: crate::geo::country_code_from_flag(tag).unwrap_or_default(),
+        country: String::new(),
     }
 }
 

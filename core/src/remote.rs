@@ -134,8 +134,14 @@ impl HostKey {
 
 /// Fetches the server's host key; no authentication happens.
 pub fn fetch_host_key(ep: &Endpoint) -> Result<HostKey, RemoteError> {
-    let mut session = connect_session(ep, DIAL_TIMEOUT)?;
-    session.set_timeout(DIAL_TIMEOUT.as_millis() as u32);
+    fetch_host_key_timeout(ep, DIAL_TIMEOUT)
+}
+
+/// Fetches the server's host key with a caller-provided connect/handshake
+/// timeout. Used by quick liveness checks before starting a VPN tunnel.
+pub fn fetch_host_key_timeout(ep: &Endpoint, timeout: Duration) -> Result<HostKey, RemoteError> {
+    let mut session = connect_session(ep, timeout)?;
+    session.set_timeout(timeout.as_millis() as u32);
     session.handshake().map_err(ssh_error)?;
     let (blob, _kind) = session
         .host_key()

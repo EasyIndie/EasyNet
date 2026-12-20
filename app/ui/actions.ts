@@ -3,7 +3,7 @@ import type { VPN, ServersResult, ProbeResult, CheckResult, TextResult, SshStatu
 import * as _env from "./env";
 import * as _state from "./state";
 const { english, tr, delay, localizeMessage, friendlyError, nextAccountLabel, dnsCleanupSuffix } = _env;
-const { servers, selected, vpn, log, probe, findings, sourcePath, newName, newHost, newPort, newUser, logService, sshConfigured, sshPublicKey, connectNotice, connectNoticeError, serverNotice, serverNoticeError, deployNotice, deployNoticeError, backupNotice, backupNoticeError, logsNotice, logsNoticeError, sshNotice, sshNoticeError, cloudConfigured, cloudProvider, cloudAccounts, cloudAccountId, cloudAccountsEnabled, cloudAddOpen, dnsProvider, dnsAccounts, dnsAccountId, dnsAccountsEnabled, dnsAddOpen, cloudNotice, cloudNoticeError, cloudManagedNotice, cloudManagedNoticeError, cloudDestroyNotice, cloudDestroyNoticeError, cloudDestroyTarget, cloudAccountNotice, cloudAccountNoticeError, cloudKey, cloudPlans, cloudManaged, cloudName, cloudPlan, cloudRegion, cloudOs, cloudLabel, cloudPublicKey, cloudPending, cloudDestroyConfirm, cloudLogoutConfirm, dnsLogoutConfirm, dnsConfigured, dnsZones, dnsDomain, dnsToken, dnsHost, dnsIp, dnsPending, dnsNotice, dnsNoticeError, dnsAccountNotice, dnsAccountNoticeError, dnsTokenFallback, billing, billingError, billingSyncedAt, backups, backupPending, backupRestoreNotice, backupRestoreNoticeError, tab, wizardAdd, diagnosticsNotice, diagnosticsNoticeError, logsOpen, subscriptionLinks, subscriptionQr, subscriptionNotice, subscriptionNoticeError, subscriptionCopied, importedProfiles, profileUrl, profilesNotice, profilesNoticeError, profileNoticeTarget, profileExport, profileExportId, profileExportCopied, profileDeleteConfirm, wizardStep, wizardPlan, wizardRegion, wizardServerId, wizardHost, wizardDomain, wizardZone, wizardDnsToken, wizardOwnDomain, wizardCustomDomain, wizardRebuildConfirm, wizardTokenFallback, oauthAvailable, clearContextStatus, switchTab, applyServers, appendLog, refreshSsh, refreshCloud, refreshDns, refreshBilling, refreshBackups, refresh, run, current, connected, vpnTransitioning, simpleResumable, simpleReadyServer, wizardManagedName, normalizeWizardDomain, deriveWizardSubdomain, normalizeWizardSubdomain, validWizardSubdomain, wizardSubdomainError, connectionProgressMessage, applyConnectSnapshot, dnsTargetServer, isTemporaryDomain, tempDomainForTarget, resetDnsNotice, cloudAccountPayload, dnsAccountPayload, selectedCloudAccountLabel, selectedDnsAccountLabel } = _state;
+const { servers, selected, vpn, log, probe, findings, sourcePath, newName, newHost, newPort, newUser, logService, sshConfigured, sshPublicKey, connectNotice, connectNoticeError, serverNotice, serverNoticeError, deployNotice, deployNoticeError, backupNotice, backupNoticeError, logsNotice, logsNoticeError, sshNotice, sshNoticeError, cloudConfigured, cloudProvider, cloudAccounts, cloudAccountId, cloudAccountsEnabled, cloudAddOpen, dnsProvider, dnsAccounts, dnsAccountId, dnsAccountsEnabled, dnsAddOpen, cloudNotice, cloudNoticeError, cloudManagedNotice, cloudManagedNoticeError, cloudDestroyNotice, cloudDestroyNoticeError, cloudDestroyTarget, cloudAccountNotice, cloudAccountNoticeError, cloudKey, cloudPlans, cloudManaged, cloudName, cloudPlan, cloudRegion, cloudOs, cloudLabel, cloudPublicKey, cloudPending, cloudDestroyConfirm, cloudLogoutConfirm, dnsLogoutConfirm, dnsConfigured, dnsZones, dnsDomain, dnsToken, dnsHost, dnsIp, dnsPending, dnsNotice, dnsNoticeError, dnsAccountNotice, dnsAccountNoticeError, dnsTokenFallback, billing, billingError, billingSyncedAt, backups, backupPending, backupRestoreNotice, backupRestoreNoticeError, tab, wizardAdd, diagnosticsNotice, diagnosticsNoticeError, logsOpen, subscriptionLinks, subscriptionQr, subscriptionNotice, subscriptionNoticeError, subscriptionCopied, importedProfiles, profileUrl, profilesNotice, profilesNoticeError, profileNoticeTarget, profileExport, profileExportId, profileExportCopied, profileDeleteConfirm, wizardStep, wizardPlan, wizardRegion, wizardServerId, wizardHost, wizardDomain, wizardZone, wizardDnsToken, wizardOwnDomain, wizardCustomDomain, wizardRebuildConfirm, wizardTokenFallback, oauthAvailable, clearContextStatus, switchTab, applyServers, appendLog, refreshSsh, refreshCloud, refreshDns, refreshBilling, refreshBackups, refresh, run, current, connected, vpnTransitioning, simpleResumable, simpleReadyServer, wizardManagedName, normalizeWizardDomain, deriveWizardSubdomain, normalizeWizardSubdomain, validWizardSubdomain, wizardSubdomainError, connectionProgressMessage, applyConnectSnapshot, dnsTargetServer, isTemporaryDomain, tempDomainForTarget, resetDnsNotice, cloudAccountPayload, dnsAccountPayload, selectedCloudAccountLabel, selectedDnsAccountLabel, verifyServerHealth, resetWizardState, selectServer } = _state;
 let subscriptionCopiedTimer: number | undefined;
 let profileExportCopiedTimer: number | undefined;
 
@@ -112,11 +112,17 @@ export const fetchProfile = (id: string) => {
 export const loadSubscriptionLinks = (id: string) =>
   run("subscription-links", async () => {
     subscriptionQr.set("");
-    const result = await host.call<SubscriptionLinksResult>(
-      "subscription.server_links",
-      { id },
-      { timeout: 30000 },
-    );
+    let result: SubscriptionLinksResult;
+    try {
+      result = await host.call<SubscriptionLinksResult>(
+        "subscription.server_links",
+        { id },
+        { timeout: 30000 },
+      );
+    } catch (error) {
+      void verifyServerHealth(id);
+      throw error;
+    }
     const links = result.links ?? [];
     subscriptionLinks.set(links);
     subscriptionNoticeError.set(false);
@@ -189,9 +195,19 @@ export const logsServer = (id: string) =>
 export const connect = (id: string) =>
   run("connect", async () => {
     connectNoticeError.set(false);
-    connectNotice.set(tr("正在启动 VPN 隧道…", "Starting the VPN tunnel…"));
-    const payload = await host.call<VPN>("vpn.connect", { id }, { timeout: 0 });
+    const switchingFrom = vpn().status === "connected" && vpn().server && vpn().server !== id ? vpn().server! : "";
+    connectNotice.set(switchingFrom
+      ? tr(`正在从 ${switchingFrom} 切换到 ${id}…`, `Switching from ${switchingFrom} to ${id}…`)
+      : tr("正在启动 VPN 隧道…", "Starting the VPN tunnel…"));
+    let payload: VPN;
+    try {
+      payload = await host.call<VPN>("vpn.connect", { id }, { timeout: 0 });
+    } catch (error) {
+      void verifyServerHealth(id);
+      throw error;
+    }
     applyConnectSnapshot(payload);
+    if (payload.status === "error") void verifyServerHealth(id);
     connectNoticeError.set(payload.status === "error");
     connectNotice.set(connectionProgressMessage(payload, id));
   });
@@ -206,11 +222,11 @@ export const disconnect = () =>
 
 export const toggleVpn = () => {
   if (vpnTransitioning()) return;
-  if (connected()) {
+  const server = current();
+  if (server && vpn().status === "connected" && (vpn().server ?? "") === server.id) {
     void disconnect();
     return;
   }
-  const server = current();
   if (server) void connect(server.id);
 };
 
@@ -249,11 +265,21 @@ export const scanProfile = () =>
 
 export const connectProfile = (id: string) => {
   profileNoticeTarget.set(id);
-  return run("connect", async () => {
+  return run("profile-connect", async () => {
     profilesNoticeError.set(false);
-    profilesNotice.set(tr("正在启动 VPN 隧道…", "Starting the VPN tunnel…"));
-    const payload = await host.call<VPN>("vpn.connect", { id }, { timeout: 0 });
+    const switchingFrom = vpn().status === "connected" && vpn().server && vpn().server !== id ? vpn().server! : "";
+    profilesNotice.set(switchingFrom
+      ? tr(`正在从 ${switchingFrom} 切换到 ${id}…`, `Switching from ${switchingFrom} to ${id}…`)
+      : tr("正在启动 VPN 隧道…", "Starting the VPN tunnel…"));
+    let payload: VPN;
+    try {
+      payload = await host.call<VPN>("vpn.connect", { id }, { timeout: 0 });
+    } catch (error) {
+      void verifyServerHealth(id);
+      throw error;
+    }
     applyConnectSnapshot(payload);
+    if (payload.status === "error") void verifyServerHealth(id);
     profilesNoticeError.set(payload.status === "error");
     profilesNotice.set(connectionProgressMessage(payload, id));
   }, setProfileError);
@@ -262,7 +288,7 @@ export const connectProfile = (id: string) => {
 export const disconnectProfile = () => {
   const target = vpn().server ?? "";
   profileNoticeTarget.set(target);
-  return run("disconnect", async () => {
+  return run("profile-disconnect", async () => {
     const payload = await host.call<VPN>("vpn.disconnect", null, { timeout: 15000 });
     vpn.set(payload);
     profilesNoticeError.set(false);
@@ -335,7 +361,7 @@ export const toggleProfileExport = (profile: ImportedProfile) => {
 
 export const copyProfileExport = (profileId: string, link: SubscriptionLink) => {
   profileNoticeTarget.set(profileId);
-  return run("clipboard-write", async () => {
+  return run("profile-copy", async () => {
     await host.call("clipboard.write", { text: link.url }, { timeout: 15000 });
     profilesNoticeError.set(false);
     profilesNotice.set("");
@@ -905,9 +931,20 @@ export const deployWizardAction = async (id: string, domain: string) => {
     wizardStep.set("deployed");
   }
   connectNoticeError.set(false);
-  connectNotice.set(tr("服务器已部署，正在连接…", "Server deployed. Connecting…"));
-  const payload = await host.call<VPN>("vpn.connect", { id }, { timeout: 0 });
+  const switchingFrom = vpn().status === "connected" && vpn().server && vpn().server !== id ? vpn().server! : "";
+  connectNotice.set(switchingFrom
+    ? tr(`服务器已部署，正在从 ${switchingFrom} 切换到 ${id}…`, `Server deployed. Switching from ${switchingFrom} to ${id}…`)
+    : tr("服务器已部署，正在连接…", "Server deployed. Connecting…"));
+  void verifyServerHealth(id);
+  let payload: VPN;
+  try {
+    payload = await host.call<VPN>("vpn.connect", { id }, { timeout: 0 });
+  } catch (error) {
+    void verifyServerHealth(id);
+    throw error;
+  }
   applyConnectSnapshot(payload);
+  if (payload.status === "error") void verifyServerHealth(id);
   if (payload.status === "connected") {
     wizardStep.set("done");
     connectNotice.set(tr("已连接，网络已就绪", "Connected. Your network is ready."));
@@ -1063,6 +1100,17 @@ export const autoDnsAndDeploy = () =>
     await deployWizardAction(id, fqdn);
   });
 
+export const startServerSetup = (id: string) => {
+  const server = servers().find((item) => item.id === id);
+  if (!server) return;
+  if (selected() !== id) {
+    selectServer(id);
+  } else {
+    resetWizardState(id);
+  }
+  switchTab("connect");
+};
+
 export const startAddWizard = () => {
   wizardAdd.set(true);
   wizardStep.set("idle");
@@ -1090,7 +1138,7 @@ export const rebuildWizardServer = () =>
       return;
     }
     wizardRebuildConfirm.set(false);
-    await host.call<SshResult>("cloud.destroy", { id, confirmed: true }, { timeout: 60000 });
+    const destroyed = await host.call<SshResult>("cloud.destroy", { id, confirmed: true }, { timeout: 60000 });
     await Promise.all([refreshCloud(), refresh()]);
     wizardServerId.set("");
     wizardHost.set("");
@@ -1102,7 +1150,7 @@ export const rebuildWizardServer = () =>
     wizardCustomDomain.set(false);
     wizardStep.set("idle");
     connectNoticeError.set(false);
-    connectNotice.set(tr("旧服务器已销毁；请重新查询套餐并创建（API Key 已保存）", "Old server destroyed. Check plans and create a new one (API Key is saved)."));
+    connectNotice.set(destroyed.message ?? tr("旧服务器已销毁；请重新查询套餐并创建（API Key 已保存）", "Old server destroyed. Check plans and create a new one (API Key is saved)."));
   });
 
 export const connectWizard = () =>
@@ -1110,8 +1158,20 @@ export const connectWizard = () =>
     const id = wizardServerId() || simpleReadyServer()?.id || "";
     if (!id) throw new Error(tr("缺少服务器信息，请打开高级设置", "Server information is missing. Open Servers."));
     wizardServerId.set(id);
-    const payload = await host.call<VPN>("vpn.connect", { id }, { timeout: 0 });
+    const switchingFrom = vpn().status === "connected" && vpn().server && vpn().server !== id ? vpn().server! : "";
+    connectNotice.set(switchingFrom
+      ? tr(`正在从 ${switchingFrom} 切换到 ${id}…`, `Switching from ${switchingFrom} to ${id}…`)
+      : tr("正在启动 VPN 隧道…", "Starting the VPN tunnel…"));
+    connectNoticeError.set(false);
+    let payload: VPN;
+    try {
+      payload = await host.call<VPN>("vpn.connect", { id }, { timeout: 0 });
+    } catch (error) {
+      void verifyServerHealth(id);
+      throw error;
+    }
     applyConnectSnapshot(payload);
+    if (payload.status === "error") void verifyServerHealth(id);
     if (payload.status === "connected") {
       wizardStep.set("done");
       connectNoticeError.set(false);

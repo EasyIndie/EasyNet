@@ -81,6 +81,10 @@ pub struct ProfileNode {
     pub supported: bool,
     pub risk: String,
     pub risk_reason: String,
+    /// ISO 3166-1 alpha-2 country code derived from the node name flag or
+    /// best-effort geolocation of its server address.
+    pub country_code: String,
+    pub country: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -313,9 +317,11 @@ pub fn list_profiles(dirs: &Dirs) -> Result<Vec<ImportedProfile>, ProfileError> 
             profiles.push(profile);
         }
     }
+    // Keep the subscription list in a stable order: selecting a node or
+    // refreshing updates `updated_at`, which must not reorder the list.
     profiles.sort_by(|a, b| {
-        b.updated_at
-            .cmp(&a.updated_at)
+        b.created_at
+            .cmp(&a.created_at)
             .then_with(|| a.id.cmp(&b.id))
     });
     Ok(profiles)
@@ -546,6 +552,8 @@ mod tests {
                 supported: true,
                 risk: "recommended".into(),
                 risk_reason: String::new(),
+                country_code: String::new(),
+                country: String::new(),
             }],
             selected_node_id: "n1".into(),
             ..Default::default()
@@ -661,5 +669,46 @@ mod tests {
             "https://sub.example.com/…"
         );
         assert_eq!(redact_url("not a url"), "<redacted>");
+    }
+
+    #[test]
+    fn profile_list_order_is_stable_across_updated_at_changes() {
+        let (dirs, root) = temp_dirs("stable-order");
+        dirs.ensure_root().unwrap();
+        let make = |id: &str, created_at: u64, updated_at: u64| ImportedProfile {
+            id: id.into(),
+            name: id.into(),
+            source_kind: "url".into(),
+            source_url: "https://subscription.example.com/demo".into(),
+            source_format: "uri".into(),
+            engine: "sing-box".into(),
+            created_at,
+            updated_at,
+            ..Default::default()
+        };
+        let older = make("sub-older", 100, 10);
+        let newer = make("sub-newer", 200, 20);
+        save_profile(&dirs, &older).unwrap();
+        save_profile(&dirs, &newer).unwrap();
+        let ids = |dirs: &Dirs| -> Vec<String> {
+            list_profiles(dirs)
+                .unwrap()
+                .into_iter()
+                .map(|profile| profile.id)
+                .collect()
+        };
+        assert_eq!(ids(&dirs), vec!["sub-newer", "sub-older"]);
+        let mut touched = older.clone();
+        touched.updated_at = 9_999;
+        save_profile(&dirs, &touched).unwrap();
+        assert_eq!(ids(&dirs), vec!["sub-newer", "sub-older"]);
+
+        // Same creation second: id is the stable tie-breaker.
+        let same_time_b = make("sub-b", 300, 1);
+        let same_time_a = make("sub-a", 300, 2);
+        save_profile(&dirs, &same_time_b).unwrap();
+        save_profile(&dirs, &same_time_a).unwrap();
+        assert_eq!(ids(&dirs), vec!["sub-a", "sub-b", "sub-newer", "sub-older"]);
+        let _ = fs::remove_dir_all(root);
     }
 }

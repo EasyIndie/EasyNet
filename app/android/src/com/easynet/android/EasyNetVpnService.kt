@@ -64,7 +64,12 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
                 return START_NOT_STICKY
             }
             else -> {
-                Thread({ startBox() }, "EasyNetVpnStart").start()
+                Thread({
+                    // ACTION_START while already connected means switching
+                    // servers or reloading config: stop the old tunnel first.
+                    if (commandServer != null) stopBox()
+                    startBox()
+                }, "EasyNetVpnStart").start()
                 return START_STICKY
             }
         }

@@ -1,5 +1,6 @@
 //! Subscription import/refresh/selection service on top of the profile store.
 
+use std::collections::HashMap;
 use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -7,6 +8,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use crate::engine;
+use crate::geo;
 
 use super::fetch::{self, FetchOutcome};
 use super::parse::{self, ENGINE_SINGBOX};
@@ -65,6 +67,99 @@ fn render_profile_config(parsed: &parse::ParsedProfile) -> Result<Vec<u8>, Profi
         .map_err(|error| ProfileError::InvalidData(format!("配置校验失败：{error}")))
 }
 
+fn outbound_hosts(parsed: &parse::ParsedProfile) -> HashMap<String, String> {
+    let mut hosts = HashMap::new();
+    let Some(outbounds) = parsed
+        .config
+        .get("outbounds")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return hosts;
+    };
+    for outbound in outbounds {
+        let Some(tag) = outbound.get("tag").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let Some(server) = outbound.get("server").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        if !tag.is_empty() && !server.trim().is_empty() {
+            hosts.insert(tag.to_string(), server.trim().to_string());
+        }
+    }
+    hosts
+}
+
+fn apply_node_locations(
+    nodes: &mut [ProfileNode],
+    node_hosts: &HashMap<String, String>,
+    locations: &std::collections::BTreeMap<String, geo::GeoLocation>,
+    previous: Option<&ImportedProfile>,
+) {
+    let previous_nodes: HashMap<&str, (&str, &str)> = previous
+        .into_iter()
+        .flat_map(|profile| profile.nodes.iter())
+        .filter(|node| !node.country_code.is_empty())
+        .map(|node| {
+            (
+                node.id.as_str(),
+                (node.country_code.as_str(), node.country.as_str()),
+            )
+        })
+        .collect();
+    for node in nodes.iter_mut() {
+        if node.country_code.is_empty()
+            && let Some((code, country)) = previous_nodes.get(node.id.as_str())
+        {
+            node.country_code = (*code).to_string();
+            node.country = (*country).to_string();
+        }
+        if node.country_code.is_empty()
+            && let Some(host) = node_hosts.get(&node.id)
+            && let Some(location) = locations.get(host)
+        {
+            node.country_code = location.country_code.clone();
+            node.country = location.country.clone();
+        }
+    }
+}
+
+fn enrich_profile_locations(
+    dirs: &Dirs,
+    parsed: &mut parse::ParsedProfile,
+    previous: Option<&ImportedProfile>,
+) {
+    let node_hosts = outbound_hosts(parsed);
+    let previous_nodes: HashMap<&str, (&str, &str)> = previous
+        .into_iter()
+        .flat_map(|profile| profile.nodes.iter())
+        .filter(|node| !node.country_code.is_empty())
+        .map(|node| {
+            (
+                node.id.as_str(),
+                (node.country_code.as_str(), node.country.as_str()),
+            )
+        })
+        .collect();
+    let mut hosts: Vec<String> = Vec::new();
+    for node in &parsed.nodes {
+        if !node.country_code.is_empty() || previous_nodes.contains_key(node.id.as_str()) {
+            continue;
+        }
+        if let Some(host) = node_hosts.get(&node.id)
+            && !hosts.contains(host)
+        {
+            hosts.push(host.clone());
+        }
+    }
+    let locations = if hosts.is_empty() {
+        std::collections::BTreeMap::new()
+    } else {
+        geo::lookup_hosts(dirs, &hosts)
+    };
+    apply_node_locations(&mut parsed.nodes, &node_hosts, &locations, previous);
+}
+
 fn write_parsed_state(
     dirs: &Dirs,
     id: &str,
@@ -94,9 +189,10 @@ pub fn import_url(
     #[cfg(not(test))]
     let fetched = fetch::fetch_subscription(url)?;
     let raw = parse_bytes(&fetched.body)?;
-    let parsed = parse::parse_source(&raw, None)?;
+    let mut parsed = parse::parse_source(&raw, None)?;
     let id = profile_id_for_url(url);
     let existing = load_profile(dirs, &id)?;
+    enrich_profile_locations(dirs, &mut parsed, existing.as_ref());
     let now = now_unix();
     let profile = ImportedProfile {
         id: id.clone(),
@@ -181,7 +277,7 @@ pub fn refresh_profile(dirs: &Dirs, id: &str) -> Result<ImportedProfile, Profile
             return Err(error);
         }
     };
-    let parsed = match parse::parse_source(&raw, Some(&profile.selected_node_id)) {
+    let mut parsed = match parse::parse_source(&raw, Some(&profile.selected_node_id)) {
         Ok(parsed) => parsed,
         Err(error) => {
             profile.error = error.to_string();
@@ -191,6 +287,7 @@ pub fn refresh_profile(dirs: &Dirs, id: &str) -> Result<ImportedProfile, Profile
             return Err(error);
         }
     };
+    enrich_profile_locations(dirs, &mut parsed, Some(&profile));
     let written = write_parsed_state(dirs, id, &fetched.body, &parsed);
     if let Err(error) = written {
         profile.error = error.to_string();
@@ -231,7 +328,8 @@ pub fn select_node(dirs: &Dirs, id: &str, node_id: &str) -> Result<ImportedProfi
     let raw = read_profile_file(dirs, id, ProfileFile::Raw)?
         .ok_or_else(|| ProfileError::InvalidData("订阅原始内容缺失，请刷新订阅".into()))?;
     let raw = parse_bytes(&raw)?;
-    let parsed = parse::parse_source(&raw, Some(node_id))?;
+    let mut parsed = parse::parse_source(&raw, Some(node_id))?;
+    enrich_profile_locations(dirs, &mut parsed, Some(&profile));
     write_parsed_state(dirs, id, raw.as_bytes(), &parsed)?;
     profile.source_format = parsed.format.clone();
     profile.engine = parsed.engine.clone();
@@ -242,6 +340,38 @@ pub fn select_node(dirs: &Dirs, id: &str, node_id: &str) -> Result<ImportedProfi
     profile.error = String::new();
     save_profile(dirs, &profile)?;
     Ok(profile)
+}
+
+/// Backfills missing country/flag metadata for profiles stored by older
+/// versions. Node names with flag emoji are derived offline; server hosts are
+/// geolocated through the shared cache.
+pub fn backfill_locations(dirs: &Dirs) -> Result<Vec<ImportedProfile>, ProfileError> {
+    let mut profiles = super::list_profiles(dirs)?;
+    for profile in &mut profiles {
+        if !profile
+            .nodes
+            .iter()
+            .any(|node| node.supported && node.country_code.is_empty())
+        {
+            continue;
+        }
+        let Ok(Some(raw_bytes)) = read_profile_file(dirs, &profile.id, ProfileFile::Raw) else {
+            continue;
+        };
+        let Ok(raw) = parse_bytes(&raw_bytes) else {
+            continue;
+        };
+        let Ok(mut parsed) = parse::parse_source(&raw, Some(&profile.selected_node_id)) else {
+            continue;
+        };
+        enrich_profile_locations(dirs, &mut parsed, Some(profile));
+        if parsed.nodes != profile.nodes {
+            profile.nodes = parsed.nodes;
+            profile.warnings = parsed.warnings;
+            let _ = save_profile(dirs, profile);
+        }
+    }
+    Ok(profiles)
 }
 
 pub fn export_link(dirs: &Dirs, id: &str) -> Result<SubscriptionLink, ProfileError> {
@@ -444,5 +574,49 @@ mod tests {
             parse::parse_source("ss://aes-128-cfb:pass@edge.example.com:8388#Legacy", None);
         assert!(profile.is_err());
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn node_locations_use_lookup_and_previous_country() {
+        let node = |id: &str, name: &str| ProfileNode {
+            id: id.into(),
+            name: name.into(),
+            protocol: "vless".into(),
+            supported: true,
+            risk: "recommended".into(),
+            risk_reason: String::new(),
+            country_code: String::new(),
+            country: String::new(),
+        };
+        let previous = ImportedProfile {
+            id: "sub-demo".into(),
+            nodes: vec![ProfileNode {
+                country_code: "SG".into(),
+                country: "Singapore".into(),
+                ..node("cached", "Cached")
+            }],
+            ..Default::default()
+        };
+        let mut nodes = vec![
+            node("fresh", "EasyNet-Reality"),
+            node("cached", "Cached"),
+            node("named", "🇯🇵 Named"),
+        ];
+        nodes[2].country_code = "JP".into();
+        let mut hosts = HashMap::new();
+        hosts.insert("fresh".to_string(), "203.0.113.10".to_string());
+        let mut locations = std::collections::BTreeMap::new();
+        locations.insert(
+            "203.0.113.10".to_string(),
+            geo::GeoLocation {
+                country_code: "US".into(),
+                country: "United States".into(),
+            },
+        );
+        apply_node_locations(&mut nodes, &hosts, &locations, Some(&previous));
+        assert_eq!(nodes[0].country_code, "US");
+        assert_eq!(nodes[0].country, "United States");
+        assert_eq!(nodes[1].country_code, "SG");
+        assert_eq!(nodes[2].country_code, "JP");
     }
 }

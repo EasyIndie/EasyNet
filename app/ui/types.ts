@@ -16,6 +16,8 @@ export type ServerInfo = {
   domain?: string | null;
   provider?: string | null;
   dns_account?: string | null;
+  country_code?: string | null;
+  country?: string | null;
 };
 
 export type ServersResult = {
@@ -70,7 +72,8 @@ export type CloudManaged = {
   monthly_usd: number;
   hourly_usd: number;
 };
-export type CloudManagedResult = { instances?: CloudManaged[] };
+export type CloudManagedRemoval = { server: string; instance_id: string; label: string; dns?: string };
+export type CloudManagedResult = { instances?: CloudManaged[]; removed?: CloudManagedRemoval[]; warnings?: string[] };
 export type CloudResult = ServersResult & { message?: string; log?: string; instance_id?: string; ip?: string };
 export type BillingItem = {
   description: string;
@@ -117,6 +120,8 @@ export type ProfileNode = {
   supported: boolean;
   risk: string;
   risk_reason: string;
+  country_code?: string | null;
+  country?: string | null;
 };
 export type ImportedProfile = {
   id: string;
@@ -139,3 +144,4 @@ export type ImportedProfile = {
 export type ProfilesResult = { profiles?: ImportedProfile[]; profile?: ImportedProfile; message?: string };
 export type ProfileExportResult = { id?: string; links?: SubscriptionLink[] };
 
+export type ServerVerifyResult = { id?: string; reachable?: boolean; address?: string; fingerprint?: string };

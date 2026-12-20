@@ -174,7 +174,7 @@ class MainActivity : Activity() {
     private fun registerHandlers() {
         for (method in listOf(
             "servers.list", "server.add", "server.remove", "server.probe",
-            "server.trust", "server.check", "server.status", "server.logs", "profile.fetch",
+            "server.trust", "server.check", "server.status", "server.logs", "server.verify", "profile.fetch",
             "subscription.server_links",
             "profiles.list", "profiles.import", "profiles.refresh",
             "profiles.select_node", "profiles.delete", "profiles.export",
