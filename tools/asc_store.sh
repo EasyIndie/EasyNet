@@ -90,7 +90,7 @@ WHATSNEW
       --marketing-url "https://easynet.jokerhub.cn/"
 
     asc versions set-build --version-id "$VERSION_ID" --build-id "$BUILD_ID"
-    asc builds add-beta-group --build-id "$BUILD_ID" --beta-group-id "$BETA_GROUP_ID"
+    # Internal TestFlight group automatically receives all valid builds; no assignment needed.
     asc version-localizations update --localization-id "$VERSION_LOC" --whats-new "$WHATS" || true
 
     asc beta-app-localizations create --app-id "$APP_ID" --locale en-US \
