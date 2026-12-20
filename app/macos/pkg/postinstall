@@ -1,0 +1,27 @@
+#!/bin/bash
+# Installs/updates the EasyNet privileged helper after the app payload has
+# been copied into /Applications. Runs as root from the macOS installer.
+set -euo pipefail
+
+APP="/Applications/EasyNet.app"
+INSTALLER="$APP/Contents/Resources/install-helper.sh"
+SOCKET="/var/run/easynet-helper.sock"
+
+if [[ ! -x "$INSTALLER" ]]; then
+  echo "EasyNet installer: missing $INSTALLER" >&2
+  exit 1
+fi
+
+"$INSTALLER"
+
+# Wait briefly for launchd to bring up the helper socket so the first app
+# launch can connect immediately.
+for _ in $(seq 1 50); do
+  if [[ -S "$SOCKET" ]]; then
+    exit 0
+  fi
+  sleep 0.1
+done
+
+echo "EasyNet installer: helper installed but socket $SOCKET is not ready" >&2
+exit 1

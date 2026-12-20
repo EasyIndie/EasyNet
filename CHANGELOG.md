@@ -8,6 +8,12 @@
 ## [Unreleased]
 
 ### 新增
+- **macOS 正式 PKG 安装包**：新增 `app/macos/build-pkg.sh` 与 `pkg/postinstall`，安装包将 `EasyNet.app`
+  安装到 `/Applications` 后自动以 root 安装/更新特权 helper、sing-box、LaunchDaemon plist、
+  host requirement 与 socket（无需手动执行命令）；postinstall 会等待 helper socket 就绪。
+  新增 `.github/workflows/macos-release.yml`，使用 Developer ID Application + Developer ID
+  Installer 双证书签名 app/pkg、分别公证并 staple，tag 触发时把 `EasyNet-<VERSION>.pkg` 与
+  SHA256 附加到 GitHub Release；文档见 `docs/macos-release.md`。
 - **服务器与订阅节点国家/国旗标识**：
   - 使用内置离线 IPv4 国家/地区数据库（源自公开的 `sapics/ip-location-db` `user-country` 快照，无需联网查询），
     自建服务器按 IP/域名解析结果显示国旗及国家/地区名称。

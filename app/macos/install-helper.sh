@@ -5,7 +5,7 @@ set -euo pipefail
 #   /Library/PrivilegedHelperTools/com.easynet.tunnelhelper
 #   /Library/PrivilegedHelperTools/com.easynet.singbox
 #   /Library/LaunchDaemons/com.easynet.tunnelhelper.plist
-#   socket /var/run/easynet-helper.sock owned by the invoking user (mode 600)
+#   socket /var/run/easynet-helper.sock owned by the invoking/console user (mode 600)
 #
 # Works both from a packaged EasyNet.app Resources directory (bundled
 # easynet-tunnel-helper + sing-box) and from the source checkout.
@@ -20,7 +20,21 @@ HELPER_DST="/Library/PrivilegedHelperTools/$LABEL"
 SING_BOX_DST="/Library/PrivilegedHelperTools/com.easynet.singbox"
 PLIST="/Library/LaunchDaemons/$LABEL.plist"
 SOCKET="/var/run/easynet-helper.sock"
-SOCKET_UID="${EASYNET_SOCKET_UID:-${SUDO_UID:-$(id -u)}}"
+SOCKET_UID="${EASYNET_SOCKET_UID:-${SUDO_UID:-}}"
+if [[ -z "$SOCKET_UID" || "$SOCKET_UID" == "0" ]]; then
+  if [[ "$(id -u)" -eq 0 ]]; then
+    SOCKET_UID="$(/usr/bin/stat -f %u /dev/console 2>/dev/null || true)"
+    if [[ -z "$SOCKET_UID" || "$SOCKET_UID" == "0" ]]; then
+      SOCKET_UID="$(dscl . -list /Users UniqueID 2>/dev/null | awk '$2 >= 501 && $2 < 65534 { print $2; exit }' || true)"
+    fi
+  else
+    SOCKET_UID="$(id -u)"
+  fi
+fi
+if [[ -z "$SOCKET_UID" || "$SOCKET_UID" == "0" ]]; then
+  echo "cannot determine a non-root console user for the helper socket; set EASYNET_SOCKET_UID" >&2
+  exit 1
+fi
 LOG="/var/log/easynet-helper.log"
 REQUIREMENT_FILE="/Library/PrivilegedHelperTools/$LABEL.require"
 
