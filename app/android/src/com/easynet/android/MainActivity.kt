@@ -59,7 +59,15 @@ class MainActivity : Activity() {
 
     private fun extractScripts() {
         val target = File(filesDir, "server")
-        if (File(target, "deploy.sh").isFile) return
+        val current = File(target, "deploy.sh")
+        val same = try {
+            val bundled = assets.open("server/deploy.sh").use { it.readBytes() }
+            current.isFile && current.readBytes().contentEquals(bundled)
+        } catch (_: Throwable) {
+            false
+        }
+        if (same) return
+        target.deleteRecursively()
         copyAssetDir("server", target)
     }
 

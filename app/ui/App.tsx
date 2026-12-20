@@ -513,6 +513,11 @@ function friendlyError(error: unknown): string {
     if (/订阅请求失败/.test(raw)) return "Could not fetch the subscription. Check the URL and network.";
     return "Invalid or unsupported subscription URL/content.";
   }
+  if (/服务器尚未完成部署|服务器脚本版本过旧/.test(raw)) {
+    if (!english) return raw;
+    if (/尚未完成部署/.test(raw)) return "The server has not completed deployment yet. Deploy it before viewing subscription links.";
+    return "The server scripts are outdated. Redeploy the server and try again.";
+  }
   if (/没有找到可公开访问的订阅域名|no public subscription domain/i.test(raw)) {
     return tr("尚未配置可公开访问的域名，请先部署域名解析后再查看订阅链接。", "No public domain is configured yet. Deploy domain access before viewing subscription links.");
   }

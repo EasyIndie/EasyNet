@@ -73,9 +73,6 @@ final class CoreBridge: @unchecked Sendable {
 
     private func copyBundledScripts(into source: URL, fileManager fm: FileManager) {
         let destination = source.appendingPathComponent("server", isDirectory: true)
-        if fm.fileExists(atPath: destination.appendingPathComponent("deploy.sh").path) {
-            return
-        }
         let candidates: [URL] = [
             Bundle.main.url(forResource: "server", withExtension: nil),
             Bundle.main.resourceURL?.appendingPathComponent("server"),
@@ -90,6 +87,14 @@ final class CoreBridge: @unchecked Sendable {
         let scriptsSource = fm.fileExists(atPath: bundled.appendingPathComponent("deploy.sh").path)
             ? bundled
             : bundled.appendingPathComponent("server")
+        let bundledDeploy = scriptsSource.appendingPathComponent("deploy.sh")
+        let currentDeploy = destination.appendingPathComponent("deploy.sh")
+        if let bundledData = try? Data(contentsOf: bundledDeploy),
+           let currentData = try? Data(contentsOf: currentDeploy),
+           bundledData == currentData
+        {
+            return
+        }
         do {
             try? fm.removeItem(at: destination)
             try fm.copyItem(at: scriptsSource, to: destination)

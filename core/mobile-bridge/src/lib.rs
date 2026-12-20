@@ -653,13 +653,7 @@ fn subscription_server_links(dirs: &Dirs, data: &Value) -> Result<Value, String>
     let target = target(dirs, &id)?;
     let client = dial(dirs, &target)?;
     let sudo = target.privilege.mode == "sudo";
-    let command = remote::as_root(
-        sudo,
-        &format!(
-            "cd {} && bash scripts/show_subscription.sh --json",
-            deploy::INSTALL_DIR
-        ),
-    );
+    let command = remote::as_root(sudo, &deploy::subscription_links_cmd());
     let output = client.output(&command);
     let _ = client.close();
     let output = output.map_err(|e| e.to_string())?;

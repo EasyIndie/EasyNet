@@ -673,13 +673,7 @@ impl CoreState {
         self.dirs.ensure_root().map_err(|error| error.to_string())?;
         let client = self.dial(&target)?;
         let sudo = target.privilege.mode == "sudo";
-        let command = remote::as_root(
-            sudo,
-            &format!(
-                "cd {} && bash scripts/show_subscription.sh --json",
-                deploy::INSTALL_DIR
-            ),
-        );
+        let command = remote::as_root(sudo, &deploy::subscription_links_cmd());
         let output = client.output(&command);
         let _ = client.close();
         let output = output.map_err(|error| error.to_string())?;

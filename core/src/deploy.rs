@@ -346,6 +346,19 @@ pub fn fetch_cmd(web_root: &str, name: &str) -> String {
     format!("if [ -f {quoted} ]; then cat {quoted}; else exit 3; fi")
 }
 
+/// Builds the link JSON directly from the server's shell helpers so it also
+/// works on servers deployed before `show_subscription.sh --json` existed.
+pub fn subscription_links_cmd() -> String {
+    let script = r#"cd /opt/easynet 2>/dev/null || { echo "服务器尚未完成部署（缺少 /opt/easynet），请先部署服务器" >&2; exit 1; }
+[ -f scripts/core/subscription.sh ] || { echo "服务器脚本版本过旧，请重新部署服务器后再试" >&2; exit 1; }
+. scripts/core/subscription.sh >/dev/null 2>&1 || exit 1
+uri="$(easynet_subscription_url sub)" || exit 1
+clash="$(easynet_subscription_url clash)" || exit 1
+singbox="$(easynet_subscription_url singbox)" || exit 1
+jq -n --arg uri "$uri" --arg clash "$clash" --arg singbox "$singbox" '{links:[{format:"uri",url:$uri},{format:"clash",url:$clash},{format:"singbox",url:$singbox}]}'"#;
+    format!("bash -c {}", shell_quote(script))
+}
+
 /// Collects read-only preflight facts as key=value lines.
 pub const PREFLIGHT_CMD: &str = r#"os=$( (. /etc/os-release 2>/dev/null && echo "$ID $VERSION_ID") || echo unknown)
 echo "os=$os"
