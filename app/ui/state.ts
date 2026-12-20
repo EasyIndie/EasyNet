@@ -337,7 +337,12 @@ host.on<VPN>("vpn.status", (payload) => {
     connectNoticeError.set(false);
     if (wizardStep() === "deployed") wizardStep.set("done");
   } else if (payload.status === "error" && previous !== "error") {
-    connectNotice.set(tr("VPN 连接失败，请检查 VPN 权限或网络后重试。", "VPN connection failed. Check VPN permission or network and try again."));
+    const detail = (payload.detail ?? "").trim();
+    connectNotice.set(
+      detail
+        ? tr(`VPN 连接失败：${detail}`, `VPN connection failed: ${detail}`)
+        : tr("VPN 连接失败，请检查 VPN 权限或网络后重试。", "VPN connection failed. Check VPN permission or network and try again."),
+    );
     connectNoticeError.set(true);
   } else if (payload.status === "disconnected" && (previous === "connected" || previous === "disconnecting")) {
     connectNotice.set(tr("已断开连接", "Disconnected"));
@@ -778,6 +783,8 @@ export function connectionProgressMessage(payload: VPN, fallbackId = ""): string
       : tr("已连接，网络已就绪", "Connected. Your network is ready.");
   }
   if (payload.status === "error") {
+    const detail = (payload.detail ?? "").trim();
+    if (detail) return tr(`VPN 连接失败：${detail}`, `VPN connection failed: ${detail}`);
     return tr("VPN 连接失败，请检查 VPN 权限或网络后重试。", "VPN connection failed. Check VPN permission or network and try again.");
   }
   if (payload.status === "disconnecting") return tr("正在断开 VPN…", "Disconnecting VPN…");
