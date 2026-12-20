@@ -1261,7 +1261,14 @@ function Section(props: { title: string; accessory?: any; children?: any; promin
               style={{ width: props.prominent ? 22 : 18, height: props.prominent ? 22 : 18, flexShrink: 0, tintColor: sectionIconTint(props.iconTone) }}
             />
           ) : null}
-          <Text class="text-foreground" style={{ fontSize: props.prominent ? 19 : 16, fontWeight: "700", flexShrink: 1, lineHeight: props.prominent ? 25 : 22 }}>{props.title}</Text>
+          <Text
+            class="text-foreground"
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+            style={{ fontSize: props.prominent ? 19 : 16, fontWeight: "700", flexShrink: 1, lineHeight: props.prominent ? 25 : 22, numberOfLines: 1 }}
+          >
+            {props.title}
+          </Text>
         </View>
         {props.accessory ?? null}
       </View>
@@ -3361,7 +3368,14 @@ function App() {
                     {tr("没有域名也能继续：使用免费临时域名（基于服务器 IP 自动解析），无需注册或配置 DNS。", "No domain? Continue with a free temporary domain that resolves from the server IP automatically. No signup or DNS setup needed.")}
                   </Text>
                   <View class="rounded-xl border border-border bg-muted" style={{ padding: 12, gap: 8 }}>
-                    <Row label={tr("免费临时域名（无需注册）", "Free temporary domain (no signup)")} value={tempDomainPreview() || tr("等待服务器 IP", "Waiting for server IP")} />
+                    <View style={{ gap: 3 }}>
+                      <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                        {tr("免费临时域名（无需注册）", "Free temporary domain (no signup)")}
+                      </Text>
+                      <Text testID="wizard-temp-domain-preview" class="text-foreground" style={{ fontSize: 15, fontWeight: "600", lineHeight: 21 }}>
+                        {tempDomainPreview() || tr("等待服务器 IP", "Waiting for server IP")}
+                      </Text>
+                    </View>
                     <PrimaryButton
                       testID="wizard-temp-domain"
                       label={tr("使用免费临时域名并连接", "Use temporary domain & connect")}
@@ -3376,7 +3390,7 @@ function App() {
                   </View>
                   <PrimaryButton
                     testID="wizard-own-domain-toggle"
-                    label={wizardOwnDomain() ? tr("收起自己的域名设置", "Hide custom domain options") : tr("我已有域名（Cloudflare 自动解析 / 手动解析）", "I already have a domain")}
+                    label={wizardOwnDomain() ? tr("收起自己的域名设置", "Hide custom domain options") : tr("我已有域名，配置解析", "I already have a domain")}
                     onPress={() => wizardOwnDomain.set(!wizardOwnDomain())}
                     disabled={currentBusy()}
                   />
@@ -3553,7 +3567,7 @@ function App() {
                   />
                     </View>
                   ) : null}
-                  {wizardManagedName() ? (
+                  {wizardManagedName() && connectNoticeError() ? (
                     <PrimaryButton
                       testID="wizard-rebuild"
                       label={wizardRebuildConfirm() ? tr("再次点击确认销毁并重新创建", "Tap again to confirm destroy & recreate") : tr("服务器连接异常？销毁并重新创建", "Server connection issue? Destroy & recreate")}
@@ -3694,8 +3708,8 @@ function App() {
               >
                 <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
                   {tr(
-                    "通过订阅链接或二维码导入第三方配置；仅使用单节点连接与配置语义，不提供文本/文件导入导出。",
-                    "Import third-party profiles from subscription URLs or QR codes; no text/file import or export.",
+                    "通过订阅链接或二维码导入第三方配置；支持切换节点连接并执行配置语义，不提供文本/文件导入导出。",
+                    "Import third-party profiles from subscription URLs or QR; supports node selection and config semantics, without text/file import or export.",
                   )}
                 </Text>
                 <InlineNotice testID="profiles-feedback" text={profilesNotice()} error={profilesNoticeError()} />
@@ -4352,8 +4366,8 @@ function App() {
                     icon={linkIcon}
                     title={tr("订阅链接与二维码", "Subscription links & QR")}
                     subtitle={tr(
-                      `服务器 ${current()!.id} · URI / Clash / sing-box 订阅入口。`,
-                      `Server ${current()!.id} · URI / Clash / sing-box subscription links.`,
+                      `服务器 ${current()!.id} · 订阅链接与二维码`,
+                      `Server ${current()!.id} · subscription links & QR`,
                     )}
                     open={subscriptionLinksOpen()}
                     onToggle={() => {
