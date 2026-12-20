@@ -310,7 +310,8 @@ impl Env {
 /// Replaces InstallDir/scripts with the tarball read from stdin.
 pub fn upload_scripts_cmd() -> String {
     format!(
-        "set -eu\nd={INSTALL_DIR}\nmkdir -p \"$d\"\nt=$(mktemp -d \"$d/.upload.XXXXXX\")\ntrap 'rm -rf \"$t\"' EXIT\ntar -xzf - -C \"$t\" --no-same-owner\ntest -f \"$t/scripts/deploy.sh\"\nrm -rf \"$d/scripts.prev\"\nif [ -d \"$d/scripts\" ]; then mv \"$d/scripts\" \"$d/scripts.prev\"; fi\nmv \"$t/scripts\" \"$d/scripts\"\nrm -rf \"$d/scripts.prev\""
+        "set -eu\nd={INSTALL_DIR}\nmkdir -p \"$d\"\nt=$(mktemp -d \"$d/.upload.XXXXXX\")\ntrap 'rm -rf \"$t\"' EXIT\ntar -xzf - -C \"$t\" --no-same-owner\ntest -f \"$t/scripts/deploy.sh\"\nrm -rf \"$d/scripts.prev\"\nif [ -d \"$d/scripts\" ]; then mv \"$d/scripts\" \"$d/scripts.prev\"; fi\nmv \"$t/scripts\" \"$d/scripts\"\nprintf '%s\\n' '{}' > \"$d/VERSION\"\nrm -rf \"$d/scripts.prev\"",
+        env!("CARGO_PKG_VERSION")
     )
 }
 
@@ -577,6 +578,15 @@ mod tests {
         )));
         assert!(blocking(&evaluate(
             b"os=debian 12\narch=x86_64\nroot=no\nsystemd=yes\ndisk_free_mb=20000\nmem_mb=2048\n"
+        )));
+    }
+
+    #[test]
+    fn upload_scripts_records_version() {
+        let snippet = upload_scripts_cmd();
+        assert!(snippet.contains(&format!(
+            "printf '%s\\n' '{}' > \"$d/VERSION\"",
+            env!("CARGO_PKG_VERSION")
         )));
     }
 

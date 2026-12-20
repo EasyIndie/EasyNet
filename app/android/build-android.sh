@@ -273,7 +273,7 @@ if [[ "$RELEASE" == true ]]; then
     echo "release APK is still debuggable" >&2
     exit 1
   fi
-  if unzip -p "$APK_OUT" classes.dex | strings | grep -Eq 'easynet_autotest|easynet_ssh_key_base64|easynet_ops_autotest|EASYNET_AUTOTEST'; then
+  if unzip -p "$APK_OUT" classes.dex | strings | grep -Eq 'easynet_autotest|easynet_ssh_key_base64|easynet_ops_autotest|easynet_profile_autotest|easynet_subscription_url|EASYNET_AUTOTEST|EASYNET_SUB_AUTOTEST'; then
     echo "release APK contains debug device-automation hooks" >&2
     exit 1
   fi

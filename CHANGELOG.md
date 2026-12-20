@@ -45,6 +45,15 @@
   有界缓冲与批量刷新、减少重复解析；启动不再自动拉取账单和备份；Android bridge 改用有界线程池；
   QR 渲染缓存几何数据；原生日志轮转限长。
 
+### 服务端与发布验收修复
+- Protocol 模块部署脚本在 `EASYNET_SUBSCRIPTION_QUIET=true` 时隐藏客户端配置、密钥与二维码，
+  部署日志不再泄漏订阅链接或节点凭据；部署工具会写入远端 `VERSION` 供 `easynet version` 显示。
+- 修复 `app/ios/release-ios.sh --export` 在 build-release 目录不存在时失败的问题；新增 Debug 构建
+  订阅导入/连接/删除自动化冒烟入口与文档（Release 字符串断言扩展覆盖新钩子）。
+- 测试 VPS（`compat`）完成新版部署、SSH 自动加固、UFW 默认策略、订阅 0640 权限、静默日志、
+  备份恢复与 `audit_runtime.sh`（39 通过 / 0 失败）验收；iOS/Android 真机完成 Keychain/Keystore
+  初始化与旧明文迁移、服务器连接、订阅导入/刷新/导出/连接/删除验证。
+
 ### 变更
 - **通用客户端（Phase 2：第三方订阅导入与连接，iOS 优先）**：
   - 支持订阅 URL 与 iOS 二维码扫描导入 sing-box JSON、Clash YAML 子集、URI/Base64 URI；

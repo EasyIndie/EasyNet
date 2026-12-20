@@ -176,6 +176,10 @@ EOF
 }
 
 show_config() {
+    if [ "${EASYNET_SUBSCRIPTION_QUIET:-false}" = "true" ]; then
+        echo "Shadowsocks 2022 Edition 部署成功（客户端配置与二维码已隐藏，请在 EasyNet 客户端查看）。"
+        return 0
+    fi
     local userinfo config_url
     userinfo=$(printf '%s:%s' "$METHOD" "$PSK" | base64 -w 0 | tr '+/' '-_' | sed 's/=*$//')
     config_url="ss://${userinfo}@${PUBLIC_IP}:${PORT}#EasyNet-SS"

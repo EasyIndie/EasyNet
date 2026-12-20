@@ -126,6 +126,21 @@ workflow：`.github/workflows/android-release.yml`
   `credentials.env`；丢失后将无法对已安装的 Play 版本做原地升级（除非启用/使用 Play
   App Signing 的上传密钥轮换流程）。
 
+## 真机调试自动化（仅 Debug 构建）
+
+Debug 构建包含设备冒烟入口；Release 构建会通过字符串断言拒绝任何自动化/开发服务器符号。
+
+- iOS（`app/ios/build-ios.sh --device --debug` 安装到 `EASYNET_DEVICE_ID`）：
+  - 基础连接：`--easynet-autotest --easynet-server <id> --easynet-host <host>`
+  - 订阅导入/连接/清理：`--easynet-subscription-url <https-subscription-url>`
+  - 日志关键字：`EASYNET_AUTOTEST`、`EASYNET_SUB_AUTOTEST`
+- Android（`build-android.sh` 默认 debug APK；自动化 Kotlin 位于 `src-debug`）：
+  - 基础连接：`am start -n com.easynet.android/.MainActivity --ez easynet_autotest true --es easynet_server <id> --es easynet_host <host> [--es easynet_ssh_key_base64 <b64>]`
+  - 订阅导入/连接/清理：追加 `--ez easynet_profile_autotest true --es easynet_subscription_url <url>`
+  - 日志关键字：`adb logcat -s EasyNetAndroid`（`EASYNET_AUTOTEST` / `EASYNET_SUB_AUTOTEST`）
+
+订阅自动化不会把 URL、配置或节点密钥写入日志；验证完成后会删除临时导入的订阅。
+
 ## 发布前检查清单
 
 - [ ] 本地 `nsh check` / `nsh test` 通过

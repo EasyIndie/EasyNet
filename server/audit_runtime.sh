@@ -234,7 +234,7 @@ if [ "$pa" = "no" ]; then
 else
     warn "PasswordAuthentication=${pa:-?}（仍允许密码登录）"
 fi
-if [ "$pr" = "prohibit-password" ]; then
+if [ "$pr" = "prohibit-password" ] || [ "$pr" = "without-password" ]; then
     ok "PermitRootLogin prohibit-password"
 else
     warn "PermitRootLogin=${pr:-?}"

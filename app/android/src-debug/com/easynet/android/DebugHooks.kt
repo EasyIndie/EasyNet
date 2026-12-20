@@ -15,7 +15,9 @@ private const val TAG = "EasyNetAndroid"
  */
 object DebugHooks {
     fun onCreated(activity: MainActivity) {
-        if (activity.intent?.getBooleanExtra("easynet_autotest", false) == true) {
+        if (activity.intent?.getBooleanExtra("easynet_profile_autotest", false) == true) {
+            activity.mainHandler.postDelayed({ activity.runProfileAutotest() }, 1200)
+        } else if (activity.intent?.getBooleanExtra("easynet_autotest", false) == true) {
             activity.mainHandler.postDelayed({ activity.runAutotest() }, 1200)
         }
     }
@@ -158,6 +160,94 @@ object DebugHooks {
         }
     }
 
+
+    private fun MainActivity.runProfileAutotest() {
+        val url = intent?.getStringExtra("easynet_subscription_url") ?: ""
+        Thread({
+            var profileId = ""
+            try {
+                if (url.isEmpty()) throw IllegalArgumentException("missing easynet_subscription_url")
+                Log.i(TAG, "EASYNET_SUB_AUTOTEST import start")
+                val imported = CoreBridge.call(
+                    "profiles.import",
+                    mapOf("url" to url),
+                    stateDir,
+                )
+                val profile = imported.optJSONObject("profile") ?: JSONObject()
+                profileId = profile.optString("id")
+                Log.i(
+                    TAG,
+                    "EASYNET_SUB_AUTOTEST import id=$profileId nodes=${profile.optInt("node_count")} " +
+                        "supported=${profile.optInt("supported_node_count")} warnings=${profile.optJSONArray("warnings")?.length() ?: 0}",
+                )
+                if (profileId.isEmpty()) throw IllegalStateException("no profile id")
+                val refreshed = CoreBridge.call("profiles.refresh", mapOf("id" to profileId), stateDir)
+                Log.i(TAG, "EASYNET_SUB_AUTOTEST refresh nodes=${refreshed.optJSONObject("profile")?.optInt("node_count") ?: 0}")
+                val exported = CoreBridge.call("profiles.export", mapOf("id" to profileId), stateDir)
+                Log.i(TAG, "EASYNET_SUB_AUTOTEST export links=${exported.optJSONArray("links")?.length() ?: 0}")
+                val prepared = CoreBridge.call("vpn.prepare", mapOf("id" to profileId), stateDir)
+                val config = prepared.getString("config")
+                Log.i(
+                    TAG,
+                    "EASYNET_SUB_AUTOTEST prepare engine=${prepared.optString("engine")} bytes=${config.toByteArray(Charsets.UTF_8).size}",
+                )
+                mainHandler.post {
+                    openFileOutput("vpn-config.json", Context.MODE_PRIVATE).use { output ->
+                        output.write(config.toByteArray(Charsets.UTF_8))
+                    }
+                    activeServer = profileId
+                    controller.start()
+                    pollProfileAutotest(0, profileId)
+                }
+            } catch (error: Throwable) {
+                Log.e(TAG, "EASYNET_SUB_AUTOTEST error=${error.message}")
+                deleteProfile(profileId)
+            }
+        }, "EasyNetProfileAutotest").start()
+    }
+
+    private fun MainActivity.pollProfileAutotest(attempt: Int, profileId: String) {
+        controller.refreshFromService()
+        if (EasyNetVpnService.active) {
+            Thread({
+                try {
+                    val conn = URL("https://api.ipify.org").openConnection() as HttpURLConnection
+                    conn.connectTimeout = 10000
+                    conn.readTimeout = 10000
+                    val ip = conn.inputStream.bufferedReader().use { it.readText() }
+                    Log.i(TAG, "EASYNET_SUB_AUTOTEST ip=$ip")
+                } catch (error: Exception) {
+                    Log.e(TAG, "EASYNET_SUB_AUTOTEST http_error=$error")
+                }
+                mainHandler.post {
+                    controller.stop()
+                    activeServer = null
+                    mainHandler.postDelayed({
+                        deleteProfile(profileId)
+                        Log.i(TAG, "EASYNET_SUB_AUTOTEST done")
+                    }, 1200)
+                }
+            }, "EasyNetProfileHttp").start()
+            return
+        }
+        if (attempt >= 30) {
+            Log.e(TAG, "EASYNET_SUB_AUTOTEST failed to connect")
+            controller.stop()
+            deleteProfile(profileId)
+            return
+        }
+        mainHandler.postDelayed({ pollProfileAutotest(attempt + 1, profileId) }, 500)
+    }
+
+    private fun MainActivity.deleteProfile(profileId: String) {
+        if (profileId.isEmpty()) return
+        try {
+            val deleted = CoreBridge.call("profiles.delete", mapOf("id" to profileId), stateDir)
+            Log.i(TAG, "EASYNET_SUB_AUTOTEST delete remaining=${deleted.optJSONArray("profiles")?.length() ?: 0}")
+        } catch (error: Throwable) {
+            Log.e(TAG, "EASYNET_SUB_AUTOTEST delete_error=${error.message}")
+        }
+    }
 
     private fun MainActivity.runOpsAutotest() {
         val status = CoreBridge.call("cloud.status", emptyMap<String, Any>(), stateDir)

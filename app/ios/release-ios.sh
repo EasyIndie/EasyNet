@@ -53,6 +53,7 @@ fi
 
 if [[ $DO_EXPORT -eq 1 ]]; then
   [[ -d "$ARCHIVE_PATH" ]] || { echo "missing archive: $ARCHIVE_PATH (run with --build)" >&2; exit 1; }
+  mkdir -p "$BUILD_DIR" "$EXPORT_DIR"
   rm -rf "$EXPORT_DIR"
   mkdir -p "$EXPORT_DIR"
   cat > "$EXPORT_OPTIONS" <<PLIST

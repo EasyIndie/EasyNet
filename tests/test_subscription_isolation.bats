@@ -315,3 +315,11 @@ JSON
     done
     rm -rf "$tmp"
 }
+
+@test "Protocol deploy scripts suppress client config and QR codes in quiet mode" {
+    for script in xray-reality hysteria2 shadowsocks wireguard; do
+        file="$PROJECT_ROOT/scripts/protocols/$script/deploy.sh"
+        rg -q 'EASYNET_SUBSCRIPTION_QUIET' "$file"
+        rg -q '已隐藏' "$file"
+    done
+}

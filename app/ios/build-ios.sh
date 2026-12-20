@@ -120,7 +120,7 @@ if [[ "$ARCHIVE" == 1 ]]; then
     "${VERSION_ARGS[@]}" \
     -allowProvisioningUpdates "${AUTH_ARGS[@]}" archive
   HOST_BIN="$ARCHIVE_PATH/Products/Applications/EasyNet.app/EasyNet"
-  if [[ -f "$HOST_BIN" ]] && strings "$HOST_BIN" | grep -Eq 'easynet-autotest|easynet-dev-server|EASYNET_AUTOTEST|EASYNET_WIZARD'; then
+  if [[ -f "$HOST_BIN" ]] && strings "$HOST_BIN" | grep -Eq 'easynet-autotest|easynet-dev-server|easynet-subscription-url|EASYNET_AUTOTEST|EASYNET_WIZARD|EASYNET_SUB_AUTOTEST'; then
     echo "release archive contains debug automation/dev-server hooks" >&2
     exit 1
   fi

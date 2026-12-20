@@ -234,6 +234,13 @@ final class EmbedViewController: UIViewController {
     }
 
     private func runAutotestIfNeeded() {
+        if let subscriptionURL = launchArgument("--easynet-subscription-url") {
+            Task { @MainActor in
+                await self.runSubscriptionAutotest(url: subscriptionURL)
+                NSLog("EASYNET_SUB_AUTOTEST done")
+            }
+            return
+        }
         let wizardMode = launchArgument("--easynet-wizard-mode")
         guard ProcessInfo.processInfo.arguments.contains("--easynet-autotest") || wizardMode != nil else { return }
         let server = launchArgument("--easynet-server") ?? "test"
@@ -389,6 +396,66 @@ final class EmbedViewController: UIViewController {
                 _ = await vpn.stop()
             }
             NSLog("EASYNET_AUTOTEST done")
+        }
+    }
+
+    private func runSubscriptionAutotest(url: String) async {
+        do {
+            let imported = try await core.callAsync("profiles.import", ["url": url])
+            let profile = imported["profile"] as? [String: Any] ?? [:]
+            let id = profile["id"] as? String ?? ""
+            NSLog(
+                "EASYNET_SUB_AUTOTEST import id=\(id) nodes=\(profile["node_count"] ?? 0) supported=\(profile["supported_node_count"] ?? 0) skipped=\((profile["warnings"] as? [Any])?.count ?? 0)"
+            )
+            if id.isEmpty {
+                throw NSError(domain: "EasyNet", code: 50, userInfo: [
+                    NSLocalizedDescriptionKey: "subscription import returned no profile id",
+                ])
+            }
+            let refreshed = try await core.callAsync("profiles.refresh", ["id": id])
+            let refreshedProfile = refreshed["profile"] as? [String: Any] ?? [:]
+            NSLog("EASYNET_SUB_AUTOTEST refresh nodes=\(refreshedProfile["node_count"] ?? 0)")
+            let exported = try await core.callAsync("profiles.export", ["id": id])
+            let links = exported["links"] as? [[String: Any]] ?? []
+            NSLog("EASYNET_SUB_AUTOTEST export links=\(links.count)")
+            let prepared = try await core.callAsync("vpn.prepare", ["id": id])
+            let config = prepared["config"] as? String ?? ""
+            let engine = prepared["engine"] as? String ?? ""
+            NSLog("EASYNET_SUB_AUTOTEST prepare engine=\(engine) bytes=\(config.utf8.count)")
+            guard !config.isEmpty else {
+                throw NSError(domain: "EasyNet", code: 51, userInfo: [
+                    NSLocalizedDescriptionKey: "empty prepared profile config",
+                ])
+            }
+            _ = await vpn.start(config: config, server: id)
+            var connected = false
+            for _ in 0..<40 {
+                try await Task.sleep(nanoseconds: 500_000_000)
+                let payload = vpn.refreshPayload()
+                let status = payload[VPNTunnelContract.statusKey] as? String ?? ""
+                if status == VPNTunnelContract.connected {
+                    connected = true
+                    break
+                }
+                if status == "error" { break }
+            }
+            if connected {
+                let url = URL(string: "https://api.ipify.org")!
+                let (data, _) = try await URLSession.shared.data(from: url)
+                let ip = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                NSLog("EASYNET_SUB_AUTOTEST ip=\(ip)")
+                _ = await vpn.stop()
+                try await Task.sleep(nanoseconds: 1_000_000_000)
+            } else {
+                NSLog("EASYNET_SUB_AUTOTEST failed to connect")
+                _ = await vpn.stop()
+            }
+            let deleted = try await core.callAsync("profiles.delete", ["id": id])
+            let remaining = (deleted["profiles"] as? [[String: Any]])?.count ?? 0
+            NSLog("EASYNET_SUB_AUTOTEST delete remaining=\(remaining)")
+        } catch {
+            NSLog("EASYNET_SUB_AUTOTEST error=\(error.localizedDescription)")
+            _ = await vpn.stop()
         }
     }
 

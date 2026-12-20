@@ -30,7 +30,9 @@ setup_file() {
   grep -q 'NSCameraUsageDescription' "$REPO_ROOT/app/ios/EasyNetHost/Info.plist"
   # Release builds must exclude device automation/dev-server hooks.
   grep -q 'easynet-autotest' "$REPO_ROOT/app/ios/build-ios.sh"
+  grep -q 'EASYNET_SUB_AUTOTEST' "$REPO_ROOT/app/ios/build-ios.sh"
   grep -q 'easynet_autotest' "$REPO_ROOT/app/android/build-android.sh"
+  grep -q 'EASYNET_SUB_AUTOTEST' "$REPO_ROOT/app/android/build-android.sh"
   for method in ssh.generate_key deploy.quick; do
     grep -q "\"$method\"" "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
     grep -q "\"$method\"" "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
