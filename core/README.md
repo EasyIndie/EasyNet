@@ -16,7 +16,7 @@ implementation has been removed.
 | `engine` | stable | profile formats, `Engine` interface, sing-box proxy (loopback) and TUN config preparation (gVisor stack), check/run |
 | CLI (`easynet-controller`) | stable | parity for `server add/list/remove/trust/check`, `deploy`, `status/logs/restart`, `profile fetch`, `connect`; v0.4 `backup create/list/restore` and `cost add/list/remove` |
 | `backup` | v0.4 | local state backup archive/manifest (`state/backups/<server>/`), archive entry validation, remote restore + deploy |
-| `costs` | v0.4 | manual VPS cost records in `state/costs.json` (mode 600), decimal-string amounts and currency totals |
+| `costs` | v0.4 | manual VPS cost records in transactional `state/state.db` (legacy `costs.json` migrated), decimal-string amounts and currency totals |
 
 Remote SSH uses `ssh2`/libssh2 with vendored OpenSSL (`vendored-openssl`) so the
 app/CLI binaries on a clean Mac depend only on system libraries; SQLite is
@@ -45,6 +45,7 @@ The CLI binary is `target/debug/easynet-controller`. State defaults to
 
 ```text
 <root>/inventory/{inventory.db,inventory.lock}
+<root>/state.db (transactional metadata store, mode 0600)
 <root>/known_hosts
 <root>/profiles/<id>/{singbox,clash,sub}
 ```
@@ -64,7 +65,7 @@ easynet-controller backup list NAME
 # backup on the target, runs the server-side deploy and fetches profiles.
 easynet-controller backup restore NAME latest --source /path/to/EasyNet [--yes]
 
-# Manual cost records (local costs.json, mode 600; decimal strings, no floats).
+# Manual cost records (local state.db, mode 600; decimal strings, no floats).
 easynet-controller cost add --server NAME --amount 5.00 --currency USD \
   --date 2026-12-17 --note "monthly"
 easynet-controller cost list [--server NAME]
@@ -158,7 +159,7 @@ easynet-controller --state-dir STATE cloud destroy NAME [--yes]
 ```
 
 Safety: `cloud create` refuses duplicate labels and creates with provider backups
-disabled; `cloud destroy` refuses any instance without local `<state>/cloud/NAME.json`
+disabled; `cloud destroy` refuses any instance without local managed metadata in `<state>/state.db`
 metadata and matching provider id/label, so existing/production VPS instances can
 never be deleted by it. `cloud create --restore-backup SOURCE` works with
 `backup restore --backup-server SOURCE` to restore an archived deployment onto a

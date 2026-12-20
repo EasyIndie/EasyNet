@@ -31,12 +31,20 @@ app/ui (shared NSH TSX)  -> host.call bridge -> app/macos | app/ios | app/androi
    - `core/src/profiles/` — imported subscription storage, fetch, format
      parsing/protocol filtering and sing-box rendering (see
      `docs/design/client-profiles.md`), separate from server inventory.
-   - `core/mobile-bridge/` — shared JSON-in/JSON-out API
+   - `core/mobile-bridge/` — shared JSON-in/JSON-out application service API
      (`cloud.*`, `cost.*`, `backup.*`, `dns.*`, `server.*`,
      `subscription.server_links`, `vpn.prepare`, `ssh.*`, `deploy.start`,
-     `profiles.*`). Platform hosts must call this instead of reimplementing logic;
+     `profiles.*`) used by all three hosts (iOS, Android and macOS). The macOS
+     host only keeps platform-specific helper/VPN/QR/clipboard adapters and
+     forwards every other bridge call to this shared service; its deploy calls
+     use `call_json_with_events` for live log streaming.
      `scripts/check_version_consistency.sh` and `tests/test_bridge_contract.bats`
      guard capability/host drift.
+   - `core/src/store.rs` — transactional SQLite metadata store `state.db`
+     (mode 0600) for small mutable registries (costs, access domains, server
+     DNS bindings, cloud instance metadata and account metadata).
+     Legacy pre-0.9 JSON files are imported once and removed; secrets remain
+     encrypted files under the secret store.
    - `core/android-jni/` and `core/ios-ffi/` are thin wrappers around
      `mobile-bridge`.
 3. **app/** — thin clients: shared `app/ui` TSX + platform hosts.
@@ -74,16 +82,27 @@ app/ui (shared NSH TSX)  -> host.call bridge -> app/macos | app/ios | app/androi
 
 ```text
 <state>/inventory/          SQLite inventory (schema shared with CLI/apps)
+<state>/state.db            transactional SQLite metadata store (0600): costs,
+                            access domains, server DNS bindings, cloud/account
+                            metadata; legacy JSON migrated
 <state>/known_hosts         app-owned trusted SSH host keys
 <state>/profiles/<id>/      singbox, clash, sub (owned server profiles)
 <state>/subscriptions/      imported subscription profiles (see docs/design/client-profiles.md)
-<state>/ssh/                imported unencrypted SSH key(s), mode 600
+<state>/ssh/                SSH key(s), private key encrypted, .pub plaintext
 <state>/backups/<server>/   .tar.gz + manifest.json, mode 600
-<state>/costs.json          manual cost ledger, mode 600
 <state>/providers/          cloud/DNS API keys/config, encrypted at rest, mode 600
-<state>/cloud/<server>.json EasyNet-created cloud instance metadata (safe destroy)
-<state>/.lock files         advisory flock files for read-modify-write state
+<state>/cloud/              legacy cloud metadata only (imported into state.db)
+<state>/.lock files         advisory flock files for large profile/file stores
 ```
+
+## Shared UI modules
+
+`app/ui/App.tsx` is the view shell (tabs, navigation and section rendering).
+Shared state and derived values live in `state.ts`, pure formatting/error
+localization in `env.ts`, API actions in `actions.ts`, UI primitives in
+`components.tsx`, navigation chrome in `navigation.tsx`, terminal-log parsing
+in `terminal.tsx`, QR/profile helpers in `profiles.tsx`, and API payload types
+in `types.ts`. Components never construct engine configs or shell commands.
 
 ## Adding things
 

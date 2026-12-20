@@ -5,7 +5,7 @@
 
 use std::{
     env, fs,
-    io::{self, BufRead, BufReader, Read, Write},
+    io::{BufRead, BufReader, Read, Write},
     net::TcpStream,
     os::unix::net::UnixStream,
     path::{Path, PathBuf},
@@ -18,14 +18,7 @@ use std::{
     time::Duration,
 };
 
-use easynet_core::{
-    deploy,
-    engine::{self, Format, Mode, Options, Profile},
-    inventory::{self, InventoryError, Privilege, Ssh, Target},
-    profiles,
-    remote::{self, Auth, Client, Endpoint, RemoteError, Trust},
-    state::{self, Dirs},
-};
+use easynet_core::state::{self, Dirs};
 use nsh_platform_macos::{AppOptions, AppSource, AssetBase, Bundle, run_app, set_ui_sets};
 use serde_json::{Map, Value, json};
 
@@ -319,91 +312,9 @@ struct CoreState {
     source_dir: PathBuf,
 }
 
-fn describe_inventory(error: InventoryError) -> String {
-    match error {
-        InventoryError::Unsupported => {
-            "the local inventory currently supports macOS (arm64/Intel) only".into()
-        }
-        InventoryError::UnsafePath => {
-            "state directory permissions are unsafe (must be yours, mode 700, no ACLs, no symlinks)"
-                .into()
-        }
-        InventoryError::Conflict | InventoryError::Busy => {
-            "inventory was changed by another process; retry".into()
-        }
-        InventoryError::Refused => "already exists".into(),
-        other => format!("inventory: {other}"),
-    }
-}
-
 impl CoreState {
-    fn snapshot(&self) -> Result<inventory::Snapshot, String> {
-        let path = self.dirs.inventory();
-        match fs::symlink_metadata(&path) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                self.dirs.ensure_root().map_err(|error| error.to_string())?;
-                inventory::init(&path).map_err(describe_inventory)
-            }
-            _ => inventory::list(&path).map_err(describe_inventory),
-        }
-    }
-
-    fn target(&self, id: &str) -> Result<Target, String> {
-        let snapshot = self.snapshot()?;
-        snapshot
-            .targets
-            .into_iter()
-            .find(|target| target.id == id)
-            .ok_or_else(|| format!("no server named {id:?}"))
-    }
-
-    fn ssh_status(&self) -> Value {
-        let ssh_dir = self.dirs.root.join("ssh");
-        let keys: Vec<String> = ["id_ed25519", "id_ecdsa", "id_rsa"]
-            .into_iter()
-            .filter(|name| ssh_dir.join(name).is_file())
-            .map(str::to_string)
-            .collect();
-        let auth = Auth::discover_with_state(Some(&self.dirs.root));
-        let configured = !keys.is_empty() || !auth.methods.is_empty();
-        let detail = if !keys.is_empty() {
-            format!("应用私钥：{}", keys.join(", "))
-        } else if !auth.methods.is_empty() {
-            "使用 ssh-agent 或 ~/.ssh 默认私钥".to_string()
-        } else {
-            "未找到 SSH 私钥；请导入未加密私钥或配置 ssh-agent".to_string()
-        };
-        json!({"configured": configured, "detail": detail, "keys": keys})
-    }
-
-    fn ssh_import_key(&self, data: &Value) -> Result<Value, String> {
-        let key = string_field(data, "key")?;
-        let trimmed = key.trim();
-        if trimmed.is_empty()
-            || !trimmed.contains("PRIVATE KEY-----")
-            || trimmed.contains("ENCRYPTED")
-        {
-            return Err(
-                "请粘贴未加密的 PEM/OpenSSH 私钥（-----BEGIN ... PRIVATE KEY-----）".into(),
-            );
-        }
-        self.dirs.ensure_root().map_err(|error| error.to_string())?;
-        let path = self.dirs.root.join("ssh").join("id_ed25519");
-        state::write_secret(&path, format!("{trimmed}\n").as_bytes())
-            .map_err(|error| error.to_string())?;
-        Ok(json!({"message": "SSH 私钥已保存（仅本机，mode 600）"}))
-    }
-
-    fn ssh_remove_key(&self) -> Result<Value, String> {
-        let ssh_dir = self.dirs.root.join("ssh");
-        let mut removed = 0usize;
-        for name in ["id_ed25519", "id_ecdsa", "id_rsa", "id_ed25519.pub"] {
-            let path = ssh_dir.join(name);
-            if fs::remove_file(&path).is_ok() {
-                removed += 1;
-            }
-        }
-        Ok(json!({"message": format!("已删除 {removed} 个应用 SSH 密钥文件")}))
+    fn state_dir(&self) -> String {
+        self.dirs.root.to_string_lossy().to_string()
     }
 
     fn vpn_payload_locked(&self, helper: &Helper) -> Value {
@@ -428,291 +339,25 @@ impl CoreState {
         payload
     }
 
-    fn servers_value(&self) -> Result<Value, String> {
-        let snapshot = self.snapshot()?;
-        let mut servers = Vec::new();
-        for target in &snapshot.targets {
-            let profile = Profile::new(self.dirs.profile(&target.id));
-            servers.push(json!({
-                "id": target.id,
-                "host": target.ssh.host,
-                "port": target.ssh.port,
-                "user": target.ssh.user,
-                "profile_fetched": profile.has(Format::SingBox),
-            }));
-        }
-        Ok(json!({
-            "servers": servers,
-            "vpn": self.vpn_payload(),
-            "state_dir": self.dirs.root.display().to_string(),
-            "mode": self.mode,
-        }))
-    }
-
-    fn dial(&self, target: &Target) -> Result<Client, String> {
-        let auth = Auth::discover_with_state(Some(&self.dirs.root));
-        let hint = auth.hint.clone();
-        let trust = Trust::new(self.dirs.known_hosts());
-        match remote::dial(&endpoint(target), &trust, &auth) {
-            Ok(client) => Ok(client),
-            Err(error) => {
-                if !hint.is_empty()
-                    && !matches!(error, RemoteError::Untrusted | RemoteError::HostKeyChanged)
-                {
-                    Err(format!("{error} ({hint})"))
-                } else {
-                    Err(error.to_string())
-                }
-            }
-        }
-    }
-
-    fn add_server(&self, data: &Value) -> Result<Value, String> {
-        let id = string_field(data, "id")?;
-        let host = string_field(data, "host")?;
-        let user = data
-            .get("user")
-            .and_then(Value::as_str)
-            .filter(|value| !value.is_empty())
-            .unwrap_or("root")
-            .to_string();
-        let port = data.get("port").and_then(Value::as_i64).unwrap_or(22);
-        if !inventory::valid_id(&id) {
-            return Err("invalid NAME (letters, digits, - and _; must start with a letter)".into());
-        }
-        let target = Target {
-            id: id.clone(),
-            kind: "ExistingServer".into(),
-            ssh: Ssh {
-                host,
-                port,
-                user: user.clone(),
-            },
-            credential_ref: "cred_agent".into(),
-            privilege: if user == "root" {
-                Privilege {
-                    mode: "effective-root".into(),
-                    sudo_policy: String::new(),
-                }
-            } else {
-                Privilege {
-                    mode: "sudo".into(),
-                    sudo_policy: "noninteractive-root".into(),
-                }
-            },
-        };
-        target.validate().map_err(|_| {
-            "invalid server: HOST must be a DNS name or IPv4 address, port 1-65535, USER a POSIX login name"
-                .to_string()
-        })?;
-        let snapshot = self.snapshot()?;
-        inventory::mutate(
-            &self.dirs.inventory(),
-            "add",
-            &id,
-            target,
-            snapshot.generation,
-        )
-        .map_err(describe_inventory)?;
-        self.servers_value()
-    }
-
-    fn remove_server(&self, data: &Value) -> Result<Value, String> {
-        let id = string_field(data, "id")?;
-        self.target(&id)?;
-        let snapshot = self.snapshot()?;
-        inventory::mutate(
-            &self.dirs.inventory(),
-            "remove",
-            &id,
-            empty_target(),
-            snapshot.generation,
-        )
-        .map_err(describe_inventory)?;
-        self.servers_value()
-    }
-
-    fn probe_key(&self, data: &Value) -> Result<Value, String> {
-        let id = string_field(data, "id")?;
-        let target = self.target(&id)?;
-        let ep = endpoint(&target);
-        let key = remote::fetch_host_key(&ep)
-            .map_err(|error| format!("could not read host key from {}: {error}", ep.addr()))?;
-        let trust = Trust::new(self.dirs.known_hosts());
-        let (trust_status, trust_detail) = match trust.check(&ep, &key) {
-            Ok(()) => ("trusted", String::new()),
-            Err(RemoteError::Untrusted) => ("untrusted", String::new()),
-            Err(RemoteError::HostKeyChanged) => (
-                "changed",
-                "HOST KEY CHANGED: refusing to use this key".to_string(),
-            ),
-            Err(error) => ("error", error.to_string()),
-        };
-        let user_known = match remote::user_known_hosts(&ep, &key) {
-            Ok(()) => "match",
-            Err(RemoteError::HostKeyChanged) => "changed",
-            _ => "missing",
-        };
-        Ok(json!({
-            "id": id,
-            "address": ep.addr(),
-            "algorithm": key.algorithm,
-            "fingerprint": key.fingerprint,
-            "trust": trust_status,
-            "trust_detail": trust_detail,
-            "user_known_hosts": user_known,
-        }))
-    }
-
-    fn trust_server(&self, data: &Value) -> Result<Value, String> {
-        let id = string_field(data, "id")?;
-        let expected = string_field(data, "fingerprint")?;
-        let target = self.target(&id)?;
-        let ep = endpoint(&target);
-        let key = remote::fetch_host_key(&ep)
-            .map_err(|error| format!("could not read host key from {}: {error}", ep.addr()))?;
-        if key.fingerprint != expected {
-            return Err(format!(
-                "fingerprint mismatch: expected {expected}, server presents {}",
-                key.fingerprint
-            ));
-        }
-        let trust = Trust::new(self.dirs.known_hosts());
-        match trust.check(&ep, &key) {
-            Ok(()) => return Ok(json!({"message": format!("{id} is already trusted"), "servers": self.servers_value()?["servers"].clone()})),
-            Err(RemoteError::HostKeyChanged) => {
-                return Err(
-                    "HOST KEY CHANGED: the server key differs from the trusted one; refusing to connect".into(),
-                )
-            }
-            Err(RemoteError::Untrusted) => {}
-            Err(error) => return Err(error.to_string()),
-        }
-        self.dirs.ensure_root().map_err(|error| error.to_string())?;
-        trust.add(&ep, &key).map_err(|error| error.to_string())?;
-        Ok(json!({
-            "message": format!("trusted {id} ({})", key.fingerprint),
-            "servers": self.servers_value()?["servers"].clone(),
-        }))
-    }
-
-    fn check_server(&self, data: &Value) -> Result<Value, String> {
-        let id = string_field(data, "id")?;
-        let target = self.target(&id)?;
-        let client = self.dial(&target)?;
-        let command = format!("sh -c {}", remote::quote(deploy::PREFLIGHT_CMD));
-        let output = client.output(&command).map_err(|e| e.to_string())?;
-        let _ = client.close();
-        let findings = deploy::evaluate(&output);
-        let blocking = deploy::blocking(&findings);
-        let list: Vec<Value> = findings
-            .iter()
-            .map(|f| json!({"name": f.name, "status": f.status, "detail": f.detail}))
-            .collect();
-        Ok(json!({"id": id, "findings": list, "blocking": blocking}))
-    }
-
-    fn status_server(&self, data: &Value) -> Result<Value, String> {
-        let id = string_field(data, "id")?;
-        let target = self.target(&id)?;
-        let client = self.dial(&target)?;
-        let sudo = target.privilege.mode == "sudo";
-        let command = remote::as_root(sudo, &deploy::easynet_cmd(&["status"]));
-        let output = client.output(&command).map_err(|e| e.to_string())?;
-        let _ = client.close();
-        Ok(json!({"id": id, "text": String::from_utf8_lossy(&output).into_owned()}))
-    }
-
-    fn logs_server(&self, data: &Value) -> Result<Value, String> {
-        let id = string_field(data, "id")?;
-        let service = data
-            .get("service")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        let target = self.target(&id)?;
-        let client = self.dial(&target)?;
-        let sudo = target.privilege.mode == "sudo";
-        let snippet = if service.is_empty() || service == "deploy" {
-            "tail -n 120 /root/.easynet/logs/latest.log 2>/dev/null || echo 'no deploy log yet'"
-                .to_string()
-        } else {
-            let unit = match service.as_str() {
-                "xray" => "xray".to_string(),
-                "hysteria2" => "hysteria-server".to_string(),
-                "shadowsocks" => "shadowsocks-rust-server".to_string(),
-                "wireguard" => "awg-quick@wg0".to_string(),
-                "nginx" => "nginx".to_string(),
-                "fail2ban" => "fail2ban".to_string(),
-                other => {
-                    if !valid_service(other) {
-                        let _ = client.close();
-                        return Err(format!("invalid service name {other:?}"));
-                    }
-                    other.to_string()
-                }
-            };
-            format!("journalctl -u {} -n 120 --no-pager", remote::quote(&unit))
-        };
-        let command = remote::as_root(sudo, &snippet);
-        let output = client.output(&command).map_err(|e| e.to_string())?;
-        let _ = client.close();
-        Ok(json!({"id": id, "text": String::from_utf8_lossy(&output).into_owned()}))
-    }
-
-    fn fetch_profile(&self, id: &str) -> Result<String, String> {
-        let target = self.target(id)?;
-        self.dirs.ensure_root().map_err(|error| error.to_string())?;
-        let client = self.dial(&target)?;
-        let result = fetch_profile_with(&client, &self.dirs, &target);
-        let _ = client.close();
-        result
-    }
-
-    fn subscription_links(&self, data: &Value) -> Result<Value, String> {
-        let id = string_field(data, "id")?;
-        let target = self.target(&id)?;
-        self.dirs.ensure_root().map_err(|error| error.to_string())?;
-        let client = self.dial(&target)?;
-        let sudo = target.privilege.mode == "sudo";
-        let command = remote::as_root(sudo, &deploy::subscription_links_cmd());
-        let output = client.output(&command);
-        let _ = client.close();
-        let output = output.map_err(|error| error.to_string())?;
-        let links = profiles::parse_server_links(&String::from_utf8_lossy(&output))?;
-        Ok(json!({"id": id, "links": links}))
-    }
-
     fn connect(&self, id: &str) -> Value {
         let prepared = (|| -> Result<String, String> {
-            if profiles::valid_profile_id(id) {
-                return profiles::service::rendered_config(&self.dirs, id)
-                    .map_err(|error| error.to_string());
+            let args = json!({"id": id}).to_string();
+            let response = easynet_mobile_bridge::call_json("vpn.prepare", &args, &self.state_dir());
+            let value: Value = serde_json::from_str(&response)
+                .map_err(|error| format!("invalid bridge response: {error}"))?;
+            if value.get("ok").and_then(Value::as_bool) != Some(true) {
+                return Err(value
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .unwrap_or("VPN prepare failed")
+                    .to_string());
             }
-            let target = self.target(id)?;
-            let profile = Profile::new(self.dirs.profile(&target.id));
-            if !profile.has(Format::SingBox) {
-                return Err(format!(
-                    "no sing-box config for {id}; run profile fetch first"
-                ));
-            }
-            let source = state::read_secret(&profile.path(Format::SingBox))
-                .map_err(|error| error.to_string())?;
-            let config = engine::default_engine()
-                .prepare(
-                    &source,
-                    Options {
-                        listen_port: 17890,
-                        mode: if self.mode == "tun" {
-                            Mode::Tun
-                        } else {
-                            Mode::Proxy
-                        },
-                    },
-                )
-                .map_err(|error| error.to_string())?;
-            Ok(String::from_utf8_lossy(&config).into_owned())
+            value
+                .get("result")
+                .and_then(|result| result.get("config"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .ok_or_else(|| "EasyNet core returned an empty VPN config".to_string())
         })();
         let config_text = match prepared {
             Ok(config) => config,
@@ -730,13 +375,12 @@ impl CoreState {
         if payload.get("status").and_then(Value::as_str) == Some("connected") {
             *self.active_server.lock().unwrap_or_else(|e| e.into_inner()) = Some(id.to_string());
         }
-        let mut helper = self.helper.lock().unwrap_or_else(|e| e.into_inner());
+        let helper = self.helper.lock().unwrap_or_else(|e| e.into_inner());
         let mut result = self.vpn_payload_locked(&helper);
         result["status"] = payload.get("status").cloned().unwrap_or(Value::Null);
         result["detail"] = payload.get("detail").cloned().unwrap_or(Value::Null);
         result["mode"] = payload.get("mode").cloned().unwrap_or(Value::Null);
         result["root"] = payload.get("root").cloned().unwrap_or(Value::Null);
-        let _ = &mut helper;
         result
     }
 
@@ -750,246 +394,34 @@ impl CoreState {
     }
 }
 
-fn empty_target() -> Target {
-    Target {
-        id: String::new(),
-        kind: String::new(),
-        ssh: Ssh {
-            host: String::new(),
-            port: 0,
-            user: String::new(),
-        },
-        credential_ref: String::new(),
-        privilege: Privilege {
-            mode: String::new(),
-            sudo_policy: String::new(),
-        },
-    }
-}
-
-fn string_field(data: &Value, key: &str) -> Result<String, String> {
-    data.get(key)
-        .and_then(Value::as_str)
-        .map(str::to_string)
-        .ok_or_else(|| format!("missing {key}"))
-}
-
-fn endpoint(target: &Target) -> Endpoint {
-    Endpoint {
-        host: target.ssh.host.clone(),
-        port: target.ssh.port as u16,
-        user: target.ssh.user.clone(),
-    }
-}
-
-fn valid_service(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 64
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'@' | b'.' | b'_' | b'-'))
-}
-
-fn fetch_profile_with(client: &Client, dirs: &Dirs, target: &Target) -> Result<String, String> {
-    let sudo = target.privilege.mode == "sudo";
-    let output = client
-        .output(&remote::as_root(
-            sudo,
-            &format!("cat {}/.env 2>/dev/null || true", deploy::INSTALL_DIR),
-        ))
-        .map_err(|e| e.to_string())?;
-    let web_root = deploy::parse_env(&output).web_root();
-    let dir = dirs.profile(&target.id);
-    let mut got = Vec::new();
-    for format in deploy::CLIENT_FORMATS {
-        let mut out = Vec::new();
-        let mut err = Vec::new();
-        let code = client
-            .run(
-                &remote::as_root(sudo, &deploy::fetch_cmd(&web_root, format)),
-                None,
-                &mut out,
-                &mut err,
-            )
-            .map_err(|e| e.to_string())?;
-        let path = dir.join(format);
-        if code == 3 {
-            let _ = fs::remove_file(&path);
-            continue;
+fn resolve_bridge_response(response: &str, call: nsh_engine::HostCall) {
+    match serde_json::from_str::<Value>(response) {
+        Ok(value) if value.get("ok").and_then(Value::as_bool) == Some(true) => {
+            call.resolve(value.get("result").cloned().unwrap_or(Value::Null));
         }
-        if code != 0 {
-            return Err(format!(
-                "fetch {format} failed (exit {code}): {}",
-                String::from_utf8_lossy(&err).trim()
-            ));
-        }
-        state::write_secret(&path, &out).map_err(|e| e.to_string())?;
-        got.push(format);
-    }
-    if got.is_empty() {
-        return Err(format!(
-            "no client configs found in {web_root} on the server; has deploy completed?"
-        ));
-    }
-    Ok(format!("fetched {} into {}", got.join(", "), dir.display()))
-}
-
-struct EventWriter {
-    host: nsh_engine::HostChannel,
-    server: String,
-}
-
-impl Write for EventWriter {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        let text = String::from_utf8_lossy(buf).into_owned();
-        let _ = self
-            .host
-            .send("deploy.log", json!({"server": self.server, "text": text}));
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-fn emit_log(host: &nsh_engine::HostChannel, server: &str, text: &str) {
-    let _ = host.send("deploy.log", json!({"server": server, "text": text}));
-}
-
-fn deploy_with(
-    state: &CoreState,
-    host: &nsh_engine::HostChannel,
-    id: &str,
-    env_path: &str,
-    profile_name: &str,
-    source: Option<&str>,
-) -> Result<String, String> {
-    if !deploy::valid_profile(profile_name) {
-        return Err("profile must be compat, balanced or strict".into());
-    }
-    let target = state.target(id)?;
-    let env = deploy::read_env(Path::new(env_path)).map_err(|e| e.to_string())?;
-    let root = match source.filter(|value| !value.trim().is_empty()) {
-        Some(path) => PathBuf::from(path),
-        None => deploy::find_source(&state.source_dir).map_err(|e| e.to_string())?,
-    };
-    if fs::metadata(root.join("server").join("deploy.sh")).is_err() {
-        return Err(format!(
-            "{} does not contain server/deploy.sh",
-            root.display()
-        ));
-    }
-    let archive = deploy::bundle(&root).map_err(|e| e.to_string())?;
-    let client = state.dial(&target)?;
-    let preflight = client
-        .output(&format!("sh -c {}", remote::quote(deploy::PREFLIGHT_CMD)))
-        .map_err(|e| e.to_string())?;
-    let findings = deploy::evaluate(&preflight);
-    let mut summary = String::new();
-    for finding in &findings {
-        summary.push_str(&format!(
-            "{}\t{}\t{}\n",
-            finding.status.to_uppercase(),
-            finding.name,
-            finding.detail
-        ));
-    }
-    emit_log(host, id, &summary);
-    if deploy::blocking(&findings) {
-        let _ = client.close();
-        return Err("preflight failed; nothing was changed on the server".into());
-    }
-    emit_log(
-        host,
-        id,
-        &format!(
-            "plan: profile={profile_name} source={} rev={} bundle={}KB env={}\n",
-            root.display(),
-            deploy::revision(&root),
-            archive.len() / 1024,
-            env.keys().join(" ")
+        Ok(value) => call.reject(
+            value
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("bridge error")
+                .to_string(),
         ),
-    );
-    let sudo = target.privilege.mode == "sudo";
-    if let Err(error) = run_quiet_with(
-        &client,
-        &remote::as_root(sudo, &deploy::upload_scripts_cmd()),
-        Some(&archive),
-        "upload scripts",
-    ) {
-        let _ = client.close();
-        return Err(error);
+        Err(error) => call.reject(error.to_string()),
     }
-    let env_content = env.with_profile(profile_name);
-    if let Err(error) = run_quiet_with(
-        &client,
-        &remote::as_root(sudo, &deploy::upload_env_cmd()),
-        Some(&env_content),
-        "upload .env",
-    ) {
-        let _ = client.close();
-        return Err(error);
-    }
-    emit_log(host, id, "running deploy.sh on the server ...\n");
-    let mut stdout = EventWriter {
-        host: host.clone(),
-        server: id.into(),
-    };
-    let mut stderr = EventWriter {
-        host: host.clone(),
-        server: id.into(),
-    };
-    let code = match client.run(
-        &remote::as_root(sudo, &deploy::run_deploy_cmd()),
-        None,
-        &mut stdout,
-        &mut stderr,
-    ) {
-        Ok(code) => code,
-        Err(error) => {
-            let _ = client.close();
-            return Err(format!(
-                "connection lost during deploy ({error}); deploy.sh may still be running"
-            ));
-        }
-    };
-    if code != 0 {
-        let _ = client.close();
-        return Err(format!("deploy.sh exited with {code}; see the log above"));
-    }
-    emit_log(host, id, "\ndeploy finished; fetching client configs ...\n");
-    let fetched = fetch_profile_with(&client, &state.dirs, &target);
-    let _ = client.close();
-    let fetched = fetched?;
-    emit_log(host, id, &format!("{fetched}\n"));
-    Ok(fetched)
 }
 
-fn run_quiet_with(
-    client: &Client,
-    command: &str,
-    stdin: Option<&[u8]>,
-    what: &str,
-) -> Result<(), String> {
-    let mut out = io::sink();
-    let mut err = Vec::new();
-    let mut reader = stdin.map(|bytes| bytes as &[u8]);
-    let code = client
-        .run(
-            command,
-            reader.as_mut().map(|r| r as &mut dyn Read),
-            &mut out,
-            &mut err,
-        )
-        .map_err(|error| format!("{what}: {error}"))?;
-    if code != 0 {
-        return Err(format!(
-            "{what} failed (exit {code}): {}",
-            String::from_utf8_lossy(&err).trim()
-        ));
+fn qr_helper() -> PathBuf {
+    if let Some(path) = env::var_os("EASYNET_QR_HELPER").map(PathBuf::from) {
+        return path;
     }
-    Ok(())
+    if let Some(dir) = resource_dir() {
+        let bundled = dir.join("easynet-qr-scan");
+        if bundled.is_file() {
+            return bundled;
+        }
+    }
+    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../qr-scan/easynet-qr-scan");
+    if dev.is_file() { dev } else { PathBuf::from("easynet-qr-scan") }
 }
 
 fn probe_proxy_http(target: &str) -> Result<String, String> {
@@ -1118,164 +550,15 @@ fn main() -> ExitCode {
 
     {
         let state = Arc::clone(&state);
-        host.handle("ssh.status", move |call| call.resolve(state.ssh_status()));
-    }
-    {
-        let state = Arc::clone(&state);
-        host.handle("ssh.import_key", move |call| {
-            let data = call.data().clone();
-            match state.ssh_import_key(&data) {
-                Ok(value) => call.resolve(value),
-                Err(error) => call.reject(error),
-            }
-        });
-    }
-    {
-        let state = Arc::clone(&state);
-        host.handle("ssh.remove_key", move |call| match state.ssh_remove_key() {
-            Ok(value) => call.resolve(value),
-            Err(error) => call.reject(error),
-        });
-    }
-    {
-        let state = Arc::clone(&state);
-        let host_clone = host.clone();
         host.handle("app.info", move |call| {
-            let mut info = json!({
+            let info = json!({
                 "host": "macos-rust",
                 "mode": state.mode,
-                "state_dir": state.dirs.root.display().to_string(),
+                "state_dir": state.state_dir(),
                 "source_dir": state.source_dir.display().to_string(),
+                "vpn": state.vpn_payload(),
             });
-            info["vpn"] = state.vpn_payload();
-            let _ = host_clone;
             call.resolve(info);
-        });
-    }
-    {
-        let state = Arc::clone(&state);
-        host.handle("servers.list", move |call| match state.servers_value() {
-            Ok(value) => call.resolve(value),
-            Err(error) => call.reject(error),
-        });
-    }
-    {
-        let state = Arc::clone(&state);
-        host.handle("server.add", move |call| {
-            let data = call.data().clone();
-            match state.add_server(&data) {
-                Ok(value) => call.resolve(value),
-                Err(error) => call.reject(error),
-            }
-        });
-    }
-    {
-        let state = Arc::clone(&state);
-        host.handle("server.remove", move |call| {
-            let data = call.data().clone();
-            match state.remove_server(&data) {
-                Ok(value) => call.resolve(value),
-                Err(error) => call.reject(error),
-            }
-        });
-    }
-    {
-        let state = Arc::clone(&state);
-        host.handle("server.probe", move |call| {
-            let state = Arc::clone(&state);
-            let data = call.data().clone();
-            thread::spawn(move || match state.probe_key(&data) {
-                Ok(value) => call.resolve(value),
-                Err(error) => call.reject(error),
-            });
-        });
-    }
-    {
-        let state = Arc::clone(&state);
-        host.handle("server.trust", move |call| {
-            let state = Arc::clone(&state);
-            let data = call.data().clone();
-            thread::spawn(move || match state.trust_server(&data) {
-                Ok(value) => call.resolve(value),
-                Err(error) => call.reject(error),
-            });
-        });
-    }
-    {
-        let state = Arc::clone(&state);
-        host.handle("server.check", move |call| {
-            let state = Arc::clone(&state);
-            let data = call.data().clone();
-            thread::spawn(move || match state.check_server(&data) {
-                Ok(value) => call.resolve(value),
-                Err(error) => call.reject(error),
-            });
-        });
-    }
-    {
-        let state = Arc::clone(&state);
-        host.handle("server.status", move |call| {
-            let state = Arc::clone(&state);
-            let data = call.data().clone();
-            thread::spawn(move || match state.status_server(&data) {
-                Ok(value) => call.resolve(value),
-                Err(error) => call.reject(error),
-            });
-        });
-    }
-    {
-        let state = Arc::clone(&state);
-        host.handle("server.logs", move |call| {
-            let state = Arc::clone(&state);
-            let data = call.data().clone();
-            thread::spawn(move || match state.logs_server(&data) {
-                Ok(value) => call.resolve(value),
-                Err(error) => call.reject(error),
-            });
-        });
-    }
-    {
-        let state = Arc::clone(&state);
-        let events = host.clone();
-        host.handle("profile.fetch", move |call| {
-            let state = Arc::clone(&state);
-            let events = events.clone();
-            let data = call.data().clone();
-            thread::spawn(move || {
-                let id = match string_field(&data, "id") {
-                    Ok(id) => id,
-                    Err(error) => {
-                        call.reject(error);
-                        return;
-                    }
-                };
-                match state.fetch_profile(&id) {
-                    Ok(message) => {
-                        let _ = events.send(
-                            "deploy.log",
-                            json!({"server": id, "text": format!("{message}\n")}),
-                        );
-                        match state.servers_value() {
-                            Ok(mut value) => {
-                                value["message"] = json!(message);
-                                call.resolve(value);
-                            }
-                            Err(error) => call.reject(error),
-                        }
-                    }
-                    Err(error) => call.reject(error),
-                }
-            });
-        });
-    }
-    {
-        let state = Arc::clone(&state);
-        host.handle("subscription.server_links", move |call| {
-            let data = call.data().clone();
-            match state.subscription_links(&data) {
-                Ok(value) => call.resolve(value),
-                Err(error) => call.reject(error),
-            }
         });
     }
     {
@@ -1317,44 +600,84 @@ fn main() -> ExitCode {
         });
     }
     {
-        let state = Arc::clone(&state);
-        let events = host.clone();
-        host.handle("deploy.start", move |call| {
-            let state = Arc::clone(&state);
-            let events = events.clone();
-            let data = call.data().clone();
+        host.handle("qr.scan", move |call| {
             thread::spawn(move || {
-                let id = match string_field(&data, "id") {
-                    Ok(id) => id,
-                    Err(error) => {
-                        call.reject(error);
-                        return;
-                    }
-                };
-                let env_path = string_field(&data, "env_path").unwrap_or_default();
-                let profile = data
-                    .get("profile")
-                    .and_then(Value::as_str)
-                    .unwrap_or("compat")
-                    .to_string();
-                let source = data
-                    .get("source")
-                    .and_then(Value::as_str)
-                    .map(str::to_string);
-                match deploy_with(&state, &events, &id, &env_path, &profile, source.as_deref()) {
-                    Ok(message) => match state.servers_value() {
-                        Ok(mut value) => {
-                            value["message"] = json!(message);
-                            call.resolve(value);
+                let helper = qr_helper();
+                match Command::new(&helper).output() {
+                    Ok(output) if output.status.success() => {
+                        let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                        if text.is_empty() {
+                            call.reject("二维码内容为空".to_string());
+                        } else {
+                            call.resolve(json!({"text": text}));
                         }
-                        Err(error) => call.reject(error),
+                    }
+                    Ok(output) => {
+                        let error = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                        call.reject(if error.is_empty() {
+                            "已取消扫描二维码".to_string()
+                        } else {
+                            error
+                        });
+                    }
+                    Err(error) => {
+                        call.reject(format!("无法启动 macOS 扫码组件 {}: {error}", helper.display()));
+                    }
+                }
+            });
+        });
+    }
+    {
+        let state = Arc::clone(&state);
+        host.handle("servers.list", move |call| {
+            let state = Arc::clone(&state);
+            thread::spawn(move || {
+                let response = easynet_mobile_bridge::call_json("servers.list", "{}", &state.state_dir());
+                match serde_json::from_str::<Value>(&response) {
+                    Ok(mut value) if value.get("ok").and_then(Value::as_bool) == Some(true) => {
+                        let mut result = value
+                            .get_mut("result")
+                            .map(Value::take)
+                            .unwrap_or(Value::Null);
+                        result["vpn"] = state.vpn_payload();
+                        result["mode"] = json!(state.mode);
+                        result["state_dir"] = json!(state.state_dir());
+                        call.resolve(result);
+                    }
+                    other => match other {
+                        Ok(value) => call.reject(
+                            value
+                                .get("error")
+                                .and_then(Value::as_str)
+                                .unwrap_or("bridge error")
+                                .to_string(),
+                        ),
+                        Err(error) => call.reject(error.to_string()),
                     },
-                    Err(error) => call.reject(error),
                 }
             });
         });
     }
     for method in [
+        "ssh.status",
+        "ssh.import_key",
+        "ssh.remove_key",
+        "ssh.generate_key",
+        "server.add",
+        "server.remove",
+        "server.probe",
+        "server.trust",
+        "server.check",
+        "server.status",
+        "server.logs",
+        "profile.fetch",
+        "subscription.server_links",
+        "profiles.list",
+        "profiles.import",
+        "profiles.refresh",
+        "profiles.select_node",
+        "profiles.delete",
+        "profiles.export",
         "cloud.status",
         "cloud.accounts",
         "cloud.auth",
@@ -1378,41 +701,56 @@ fn main() -> ExitCode {
         "dns.records",
         "dns.set",
         "dns.logout",
-        "ssh.generate_key",
-        "deploy.quick",
-        "profiles.list",
-        "profiles.import",
-        "profiles.refresh",
-        "profiles.select_node",
-        "profiles.delete",
-        "profiles.export",
+        "dns.oauth_exchange",
     ] {
         let state = Arc::clone(&state);
         host.handle(method, move |call| {
             let state = Arc::clone(&state);
             let method = method.to_string();
-            let data = call.data().clone();
+            let args = if call.data().is_null() {
+                "{}".to_string()
+            } else {
+                call.data().to_string()
+            };
             thread::spawn(move || {
-                let state_dir = state.dirs.root.to_string_lossy().to_string();
-                let args = if data.is_null() {
-                    "{}".to_string()
-                } else {
-                    data.to_string()
+                let response =
+                    easynet_mobile_bridge::call_json(&method, &args, &state.state_dir());
+                resolve_bridge_response(&response, call);
+            });
+        });
+    }
+    for method in ["deploy.start", "deploy.quick"] {
+        let state = Arc::clone(&state);
+        let events = host.clone();
+        host.handle(method, move |call| {
+            let state = Arc::clone(&state);
+            let events = events.clone();
+            let method = method.to_string();
+            let args = if call.data().is_null() {
+                "{}".to_string()
+            } else {
+                call.data().to_string()
+            };
+            let id = call
+                .data()
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            thread::spawn(move || {
+                let mut on_event = |chunk: &str| {
+                    let _ = events.send(
+                        "deploy.log",
+                        json!({"server": id, "text": chunk}),
+                    );
                 };
-                let response = easynet_mobile_bridge::call_json(&method, &args, &state_dir);
-                match serde_json::from_str::<Value>(&response) {
-                    Ok(value) if value.get("ok").and_then(Value::as_bool) == Some(true) => {
-                        call.resolve(value.get("result").cloned().unwrap_or(Value::Null));
-                    }
-                    Ok(value) => call.reject(
-                        value
-                            .get("error")
-                            .and_then(Value::as_str)
-                            .unwrap_or("bridge error")
-                            .to_string(),
-                    ),
-                    Err(error) => call.reject(error.to_string()),
-                }
+                let response = easynet_mobile_bridge::call_json_with_events(
+                    &method,
+                    &args,
+                    &state.state_dir(),
+                    &mut on_event,
+                );
+                resolve_bridge_response(&response, call);
             });
         });
     }
@@ -1437,12 +775,13 @@ fn main() -> ExitCode {
             let events = events.clone();
             let data = call.data().clone();
             thread::spawn(move || {
-                let id = match string_field(&data, "id") {
-                    Ok(id) => id,
-                    Err(error) => {
-                        call.reject(error);
-                        return;
-                    }
+                let id = data
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                let Some(id) = id else {
+                    call.reject("missing id".to_string());
+                    return;
                 };
                 let payload = state.connect(&id);
                 let _ = events.send("vpn.status", payload.clone());
@@ -1499,11 +838,46 @@ fn main() -> ExitCode {
                 thread::sleep(Duration::from_millis(400));
                 if let Some(env_path) = selftest_deploy_env {
                     eprintln!("[selftest] deploying {server} with {env_path}");
-                    match deploy_with(&state, &events, &server, &env_path, "compat", None) {
-                        Ok(message) => eprintln!("[selftest] deploy OK: {message}"),
+                    let args = json!({
+                        "id": server,
+                        "env_path": env_path,
+                        "profile": "compat",
+                    })
+                    .to_string();
+                    let events_for_log = events.clone();
+                    let server_for_log = server.clone();
+                    let mut on_event = |chunk: &str| {
+                        let _ = events_for_log.send(
+                            "deploy.log",
+                            json!({"server": server_for_log, "text": chunk}),
+                        );
+                    };
+                    let response = easynet_mobile_bridge::call_json_with_events(
+                        "deploy.start",
+                        &args,
+                        &state.state_dir(),
+                        &mut on_event,
+                    );
+                    match serde_json::from_str::<Value>(&response) {
+                        Ok(value) if value.get("ok").and_then(Value::as_bool) == Some(true) => {
+                            eprintln!("[selftest] deploy OK");
+                        }
+                        Ok(value) => {
+                            let error = value
+                                .get("error")
+                                .and_then(Value::as_str)
+                                .unwrap_or("bridge error");
+                            eprintln!("[selftest] deploy FAILED: {error}");
+                            let _ = events.send(
+                                "deploy.log",
+                                json!({"server": server, "text": format!("deploy FAILED: {error}\n")}),
+                            );
+                            thread::sleep(Duration::from_millis(300));
+                            nsh_platform_macos::quit_app();
+                            return;
+                        }
                         Err(error) => {
                             eprintln!("[selftest] deploy FAILED: {error}");
-                            let _ = events.send("deploy.log", json!({"server": server, "text": format!("deploy FAILED: {error}\n")}));
                             thread::sleep(Duration::from_millis(300));
                             nsh_platform_macos::quit_app();
                             return;

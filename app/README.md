@@ -1,20 +1,22 @@
-# EasyNet desktop app (v0.2)
+# EasyNet desktop app (v0.9)
 
 NSH TSX UI + Rust macOS host over the `easynet-core` management core, plus the
 root privileged sing-box helper.
 
 ```text
 app/
-├── ui/                 shared NSH app (App.tsx, App.test.tsx, nsh.json)
-├── macos/host/         Rust host: AppView + host.call bridge + easynet-core
+├── ui/                 shared NSH app (App.tsx modules, App.test.tsx, nsh.json)
+├── macos/host/         Rust host: AppView + shared bridge + helper adapter
 ├── macos/helper/       root tunnel helper (Unix socket; proxy/TUN sing-box)
+├── macos/qr-scan/      Swift AVFoundation QR scanner helper (camera/permissions/image test)
 └── macos/install-helper.sh
 ```
 
 ## Build and test
 
 Requires macOS 14+ (NSH `0.10.0`'s macOS backend uses `NSView.displayLink`),
-NSH `0.10.0`, Rust 1.98+, and `sing-box` on PATH.
+NSH `0.10.0`, Xcode/Swift command-line tools (for the bundled QR scanner helper),
+Rust 1.98+, and `sing-box` on PATH.
 
 ```sh
 # TSX app
@@ -91,9 +93,11 @@ app/target/debug/easynet-macos --mode proxy
 
 The UI supports server add/remove/select, host-key probe and fingerprint
 confirmation, read-only preflight check, profile fetch, deploy with streamed
-progress/log output, status/logs, and one-click connect/disconnect. All state
-is shared with the Rust/Go CLI formats (`inventory/`, `known_hosts`,
-`profiles/<id>/`).
+progress/log output, status/logs, QR subscription scanning, and one-click
+connect/disconnect. All state is shared with the Rust CLI/core formats
+(`inventory/`, `state.db`, `known_hosts`, `profiles/<id>/`); the privileged
+helper is intentionally the only macOS-specific orchestration left in the host
+(all other methods dispatch to `easynet-mobile-bridge`).
 
 ## Selftest (host -> core -> helper)
 

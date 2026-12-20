@@ -25,6 +25,7 @@ pub enum StateError {
     Io(io::Error),
     RootPermissions(PathBuf),
     Secret(String),
+    Store(String),
 }
 
 impl fmt::Display for StateError {
@@ -38,6 +39,7 @@ impl fmt::Display for StateError {
                 path.display()
             ),
             Self::Secret(message) => write!(f, "secret storage error: {message}"),
+            Self::Store(message) => write!(f, "state store error: {message}"),
         }
     }
 }

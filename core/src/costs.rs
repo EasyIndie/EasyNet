@@ -1,13 +1,14 @@
-//! Manual VPS cost records stored locally in `<state>/costs.json` (mode 600).
+//! Manual VPS cost records stored in the transactional local metadata store
+//! (`<state>/state.db`); legacy `<state>/costs.json` files are imported once.
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::fs;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::state::{self, StateError};
+use crate::state::StateError;
+use crate::store::Store;
 
 #[derive(Debug)]
 pub enum CostError {
@@ -140,24 +141,23 @@ fn normalize_amount(amount: &str) -> Result<String, CostError> {
     }
 }
 
-fn load(root: &Path) -> Result<CostFile, CostError> {
-    let path = costs_path(root);
-    if !path.is_file() {
-        return Ok(CostFile::default());
-    }
-    let data = fs::read(&path).map_err(|e| CostError::State(e.to_string()))?;
-    let file: CostFile = serde_json::from_slice(&data)
-        .map_err(|e| CostError::State(format!("invalid costs.json: {e}")))?;
+fn open_store(root: &Path) -> Result<Store, CostError> {
+    let store = Store::open_root(root).map_err(|e| CostError::State(e.to_string()))?;
+    store
+        .import_legacy::<CostFile>("costs", &costs_path(root))
+        .map_err(|e| CostError::State(e.to_string()))?;
+    Ok(store)
+}
+
+fn load(store: &Store) -> Result<CostFile, CostError> {
+    let file: CostFile = store
+        .get("costs")
+        .map_err(|e| CostError::State(e.to_string()))?
+        .unwrap_or_default();
     if file.version != 1 {
         return Err(CostError::State("unsupported costs.json version".into()));
     }
     Ok(file)
-}
-
-fn save(root: &Path, file: &CostFile) -> Result<(), CostError> {
-    let data = serde_json::to_vec_pretty(file).map_err(|e| CostError::State(e.to_string()))?;
-    state::write_private(&costs_path(root), &data)?;
-    Ok(())
 }
 
 pub fn add(
@@ -190,24 +190,31 @@ pub fn add(
         ));
     }
     let amount = normalize_amount(amount)?;
-    let _lock = state::lock_exclusive(&root.join("costs.json.lock"))?;
-    let mut file = load(root)?;
-    let id = file.entries.iter().map(|entry| entry.id).max().unwrap_or(0) + 1;
-    let entry = CostEntry {
-        id,
-        server: server.to_string(),
-        amount,
-        currency,
-        date: date.to_string(),
-        note: note.to_string(),
-    };
-    file.entries.push(entry.clone());
-    save(root, &file)?;
-    Ok(entry)
+    let mut store = open_store(root)?;
+    store
+        .update::<CostFile, CostEntry>("costs", |current| {
+            let mut file = current.unwrap_or_default();
+            if file.version != 1 {
+                return Err("unsupported costs.json version".into());
+            }
+            let id = file.entries.iter().map(|entry| entry.id).max().unwrap_or(0) + 1;
+            let entry = CostEntry {
+                id,
+                server: server.to_string(),
+                amount: amount.clone(),
+                currency: currency.clone(),
+                date: date.to_string(),
+                note: note.to_string(),
+            };
+            file.entries.push(entry.clone());
+            Ok((file, entry))
+        })
+        .map_err(|e| CostError::State(e.to_string()))
 }
 
 pub fn list(root: &Path, server: Option<&str>) -> Result<Vec<CostEntry>, CostError> {
-    let file = load(root)?;
+    let store = open_store(root)?;
+    let file = load(&store)?;
     let mut entries: Vec<CostEntry> = file
         .entries
         .into_iter()
@@ -218,14 +225,25 @@ pub fn list(root: &Path, server: Option<&str>) -> Result<Vec<CostEntry>, CostErr
 }
 
 pub fn remove(root: &Path, id: u64) -> Result<CostEntry, CostError> {
-    let _lock = state::lock_exclusive(&root.join("costs.json.lock"))?;
-    let mut file = load(root)?;
-    let Some(position) = file.entries.iter().position(|entry| entry.id == id) else {
-        return Err(CostError::Invalid(format!("no cost entry with id {id}")));
-    };
-    let removed = file.entries.remove(position);
-    save(root, &file)?;
-    Ok(removed)
+    let mut store = open_store(root)?;
+    store
+        .update::<CostFile, CostEntry>("costs", |current| {
+            let mut file = current.unwrap_or_default();
+            if file.version != 1 {
+                return Err("unsupported costs.json version".into());
+            }
+            let Some(position) = file.entries.iter().position(|entry| entry.id == id) else {
+                return Err(format!("no cost entry with id {id}"));
+            };
+            let removed = file.entries.remove(position);
+            Ok((file, removed))
+        })
+        .map_err(|e| match e {
+            StateError::Store(message) if message.starts_with("no cost entry") => {
+                CostError::Invalid(message)
+            }
+            other => CostError::State(other.to_string()),
+        })
 }
 
 /// Totals in 1/10000 currency units per currency, sorted by currency.
@@ -271,5 +289,24 @@ mod tests {
         assert!(add(root, "test", "0", "USD", "2026-12-17", "").is_err());
         assert!(add(root, "test", "5", "US", "2026-12-17", "").is_err());
         assert!(add(root, "test", "5", "USD", "2026-13-01", "").is_err());
+    }
+
+    #[test]
+    fn migrates_legacy_costs_json_into_transactional_store() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        std::fs::write(
+            root.join("costs.json"),
+            br#"{"version":1,"entries":[{"id":1,"server":"legacy","amount":"3.50","currency":"USD","date":"2026-12-01","note":"old"}]}"#,
+        )
+        .unwrap();
+        let entries = list(root, Some("legacy")).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].amount, "3.50");
+        assert!(!root.join("costs.json").exists());
+        assert!(root.join("state.db").is_file());
+        let added = add(root, "legacy", "1.25", "USD", "2026-12-02", "new").unwrap();
+        assert_eq!(added.id, 2);
+        assert_eq!(list(root, Some("legacy")).unwrap().len(), 2);
     }
 }

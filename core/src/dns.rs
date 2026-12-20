@@ -509,30 +509,48 @@ pub fn oauth_exchange(
     })
 }
 
+fn refresh_oauth_if_needed<F>(
+    config: &mut StoredConfig,
+    now: u64,
+    post: F,
+) -> Result<bool, DnsError>
+where
+    F: FnOnce(&str, &[(&str, &str)]) -> Result<Value, crate::cloud::CloudError>,
+{
+    let (Some(client_id), Some(expires_at)) = (config.oauth_client_id.clone(), config.expires_at)
+    else {
+        return Ok(false);
+    };
+    if now + 30 < expires_at {
+        return Ok(false);
+    }
+    let Some(refresh) = config.refresh_token.clone() else {
+        return Err(message("Cloudflare OAuth session expired; sign in again"));
+    };
+    let response = post(
+        &oauth_token_url(),
+        &[
+            ("grant_type", "refresh_token"),
+            ("refresh_token", &refresh),
+            ("client_id", &client_id),
+        ],
+    )
+    .map_err(|error| {
+        message(format!(
+            "Cloudflare OAuth refresh failed: {error}; sign in again"
+        ))
+    })?;
+    apply_token_response(config, &response, &client_id)?;
+    Ok(true)
+}
+
 fn active_config(dirs: &Dirs) -> Result<StoredConfig, DnsError> {
     let mut config = load_config(dirs)?.ok_or_else(|| {
         message("Cloudflare DNS is not configured; sign in or run `dns auth cloudflare` first")
     })?;
-    if let (Some(client_id), Some(expires_at)) = (config.oauth_client_id.clone(), config.expires_at)
-        && now_unix() + 30 >= expires_at
-    {
-        let Some(refresh) = config.refresh_token.clone() else {
-            return Err(message("Cloudflare OAuth session expired; sign in again"));
-        };
-        let response = crate::cloud::http::post_form(
-            &oauth_token_url(),
-            &[
-                ("grant_type", "refresh_token"),
-                ("refresh_token", &refresh),
-                ("client_id", &client_id),
-            ],
-        )
-        .map_err(|error| {
-            message(format!(
-                "Cloudflare OAuth refresh failed: {error}; sign in again"
-            ))
-        })?;
-        apply_token_response(&mut config, &response, &client_id)?;
+    if refresh_oauth_if_needed(&mut config, now_unix(), |url, fields| {
+        crate::cloud::http::post_form(url, fields)
+    })? {
         save_config(dirs, &config)?;
     }
     Ok(config)
@@ -719,6 +737,79 @@ mod tests {
         assert_eq!(config.refresh_token.as_deref(), Some("refresh-1"));
         assert_eq!(config.oauth_client_id.as_deref(), Some("client-1"));
         assert!(config.expires_at.unwrap() > now_unix());
+    }
+
+    #[test]
+    fn expired_oauth_refresh_rotates_tokens_and_persists() {
+        let temp = tempfile::tempdir().unwrap();
+        let dirs = Dirs {
+            root: temp.path().join("state"),
+        };
+        let initial = StoredConfig {
+            version: 1,
+            token: "old-access".into(),
+            refresh_token: Some("old-refresh".into()),
+            expires_at: Some(100),
+            oauth_client_id: Some("client-1".into()),
+            zones: vec![ZoneConfig {
+                domain: "example.com".into(),
+                zone_id: "z1".into(),
+            }],
+        };
+        save_config(&dirs, &initial).unwrap();
+        let mut loaded = load_config(&dirs).unwrap().unwrap();
+        let mut captured_url = String::new();
+        let mut captured_fields: Vec<(String, String)> = Vec::new();
+        let refreshed = refresh_oauth_if_needed(&mut loaded, 80, |url, fields| {
+            captured_url = url.to_string();
+            captured_fields = fields
+                .iter()
+                .map(|(key, value)| (key.to_string(), value.to_string()))
+                .collect();
+            Ok(json!({
+                "access_token": "new-access",
+                "refresh_token": "new-refresh",
+                "expires_in": 3600
+            }))
+        })
+        .unwrap();
+        assert!(refreshed);
+        assert!(captured_url.ends_with("/oauth2/token"));
+        assert!(captured_fields.contains(&("grant_type".into(), "refresh_token".into())));
+        assert!(captured_fields.contains(&("refresh_token".into(), "old-refresh".into())));
+        assert!(captured_fields.contains(&("client_id".into(), "client-1".into())));
+        assert_eq!(loaded.token, "new-access");
+        assert_eq!(loaded.refresh_token.as_deref(), Some("new-refresh"));
+        assert!(loaded.expires_at.unwrap() > 80);
+        save_config(&dirs, &loaded).unwrap();
+        let persisted = load_config(&dirs).unwrap().unwrap();
+        assert_eq!(persisted.token, "new-access");
+        assert_eq!(persisted.refresh_token.as_deref(), Some("new-refresh"));
+        assert_eq!(persisted.zones[0].zone_id, "z1");
+
+        // Fresh tokens must not trigger another refresh request.
+        let unchanged = refresh_oauth_if_needed(&mut loaded, 80, |_, _| {
+            panic!("fresh OAuth token should not refresh")
+        })
+        .unwrap();
+        assert!(!unchanged);
+    }
+
+    #[test]
+    fn expired_oauth_without_refresh_token_fails_closed() {
+        let mut config = StoredConfig {
+            version: 1,
+            token: "old-access".into(),
+            refresh_token: None,
+            expires_at: Some(100),
+            oauth_client_id: Some("client-1".into()),
+            zones: vec![],
+        };
+        let error = refresh_oauth_if_needed(&mut config, 80, |_, _| {
+            panic!("missing refresh token should fail before network")
+        })
+        .unwrap_err();
+        assert!(error.0.contains("expired"), "{}", error.0);
     }
 
     #[test]

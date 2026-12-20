@@ -16,3 +16,4 @@ pub mod profiles;
 pub mod remote;
 pub mod sshkey;
 pub mod state;
+pub mod store;
