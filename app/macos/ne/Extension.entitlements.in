@@ -10,5 +10,9 @@
   <array>
     <string>packet-tunnel-provider-systemextension</string>
   </array>
+  <key>com.apple.security.application-groups</key>
+  <array>
+    <string>@TEAM_ID@.com.easynet.macos.tunnel</string>
+  </array>
 </dict>
 </plist>
