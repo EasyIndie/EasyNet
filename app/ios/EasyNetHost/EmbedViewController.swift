@@ -169,11 +169,14 @@ final class EmbedViewController: UIViewController {
                     args["label"] = label
                 }
             }
+            CloudflareOAuth.debugLog("token exchange start")
             do {
                 let result = try await self.core.callAsync("dns.oauth_exchange", args)
+                CloudflareOAuth.debugLog("token exchange succeeded account=\(result["account"] as? String ?? "")")
                 NSLog("EasyNetOAuth: token exchange succeeded account=%@", (result["account"] as? String) ?? "")
                 return self.mapResult(result)
             } catch {
+                CloudflareOAuth.debugLog("token exchange failed=\(error.localizedDescription)")
                 NSLog("EasyNetOAuth: token exchange failed: %@", error.localizedDescription)
                 throw error
             }

@@ -24,6 +24,24 @@ final class CloudflareOAuth: NSObject {
         let codeVerifier: String
     }
 
+    static func debugLog(_ message: String) {
+        let line = "\(Date().timeIntervalSince1970) \(message)\n"
+        if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+            let url = dir.appendingPathComponent("oauth-debug.log")
+            if let data = line.data(using: .utf8) {
+                if FileManager.default.fileExists(atPath: url.path) {
+                    if let handle = try? FileHandle(forWritingTo: url) {
+                        defer { try? handle.close() }
+                        try? handle.seekToEnd()
+                        try? handle.write(contentsOf: data)
+                    }
+                } else {
+                    try? data.write(to: url, options: .atomic)
+                }
+            }
+        }
+    }
+
     private let anchorProvider: () -> UIWindow?
     private var presentedController: UIViewController?
     private var continuation: CheckedContinuation<Authorization, Error>?
@@ -49,6 +67,7 @@ final class CloudflareOAuth: NSObject {
         expectedState = state
         finished = false
         let authURL = try buildAuthURL(challenge: challenge, state: state)
+        Self.debugLog("start auth host=\(authURL.host ?? "") path=\(authURL.path) scope=\(Self.scope)")
         return try await withCheckedThrowingContinuation { continuation in
             self.continuation = continuation
             guard let presenter = Self.topViewController(from: anchorProvider()) else {
@@ -109,6 +128,7 @@ final class CloudflareOAuth: NSObject {
         }
         if let error = items["error"], !error.isEmpty {
             let detail = items["error_description"].flatMap { $0.isEmpty ? nil : $0 } ?? error
+            Self.debugLog("callback error=\(error) detail=\(detail)")
             NSLog("EasyNetOAuth: callback error=%@ detail=%@", error, detail)
             finish(.failure(NSError(domain: "EasyNetOAuth", code: 8, userInfo: [
                 NSLocalizedDescriptionKey: "Cloudflare 登录失败：\(detail)",
@@ -116,6 +136,7 @@ final class CloudflareOAuth: NSObject {
             return
         }
         guard let code = items["code"], !code.isEmpty else {
+            Self.debugLog("callback missing code")
             NSLog("EasyNetOAuth: callback missing code")
             finish(.failure(NSError(domain: "EasyNetOAuth", code: 9, userInfo: [
                 NSLocalizedDescriptionKey: "Cloudflare 未返回授权码，请重试",
@@ -123,12 +144,14 @@ final class CloudflareOAuth: NSObject {
             return
         }
         guard items["state"] == expectedState else {
+            Self.debugLog("callback state mismatch")
             NSLog("EasyNetOAuth: callback state mismatch")
             finish(.failure(NSError(domain: "EasyNetOAuth", code: 10, userInfo: [
                 NSLocalizedDescriptionKey: "Cloudflare 登录校验失败（state 不匹配），请重试",
             ])))
             return
         }
+        Self.debugLog("callback received authorization code len=\(code.count)")
         NSLog("EasyNetOAuth: callback received authorization code (len=%d)", code.count)
         finish(.success(Authorization(code: code, codeVerifier: codeVerifier)))
     }
@@ -137,7 +160,10 @@ final class CloudflareOAuth: NSObject {
         guard !finished else { return }
         finished = true
         if case .failure(let error) = result {
+            Self.debugLog("finish failure=\(error.localizedDescription)")
             NSLog("EasyNetOAuth: finish failure: %@", error.localizedDescription)
+        } else {
+            Self.debugLog("finish success")
         }
         let active = presentedController
         presentedController = nil
@@ -286,6 +312,7 @@ private final class OAuthWebViewController: UIViewController, WKNavigationDelega
         }
         let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
         if isCallbackURL(url) {
+            Self.debugLog("intercept callback isMainFrame=\(isMainFrame) scheme=\(url.scheme ?? "") host=\(url.host ?? "") path=\(url.path)")
             decisionHandler(.cancel)
             if isMainFrame {
                 onCallback(url)
@@ -293,12 +320,13 @@ private final class OAuthWebViewController: UIViewController, WKNavigationDelega
             return
         }
         if !isAllowedPage(url) {
+            Self.debugLog("blocked isMainFrame=\(isMainFrame) scheme=\(url.scheme ?? "") host=\(url.host ?? "") path=\(url.path)")
             decisionHandler(.cancel)
             if isMainFrame {
                 NSLog("EasyNetOAuth: blocked navigation scheme=%@ host=%@ path=%@",
                       url.scheme ?? "", url.host ?? "", url.path)
                 onFailure(NSError(domain: "EasyNetOAuth", code: 13, userInfo: [
-                    NSLocalizedDescriptionKey: "Cloudflare 登录页尝试跳转到不受信任的站点",
+                    NSLocalizedDescriptionKey: "Cloudflare 登录页尝试跳转到不受信任的站点（\(url.host ?? url.scheme ?? "未知")）",
                 ]))
             }
             return
@@ -339,6 +367,7 @@ private final class OAuthWebViewController: UIViewController, WKNavigationDelega
             return
         }
         spinner.stopAnimating()
+        Self.debugLog("navigation error domain=\(ns.domain) code=\(ns.code) desc=\(ns.localizedDescription)")
         NSLog("EasyNetOAuth: navigation error domain=%@ code=%d desc=%@",
               ns.domain, ns.code, ns.localizedDescription)
         onFailure(error)
@@ -364,6 +393,7 @@ private final class OAuthWebViewController: UIViewController, WKNavigationDelega
         guard !recoveryInFlight else { return }
         guard recoveryAttempts < maxRecoveryAttempts else {
             recoveryInFlight = true
+            Self.debugLog("recovery exhausted url=\(url.host ?? "") \(url.path)")
             NSLog("EasyNetOAuth: recovery attempts exhausted")
             onFailure(NSError(domain: "EasyNetOAuth", code: 11, userInfo: [
                 NSLocalizedDescriptionKey: "Cloudflare 登录后未返回授权页面，请重试或改用 API Token",
@@ -372,6 +402,7 @@ private final class OAuthWebViewController: UIViewController, WKNavigationDelega
         }
         recoveryInFlight = true
         recoveryAttempts += 1
+        Self.debugLog("recovery attempt=\(recoveryAttempts) from=\(url.host ?? "") \(url.path)")
         webView.load(URLRequest(url: authURL))
     }
 
