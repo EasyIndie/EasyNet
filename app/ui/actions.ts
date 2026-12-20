@@ -537,7 +537,7 @@ export const loadCloudPlans = () =>
       const plans = result.plans ?? [];
       cloudPlans.set(plans);
       if (plans.length > 0) selectCloudPlan(plans[0]);
-      cloudNotice.set(english ? `Loaded ${plans.length} plans` : `已加载 ${plans.length} 个可用套餐`);
+      cloudNotice.set(english() ? `Loaded ${plans.length} plans` : `已加载 ${plans.length} 个可用套餐`);
     } catch (err) {
       const text = friendlyError(err);
       cloudNotice.set(text);
@@ -636,7 +636,7 @@ export const prepareDns = () =>
       dnsNoticeError.set(true);
       return;
     }
-    const text = english
+    const text = english()
       ? `Confirm setting A ${host} -> ${ip} (DNS-only; AAAA for this host will be removed)`
       : `请确认将 ${host} 的 A 记录设为 ${ip}（DNS-only，删除该主机 AAAA）`;
     dnsPending.set(true);
@@ -740,7 +740,7 @@ export const loadBackups = () =>
   run("backup-list", async () => {
     await refreshBackups(selected());
     backupNoticeError.set(false);
-    backupNotice.set(english ? `Loaded ${backups().length} backups` : `已加载 ${backups().length} 个备份`);
+    backupNotice.set(english() ? `Loaded ${backups().length} backups` : `已加载 ${backups().length} 个备份`);
   });
 
 export const createBackup = () =>
@@ -819,7 +819,7 @@ export const prepareWizard = () =>
     wizardPlan.set(plan);
     wizardRegion.set(region);
     connectNoticeError.set(false);
-    connectNotice.set(english ? `Recommended: ${plan.id} · ${region} · $${plan.monthly_usd.toFixed(2)}/month. Nothing is created until you confirm.` : `推荐套餐 ${plan.id} · ${region} · $${plan.monthly_usd.toFixed(2)}/月，确认后才会创建`);
+    connectNotice.set(english() ? `Recommended: ${plan.id} · ${region} · $${plan.monthly_usd.toFixed(2)}/month. Nothing is created until you confirm.` : `推荐套餐 ${plan.id} · ${region} · $${plan.monthly_usd.toFixed(2)}/月，确认后才会创建`);
   });
 
 export const createWizard = () =>
@@ -884,7 +884,7 @@ export const createWizard = () =>
         selected.set(id);
         if (server) wizardStep.set("created");
         throw new Error(
-          english
+          english()
         ? `Server created${wizardHost() ? ` (${wizardHost()})` : ""}, but setup is not finished or the server is temporarily unreachable. Wait 1–2 minutes and try again; do not create another instance.`
         : `服务器已创建${wizardHost() ? `（${wizardHost()}）` : ""}，但初始化尚未完成或暂时无法连接。请等待 1–2 分钟后重试，不要重复创建。`,
         );
@@ -976,7 +976,7 @@ export const useTempDomainAndDeploy = () =>
     const domain = `${host.replace(/\./g, "-")}.sslip.io`;
     wizardDomain.set(domain);
     connectNoticeError.set(false);
-    connectNotice.set(english ? `Using free temporary domain ${domain}…` : `正在使用免费临时域名 ${domain}…`);
+    connectNotice.set(english() ? `Using free temporary domain ${domain}…` : `正在使用免费临时域名 ${domain}…`);
     await deployWizardAction(id, domain);
   });
 
@@ -1068,7 +1068,7 @@ export const autoDnsAndDeploy = () =>
       wizardDomain.set(fqdn);
     }
     if (fqdn !== zone && !fqdn.endsWith(`.${zone}`)) {
-      throw new Error(english ? `The server domain must belong to ${zone} (for example edge.${zone})` : `服务器域名需要属于根域名 ${zone}（例如 edge.${zone}）`);
+      throw new Error(english() ? `The server domain must belong to ${zone} (for example edge.${zone})` : `服务器域名需要属于根域名 ${zone}（例如 edge.${zone}）`);
     }
     if (!dnsConfigured()) {
       if (oauthAvailable() && !wizardTokenFallback()) {
@@ -1084,7 +1084,7 @@ export const autoDnsAndDeploy = () =>
       wizardDnsToken.set("");
       await refreshDns();
     } else if (dnsZones().length > 0 && !dnsZones().some((item) => item.domain.toLowerCase() === zone)) {
-      throw new Error(english ? `Configured Cloudflare domains: ${dnsZones().map((item) => item.domain).join(", ")}. Use one of those domains, or update DNS settings in Settings.` : `已配置的 Cloudflare 域名为 ${dnsZones().map((item) => item.domain).join("、")}；请使用该域名，或到高级设置更新 DNS 配置`);
+      throw new Error(english() ? `Configured Cloudflare domains: ${dnsZones().map((item) => item.domain).join(", ")}. Use one of those domains, or update DNS settings in Settings.` : `已配置的 Cloudflare 域名为 ${dnsZones().map((item) => item.domain).join("、")}；请使用该域名，或到高级设置更新 DNS 配置`);
     }
     const ip = wizardHost() || server.host;
     if (!ip) throw new Error(tr("缺少服务器 IP，请刷新后重试", "Server IP is missing. Refresh and try again."));
@@ -1095,7 +1095,7 @@ export const autoDnsAndDeploy = () =>
       { host: fqdn, ip, server: id, confirmed: true, ...dnsAccountPayload() },
       { timeout: 30000 },
     );
-    connectNotice.set(english ? tr("DNS 已更新，等待解析生效后自动部署…", "DNS updated. Deployment will start automatically after propagation…") : applied.message ? `${applied.message}；等待解析生效后自动部署…` : tr("DNS 已更新，等待解析生效后自动部署…", "DNS updated. Deployment will start automatically after propagation…"));
+    connectNotice.set(english() ? tr("DNS 已更新，等待解析生效后自动部署…", "DNS updated. Deployment will start automatically after propagation…") : applied.message ? `${applied.message}；等待解析生效后自动部署…` : tr("DNS 已更新，等待解析生效后自动部署…", "DNS updated. Deployment will start automatically after propagation…"));
     await delay(2500);
     await deployWizardAction(id, fqdn);
   });

@@ -9,9 +9,9 @@ import type { TabId } from "./state";
 
 export function Tabs(props: { variant: "desktop" | "landscape" | "floating" }) {
   const items = [
-    ["connect", tr("连接", "Connect"), connectIcon],
-    ["servers", tr("服务器", "Servers"), serversIcon],
-    ["settings", tr("设置", "Settings"), settingsIcon],
+    ["connect", "连接", "Connect", connectIcon],
+    ["servers", "服务器", "Servers", serversIcon],
+    ["settings", "设置", "Settings", settingsIcon],
   ] as const;
   let barWidth = 0;
   let dragStart = 0;
@@ -49,7 +49,7 @@ export function Tabs(props: { variant: "desktop" | "landscape" | "floating" }) {
       onLayout={(e) => { barWidth = e.bounds.width; }}
       style={{ flexDirection: "row", gap: props.variant === "desktop" ? 4 : 2, flex: 1, minWidth: 0, alignSelf: "stretch" }}
     >
-      {items.map(([id, label, icon], index) => (
+      {items.map(([id, zhLabel, enLabel, icon], index) => (
         <View
           testID={`tab-${id}`}
           role="tab"
@@ -93,7 +93,7 @@ export function Tabs(props: { variant: "desktop" | "landscape" | "floating" }) {
             class={tab() === id ? "text-primary" : "text-muted-foreground"}
             style={{ fontSize: props.variant === "desktop" ? 13 : 11, fontWeight: tab() === id ? "700" : "500", lineHeight: props.variant === "desktop" ? 16 : 13 }}
           >
-            {label}
+            {tr(zhLabel, enLabel)}
           </Text>
         </View>
       ))}

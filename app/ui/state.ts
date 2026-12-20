@@ -152,7 +152,7 @@ export const wizardTokenFallback = signal(false);
 export const oauthAvailable = signal(String(params.cloudflare_oauth ?? "") === "1");
 export const progressStart = signal(0);
 export const progressNow = signal(0);
-export const LOG_SERVICE_OPTIONS = [
+export const LOG_SERVICE_OPTIONS = computed(() => [
   ["", tr("部署日志", "Deploy log")],
   ["xray", "Xray"],
   ["hysteria2", "Hysteria2"],
@@ -160,7 +160,7 @@ export const LOG_SERVICE_OPTIONS = [
   ["wireguard", "AmneziaWG"],
   ["nginx", "Nginx"],
   ["fail2ban", "fail2ban"],
-] as const;
+] as const);
 export const tabOrder = ["connect", "servers", "settings"] as const;
 export type TabId = (typeof tabOrder)[number];
 export function clearContextStatus() {
@@ -329,7 +329,7 @@ host.on<VPN>("vpn.status", (payload) => {
     const id = payload.server ?? selected() ?? wizardServerId();
     connectNotice.set(
       id
-        ? (english
+        ? (english()
             ? `Connected to ${id} (${payload.mode ?? hostMode()})`
             : `已连接到 ${id}（${payload.mode ?? hostMode()}）`)
         : tr("已连接，网络已就绪", "Connected. Your network is ready."),
@@ -772,7 +772,7 @@ export function connectionProgressMessage(payload: VPN, fallbackId = ""): string
   const id = payload.server ?? fallbackId;
   if (payload.status === "connected") {
     return id
-      ? (english
+      ? (english()
           ? `Connected to ${id} (${payload.mode ?? hostMode()})`
           : `已连接到 ${id}（${payload.mode ?? hostMode()}）`)
       : tr("已连接，网络已就绪", "Connected. Your network is ready.");
@@ -994,6 +994,6 @@ export function floatingTabs(): boolean {
 }
 
 export function logServiceLabel(value: string): string {
-  const found = LOG_SERVICE_OPTIONS.find(([option]) => option === value || (value === "deploy" && option === ""));
+  const found = LOG_SERVICE_OPTIONS().find(([option]) => option === value || (value === "deploy" && option === ""));
   return found?.[1] ?? value;
 }

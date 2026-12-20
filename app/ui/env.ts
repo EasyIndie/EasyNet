@@ -1,10 +1,33 @@
-import { host, platform, windowSize } from "nsh";
+import { computed, host, platform, signal, Storage, windowSize } from "nsh";
 import type { BillingItem, CloudAccount, DnsAccount, ServersResult } from "./types";
 
 export const params = host.params as Record<string, unknown>;
 export const localeTag = String(params.locale ?? "zh-Hans").toLowerCase();
-export const english = localeTag.startsWith("en");
-export const tr = (zh: string, en: string) => (english ? en : zh);
+export type Language = "zh" | "en";
+const LANGUAGE_STORAGE_KEY = "easynet.language";
+const initialLanguage: Language = localeTag.startsWith("en") ? "en" : "zh";
+export const language = signal<Language>(initialLanguage);
+export const english = computed(() => language() === "en");
+export const tr = (zh: string, en: string) => (english() ? en : zh);
+let languageChosen = false;
+export function setLanguage(next: Language) {
+  languageChosen = true;
+  language.set(next);
+  try {
+    void Storage.setItem(LANGUAGE_STORAGE_KEY, next).catch(() => {});
+  } catch {
+    // Storage is best-effort; the language still applies for this session.
+  }
+}
+try {
+  void Storage.getItem(LANGUAGE_STORAGE_KEY)
+    .then((stored) => {
+      if (!languageChosen && (stored === "zh" || stored === "en")) language.set(stored);
+    })
+    .catch(() => {});
+} catch {
+  // Ignore unavailable storage.
+}
 export const isAndroid = platform.os === "android";
 export const isAppleMobile = platform.os === "ios" && !platform.desktop;
 export const cardRadius = isAndroid ? 20 : platform.desktop ? 12 : 16;
@@ -74,7 +97,7 @@ export function billingItemDetail(item: BillingItem): string {
   return parts.join(" · ");
 }
 export function localizeMessage(raw: string): string {
-  if (!english || !raw) return raw;
+  if (!english() || !raw) return raw;
   if (/^应用私钥：/.test(raw)) return `App key: ${raw.replace(/^应用私钥：/, "")}`;
   if (raw === "未配置 SSH 私钥；请导入未加密 OpenSSH/PEM 私钥") return "No SSH private key configured. Import an unencrypted OpenSSH/PEM key.";
   if (raw === "请粘贴未加密的 PEM/OpenSSH 私钥") return "Paste an unencrypted PEM/OpenSSH private key.";
@@ -115,7 +138,7 @@ export function countryLabel(code?: string | null, fallback?: string | null): st
   const upper = (code ?? "").trim().toUpperCase();
   const fallbackName = (fallback ?? "").trim();
   if (!/^[A-Z]{2}$/.test(upper)) return fallbackName;
-  const name = english ? (fallbackName || upper) : (COUNTRY_NAMES_ZH[upper] || fallbackName || upper);
+  const name = english() ? (fallbackName || upper) : (COUNTRY_NAMES_ZH[upper] || fallbackName || upper);
   const flag = countryFlag(upper);
   return flag ? `${flag} ${name}` : name;
 }
@@ -163,7 +186,7 @@ export function friendlyError(error: unknown): string {
     return tr("已取消或正在进行 Cloudflare 登录，请重试；也可以改用 API Token。", "Cloudflare sign-in was cancelled or is already in progress. Try again, or use an API Token instead.");
   }
   if (/Cloudflare 登录失败|Cloudflare 未返回授权码|Cloudflare 登录校验失败/i.test(raw)) {
-    return english ? `${raw} Try again, or use an API Token instead.` : `${raw} 可重试，或改用 API Token。`;
+    return english() ? `${raw} Try again, or use an API Token instead.` : `${raw} 可重试，或改用 API Token。`;
   }
   if (/cloudflare|zone.*not found|dns.*record/i.test(raw) && /\b(401|403|404)\b|unauthorized|forbidden|invalid|not found|OAuth/i.test(raw)) {
     return tr("Cloudflare 授权或域名配置失败：请确认已登录并授权免费 DNS 权限（Zone:Read / DNS:Read / DNS:Write），域名已托管在 Cloudflare 免费版。", "Cloudflare authorization or DNS setup failed. Make sure you signed in and granted free DNS permissions (Zone:Read / DNS:Read / DNS:Write), and that the domain is on Cloudflare’s free plan.");
@@ -202,7 +225,7 @@ export function friendlyError(error: unknown): string {
     return tr("sub:// 链接解析失败，请确认它是 Shadowrocket 导出的有效订阅链接。", "Could not decode the sub:// link. Make sure it is a valid subscription link exported by Shadowrocket.");
   }
   if (/订阅链接仅支持|必须使用 HTTPS|私有或本地网络|订阅链接无效|订阅链接格式|订阅内容为空|订阅内容不是有效|订阅请求失败|订阅内容超过/.test(raw)) {
-    if (!english) return raw;
+    if (!english()) return raw;
     if (/5 MB/.test(raw)) return "Subscription is larger than the 5 MB limit.";
     if (/必须使用 HTTPS/.test(raw)) return "Subscription URLs must use HTTPS.";
     if (/私有或本地网络/.test(raw)) return "The subscription host resolves to a private or local network and was blocked.";
@@ -210,7 +233,7 @@ export function friendlyError(error: unknown): string {
     return "Invalid or unsupported subscription URL/content.";
   }
   if (/服务器尚未完成部署|服务器脚本版本过旧/.test(raw)) {
-    if (!english) return raw;
+    if (!english()) return raw;
     if (/尚未完成部署/.test(raw)) return "The server has not completed deployment yet. Deploy it before viewing subscription links.";
     return "The server scripts are outdated. Redeploy the server and try again.";
   }
@@ -334,11 +357,11 @@ export function providerLabel(provider?: string | null): string {
 export function dnsCleanupSuffix(cleanup: ServersResult["dns_cleanup"]): string {
   if (!cleanup?.host) return "";
   if (cleanup.error) {
-    return english
+    return english()
       ? ` Old DNS record cleanup failed for ${cleanup.host}: ${cleanup.error}`
       : `；旧域名 ${cleanup.host} 的 Cloudflare 记录清理失败：${cleanup.error}`;
   }
-  return english
+  return english()
     ? ` Removed ${cleanup.removed ?? 0} old DNS record(s) for ${cleanup.host}.`
     : `；已清理旧域名 ${cleanup.host} 的 ${cleanup.removed ?? 0} 条 Cloudflare DNS 记录。`;
 }

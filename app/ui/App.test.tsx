@@ -2373,3 +2373,42 @@ test("imported profile busy animation is scoped to the targeted profile", async 
   expect(app.accessibility("id:profile-refresh-sub-a")?.busy).not.toBe(true);
   expect(app.accessibility("id:profile-refresh-sub-b")?.busy).not.toBe(true);
 });
+
+test("in-app language setting switches between Chinese and English and persists", async () => {
+  const handlers = {
+    "servers.list": () => ({ servers: [], vpn: { status: "disconnected", mode: "tun", server: null } }),
+    "ssh.status": () => ({ configured: false, detail: "未配置" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "macos-rust", mode: "tun", source_dir: "/repo", locale: "zh-Hans" }, handlers },
+  });
+  await app.waitFor("开始使用");
+  expect(app.texts()).toContain("连接");
+  await app.press("id:tab-settings");
+  await app.waitFor("语言");
+  expect(app.layout("id:language-select")).not.toBeNull();
+  await app.press("id:language-select");
+  await app.waitFor("English");
+  await app.press("text:English");
+  await app.waitUntil(() => app.texts().includes("About EasyNet"));
+  expect(app.texts()).toContain("Service accounts");
+  expect(app.texts()).toContain("Language");
+  expect(app.storage()["easynet.language"]).toBe("en");
+  await app.press("id:tab-connect");
+  await app.waitFor("Get started");
+  expect(app.texts()).toContain("Not connected");
+  expect(app.texts()).toContain("Servers");
+  await app.press("id:tab-settings");
+  await app.waitFor("Language");
+  await app.press("id:language-select");
+  await app.waitFor("简体中文");
+  await app.press("text:简体中文");
+  await app.waitUntil(() => app.texts().includes("关于 EasyNet"));
+  expect(app.texts()).toContain("语言");
+  expect(app.texts()).toContain("服务账户");
+  expect(app.storage()["easynet.language"]).toBe("zh");
+});

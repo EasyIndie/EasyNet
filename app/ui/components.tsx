@@ -407,12 +407,12 @@ export function ProgressCard(props: { active: boolean; title: string; phase: str
             <Badge
               dot
               tone="info"
-              label={props.elapsed > 0 ? (english ? `${props.elapsed}s` : `已等待 ${props.elapsed} 秒`) : tr("进行中", "In progress")}
+              label={props.elapsed > 0 ? (english() ? `${props.elapsed}s` : `已等待 ${props.elapsed} 秒`) : tr("进行中", "In progress")}
             />
           </View>
           <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "500", lineHeight: 19 }}>{props.phase}</Text>
           <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
-            {english
+            {english()
               ? `Waiting ${props.elapsed}s. This usually takes 1–3 minutes. Keep the app open and connected, and do not tap again or exit.`
               : `已等待 ${props.elapsed} 秒。通常需要 1–3 分钟，请保持应用在前台和网络连接，不要重复点击或退出。`}
           </Text>

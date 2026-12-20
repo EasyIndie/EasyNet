@@ -25,7 +25,7 @@ import chevronDownIcon from "./icons/chevron-down.svg";
 import linkIcon from "./icons/link.svg";
 import alertTriangleIcon from "./icons/alert-triangle.svg";
 import type { VPN, ServerInfo, ServersResult, ProbeResult, Finding, CheckResult, TextResult, SshStatus, SshResult, DeployLog, CloudStatus, CloudAccount, CloudAccountsResult, CloudPlan, CloudPlansResult, CloudManaged, CloudManagedResult, CloudResult, BillingItem, BillingHistoryEntry, BillingData, BackupItem, BackupListResult, DnsAccount, DnsStatus, DnsResult, QrMatrix, SubscriptionLink, SubscriptionLinksResult, ProfileNode, ImportedProfile, ProfilesResult, ProfileExportResult } from "./types";
-import { params, localeTag, english, tr, isAndroid, cardRadius, controlRadius, androidCard, compactForm, formRowStyle, formatUsd, formatSyncedTime, formatBillingUnit, formatBillingNumber, billingTypeLabel, billingItemDetail, localizeMessage, errorText, friendlyError, busyText, LONG_BUSY_KEYS, compactMiddle, countryLabel, withCountryFlag, compactWithFlag, vpnBadgeLabel, accountOptionTitle, nextAccountLabel, providerLabel, dnsCleanupSuffix } from "./env";
+import { params, localeTag, english, tr, isAndroid, cardRadius, controlRadius, androidCard, compactForm, formRowStyle, formatUsd, formatSyncedTime, formatBillingUnit, formatBillingNumber, billingTypeLabel, billingItemDetail, localizeMessage, errorText, friendlyError, busyText, LONG_BUSY_KEYS, compactMiddle, countryLabel, withCountryFlag, compactWithFlag, language, setLanguage, vpnBadgeLabel, accountOptionTitle, nextAccountLabel, providerLabel, dnsCleanupSuffix } from "./env";
 import { hostName, hostMode, servers, selected, vpn, busy, log, probe, findings, sourcePath, newName, newHost, newPort, newUser, logService, sshConfigured, sshDetail, sshPublicKey, connectNotice, connectNoticeError, serverNotice, serverNoticeError, deployNotice, deployNoticeError, backupNotice, backupNoticeError, logsNotice, logsNoticeError, sshNotice, sshNoticeError, cloudConfigured, cloudProvider, cloudAccounts, cloudAccountId, cloudAccountsEnabled, cloudAddOpen, dnsProvider, dnsAccounts, dnsAccountId, dnsAccountsEnabled, dnsAddOpen, cloudNotice, cloudNoticeError, cloudManagedNotice, cloudManagedNoticeError, cloudDestroyNotice, cloudDestroyNoticeError, cloudDestroyTarget, cloudAccountNotice, cloudAccountNoticeError, cloudKey, cloudPlans, cloudManaged, cloudName, cloudPlan, cloudRegion, cloudOs, cloudLabel, cloudPublicKey, cloudPending, cloudDestroyConfirm, cloudLogoutConfirm, dnsLogoutConfirm, dnsConfigured, dnsZones, dnsDomain, dnsToken, dnsHost, dnsIp, dnsPending, dnsNotice, dnsNoticeError, dnsAccountNotice, dnsAccountNoticeError, dnsTokenFallback, dnsManualOpen, billing, billingError, billingLoading, billingSyncedAt, backups, backupPending, backupRestoreNotice, backupRestoreNoticeError, tab, wizardAdd, removeConfirm, addServerOpen, manualAddOpen, manualAdvancedOpen, sshOpen, sshRemoveConfirm, dnsFallbackConfirm, diagnosticsOpen, serverDnsOpen, deployOpen, removeOpen, diagnosticsNotice, diagnosticsNoticeError, logsOpen, backupsOpen, subscriptionLinksOpen, subscriptionLinks, subscriptionQr, subscriptionNotice, subscriptionNoticeError, subscriptionCopied, importedProfiles, profileUrl, profilesNotice, profilesNoticeError, profileNoticeTarget, profileExport, profileExportId, profileExportCopied, profileDeleteConfirm, LOG_MIN_FONT_SIZE, LOG_MAX_FONT_SIZE, logFontSize, logManualSize, cloudOpen, dnsOpen, costOpen, byocAdvancedOpen, serversExpanded, plansExpanded, pendingExpanded, historyExpanded, backupsExpanded, managedExpanded, wizardStep, wizardPlan, wizardRegion, wizardServerId, wizardHost, wizardDomain, wizardZone, wizardDnsToken, wizardOwnDomain, wizardCustomDomain, wizardRebuildConfirm, wizardTokenFallback, oauthAvailable, progressStart, progressNow, LOG_SERVICE_OPTIONS, tabOrder, clearContextStatus, switchTab, startProgressTimer, stopProgressTimer, applyServers, LOG_MAX_CHARS, LOG_FLUSH_DELAY_MS, pendingDeployLog, pendingDeployLogTimer, boundLog, appendLog, queueDeployLog, flushDeployLog, refreshSsh, refreshCloud, refreshDns, refreshBilling, refreshBackups, refreshProfiles, refresh, actionErrorNotice, run, selectedServer, current, probeValue, vpnConnecting, vpnTransitioning, currentBusy, isBusyAction, waitElapsed, waitPhase, vpnStatusText, simpleResumable, simpleReadyServer, tempDomainPreview, wizardManagedName, normalizeWizardDomain, deriveWizardSubdomain, normalizeWizardSubdomain, validWizardSubdomain, wizardSubdomain, wizardSubdomainError, wizardDnsReady, connectionProgressMessage, applyConnectSnapshot, selectServer, visibleServers, dnsTargetServer, isTemporaryDomain, tempDomainForTarget, dnsHostOptions, activeDnsDomain, isActiveHostOption, isSelectedHostOption, resetDnsNotice, selectDnsZone, selectDnsTarget, cloudAccountPayload, dnsAccountPayload, selectedCloudAccountLabel, selectedDnsAccountLabel, cloudLogoutKey, cloudLogoutButtonLabel, dnsLogoutKey, dnsLogoutButtonLabel, phoneLandscape, topTabBar, floatingTabs, logServiceLabel, serverHealthLabel, serverHealthTone, readyServerHealth, readyServerHealthDetail, selectedServerHealth, verifyServerHealth, scrollResetTick, serverConnectionState, otherConnectedServer, selectedConnection, selectedOtherServer, readyConnection, readyOtherServer } from "./state";
 import { badgeBorder, badgeText, badgeDot, Badge, PermissionHint, Row, sectionIconTint, Section, buttonBackground, buttonText, DisclosureSection, ListToggle, buttonSpinner, PrimaryButton, ConfirmPanel, Field, SelectChevron, InlineNotice, ProgressCard } from "./components";
 import { subscriptionFormatLabel, subscriptionFormatHint, qrRows, qrDarkRuns, qrRunCache, QR_RUN_CACHE_LIMIT, qrRowRuns, QrMatrixView, profileRiskLabel, profileRiskTone, profileRiskReason, profileFormatLabel } from "./profiles";
@@ -211,18 +211,18 @@ function App() {
                   {wizardPlan() ? (
                     <View class="rounded-xl border border-border bg-muted" style={{ padding: 12, gap: 8 }}>
                       <Text class="text-foreground" style={{ fontSize: 15, fontWeight: "600" }}>
-                        {english
+                        {english()
                           ? `$${wizardPlan()!.monthly_usd.toFixed(2)}/month · ${wizardRegion()}`
                           : `$${wizardPlan()!.monthly_usd.toFixed(2)}/月 · ${wizardRegion()}`}
                       </Text>
                       <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
-                        {english
+                        {english()
                           ? `${wizardPlan()!.id} · $${wizardPlan()!.hourly_usd.toFixed(3)}/hour · backups disabled`
                           : `${wizardPlan()!.id} · $${wizardPlan()!.hourly_usd.toFixed(3)}/小时 · 自动备份已关闭`}
                       </Text>
                       <PrimaryButton
                         testID="wizard-create"
-                        label={english ? `Create for $${wizardPlan()!.monthly_usd.toFixed(2)}/month` : `确认创建 $${wizardPlan()!.monthly_usd.toFixed(2)}/月`}
+                        label={english() ? `Create for $${wizardPlan()!.monthly_usd.toFixed(2)}/month` : `确认创建 $${wizardPlan()!.monthly_usd.toFixed(2)}/月`}
                         tone="primary"
                         onPress={createWizard}
                         disabled={currentBusy()}
@@ -747,7 +747,7 @@ function App() {
                 <Section icon={serversIcon} title={tr("我的服务器", "My servers")}>
                   <InlineNotice testID="connect-feedback" text={connectNotice()} error={connectNoticeError()} />
                   <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                    {english
+                    {english()
                       ? `${servers().length} server(s) added. Use the Connect tab to connect; manage deployment, backups, DNS and costs in Servers and Settings.`
                       : `已添加 ${servers().length} 台服务器；点击顶部“连接”即可。部署、备份、DNS、成本等管理在高级设置。`}
                   </Text>
@@ -1649,7 +1649,7 @@ function App() {
                   </Text>
                   <Select
                     testID="log-service-select"
-                    items={LOG_SERVICE_OPTIONS.map(([value, label]) => ({ value, title: label }))}
+                    items={LOG_SERVICE_OPTIONS().map(([value, label]) => ({ value, title: label }))}
                     value={logService() === "" || logService() === "deploy" ? "" : logService()}
                     onChange={(event) => {
                       logService.set(event.value ?? "");
@@ -2102,7 +2102,7 @@ function App() {
                           <Row label={tr("自动备份", "Backups")} value={tr("已关闭", "Off")} />
                           <PrimaryButton
                             testID="cloud-create"
-                            label={english ? `Create for $${cloudPending()!.monthly_usd.toFixed(2)}/month` : `确认创建 $${cloudPending()!.monthly_usd.toFixed(2)}/月`}
+                            label={english() ? `Create for $${cloudPending()!.monthly_usd.toFixed(2)}/month` : `确认创建 $${cloudPending()!.monthly_usd.toFixed(2)}/月`}
                             tone="primary"
                             onPress={createCloud}
                             disabled={currentBusy() || !cloudName().trim()}
@@ -2603,6 +2603,38 @@ function App() {
               )
             ) : null}
           </DisclosureSection>
+              <Section icon={globeIcon} title={tr("语言", "Language")}>
+                <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                  {tr("选择应用界面显示语言，切换后立即生效并保存在本机。", "Choose the app display language. Changes apply immediately and are saved on this device.")}
+                </Text>
+                <Select
+                  testID="language-select"
+                  items={[
+                    { value: "zh", title: "简体中文" },
+                    { value: "en", title: "English" },
+                  ]}
+                  value={language()}
+                  onChange={(event) => {
+                    if (event.value === "zh" || event.value === "en") setLanguage(event.value);
+                  }}
+                  accessibilityLabel={tr("应用语言", "App language")}
+                  popupClass="rounded-2xl border border-border bg-card p-2"
+                  popupStyle={{ boxShadow: "0 12px 36px rgba(0,0,0,0.24)" }}
+                  backdropClass="bg-black/45"
+                  listClass="p-2"
+                  listStyle={{ gap: 4 }}
+                  itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+                  itemStyle={{ fontSize: 15, lineHeight: 20 }}
+                  trigger={
+                    <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                      <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
+                        {language() === "en" ? "English" : "简体中文"}
+                      </Text>
+                      <SelectChevron />
+                    </View>
+                  }
+                />
+              </Section>
               <Section icon={infoIcon} title={tr("关于 EasyNet", "About EasyNet")}>
                 <Row label={tr("模式", "Mode")} value={tr("本地优先 · 无 EasyNet 账号", "Local-first · no EasyNet account")} />
                 <Row label={tr("隐私", "Privacy")} value={tr("密钥与配置只保存在本机", "Keys and configs stay on this device")} />

@@ -8,6 +8,9 @@
 ## [Unreleased]
 
 ### 新增
+- **应用内语言切换**：设置页新增“语言 / Language”选择（简体中文 / English），默认跟随系统语言，
+  切换后界面立即更新并保存到本机存储（`easynet.language`）；导航、设置、表单、提示与节点/服务器
+  文案均响应语言变化。
 - **macOS 正式 PKG 安装包**：新增 `app/macos/build-pkg.sh` 与 `pkg/postinstall`，安装包将 `EasyNet.app`
   安装到 `/Applications` 后自动以 root 安装/更新特权 helper、sing-box、LaunchDaemon plist、
   host requirement 与 socket（无需手动执行命令）；postinstall 会等待 helper socket 就绪。
