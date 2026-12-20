@@ -236,6 +236,10 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   // SSH key is generated automatically when adding a manual VPS; settings can still manage it.
   await app.press("id:tab-settings");
   await app.waitFor("SSH 密钥");
+  const settingsOrder = ["cloud-toggle", "dns-toggle", "cost-toggle", "ssh-toggle"];
+  const settingsYs = settingsOrder.map((id) => app.layout(`id:${id}`)?.y ?? -1);
+  expect(settingsYs.every((y) => y >= 0)).toBe(true);
+  expect(settingsYs.every((y, index) => index === 0 || y > settingsYs[index - 1])).toBe(true);
   await app.press("id:ssh-toggle");
   await app.waitFor("移除 SSH 密钥");
   expect(app.texts()).toContain("已配置");

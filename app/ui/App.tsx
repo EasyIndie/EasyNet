@@ -4933,52 +4933,6 @@ function App() {
           ) : null}
           {tab() === "settings" ? (
             <View style={{ gap: 12 }}>
-          <DisclosureSection
-            icon={keyIcon}
-            title={tr("SSH 密钥", "SSH key")}
-            subtitle={
-              sshConfigured()
-                ? tr("已自动生成 · 仅保存在本机", "Auto-generated · stored only on this device")
-                : tr("添加服务器时会自动生成，无需手动配置", "Generated automatically when adding a server; no manual setup needed")
-            }
-            open={sshOpen()}
-            onToggle={() => sshOpen.set(!sshOpen())}
-            testID="ssh-toggle"
-          >
-            <Row label={tr("状态", "Status")} value={sshConfigured() ? tr("已配置", "Configured") : tr("未配置", "Not configured")} />
-            {sshDetail() ? (
-              <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{localizeMessage(sshDetail())}</Text>
-            ) : null}
-            <InlineNotice testID="ssh-feedback" text={sshNotice()} error={sshNoticeError()} />
-            {!sshConfigured() ? (
-              <>
-                <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
-                  {tr("应用使用自动生成的 Ed25519 密钥；添加已有 VPS 时也会自动准备。", "The app uses an auto-generated Ed25519 key, prepared automatically when you add an existing VPS.")}
-                </Text>
-                <PrimaryButton
-                  testID="ssh-generate"
-                  label={tr("生成 SSH 密钥", "Generate SSH key")}
-                  tone="primary"
-                  onPress={generateSshKey}
-                  disabled={currentBusy()}
-                  busy={isBusyAction("ssh-generate")}
-                />
-              </>
-            ) : null}
-            {sshPublicKey() ? (
-              <View style={{ gap: 4 }}>
-                <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
-                  {tr("公钥（添加到 VPS 的 authorized_keys 后即可连接）", "Public key (add to the VPS authorized_keys to connect)")}
-                </Text>
-                <Text class="text-foreground" style={{ fontSize: 11, fontFamily: "Menlo", userSelect: "text" }}>
-                  {sshPublicKey()}
-                </Text>
-              </View>
-            ) : null}
-            {sshConfigured() ? (
-              <PrimaryButton testID="ssh-remove" label={tr("移除 SSH 密钥", "Remove SSH key")} tone="danger" onPress={removeSshKey} disabled={currentBusy()} busy={isBusyAction("ssh-remove")} />
-            ) : null}
-          </DisclosureSection>
           <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600", paddingLeft: 4 }}>
             {tr("服务账户", "Service accounts")}
           </Text>
@@ -5626,6 +5580,52 @@ function App() {
                 ) : null}
               </>
             )}
+          </DisclosureSection>
+          <DisclosureSection
+            icon={keyIcon}
+            title={tr("SSH 密钥", "SSH key")}
+            subtitle={
+              sshConfigured()
+                ? tr("已自动生成 · 仅保存在本机", "Auto-generated · stored only on this device")
+                : tr("添加服务器时会自动生成，无需手动配置", "Generated automatically when adding a server; no manual setup needed")
+            }
+            open={sshOpen()}
+            onToggle={() => sshOpen.set(!sshOpen())}
+            testID="ssh-toggle"
+          >
+            <Row label={tr("状态", "Status")} value={sshConfigured() ? tr("已配置", "Configured") : tr("未配置", "Not configured")} />
+            {sshDetail() ? (
+              <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{localizeMessage(sshDetail())}</Text>
+            ) : null}
+            <InlineNotice testID="ssh-feedback" text={sshNotice()} error={sshNoticeError()} />
+            {!sshConfigured() ? (
+              <>
+                <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                  {tr("应用使用自动生成的 Ed25519 密钥；添加已有 VPS 时也会自动准备。", "The app uses an auto-generated Ed25519 key, prepared automatically when you add an existing VPS.")}
+                </Text>
+                <PrimaryButton
+                  testID="ssh-generate"
+                  label={tr("生成 SSH 密钥", "Generate SSH key")}
+                  tone="primary"
+                  onPress={generateSshKey}
+                  disabled={currentBusy()}
+                  busy={isBusyAction("ssh-generate")}
+                />
+              </>
+            ) : null}
+            {sshPublicKey() ? (
+              <View style={{ gap: 4 }}>
+                <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                  {tr("公钥（添加到 VPS 的 authorized_keys 后即可连接）", "Public key (add to the VPS authorized_keys to connect)")}
+                </Text>
+                <Text class="text-foreground" style={{ fontSize: 11, fontFamily: "Menlo", userSelect: "text" }}>
+                  {sshPublicKey()}
+                </Text>
+              </View>
+            ) : null}
+            {sshConfigured() ? (
+              <PrimaryButton testID="ssh-remove" label={tr("移除 SSH 密钥", "Remove SSH key")} tone="danger" onPress={removeSshKey} disabled={currentBusy()} busy={isBusyAction("ssh-remove")} />
+            ) : null}
           </DisclosureSection>
               <Section icon={infoIcon} title={tr("关于 EasyNet", "About EasyNet")}>
                 <Row label={tr("模式", "Mode")} value={tr("本地优先 · 无 EasyNet 账号", "Local-first · no EasyNet account")} />
