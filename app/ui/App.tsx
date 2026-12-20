@@ -24,7 +24,7 @@ import chevronDownIcon from "./icons/chevron-down.svg";
 import linkIcon from "./icons/link.svg";
 import alertTriangleIcon from "./icons/alert-triangle.svg";
 import type { VPN, ServerInfo, ServersResult, ProbeResult, Finding, CheckResult, TextResult, SshStatus, SshResult, DeployLog, CloudStatus, CloudAccount, CloudAccountsResult, CloudPlan, CloudPlansResult, CloudManaged, CloudManagedResult, CloudResult, BillingItem, BillingHistoryEntry, BillingData, BackupItem, BackupListResult, DnsAccount, DnsStatus, DnsResult, QrMatrix, SubscriptionLink, SubscriptionLinksResult, ProfileNode, ImportedProfile, ProfilesResult, ProfileExportResult } from "./types";
-import { params, localeTag, english, tr, isAndroid, isAppleMobile, cardRadius, controlRadius, androidCard, compactForm, formRowStyle, formatUsd, formatSyncedTime, formatBillingUnit, formatBillingNumber, billingTypeLabel, billingItemDetail, localizeMessage, errorText, friendlyError, busyText, LONG_BUSY_KEYS, compactMiddle, vpnBadgeLabel, accountOptionTitle, nextAccountLabel, providerLabel, dnsCleanupSuffix } from "./env";
+import { params, localeTag, english, tr, isAndroid, cardRadius, controlRadius, androidCard, compactForm, formRowStyle, formatUsd, formatSyncedTime, formatBillingUnit, formatBillingNumber, billingTypeLabel, billingItemDetail, localizeMessage, errorText, friendlyError, busyText, LONG_BUSY_KEYS, compactMiddle, vpnBadgeLabel, accountOptionTitle, nextAccountLabel, providerLabel, dnsCleanupSuffix } from "./env";
 import { hostName, hostMode, servers, selected, vpn, busy, log, probe, findings, sourcePath, newName, newHost, newPort, newUser, logService, sshConfigured, sshDetail, sshPublicKey, connectNotice, connectNoticeError, serverNotice, serverNoticeError, deployNotice, deployNoticeError, backupNotice, backupNoticeError, logsNotice, logsNoticeError, sshNotice, sshNoticeError, cloudConfigured, cloudProvider, cloudAccounts, cloudAccountId, cloudAccountsEnabled, cloudAddOpen, dnsProvider, dnsAccounts, dnsAccountId, dnsAccountsEnabled, dnsAddOpen, cloudNotice, cloudNoticeError, cloudManagedNotice, cloudManagedNoticeError, cloudDestroyNotice, cloudDestroyNoticeError, cloudDestroyTarget, cloudAccountNotice, cloudAccountNoticeError, cloudKey, cloudPlans, cloudManaged, cloudName, cloudPlan, cloudRegion, cloudOs, cloudLabel, cloudPublicKey, cloudPending, cloudDestroyConfirm, cloudLogoutConfirm, dnsLogoutConfirm, dnsConfigured, dnsZones, dnsDomain, dnsToken, dnsHost, dnsIp, dnsPending, dnsNotice, dnsNoticeError, dnsAccountNotice, dnsAccountNoticeError, dnsTokenFallback, dnsManualOpen, billing, billingError, billingLoading, billingSyncedAt, backups, backupPending, backupRestoreNotice, backupRestoreNoticeError, tab, wizardAdd, removeConfirm, addServerOpen, manualAddOpen, manualAdvancedOpen, sshOpen, sshRemoveConfirm, dnsFallbackConfirm, diagnosticsOpen, serverDnsOpen, deployOpen, removeOpen, diagnosticsNotice, diagnosticsNoticeError, logsOpen, backupsOpen, subscriptionLinksOpen, subscriptionLinks, subscriptionQr, subscriptionNotice, subscriptionNoticeError, subscriptionCopied, importedProfiles, profileUrl, profilesNotice, profilesNoticeError, profileNoticeTarget, profileExport, profileExportId, profileExportCopied, profileDeleteConfirm, LOG_MIN_FONT_SIZE, LOG_MAX_FONT_SIZE, logFontSize, logManualSize, cloudOpen, dnsOpen, costOpen, byocAdvancedOpen, serversExpanded, plansExpanded, pendingExpanded, historyExpanded, backupsExpanded, managedExpanded, wizardStep, wizardPlan, wizardRegion, wizardServerId, wizardHost, wizardDomain, wizardZone, wizardDnsToken, wizardOwnDomain, wizardCustomDomain, wizardRebuildConfirm, wizardTokenFallback, oauthAvailable, progressStart, progressNow, LOG_SERVICE_OPTIONS, tabOrder, clearContextStatus, switchTab, startProgressTimer, stopProgressTimer, applyServers, LOG_MAX_CHARS, LOG_FLUSH_DELAY_MS, pendingDeployLog, pendingDeployLogTimer, boundLog, appendLog, queueDeployLog, flushDeployLog, refreshSsh, refreshCloud, refreshDns, refreshBilling, refreshBackups, refreshProfiles, refresh, actionErrorNotice, run, selectedServer, current, probeValue, connected, vpnConnecting, vpnTransitioning, currentBusy, isBusyAction, waitElapsed, waitPhase, vpnStatusText, simpleResumable, simpleReadyServer, tempDomainPreview, wizardManagedName, normalizeWizardDomain, deriveWizardSubdomain, normalizeWizardSubdomain, validWizardSubdomain, wizardSubdomain, wizardSubdomainError, wizardDnsReady, connectionProgressMessage, applyConnectSnapshot, selectServer, visibleServers, dnsTargetServer, isTemporaryDomain, tempDomainForTarget, dnsHostOptions, activeDnsDomain, isActiveHostOption, isSelectedHostOption, resetDnsNotice, selectDnsZone, selectDnsTarget, cloudAccountPayload, dnsAccountPayload, selectedCloudAccountLabel, selectedDnsAccountLabel, cloudLogoutKey, cloudLogoutButtonLabel, dnsLogoutKey, dnsLogoutButtonLabel, phoneLandscape, topTabBar, floatingTabs, logServiceLabel } from "./state";
 import { badgeBorder, badgeText, badgeDot, Badge, PermissionHint, Row, sectionIconTint, Section, buttonBackground, buttonText, DisclosureSection, ListToggle, buttonSpinner, PrimaryButton, ConfirmPanel, Field, SelectChevron, InlineNotice, ProgressCard } from "./components";
 import { subscriptionFormatLabel, subscriptionFormatHint, qrRows, qrDarkRuns, qrRunCache, QR_RUN_CACHE_LIMIT, qrRowRuns, QrMatrixView, profileRiskLabel, profileRiskTone, profileRiskReason, profileFormatLabel } from "./profiles";
@@ -664,17 +664,15 @@ function App() {
                       busy={isBusyAction("profile-import")}
                     />
                   </View>
-                  {isAppleMobile ? (
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <PrimaryButton
-                        testID="profile-scan"
-                        label={tr("扫描二维码", "Scan QR")}
-                        onPress={scanProfile}
-                        disabled={currentBusy()}
-                        busy={isBusyAction("profile-scan")}
-                      />
-                    </View>
-                  ) : null}
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <PrimaryButton
+                      testID="profile-scan"
+                      label={tr("扫描二维码", "Scan QR")}
+                      onPress={scanProfile}
+                      disabled={currentBusy()}
+                      busy={isBusyAction("profile-scan")}
+                    />
+                  </View>
                 </View>
                 <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
                   {tr(

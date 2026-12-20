@@ -37,6 +37,8 @@ setup_file() {
   grep -q '\"qr.scan\"' "$REPO_ROOT/app/macos/host/src/main.rs"
   grep -q 'easynet-qr-scan' "$REPO_ROOT/app/macos/package.sh"
   grep -q 'NSCameraUsageDescription' "$REPO_ROOT/app/macos/package.sh"
+  grep -q 'testID="profile-scan"' "$REPO_ROOT/app/ui/App.tsx"
+  ! grep -q 'isAppleMobile ? (' "$REPO_ROOT/app/ui/App.tsx"
   grep -q 'AVCaptureMetadataOutputObjectsDelegate' "$REPO_ROOT/app/macos/qr-scan/main.swift"
   grep -q 'ZXing core' "$REPO_ROOT/app/THIRD_PARTY_NOTICES.md"
   # Release builds must exclude device automation/dev-server hooks.
