@@ -449,6 +449,7 @@ deploy_modules() {
         create_backup
     fi
 
+    apply_ssh_hardening
     ensure_edge_domain
     if edge_gateway_enabled; then
         deploy_edge_gateway
@@ -477,7 +478,6 @@ main() {
 
     bootstrap_system
     bootstrap_security
-    apply_ssh_hardening
     mark_system_bootstrapped
 
     while true; do
