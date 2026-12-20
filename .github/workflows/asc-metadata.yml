@@ -9,6 +9,7 @@ on:
         default: inspect
         options:
           - inspect
+          - inspect-detail
 
 permissions:
   contents: read
