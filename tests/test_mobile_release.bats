@@ -26,8 +26,8 @@ setup_file() {
     grep -q "\"$method\"" "$REPO_ROOT/app/ui/nsh.json"
   done
   grep -q 'private static let scope = "zone.read dns.read dns.write offline_access"' "$REPO_ROOT/app/ios/EasyNetHost/CloudflareOAuth.swift"
-  grep -q 'oidc.iam.cfapi.net' "$REPO_ROOT/app/ios/EasyNetHost/CloudflareOAuth.swift"
-  grep -q 'appleid.apple.com' "$REPO_ROOT/app/ios/EasyNetHost/CloudflareOAuth.swift"
+  grep -q 'return scheme == "https"' "$REPO_ROOT/app/ios/EasyNetHost/CloudflareOAuth.swift"
+  ! grep -q 'host == "dash.cloudflare.com"' "$REPO_ROOT/app/ios/EasyNetHost/CloudflareOAuth.swift"
   grep -q '\"qr.scan\"' "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
   grep -q 'NSCameraUsageDescription' "$REPO_ROOT/app/ios/EasyNetHost/Info.plist"
   grep -q '\"qr.scan\"' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"

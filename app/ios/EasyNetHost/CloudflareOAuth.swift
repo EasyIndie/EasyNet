@@ -299,19 +299,12 @@ private final class OAuthWebViewController: UIViewController, WKNavigationDelega
     private func isAllowedPage(_ url: URL) -> Bool {
         guard let scheme = url.scheme?.lowercased() else { return false }
         if scheme == "about" { return true }
-        guard scheme == "https", let host = url.host?.lowercased() else { return false }
-        // Cloudflare Dashboard / OAuth / SSO identity endpoints, plus the
-        // identity providers Cloudflare redirects to for "Sign in with Apple"
-        // and Google SSO. All other navigation is rejected.
-        if host == "oidc.iam.cfapi.net" || host == "cfapi.net" || host.hasSuffix(".cfapi.net") {
-            return true
-        }
-        if host == "appleid.apple.com" || host == "idmsa.apple.com" || host == "accounts.google.com" {
-            return true
-        }
-        return host == "dash.cloudflare.com"
-            || host == "cloudflare.com"
-            || host.hasSuffix(".cloudflare.com")
+        // OAuth login legitimately crosses Cloudflare SSO, Apple ID, Google
+        // and identity-provider help/consent pages. Keep the embedded session
+        // encrypted end-to-end by allowing only HTTPS (plus about:blank for
+        // WebKit scaffolding); the loopback callback is intercepted separately
+        // before this check and never loads over the network.
+        return scheme == "https"
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
@@ -335,7 +328,7 @@ private final class OAuthWebViewController: UIViewController, WKNavigationDelega
                 NSLog("EasyNetOAuth: blocked navigation scheme=%@ host=%@ path=%@",
                       url.scheme ?? "", url.host ?? "", url.path)
                 onFailure(NSError(domain: "EasyNetOAuth", code: 13, userInfo: [
-                    NSLocalizedDescriptionKey: "Cloudflare 登录页尝试跳转到不受信任的站点（\(url.host ?? url.scheme ?? "未知")）",
+                    NSLocalizedDescriptionKey: "Cloudflare 登录页尝试使用不安全的协议（\(url.scheme ?? "未知")）",
                 ]))
             }
             return

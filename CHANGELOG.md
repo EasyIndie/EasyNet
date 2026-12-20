@@ -51,7 +51,7 @@
   designated requirement；host helper 日志移入私有状态目录。
 - **隐私与平台**：更新 `PRIVACY.md` 相机说明；iOS 状态目录排除 iCloud/Finder 备份并设置文件保护；
   iOS VPN 扩展关闭 release libbox debug、日志轮转限长并限制权限；修复 Cloudflare OAuth
-  重复 query 崩溃、限制登录页 Cloudflare 域名、改用非持久化 WebView 并在退出时清理网站数据；
+  重复 query 崩溃、登录 WebView 仅允许 HTTPS 导航、改用非持久化 WebView 并在退出时清理网站数据；
   Cloud API 强制同源 HTTPS、禁止自动重定向；FFI/JNI panic 转为结构化错误。
 - **服务端基线**：UFW 显式默认 deny incoming/allow outgoing/deny routed；SSH 加固默认随部署应用
   （部署成功后自动确认，失败保留回滚定时器，可 `EASYNET_HARDEN_SSH=false` 关闭）；Edge 订阅
