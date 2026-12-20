@@ -50,6 +50,7 @@ case "$TASK" in
   attach-build-13)
     VERSION_ID=e595792a-9645-42d5-bd7b-d462efdd6647
     BUILDS=$(asc builds list --app-id "$APP_ID" --platform ios --limit 10 --output json)
+    printf '%s' "$BUILDS" | jq -r '.data[] | [.buildNumber, .version, .processingState, .id] | @tsv'
     BUILD_ID=$(printf '%s' "$BUILDS" | jq -r '.data[] | select(.buildNumber=="13" and .version=="0.9.0") | .id' | head -n1)
     echo "BUILD_ID=$BUILD_ID"
     test -n "$BUILD_ID"
