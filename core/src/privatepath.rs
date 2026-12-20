@@ -244,6 +244,9 @@ mod imp {
     use super::Kind;
     use std::ffi::CStr;
 
+    // libc file-type constants are u32 on Linux and u16 on macOS; keep the
+    // explicit conversion portable across both targets.
+    #[allow(clippy::unnecessary_cast, clippy::useless_conversion)]
     pub(super) fn owned(path: &CStr, ancestor: bool, kind: Kind) -> i32 {
         unsafe {
             let mut st: libc::stat = std::mem::zeroed();

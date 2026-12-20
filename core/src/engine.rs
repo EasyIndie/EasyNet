@@ -443,6 +443,10 @@ pub fn get(name: &str) -> Result<Box<dyn Engine>, EngineError> {
 pub struct SingBox;
 
 impl SingBox {
+    pub fn is_available() -> bool {
+        Self::binary().is_ok()
+    }
+
     fn binary() -> Result<PathBuf, EngineError> {
         if let Some(path) = std::env::var_os("EASYNET_SINGBOX")
             && !path.is_empty()
@@ -1204,7 +1208,8 @@ mod tests {
         );
         assert_eq!(config["route"]["rules"][2]["outbound"], "node");
         assert_eq!(config["route"]["final"], "Proxy");
-        if let Ok(engine) = get("sing-box") {
+        if SingBox::is_available() {
+            let engine = get("sing-box").unwrap();
             let temp = tempfile::tempdir().unwrap();
             let path = temp.path().join("imported.json");
             fs::write(&path, prepared).unwrap();

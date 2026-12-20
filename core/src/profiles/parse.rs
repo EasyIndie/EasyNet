@@ -1725,7 +1725,8 @@ mod tests {
         let rendered = engine::prepare_imported_tun(&base).unwrap();
         let config: Value = serde_json::from_slice(&rendered).unwrap();
         assert!(config.get("inbounds").and_then(|v| v.as_array()).is_some());
-        if let Ok(box_engine) = engine::get("sing-box") {
+        if engine::SingBox::is_available() {
+            let box_engine = engine::get("sing-box").unwrap();
             let temp = std::env::temp_dir().join(format!(
                 "easynet-profile-check-{}-{}.json",
                 std::process::id(),
