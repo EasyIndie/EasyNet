@@ -1,4 +1,4 @@
-# App Store Connect 上架资料（v0.8 / EasyNet Connect）
+# App Store Connect 上架资料（v0.9 / EasyNet Connect）
 
 > 仓库已公开（运行标识与凭据已从历史和当前树清理）；公开页面由仓库 `gh-pages` 分支发布到
 > 自定义域名（GitHub Pages，免费）：
@@ -69,8 +69,9 @@
 ## App Store Connect 设置
 1. **App Information**：名称改为 `EasyNet Connect`，副标题 `Manage your own VPS`，主分类 Utilities。
 2. **Availability（价格与销售范围）**：取消勾选中国大陆；其他地区按目标市场和法律要求选择。中国大陆区需要相应资质，单靠改名不能规避。
-3. **Price**：按最终商业模式设置（付费下载或免费；当前 0.8.0 无内购代码）。
-4. **App Privacy**：Data Not Collected；不跟踪；无第三方广告/分析 SDK；隐私政策 URL 使用上方 Gist 链接。
+3. **Price**：按最终商业模式设置（付费下载或免费；当前 0.9.0 无内购代码）。
+4. **App Privacy**：Data Not Collected；不跟踪；无第三方广告/分析 SDK；隐私政策 URL 使用
+   https://easynet.jokerhub.cn/privacy.html（页面内容与仓库 `PRIVACY.md` 同步）。
 5. **Age Rating**：按问卷如实填写（无赌博/成人/医疗/暴力内容，通常 4+；不是浏览器，Unrestricted Web Access 按实际问卷回答）。
 6. **DSA Trader**：因可能收费，选 Trader，并填写可公开验证的联系信息（与 Google Play 保持一致）。
 7. **App Review Information**：
@@ -78,13 +79,19 @@
    - 使用 `NEPacketTunnelProvider` 仅连接用户自己的服务器
    - 提交审核前准备临时测试 VPS 和专用 SSH Key（不要使用生产 VPS），审核完成后撤销
    - 测试步骤：导入 SSH Key → 添加服务器 → Probe/Trust host key → Fetch profile → Connect → Disconnect
-8. **TestFlight**：0.9.0 (8) 已上传并处理完成（VALID），已添加内部测试员到“内测”组，并写入中英文 What to Test 说明（内部测试无需手动关联构建）。
+8. **TestFlight**：0.9.0 (12) 已于 2026-12-20 上传（含订阅二维码导入、macOS/Android QR、SQLite 状态迁移与全部安全加固）；内部测试员已加入“内测”组，并写入中英文 What to Test 说明。
 
 ## 当前状态
-- TestFlight 构建：0.9.0 (8)，Build ID `b17455e0-6e27-490b-91ce-f3bd058e7c14`（VALID）；上一版 0.8.0 (6) / 0.9.0 (7) 也在 TestFlight 中
+- GitHub Release：`0.9.0`（tag `74f1879`）已发布，包含
+  `easynet.tar.gz` + `.sha256` + `.sigstore.json`（3 个资产均由 cosign keyless OIDC 签名）、
+  `EasyNet-0.9.0.ipa`、`EasyNetAndroid-0.9.0.apk` / `.aab` 及 SHA-256 校验文件。
+- TestFlight 构建：0.9.0 (12) 已上传到 App Store Connect（等待 Apple 处理完成）；
+  之前的 0.9.0 (8)-(11) 构建也可用。
 - 已通过 asc-cli 写入 App Store Connect（App ID `6849073043`）：
   - 名称 `EasyNet Connect`，副标题 `Manage your own VPS`
   - 主分类 `UTILITIES`，年龄分级 `4+`
   - 隐私政策 URL、版本描述、Keywords、Promotional Text、Support URL
   - 销售范围：174 个地区可用，中国大陆 `CHN` 已关闭，`USA` 可用，后续新增地区自动可用
-- 仍待处理：商店截图、App Store 版本字符串（当前 ASC 为 `1.0`，TestFlight 构建为 `0.9.0`，尚未关联构建）、价格设置、App Privacy 问卷、审核测试服务器与提交 App Review。
+- 仍待人工/外部完成：商店截图、App Store 版本字符串（当前 ASC 为 `1.0`，TestFlight 为 `0.9.0`，
+  尚未关联构建）、价格策略、App Privacy 问卷、审核用临时测试服务器与提交 App Review；
+  Google Play 开发者验证仍待 Google 审核，仓库未配置 Play 服务账号 JSON。

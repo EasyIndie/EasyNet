@@ -256,3 +256,28 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 core/（已迁移；现有 Go v0.
   使用建议绑定自有域名。
 - 仍需：TestFlight 新 Build/真机 UI 走查（首次无线数据/VPN 权限）、Cloudflare OAuth
   （需先在 Cloudflare 创建 OAuth client）、Android/macOS 复用验证、Beta 用户反馈迭代。
+
+## v0.9.0 通用客户端与发布治理（验收通过）
+
+- 共享 UI 从 `App.tsx` 拆分为 `types.ts` / `env.ts` / `state.ts` / `actions.ts` / `components.tsx` /
+  `navigation.tsx` / `terminal.tsx` / `profiles.tsx`，NSH 类型检查与 29 个 UI 测试通过；无 reactivity 回归。
+- 本地小型元数据（costs、access domains、server DNS bindings、cloud/account metadata）迁移到
+  SQLite `state.db`（0600，`BEGIN IMMEDIATE` 事务），旧 JSON 首次读取自动导入并删除；敏感文件继续
+  XChaCha20-Poly1305 加密文件存储；inventory SQLite 与 subscriptions/profile 契约不变。
+- macOS host 删除重复的 server/profile/deploy 编排，统一调用共享 `easynet-mobile-bridge`；
+  `call_json_with_events` 为部署提供实时日志流，macOS host 仅保留 helper/VPN/QR/clipboard 平台适配。
+- iOS/Android/macOS 均支持订阅二维码导入：Android 使用 ZXing core 3.5.3（SHA256 固定，Camera API）
+  并在模拟器上验证扫码 Activity 打开/相机预览/取消回退；macOS 打包 Swift `easynet-qr-scan`
+  （AVFoundation + CoreImage，相机权限说明 + 图片解码验证）；UI 扫码按钮三端显示。
+- Cloudflare OAuth 刷新逻辑抽取并新增过期刷新/持久化/缺 refresh token 失败关闭测试。
+- 0.9.0 发布：PR #3 合并到 `main`，tag `0.9.0` 触发 GitHub Release（cosign v3 sigstore bundle
+  签名）、iOS IPA（Apple Distribution）与 Android APK/AAB 构建并附带；TestFlight 0.9.0 (12)
+  上传成功；Android versionCode 900 与本地/CI 统一；macOS `package.sh` 每次重新构建 UI bundle
+  并打包 QR helper。
+- 本地/CI 验证：Core 103 tests + clippy `-D warnings`、app host/helper clippy + 2 tests、
+  UI 29 tests、Fast Bats 492 passed、ShellCheck、版本一致性、YAML、gitleaks 688 commits 无泄漏；
+  iOS/Android tag release workflow success；macOS 打包产物的 QR helper 图片解码验证通过。
+
+仍待外部/人工完成：macOS root helper 需要一次管理员 `sudo ./install-helper.sh` 安装验收（本机无
+免密 sudo，旧 root helper 仍运行旧二进制）；Cloudflare OAuth 需用户重新授权一次验证 refresh token；
+App Store 商店截图/版本关联/价格/隐私问卷/审核测试服务器与提交；Google Play 开发者验证与服务账号上传。
