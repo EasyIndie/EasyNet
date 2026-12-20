@@ -1,0 +1,51 @@
+name: Apple provisioning inspect (temp)
+on:
+  workflow_dispatch:
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Inspect ASC resources
+        env:
+          ASC_KEY: ${{ secrets.APPLE_ASC_API_KEY }}
+          ASC_KEY_ID: ${{ secrets.APPLE_ASC_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, json, time, base64, urllib.request, subprocess, tempfile, textwrap
+          # use ruby for ES256 signing
+          key = os.environ['ASC_KEY']
+          if 'BEGIN PRIVATE KEY' not in key:
+              key = base64.b64decode(key).decode()
+          with open('/tmp/asc.p8','w') as f: f.write(key)
+          def token():
+              script = r'''
+              require 'openssl'; require 'base64'; require 'json'
+              key = OpenSSL::PKey.read(File.read('/tmp/asc.p8'))
+              h = Base64.urlsafe_encode64({alg:'ES256',kid:ENV['ASC_KEY_ID'],typ:'JWT'}.to_json, padding:false)
+              p = Base64.urlsafe_encode64({iss:ENV['ASC_ISSUER_ID'],iat:Time.now.to_i,exp:Time.now.to_i+600,aud:'appstoreconnect-v1'}.to_json, padding:false)
+              sig = Base64.urlsafe_encode64(key.sign(OpenSSL::Digest::SHA256.new, "#{h}.#{p}"), padding:false)
+              puts "#{h}.#{p}.#{sig}"
+              '''
+              return subprocess.check_output(['ruby','-e',script], env=os.environ).decode().strip()
+          tok = token()
+          def get(path):
+              req = urllib.request.Request('https://api.appstoreconnect.apple.com'+path, headers={'Authorization':'Bearer '+tok})
+              with urllib.request.urlopen(req) as r: return json.load(r)
+          for bid in ['com.easynet.ios','com.easynet.ios.tunnel','com.easynet.macos','com.easynet.macos.tunnel']:
+              q='/v1/bundleIds?filter%5Bidentifier%5D='+bid
+              try:
+                  j=get(q)
+                  print('=== bundle', bid, json.dumps(j, indent=2)[:4000])
+                  if j.get('data'):
+                      rid=j['data'][0]['id']
+                      caps=get(f'/v1/bundleIds/{rid}/bundleIdCapabilities?limit=200')
+                      print('CAPS', bid, json.dumps(caps, indent=2)[:8000])
+              except Exception as e:
+                  print('ERR bundle', bid, e)
+          for path in ['/v1/certificates?limit=200','/v1/profiles?limit=200']:
+              try:
+                  print('=== ',path); print(json.dumps(get(path), indent=2)[:12000])
+              except Exception as e: print('ERR',path,e)
+          PY
