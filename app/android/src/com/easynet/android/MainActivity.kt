@@ -165,6 +165,8 @@ class MainActivity : Activity() {
             "servers.list", "server.add", "server.remove", "server.probe",
             "server.trust", "server.check", "server.status", "server.logs", "profile.fetch",
             "subscription.server_links",
+            "profiles.list", "profiles.import", "profiles.refresh",
+            "profiles.select_node", "profiles.delete", "profiles.export",
             "ssh.status", "ssh.import_key", "ssh.remove_key",
             "ssh.generate_key", "deploy.quick",
             "cloud.status", "cloud.accounts", "cloud.auth", "cloud.plans", "cloud.regions",

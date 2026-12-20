@@ -17,6 +17,14 @@ setup_file() {
     grep -q "\"$method\"" "$REPO_ROOT/app/macos/host/src/main.rs"
     grep -q "\"$method\"" "$REPO_ROOT/app/ui/nsh.json"
   done
+  for method in profiles.list profiles.import profiles.refresh profiles.select_node profiles.delete profiles.export; do
+    grep -q "\"$method\"" "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
+    grep -q "\"$method\"" "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
+    grep -q "\"$method\"" "$REPO_ROOT/app/macos/host/src/main.rs"
+    grep -q "\"$method\"" "$REPO_ROOT/app/ui/nsh.json"
+  done
+  grep -q '\"qr.scan\"' "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
+  grep -q 'NSCameraUsageDescription' "$REPO_ROOT/app/ios/EasyNetHost/Info.plist"
   for method in ssh.generate_key deploy.quick; do
     grep -q "\"$method\"" "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
     grep -q "\"$method\"" "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"

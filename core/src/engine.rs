@@ -161,6 +161,10 @@ pub fn names() -> Vec<&'static str> {
     vec!["sing-box"]
 }
 
+pub fn prepare_imported_tun(src: &[u8]) -> Result<Vec<u8>, EngineError> {
+    SingBox::prepare_imported(src)
+}
+
 pub fn default_engine() -> Box<dyn Engine> {
     Box::new(SingBox)
 }
@@ -402,6 +406,268 @@ impl SingBox {
             }),
         );
         serde_json::to_vec_pretty(&config).map_err(|error| EngineError::new(error.to_string()))
+    }
+
+    /// Prepares a third-party sing-box profile for system TUN while preserving
+    /// the imported inbounds, route, dns and experimental semantics. Only the
+    /// platform-required TUN inbound, node bypass rule and routing defaults are
+    /// added when missing.
+    pub fn prepare_imported(src: &[u8]) -> Result<Vec<u8>, EngineError> {
+        let mut config: serde_json::Value = serde_json::from_slice(src)
+            .map_err(|error| EngineError::new(format!("invalid sing-box config: {error}")))?;
+        let object = config.as_object_mut().ok_or_else(|| {
+            EngineError::new("invalid sing-box config: top-level value must be an object")
+        })?;
+
+        let mut inbounds = object
+            .get("inbounds")
+            .and_then(|value| value.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let mut tun_tags: Vec<String> = inbounds
+            .iter()
+            .filter(|inbound| inbound.get("type").and_then(|value| value.as_str()) == Some("tun"))
+            .filter_map(|inbound| inbound.get("tag").and_then(|value| value.as_str()))
+            .map(str::to_string)
+            .collect();
+        if tun_tags.is_empty() {
+            let tag = "easynet-tun-in".to_string();
+            inbounds.push(serde_json::json!({
+                "type": "tun",
+                "tag": tag,
+                "address": ["172.19.0.1/30"],
+                "auto_route": true,
+                "strict_route": false,
+                "stack": "gvisor",
+                "mtu": 1500
+            }));
+            tun_tags.push(tag);
+        }
+        let proxy_tags: Vec<String> = inbounds
+            .iter()
+            .filter(|inbound| {
+                matches!(
+                    inbound.get("type").and_then(|value| value.as_str()),
+                    Some("mixed" | "socks" | "http")
+                )
+            })
+            .filter_map(|inbound| inbound.get("tag").and_then(|value| value.as_str()))
+            .map(str::to_string)
+            .collect();
+        // Imported local proxy inbounds remain usable but bind to loopback only;
+        // never expose an imported proxy listener to the LAN from a phone.
+        for inbound in inbounds.iter_mut() {
+            if let Some(inbound) = inbound.as_object_mut()
+                && inbound.get("type").and_then(|value| value.as_str()) != Some("tun")
+                && inbound.contains_key("listen")
+            {
+                inbound.insert(
+                    "listen".into(),
+                    serde_json::Value::String("127.0.0.1".into()),
+                );
+            }
+        }
+        object.insert("inbounds".into(), serde_json::Value::Array(inbounds));
+
+        // Find or add a direct outbound for the node-endpoint bypass rule.
+        let mut direct_tag = "DIRECT".to_string();
+        let mut has_direct = false;
+        let mut bypass_domains: Vec<String> = Vec::new();
+        let mut bypass_cidrs: Vec<String> = Vec::new();
+        if let Some(outbounds) = object.get("outbounds").and_then(|value| value.as_array()) {
+            for outbound in outbounds {
+                let kind = outbound
+                    .get("type")
+                    .and_then(|value| value.as_str())
+                    .unwrap_or("");
+                if kind == "direct" {
+                    has_direct = true;
+                    if let Some(tag) = outbound.get("tag").and_then(|value| value.as_str()) {
+                        direct_tag = tag.to_string();
+                    }
+                    continue;
+                }
+                collect_bypass_server(outbound, &mut bypass_domains, &mut bypass_cidrs);
+            }
+        }
+        if let Some(endpoints) = object.get("endpoints").and_then(|value| value.as_array()) {
+            for endpoint in endpoints {
+                collect_bypass_server(endpoint, &mut bypass_domains, &mut bypass_cidrs);
+            }
+        }
+        if !has_direct {
+            if let Some(outbounds) = object
+                .get_mut("outbounds")
+                .and_then(|value| value.as_array_mut())
+            {
+                outbounds.push(serde_json::json!({"type": "direct", "tag": direct_tag}));
+            } else {
+                object.insert(
+                    "outbounds".into(),
+                    serde_json::json!([{"type": "direct", "tag": direct_tag}]),
+                );
+            }
+        }
+
+        let final_tag_before_route = object
+            .get("route")
+            .and_then(|route| route.get("final"))
+            .and_then(|value| value.as_str())
+            .map(str::to_string);
+        if object.get("dns").is_none_or(|value| value.is_null()) {
+            let mut remote = serde_json::json!({
+                "type": "https",
+                "tag": "remote",
+                "server": "1.1.1.1"
+            });
+            if let Some(final_tag) = &final_tag_before_route
+                && !final_tag.is_empty()
+            {
+                remote["detour"] = serde_json::Value::String(final_tag.clone());
+            }
+            object.insert(
+                "dns".into(),
+                serde_json::json!({
+                    "servers": [
+                        remote,
+                        {"type": "local", "tag": "local"}
+                    ],
+                    "final": "remote"
+                }),
+            );
+        }
+        let default_resolver = object
+            .get("dns")
+            .and_then(|dns| dns.get("servers"))
+            .and_then(|servers| servers.as_array())
+            .and_then(|servers| {
+                servers
+                    .iter()
+                    .find(|server| server.get("tag").and_then(|tag| tag.as_str()) == Some("local"))
+                    .or_else(|| servers.first())
+                    .and_then(|server| server.get("tag"))
+                    .and_then(|tag| tag.as_str())
+            })
+            .unwrap_or("local")
+            .to_string();
+
+        let bypass_rule = if !bypass_domains.is_empty() || !bypass_cidrs.is_empty() {
+            let mut rule = serde_json::Map::new();
+            rule.insert(
+                "inbound".into(),
+                if tun_tags.len() == 1 {
+                    serde_json::Value::String(tun_tags[0].clone())
+                } else {
+                    serde_json::json!(tun_tags)
+                },
+            );
+            if !bypass_domains.is_empty() {
+                rule.insert("domain".into(), serde_json::json!(bypass_domains));
+            }
+            if !bypass_cidrs.is_empty() {
+                rule.insert("ip_cidr".into(), serde_json::json!(bypass_cidrs));
+            }
+            rule.insert(
+                "outbound".into(),
+                serde_json::Value::String(direct_tag.clone()),
+            );
+            Some(serde_json::Value::Object(rule))
+        } else {
+            None
+        };
+
+        if let Some(route) = object
+            .get_mut("route")
+            .and_then(|value| value.as_object_mut())
+        {
+            if let Some(rules) = route
+                .get_mut("rules")
+                .and_then(|value| value.as_array_mut())
+            {
+                for rule in rules.iter_mut() {
+                    let Some(rule) = rule.as_object_mut() else {
+                        continue;
+                    };
+                    match rule.get_mut("inbound") {
+                        Some(serde_json::Value::String(value))
+                            if proxy_tags.iter().any(|tag| tag == value) =>
+                        {
+                            let mut values = serde_json::json!([value.clone()]);
+                            for tun in &tun_tags {
+                                values.as_array_mut().unwrap().push(serde_json::json!(tun));
+                            }
+                            *rule.get_mut("inbound").unwrap() = values;
+                        }
+                        Some(serde_json::Value::Array(values)) => {
+                            for tun in &tun_tags {
+                                if !values.iter().any(|value| value.as_str() == Some(tun)) {
+                                    values.push(serde_json::json!(tun));
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some(rule) = bypass_rule {
+                    rules.insert(0, rule);
+                }
+            } else if let Some(rule) = bypass_rule {
+                route.insert("rules".into(), serde_json::json!([rule]));
+            }
+            route
+                .entry("auto_detect_interface".to_string())
+                .or_insert(serde_json::Value::Bool(true));
+            route
+                .entry("default_domain_resolver".to_string())
+                .or_insert(serde_json::Value::String(default_resolver));
+        } else {
+            let mut route = serde_json::Map::new();
+            route.insert(
+                "auto_detect_interface".into(),
+                serde_json::Value::Bool(true),
+            );
+            route.insert(
+                "default_domain_resolver".into(),
+                serde_json::Value::String(default_resolver),
+            );
+            let rules = bypass_rule
+                .map(|rule| serde_json::json!([rule]))
+                .unwrap_or_else(|| serde_json::json!([]));
+            route.insert("rules".into(), rules);
+            object.insert("route".into(), serde_json::Value::Object(route));
+        }
+
+        serde_json::to_vec_pretty(&config).map_err(|error| EngineError::new(error.to_string()))
+    }
+}
+
+fn collect_bypass_server(
+    outbound: &serde_json::Value,
+    domains: &mut Vec<String>,
+    cidrs: &mut Vec<String>,
+) {
+    let Some(server) = outbound.get("server").and_then(|value| value.as_str()) else {
+        return;
+    };
+    let server = server.trim();
+    if server.is_empty() {
+        return;
+    }
+    if let Ok(ip) = server.parse::<std::net::IpAddr>() {
+        let cidr = match ip {
+            std::net::IpAddr::V4(v4) => format!("{v4}/32"),
+            std::net::IpAddr::V6(v6) => format!("{v6}/128"),
+        };
+        if !cidrs.contains(&cidr) {
+            cidrs.push(cidr);
+        }
+    } else if server.contains('.')
+        && server
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'-')
+        && !domains.iter().any(|item| item == server)
+    {
+        domains.push(server.to_string());
     }
 }
 
@@ -656,6 +922,51 @@ mod tests {
         }
         fs::write(&path, b"{\"outbounds\":[{\"type\":\"nope\"}]}").unwrap();
         assert!(engine.check(&path).is_err());
+    }
+
+    #[test]
+    fn prepare_imported_preserves_dns_route_and_experimental() {
+        let source = r#"{
+  "log": {"level": "info"},
+  "experimental": {"cache_file": {"enabled": true}},
+  "dns": {
+    "servers": [{"type": "udp", "tag": "dns-local", "server": "203.0.113.53"}],
+    "final": "dns-local"
+  },
+  "inbounds": [{"type": "mixed", "tag": "mixed-in", "listen": "127.0.0.1", "listen_port": 7890}],
+  "outbounds": [
+    {"type": "selector", "tag": "Proxy", "outbounds": ["node"]},
+    {"type": "hysteria2", "tag": "node", "server": "edge.example.com", "server_port": 443, "password": "x",
+     "tls": {"enabled": true, "server_name": "edge.example.com"}}
+  ],
+  "route": {
+    "rules": [{"inbound": "mixed-in", "action": "sniff"}, {"domain": ["example.com"], "outbound": "node"}],
+    "final": "Proxy"
+  }
+}"#;
+        let prepared = prepare_imported_tun(source.as_bytes()).unwrap();
+        let config: serde_json::Value = serde_json::from_slice(&prepared).unwrap();
+        assert_eq!(config["experimental"]["cache_file"]["enabled"], true);
+        assert_eq!(config["dns"]["final"], "dns-local");
+        assert_eq!(config["dns"]["servers"][0]["server"], "203.0.113.53");
+        let inbounds = config["inbounds"].as_array().unwrap();
+        assert_eq!(inbounds.len(), 2);
+        assert_eq!(inbounds[0]["tag"], "mixed-in");
+        assert_eq!(inbounds[0]["listen"], "127.0.0.1");
+        assert_eq!(inbounds[1]["type"], "tun");
+        assert_eq!(config["route"]["rules"][0]["outbound"], "DIRECT");
+        assert_eq!(
+            config["route"]["rules"][1]["inbound"],
+            serde_json::json!(["mixed-in", "easynet-tun-in"])
+        );
+        assert_eq!(config["route"]["rules"][2]["outbound"], "node");
+        assert_eq!(config["route"]["final"], "Proxy");
+        if let Ok(engine) = get("sing-box") {
+            let temp = tempfile::tempdir().unwrap();
+            let path = temp.path().join("imported.json");
+            fs::write(&path, prepared).unwrap();
+            engine.check(&path).unwrap();
+        }
     }
 
     #[test]

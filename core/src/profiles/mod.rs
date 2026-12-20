@@ -13,6 +13,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::state::{self, Dirs};
 
+pub mod fetch;
+pub mod parse;
+pub mod service;
+
 pub const ID_PREFIX: &str = "sub-";
 pub const INDEX_FILE: &str = "index.json";
 
@@ -20,6 +24,7 @@ pub const INDEX_FILE: &str = "index.json";
 pub enum ProfileError {
     InvalidId(String),
     InvalidData(String),
+    Fetch(String),
     State(state::StateError),
     Io(io::Error),
     Json(serde_json::Error),
@@ -30,6 +35,7 @@ impl fmt::Display for ProfileError {
         match self {
             Self::InvalidId(id) => write!(f, "invalid profile id {id:?} (expected sub-<id>)"),
             Self::InvalidData(message) => f.write_str(message),
+            Self::Fetch(message) => f.write_str(message),
             Self::State(error) => error.fmt(f),
             Self::Io(error) => error.fmt(f),
             Self::Json(error) => error.fmt(f),

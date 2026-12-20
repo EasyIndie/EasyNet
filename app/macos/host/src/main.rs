@@ -689,6 +689,10 @@ impl CoreState {
 
     fn connect(&self, id: &str) -> Value {
         let prepared = (|| -> Result<String, String> {
+            if profiles::valid_profile_id(id) {
+                return profiles::service::rendered_config(&self.dirs, id)
+                    .map_err(|error| error.to_string());
+            }
             let target = self.target(id)?;
             let profile = Profile::new(self.dirs.profile(&target.id));
             if !profile.has(Format::SingBox) {
@@ -1373,6 +1377,12 @@ fn main() -> ExitCode {
         "dns.logout",
         "ssh.generate_key",
         "deploy.quick",
+        "profiles.list",
+        "profiles.import",
+        "profiles.refresh",
+        "profiles.select_node",
+        "profiles.delete",
+        "profiles.export",
     ] {
         let state = Arc::clone(&state);
         host.handle(method, move |call| {

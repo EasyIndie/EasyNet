@@ -282,6 +282,155 @@ test("server detail loads subscription links, copies URLs and toggles QR codes",
   expect(app.layout("id:subscription-qr-uri")).toBeNull();
 });
 
+test("imported subscription URL flow selects nodes, connects, exports and deletes", async () => {
+  const calls: { name: string; data: unknown }[] = [];
+  let profiles = [] as any[];
+  let connected = false;
+  const demoProfile = () => ({
+    id: "sub-demo",
+    name: "Demo Sub",
+    source_format: "uri",
+    engine: "sing-box",
+    created_at: 1,
+    updated_at: 2,
+    selected_node_id: profiles[0]?.selected_node_id ?? "Hy2",
+    selected_node_name: profiles[0]?.selected_node_id === "SS2022" ? "SS2022" : "Hy2",
+    node_count: 3,
+    supported_node_count: 2,
+    error: "",
+    warnings: ["已跳过暂不支持的 Clash 规则：GEOIP,CN,DIRECT"],
+    source_masked: "https://subscription.example.com/…",
+    nodes: [
+      { id: "Hy2", name: "Hy2", protocol: "hysteria2", supported: true, risk: "recommended", risk_reason: "" },
+      { id: "SS2022", name: "SS2022", protocol: "shadowsocks", supported: true, risk: "caution", risk_reason: "Shadowsocks 2022 抗 DPI 能力弱于 TLS/QUIC" },
+      { id: "Bad", name: "Bad", protocol: "vmess", supported: false, risk: "unsupported", risk_reason: "协议暂不支持" },
+    ],
+    skipped_nodes: [
+      { id: "Bad", name: "Bad", protocol: "vmess", supported: false, risk: "unsupported", risk_reason: "协议暂不支持" },
+    ],
+    last_refresh: { unix: 2, etag: "", last_modified: "", error: "" },
+  });
+  const handlers = {
+    "servers.list": () => ({ servers: [], vpn: { status: connected ? "connected" : "disconnected", mode: "tun", server: connected ? "sub-demo" : null } }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "profiles.list": () => ({ profiles }),
+    "profiles.import": (data: unknown) => {
+      calls.push({ name: "profiles.import", data });
+      const input = data as { url: string };
+      expect(input.url.startsWith("https://")).toBe(true);
+      profiles = [demoProfile()];
+      return { profiles, profile: profiles[0], message: "已导入 2 个可用节点，跳过 1 个不支持或不安全节点" };
+    },
+    "profiles.select_node": (data: unknown) => {
+      calls.push({ name: "profiles.select_node", data });
+      const input = data as { id: string; node_id: string };
+      profiles = [{ ...demoProfile(), selected_node_id: input.node_id }];
+      return { profiles, profile: profiles[0], message: `已选择节点：${input.node_id}` };
+    },
+    "profiles.refresh": (data: unknown) => {
+      calls.push({ name: "profiles.refresh", data });
+      profiles = [demoProfile()];
+      return { profiles, profile: profiles[0], message: "订阅已刷新" };
+    },
+    "profiles.export": (data: unknown) => {
+      calls.push({ name: "profiles.export", data });
+      return {
+        id: "sub-demo",
+        links: [{
+          format: "source",
+          url: "https://subscription.example.com/sub?token=secret",
+          qr_payload: "https://subscription.example.com/sub?token=secret",
+          qr: { width: 4, lines: ["████", "    "] },
+        }],
+      };
+    },
+    "profiles.delete": (data: unknown) => {
+      calls.push({ name: "profiles.delete", data });
+      profiles = [];
+      return { profiles, message: "订阅已删除" };
+    },
+    "clipboard.write": (data: unknown) => {
+      calls.push({ name: "clipboard.write", data });
+      return { message: "copied" };
+    },
+    "qr.scan": () => {
+      calls.push({ name: "qr.scan", data: null });
+      return { text: "https://subscription.example.com/scan?token=qr" };
+    },
+    "vpn.connect": (data: unknown) => {
+      calls.push({ name: "vpn.connect", data });
+      connected = true;
+      return { status: "connected", mode: "tun", server: "sub-demo", detail: "connected" };
+    },
+    "vpn.disconnect": () => {
+      calls.push({ name: "vpn.disconnect", data: null });
+      connected = false;
+      return { status: "disconnected", mode: "tun", server: null, detail: "" };
+    },
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("导入的配置 / 订阅");
+  expect(app.layout("id:imported-profile-sub-demo")).toBeNull();
+  await app.type("id:profile-url", "https://subscription.example.com/sub?token=secret");
+  await app.press("id:profile-import");
+  await app.waitFor("id:imported-profile-sub-demo");
+  expect(app.texts()).toContain("已导入 2 个可用节点，跳过 1 个不支持或不安全节点");
+  expect(app.layout("id:profile-skipped-sub-demo")).not.toBeNull();
+  expect(app.texts().some((text) => text.includes("已跳过 1 个不支持或不安全的节点"))).toBe(true);
+  expect(calls.find((call) => call.name === "profiles.import")?.data).toEqual({
+    url: "https://subscription.example.com/sub?token=secret",
+  });
+
+  await app.press("id:profile-node-select-sub-demo");
+  await app.waitFor("SS2022");
+  await app.press("text:SS2022");
+  await app.waitFor("id:profile-risk-sub-demo");
+  expect(calls.find((call) => call.name === "profiles.select_node")?.data).toEqual({
+    id: "sub-demo",
+    node_id: "SS2022",
+  });
+  expect(app.texts().some((text) => text.includes("Shadowsocks 2022 加密安全"))).toBe(true);
+
+  await app.press("id:profile-connect-sub-demo");
+  await app.waitFor("已连接到 sub-demo（tun）");
+  expect(app.texts()).toContain("断开 VPN");
+  await app.press("id:profile-connect-sub-demo");
+  await app.waitFor("已断开连接");
+
+  await app.press("id:profile-refresh-sub-demo");
+  await app.waitFor("订阅已刷新");
+  await app.press("id:profile-export-sub-demo");
+  await app.waitFor("id:profile-export-card-sub-demo");
+  await app.waitFor("id:profile-export-qr-sub-demo");
+  await app.press("id:profile-export-copy-sub-demo");
+  await app.waitFor("已复制订阅链接");
+  expect(calls.find((call) => call.name === "clipboard.write")?.data).toEqual({
+    text: "https://subscription.example.com/sub?token=secret",
+  });
+  await app.press("id:profile-export-sub-demo");
+  expect(app.layout("id:profile-export-card-sub-demo")).toBeNull();
+
+  await app.press("id:profile-delete-sub-demo");
+  await app.waitFor("确认删除本地订阅");
+  await app.press("id:profile-delete-sub-demo");
+  await app.waitUntil(() => app.layout("id:imported-profile-sub-demo") === null);
+  expect(calls.some((call) => call.name === "profiles.delete")).toBe(true);
+
+  await app.press("id:profile-scan");
+  await app.waitFor("id:imported-profile-sub-demo");
+  expect(app.texts()).toContain("已导入 2 个可用节点，跳过 1 个不支持或不安全节点");
+  expect(calls.some((call) => call.name === "qr.scan")).toBe(true);
+  expect(calls.filter((call) => call.name === "profiles.import").at(-1)?.data).toEqual({
+    url: "https://subscription.example.com/scan?token=qr",
+  });
+});
+
 test("cloud key, provider billing and backup actions flow through the new ops bridge", async () => {
   let cloudConfigured = false;
   const calls: { name: string; data: unknown }[] = [];

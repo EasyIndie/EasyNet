@@ -135,6 +135,34 @@ type DnsResult = { message?: string; host?: string; ip?: string; action?: string
 type QrMatrix = { width: number; lines: string[] };
 type SubscriptionLink = { format: string; url: string; qr_payload?: string; qr?: QrMatrix };
 type SubscriptionLinksResult = { id?: string; links?: SubscriptionLink[] };
+type ProfileNode = {
+  id: string;
+  name: string;
+  protocol: string;
+  supported: boolean;
+  risk: string;
+  risk_reason: string;
+};
+type ImportedProfile = {
+  id: string;
+  name: string;
+  source_format: string;
+  engine: string;
+  created_at: number;
+  updated_at: number;
+  selected_node_id: string;
+  selected_node_name?: string;
+  node_count: number;
+  supported_node_count: number;
+  error: string;
+  warnings?: string[];
+  source_masked?: string;
+  last_refresh?: { unix?: number; etag?: string; last_modified?: string; error?: string };
+  nodes?: ProfileNode[];
+  skipped_nodes?: ProfileNode[];
+};
+type ProfilesResult = { profiles?: ImportedProfile[]; profile?: ImportedProfile; message?: string };
+type ProfileExportResult = { id?: string; links?: SubscriptionLink[] };
 
 const params = host.params as Record<string, unknown>;
 const localeTag = String(params.locale ?? "zh-Hans").toLowerCase();
@@ -318,6 +346,13 @@ const subscriptionLinks = signal<SubscriptionLink[]>([]);
 const subscriptionQr = signal("");
 const subscriptionNotice = signal("");
 const subscriptionNoticeError = signal(false);
+const importedProfiles = signal<ImportedProfile[]>([]);
+const profileUrl = signal("");
+const profilesNotice = signal("");
+const profilesNoticeError = signal(false);
+const profileExport = signal<SubscriptionLink | null>(null);
+const profileExportId = signal("");
+const profileDeleteConfirm = signal("");
 const LOG_MIN_FONT_SIZE = 5;
 const LOG_MAX_FONT_SIZE = 22;
 const logFontSize = signal(10);
@@ -374,6 +409,11 @@ function clearContextStatus() {
   subscriptionNoticeError.set(false);
   subscriptionQr.set("");
   subscriptionLinksOpen.set(false);
+  profilesNotice.set("");
+  profilesNoticeError.set(false);
+  profileExport.set(null);
+  profileExportId.set("");
+  profileDeleteConfirm.set("");
   diagnosticsNotice.set("");
   diagnosticsNoticeError.set(false);
   sshNotice.set("");
@@ -443,6 +483,18 @@ function friendlyError(error: unknown): string {
   if (/HOST KEY CHANGED|fingerprint|untrusted/i.test(raw)) {
     return tr("服务器主机指纹尚未信任或发生变化，请到“高级”中检查主机指纹后重试。", "The server host key is untrusted or changed. Check the host key in Servers, then try again.");
   }
+  if (/no_supported_nodes/.test(raw) || /没有安全且当前引擎支持的节点/.test(raw)) {
+    return tr("订阅中没有安全且当前引擎支持的节点（仅支持 VLESS+Reality、Hysteria2、Shadowsocks 2022）。", "No safe nodes supported by the current engine (only VLESS+Reality, Hysteria2 and Shadowsocks 2022).");
+  }
+  if (/format_unsupported|仅支持 sing-box JSON/.test(raw)) {
+    return tr("无法识别订阅格式，仅支持 sing-box JSON、Clash YAML 子集与 URI/Base64 URI。", "Unsupported subscription format. Only sing-box JSON, Clash YAML subset and URI/Base64 URI are supported.");
+  }
+  if (/订阅链接仅支持|订阅链接无效|订阅链接格式|订阅内容为空|订阅内容不是有效|订阅请求失败|订阅内容超过/.test(raw)) {
+    if (!english) return raw;
+    if (/5 MB/.test(raw)) return "Subscription is larger than the 5 MB limit.";
+    if (/订阅请求失败/.test(raw)) return "Could not fetch the subscription. Check the URL and network.";
+    return "Invalid or unsupported subscription URL/content.";
+  }
   if (/没有找到可公开访问的订阅域名|no public subscription domain/i.test(raw)) {
     return tr("尚未配置可公开访问的域名，请先部署域名解析后再查看订阅链接。", "No public domain is configured yet. Deploy domain access before viewing subscription links.");
   }
@@ -474,6 +526,12 @@ function busyText(key: string): string {
     "logs": tr("加载日志", "Load logs"),
     "subscription-links": tr("获取订阅链接", "Load subscription links"),
     "clipboard-write": tr("复制订阅链接", "Copy subscription link"),
+    "profile-import": tr("导入订阅", "Import subscription"),
+    "profile-scan": tr("扫描订阅二维码", "Scan subscription QR"),
+    "profile-refresh": tr("刷新订阅", "Refresh subscription"),
+    "profile-select": tr("切换节点", "Select node"),
+    "profile-delete": tr("删除订阅", "Delete subscription"),
+    "profile-export": tr("获取订阅链接", "Get subscription link"),
     "connect": tr("连接 VPN", "Connect VPN"),
     "disconnect": tr("断开 VPN", "Disconnect VPN"),
     "ssh-generate": tr("生成 SSH 密钥", "Generate SSH key"),
@@ -727,11 +785,20 @@ async function refreshBackups(serverId = "") {
   }
 }
 
+async function refreshProfiles() {
+  try {
+    const result = await host.call<ProfilesResult>("profiles.list", null, { timeout: 15000 });
+    importedProfiles.set(result.profiles ?? []);
+  } catch {
+    importedProfiles.set([]);
+  }
+}
+
 async function refresh() {
   try {
     const result = await host.call<ServersResult>("servers.list", null, { timeout: 15000 });
     applyServers(result);
-    await Promise.all([refreshSsh(), refreshCloud(), refreshDns()]);
+    await Promise.all([refreshSsh(), refreshCloud(), refreshDns(), refreshProfiles()]);
     await refreshBackups();
     await refreshBilling();
   } catch (err) {
@@ -2016,6 +2083,37 @@ function QrMatrixView(props: { qr: QrMatrix; testID?: string }) {
   );
 }
 
+function profileRiskLabel(risk: string): string {
+  if (risk === "recommended") return tr("推荐", "Recommended");
+  if (risk === "caution") return tr("谨慎", "Caution");
+  if (risk === "unsafe") return tr("不安全", "Unsafe");
+  return tr("不支持", "Unsupported");
+}
+
+function profileRiskTone(risk: string): "success" | "info" | "danger" | "muted" {
+  if (risk === "recommended") return "success";
+  if (risk === "caution") return "info";
+  if (risk === "unsafe") return "danger";
+  return "muted";
+}
+
+function profileRiskReason(node: ProfileNode): string {
+  if (node.risk === "caution" && node.protocol === "shadowsocks") {
+    return tr(
+      "Shadowsocks 2022 加密安全，但抗 DPI/主动探测能力弱于 TLS/QUIC，不建议在严格审查网络使用",
+      "Shadowsocks 2022 is cryptographically sound, but its anti-DPI/active-probing resistance is weaker than TLS/QUIC; avoid on heavily filtered networks.",
+    );
+  }
+  return node.risk_reason;
+}
+
+function profileFormatLabel(format: string): string {
+  if (format === "singbox") return "sing-box";
+  if (format === "clash") return "Clash";
+  if (format === "uri") return "URI";
+  return format;
+}
+
 function App() {
   const addServer = () =>
     run("add", async () => {
@@ -2221,6 +2319,114 @@ function App() {
     const server = current();
     if (server) void connect(server.id);
   };
+
+  const setProfileError = (text: string) => {
+    profilesNotice.set(text);
+    profilesNoticeError.set(true);
+  };
+
+  const importProfileRequest = async (url: string) => {
+    const result = await host.call<ProfilesResult>("profiles.import", { url }, { timeout: 0 });
+    importedProfiles.set(result.profiles ?? importedProfiles());
+    profilesNoticeError.set(false);
+    profilesNotice.set(result.message ?? tr("订阅已导入", "Subscription imported"));
+  };
+
+  const importProfile = (overrideUrl?: string) =>
+    run("profile-import", async () => {
+      const url = (overrideUrl ?? profileUrl()).trim();
+      if (!url) throw new Error(tr("请输入订阅链接", "Enter a subscription URL"));
+      await importProfileRequest(url);
+      profileUrl.set("");
+    }, setProfileError);
+
+  const scanProfile = () =>
+    run("profile-scan", async () => {
+      const scanned = await host.call<{ text?: string }>("qr.scan", null, { timeout: 0 });
+      const text = (scanned.text ?? "").trim();
+      if (!/^https?:\/\//i.test(text)) {
+        throw new Error(tr("二维码内容不是 http/https 订阅链接", "The QR code is not an http/https subscription URL"));
+      }
+      profileUrl.set(text);
+      await importProfileRequest(text);
+    }, setProfileError);
+
+  const connectProfile = (id: string) =>
+    run("connect", async () => {
+      profilesNoticeError.set(false);
+      profilesNotice.set(tr("正在启动 VPN 隧道…", "Starting the VPN tunnel…"));
+      const payload = await host.call<VPN>("vpn.connect", { id }, { timeout: 0 });
+      applyConnectSnapshot(payload);
+      profilesNoticeError.set(payload.status === "error");
+      profilesNotice.set(connectionProgressMessage(payload, id));
+    }, setProfileError);
+
+  const disconnectProfile = () =>
+    run("disconnect", async () => {
+      const payload = await host.call<VPN>("vpn.disconnect", null, { timeout: 15000 });
+      vpn.set(payload);
+      profilesNoticeError.set(false);
+      profilesNotice.set(tr("已断开连接", "Disconnected"));
+    }, setProfileError);
+
+  const refreshProfile = (id: string) =>
+    run("profile-refresh", async () => {
+      const result = await host.call<ProfilesResult>("profiles.refresh", { id }, { timeout: 0 });
+      importedProfiles.set(result.profiles ?? importedProfiles());
+      profilesNoticeError.set(false);
+      profilesNotice.set(result.message ?? tr("订阅已刷新", "Subscription refreshed"));
+    }, setProfileError);
+
+  const selectProfileNode = (id: string, nodeId: string) =>
+    run("profile-select", async () => {
+      const result = await host.call<ProfilesResult>(
+        "profiles.select_node",
+        { id, node_id: nodeId },
+        { timeout: 15000 },
+      );
+      importedProfiles.set(result.profiles ?? importedProfiles());
+      profilesNoticeError.set(false);
+      profilesNotice.set(result.message ?? tr("节点已切换", "Node selected"));
+    }, setProfileError);
+
+  const deleteProfile = (id: string) =>
+    run("profile-delete", async () => {
+      const result = await host.call<ProfilesResult>("profiles.delete", { id }, { timeout: 15000 });
+      importedProfiles.set(result.profiles ?? importedProfiles());
+      profileDeleteConfirm.set("");
+      if (profileExportId() === id) {
+        profileExportId.set("");
+        profileExport.set(null);
+      }
+      profilesNoticeError.set(false);
+      profilesNotice.set(result.message ?? tr("订阅已删除", "Subscription deleted"));
+    }, setProfileError);
+
+  const toggleProfileExport = (profile: ImportedProfile) =>
+    run("profile-export", async () => {
+      if (profileExportId() === profile.id) {
+        profileExportId.set("");
+        profileExport.set(null);
+        return;
+      }
+      const result = await host.call<ProfileExportResult>(
+        "profiles.export",
+        { id: profile.id },
+        { timeout: 15000 },
+      );
+      const link = result.links?.[0] ?? null;
+      profileExport.set(link);
+      profileExportId.set(link ? profile.id : "");
+      profilesNoticeError.set(false);
+      profilesNotice.set(link ? tr("已生成订阅链接与二维码", "Subscription link and QR ready") : "");
+    }, setProfileError);
+
+  const copyProfileExport = (link: SubscriptionLink) =>
+    run("clipboard-write", async () => {
+      await host.call("clipboard.write", { text: link.url }, { timeout: 15000 });
+      profilesNoticeError.set(false);
+      profilesNotice.set(tr("已复制订阅链接", "Subscription link copied"));
+    }, setProfileError);
 
   const generateSshKey = () =>
     run("ssh-generate", async () => {
@@ -3481,6 +3687,208 @@ function App() {
                   <PrimaryButton testID="open-advanced-manage" label={tr("打开服务器", "Open Servers")} onPress={() => switchTab("servers")} disabled={currentBusy()} />
                 </Section>
               ) : null}
+              <Section
+                icon={linkIcon}
+                title={tr("导入的配置 / 订阅", "Imported profiles & subscriptions")}
+                accessory={importedProfiles().length > 0 ? <Badge label={String(importedProfiles().length)} tone="muted" /> : undefined}
+              >
+                <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
+                  {tr(
+                    "通过订阅链接或二维码导入第三方配置；仅使用单节点连接与配置语义，不提供文本/文件导入导出。",
+                    "Import third-party profiles from subscription URLs or QR codes; no text/file import or export.",
+                  )}
+                </Text>
+                <InlineNotice testID="profiles-feedback" text={profilesNotice()} error={profilesNoticeError()} />
+                <Field
+                  testID="profile-url"
+                  label={tr("订阅链接", "SUBSCRIPTION URL")}
+                  value={profileUrl()}
+                  onChange={profileUrl.set}
+                  placeholder="https://example.com/subscription"
+                  onSubmit={() => {
+                    if (!currentBusy() && profileUrl().trim()) void importProfile();
+                  }}
+                />
+                <View style={{ flexDirection: "row", gap: 8, width: "100%" }}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <PrimaryButton
+                      testID="profile-import"
+                      label={tr("导入订阅", "Import subscription")}
+                      tone="primary"
+                      onPress={() => importProfile()}
+                      disabled={currentBusy() || !profileUrl().trim()}
+                      busy={isBusyAction("profile-import")}
+                    />
+                  </View>
+                  {isAppleMobile ? (
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <PrimaryButton
+                        testID="profile-scan"
+                        label={tr("扫描二维码", "Scan QR")}
+                        onPress={scanProfile}
+                        disabled={currentBusy()}
+                        busy={isBusyAction("profile-scan")}
+                      />
+                    </View>
+                  ) : null}
+                </View>
+                <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
+                  {tr(
+                    "仅支持 VLESS+Reality（非 XHTTP）、Hysteria2、Shadowsocks 2022；SS2022 会标注风险。导入后执行 sing-box 配置的 inbound / route / dns / experimental。",
+                    "Supports VLESS+Reality (non-XHTTP), Hysteria2 and Shadowsocks 2022; SS2022 is flagged with a risk warning. Imported sing-box inbound / route / dns / experimental are executed.",
+                  )}
+                </Text>
+                {importedProfiles().map((profile) => {
+                  const supportedNodes = (profile.nodes ?? []).filter((node) => node.supported);
+                  const selectedNode = (profile.nodes ?? []).find((node) => node.id === profile.selected_node_id);
+                  const profileConnected = connected() && vpn().server === profile.id;
+                  const skipped = profile.skipped_nodes ?? [];
+                  const warnings = profile.warnings ?? [];
+                  return (
+                    <View
+                      testID={`imported-profile-${profile.id}`}
+                      class="rounded-xl border border-border bg-muted"
+                      style={{ padding: 12, gap: 8 }}
+                    >
+                      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                        <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600", flexShrink: 1 }}>
+                          {profile.name}
+                        </Text>
+                        <Badge label={profileFormatLabel(profile.source_format)} tone="muted" />
+                      </View>
+                      <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                        {`${profile.supported_node_count}/${profile.node_count} ${tr("可用节点", "usable nodes")} · ${profile.engine} · ${profile.source_masked ?? ""}`}
+                      </Text>
+                      {profile.error ? (
+                        <Text testID={`profile-error-${profile.id}`} class="text-destructive" style={{ fontSize: 12, lineHeight: 17 }}>
+                          {localizeMessage(profile.error)}
+                        </Text>
+                      ) : null}
+                      {skipped.length > 0 ? (
+                        <Text testID={`profile-skipped-${profile.id}`} class="text-warning" style={{ fontSize: 12, lineHeight: 17 }}>
+                          {tr(
+                            `已跳过 ${skipped.length} 个不支持或不安全的节点（${skipped.slice(0, 2).map((node) => `${node.name}: ${node.protocol}`).join("；")}${skipped.length > 2 ? "…" : ""}）`,
+                            `Skipped ${skipped.length} unsupported or unsafe node(s) (${skipped.slice(0, 2).map((node) => `${node.name}: ${node.protocol}`).join("; ")}${skipped.length > 2 ? "…" : ""})`,
+                          )}
+                        </Text>
+                      ) : null}
+                      {warnings.length > 0 ? (
+                        <Text testID={`profile-warnings-${profile.id}`} class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
+                          {warnings.slice(0, 3).join(" · ") + (warnings.length > 3 ? "…" : "")}
+                        </Text>
+                      ) : null}
+                      <Select
+                        testID={`profile-node-select-${profile.id}`}
+                        items={supportedNodes.map((node) => ({ value: node.id, title: node.name }))}
+                        value={supportedNodes.find((node) => node.id === profile.selected_node_id)?.id ?? null}
+                        onChange={(event) => {
+                          if (event.value && event.value !== profile.selected_node_id && !currentBusy()) {
+                            void selectProfileNode(profile.id, event.value);
+                          }
+                        }}
+                        accessibilityLabel={tr("选择节点", "Choose node")}
+                        popupClass="rounded-2xl border border-border bg-card p-2"
+                        popupStyle={{ boxShadow: "0 12px 36px rgba(0,0,0,0.24)" }}
+                        backdropClass="bg-black/45"
+                        listClass="p-2"
+                        listStyle={{ gap: 4 }}
+                        itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+                        itemStyle={{ fontSize: 15, lineHeight: 20 }}
+                        trigger={
+                          <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                            <View style={{ flex: 1, gap: 3, minWidth: 0 }}>
+                              <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
+                                {selectedNode?.name ?? tr("选择节点", "Choose node")}
+                              </Text>
+                              {selectedNode ? (
+                                <View style={{ flexDirection: "row", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
+                                  <Badge label={profileRiskLabel(selectedNode.risk)} tone={profileRiskTone(selectedNode.risk)} />
+                                  <Text class="text-muted-foreground" style={{ fontSize: 11 }}>{selectedNode.protocol}</Text>
+                                </View>
+                              ) : null}
+                            </View>
+                            <SelectChevron />
+                          </View>
+                        }
+                      />
+                      {selectedNode?.risk === "caution" ? (
+                        <Text testID={`profile-risk-${profile.id}`} class="text-warning" style={{ fontSize: 12, lineHeight: 17 }}>
+                          {profileRiskReason(selectedNode)}
+                        </Text>
+                      ) : null}
+                      <PrimaryButton
+                        testID={`profile-connect-${profile.id}`}
+                        label={
+                          profileConnected
+                            ? tr("断开 VPN", "Disconnect VPN")
+                            : vpnConnecting()
+                              ? tr("正在连接…", "Connecting…")
+                              : tr("连接 VPN", "Connect VPN")
+                        }
+                        tone={profileConnected ? "danger" : "primary"}
+                        onPress={() => (profileConnected ? disconnectProfile() : connectProfile(profile.id))}
+                        disabled={currentBusy() || vpnTransitioning()}
+                        busy={vpnConnecting() || isBusyAction("connect") || isBusyAction("disconnect")}
+                      />
+                      <View style={{ flexDirection: "row", gap: 8, width: "100%" }}>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <PrimaryButton
+                            testID={`profile-refresh-${profile.id}`}
+                            label={tr("刷新订阅", "Refresh")}
+                            onPress={() => refreshProfile(profile.id)}
+                            disabled={currentBusy()}
+                            busy={isBusyAction("profile-refresh")}
+                          />
+                        </View>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <PrimaryButton
+                            testID={`profile-export-${profile.id}`}
+                            label={profileExportId() === profile.id ? tr("隐藏链接", "Hide link") : tr("链接/二维码", "Link / QR")}
+                            onPress={() => toggleProfileExport(profile)}
+                            disabled={currentBusy()}
+                            busy={isBusyAction("profile-export")}
+                          />
+                        </View>
+                      </View>
+                      {profileExportId() === profile.id && profileExport() ? (
+                        <View testID={`profile-export-card-${profile.id}`} class="rounded-xl border border-border bg-background" style={{ padding: 10, gap: 8 }}>
+                          <Text testID={`profile-export-url-${profile.id}`} class="text-foreground" style={{ fontSize: 11, lineHeight: 16, fontFamily: "Menlo", userSelect: "text" }}>
+                            {profileExport()!.url}
+                          </Text>
+                          <PrimaryButton
+                            testID={`profile-export-copy-${profile.id}`}
+                            label={tr("复制订阅链接", "Copy subscription link")}
+                            onPress={() => copyProfileExport(profileExport()!)}
+                            disabled={currentBusy()}
+                          />
+                          {profileExport()!.qr ? (
+                            <QrMatrixView testID={`profile-export-qr-${profile.id}`} qr={profileExport()!.qr!} />
+                          ) : null}
+                        </View>
+                      ) : null}
+                      <PrimaryButton
+                        testID={`profile-delete-${profile.id}`}
+                        label={
+                          profileDeleteConfirm() === profile.id
+                            ? tr("确认删除本地订阅", "Confirm delete local subscription")
+                            : tr("删除本地订阅", "Delete local subscription")
+                        }
+                        tone="danger"
+                        onPress={() => {
+                          if (currentBusy()) return;
+                          if (profileDeleteConfirm() === profile.id) {
+                            void deleteProfile(profile.id);
+                          } else {
+                            profileDeleteConfirm.set(profile.id);
+                          }
+                        }}
+                        disabled={currentBusy()}
+                        busy={isBusyAction("profile-delete")}
+                      />
+                    </View>
+                  );
+                })}
+              </Section>
             </View>
           ) : null}
           {tab() === "servers" ? (

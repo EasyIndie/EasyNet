@@ -49,6 +49,12 @@ fn handle_call(method: &str, args: &str, state_dir: &str) -> Result<Value, Strin
             Ok(value)
         }
         "subscription.server_links" => subscription_server_links(&dirs, &data),
+        "profiles.list" => profiles_list(&dirs),
+        "profiles.import" => profiles_import(&dirs, &data),
+        "profiles.refresh" => profiles_refresh(&dirs, &data),
+        "profiles.select_node" => profiles_select_node(&dirs, &data),
+        "profiles.delete" => profiles_delete(&dirs, &data),
+        "profiles.export" => profiles_export(&dirs, &data),
         "deploy.start" => deploy_server(&dirs, &data),
         "deploy.quick" => deploy_quick(&dirs, &data),
         "vpn.prepare" => prepare_vpn(&dirs, &data),
@@ -920,8 +926,114 @@ fn deploy_with_env(dirs: &Dirs, data: &Value, env: deploy::Env) -> Result<Value,
     Ok(value)
 }
 
+fn profile_json(profile: &profiles::ImportedProfile) -> Value {
+    let selected_node_name = profile
+        .nodes
+        .iter()
+        .find(|node| node.id == profile.selected_node_id)
+        .map(|node| node.name.clone())
+        .unwrap_or_default();
+    json!({
+        "id": profile.id,
+        "name": profile.name,
+        "source_format": profile.source_format,
+        "engine": profile.engine,
+        "created_at": profile.created_at,
+        "updated_at": profile.updated_at,
+        "selected_node_id": profile.selected_node_id,
+        "selected_node_name": selected_node_name,
+        "node_count": profile.nodes.len(),
+        "supported_node_count": profile.nodes.iter().filter(|node| node.supported).count(),
+        "error": profile.error,
+        "warnings": profile.warnings,
+        "source_masked": profiles::redact_url(&profile.source_url),
+        "last_refresh": profile.last_refresh,
+        "nodes": profile.nodes,
+        "skipped_nodes": profiles::service::skipped_nodes(profile),
+    })
+}
+
+fn profiles_payload(dirs: &Dirs) -> Result<Value, String> {
+    let listed = profiles::list_profiles(dirs).map_err(|error| error.to_string())?;
+    let items: Vec<Value> = listed.iter().map(profile_json).collect();
+    Ok(json!({"profiles": items}))
+}
+
+fn profiles_list(dirs: &Dirs) -> Result<Value, String> {
+    profiles_payload(dirs)
+}
+
+fn profiles_import(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let url = string_field(data, "url")?;
+    let name = optional_string(data, "name");
+    let profile = profiles::service::import_url(dirs, &url, name.as_deref())
+        .map_err(|error| error.to_string())?;
+    let mut value = profiles_payload(dirs)?;
+    let supported = profile.nodes.iter().filter(|node| node.supported).count();
+    let skipped = profile.nodes.len().saturating_sub(supported);
+    value["profile"] = profile_json(&profile);
+    value["message"] = json!(format!(
+        "已导入 {} 个可用节点{}",
+        supported,
+        if skipped > 0 {
+            format!("，跳过 {skipped} 个不支持或不安全节点")
+        } else {
+            String::new()
+        }
+    ));
+    Ok(value)
+}
+
+fn profiles_refresh(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let profile =
+        profiles::service::refresh_profile(dirs, &id).map_err(|error| error.to_string())?;
+    let mut value = profiles_payload(dirs)?;
+    value["profile"] = profile_json(&profile);
+    value["message"] = json!("订阅已刷新");
+    Ok(value)
+}
+
+fn profiles_select_node(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let node_id = string_field(data, "node_id")?;
+    let profile =
+        profiles::service::select_node(dirs, &id, &node_id).map_err(|error| error.to_string())?;
+    let mut value = profiles_payload(dirs)?;
+    value["profile"] = profile_json(&profile);
+    value["message"] = json!(format!("已选择节点：{node_id}"));
+    Ok(value)
+}
+
+fn profiles_delete(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let removed =
+        profiles::service::remove_profile(dirs, &id).map_err(|error| error.to_string())?;
+    let mut value = profiles_payload(dirs)?;
+    value["message"] = json!(if removed {
+        "订阅已删除"
+    } else {
+        "订阅不存在"
+    });
+    Ok(value)
+}
+
+fn profiles_export(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let link = profiles::service::export_link(dirs, &id).map_err(|error| error.to_string())?;
+    Ok(json!({"id": id, "links": [link]}))
+}
+
 fn prepare_vpn(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let id = string_field(data, "id")?;
+    if profiles::valid_profile_id(&id) {
+        let profile = profiles::load_profile(dirs, &id)
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| format!("找不到已导入的订阅：{id}"))?;
+        let config =
+            profiles::service::rendered_config(dirs, &id).map_err(|error| error.to_string())?;
+        return Ok(json!({"id": id, "engine": profile.engine, "config": config}));
+    }
     let target = target(dirs, &id)?;
     let profile = Profile::new(dirs.profile(&target.id));
     if !profile.has(engine::Format::SingBox) {
@@ -2208,6 +2320,37 @@ mod tests {
         forget_access_domain(&dirs, "alpha");
         assert!(read_access_domains(&dirs).is_empty());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn profiles_bridge_lists_and_rejects_bad_imports() {
+        let root = std::env::temp_dir().join(format!(
+            "easynet-bridge-profiles-{}-{}",
+            std::process::id(),
+            now_unix_pub()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let path = root.to_string_lossy().to_string();
+        let listed: Value = serde_json::from_str(&call_json("profiles.list", "{}", &path)).unwrap();
+        assert_eq!(listed["ok"], true);
+        assert_eq!(listed["result"]["profiles"].as_array().unwrap().len(), 0);
+        let bad: Value = serde_json::from_str(&call_json(
+            "profiles.import",
+            r#"{"url":"file:///etc/passwd"}"#,
+            &path,
+        ))
+        .unwrap();
+        assert_eq!(bad["ok"], false);
+        let missing: Value =
+            serde_json::from_str(&call_json("vpn.prepare", r#"{"id":"sub-deadbeef"}"#, &path))
+                .unwrap();
+        assert_eq!(missing["ok"], false);
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]

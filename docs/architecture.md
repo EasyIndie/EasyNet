@@ -28,8 +28,8 @@ app/ui (shared NSH TSX)  -> host.call bridge -> app/macos | app/ios | app/androi
    - `core/src/cloud/` — `Provider` trait + registry (`provider(dirs, name)`);
      new cloud = implement the trait and register it. Never expose API keys.
    - `core/src/dns.rs` — DNS automation providers; currently Cloudflare.
-   - `core/src/profiles/` — imported subscription storage skeleton and
-     subscription-link/QR helpers (Phase 1; see
+   - `core/src/profiles/` — imported subscription storage, fetch, format
+     parsing/protocol filtering and sing-box rendering (see
      `docs/design/client-profiles.md`), separate from server inventory.
    - `core/mobile-bridge/` — shared JSON-in/JSON-out API
      (`cloud.*`, `cost.*`, `backup.*`, `dns.*`, `server.*`,

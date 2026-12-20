@@ -8,6 +8,18 @@
 ## [Unreleased]
 
 ### 变更
+- **通用客户端（Phase 2：第三方订阅导入与连接，iOS 优先）**：
+  - 支持订阅 URL 与 iOS 二维码扫描导入 sing-box JSON、Clash YAML 子集、URI/Base64 URI；
+    仅支持订阅链接/二维码导入导出，不做文本/文件导入导出。
+  - 协议安全筛选：VLESS+Reality（非 XHTTP）、Hysteria2 推荐；Shadowsocks 2022 支持但强风险提示；
+    XHTTP/AWG 标注当前引擎不支持；VMess/Trojan/TUIC 等不支持；旧 SS cipher/无 TLS 拒绝。
+  - 导入的 sing-box 配置保留并执行 inbound / route / dns / experimental；仅做平台 TUN 最小适配
+    与节点直连绕过，本地代理入站限制回环地址；Clash/URI 生成 EasyNet 默认策略配置。
+  - 新增 profiles.* bridge（list/import/refresh/select_node/delete/export）与 vpn.prepare
+    imported profile 支持；连接页新增「导入的配置 / 订阅」区域：节点选择、风险提示、跳过原因、
+    手动刷新、连接/断开、订阅链接/二维码导出与本地删除。
+  - iOS 新增二维码扫描（AVFoundation + 相机权限说明）；Android/macOS 已注册 profiles bridge，
+    平台入口完整适配在后续阶段。
 - **通用客户端（Phase 1：自有服务器订阅链接/二维码）**：
   - 服务端 `show_subscription.sh --json` 新增只读机器可读订阅链接输出（URI / Clash / sing-box），
     不改变现有文本与二维码输出。

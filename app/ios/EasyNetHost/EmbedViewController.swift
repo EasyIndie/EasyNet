@@ -93,6 +93,8 @@ final class EmbedViewController: UIViewController {
             "servers.list", "server.add", "server.remove", "server.probe",
             "server.trust", "server.check", "server.status", "server.logs",
             "profile.fetch", "subscription.server_links",
+            "profiles.list", "profiles.import", "profiles.refresh",
+            "profiles.select_node", "profiles.delete", "profiles.export",
             "ssh.status", "ssh.import_key", "ssh.remove_key",
             "ssh.generate_key", "deploy.quick",
             "cloud.status", "cloud.accounts", "cloud.auth", "cloud.plans", "cloud.regions",
@@ -111,6 +113,11 @@ final class EmbedViewController: UIViewController {
         appView.handle("deploy.start") { [weak self] data in
             guard let self else { return nil }
             return try await self.callCore("deploy.start", data)
+        }
+        appView.handle("qr.scan") { [weak self] _ in
+            guard let self else { return nil }
+            let value = try await self.scanQRCode()
+            return ["text": value]
         }
         appView.handle("clipboard.write") { data in
             guard let text = (data as? [String: Any])?["text"] as? String, !text.isEmpty else {
@@ -186,6 +193,23 @@ final class EmbedViewController: UIViewController {
         appView.handle("bridge.event") { data in
             NSLog("EasyNetNSH bridge.event: \(String(describing: data))")
             return nil
+        }
+    }
+
+    @MainActor
+    private func scanQRCode() async throws -> String {
+        try await withCheckedThrowingContinuation { continuation in
+            let scanner = QRScannerViewController { result in
+                switch result {
+                case .success(let value):
+                    continuation.resume(returning: value)
+                case .failure(let error):
+                    continuation.resume(throwing: error)
+                }
+            }
+            let navigation = UINavigationController(rootViewController: scanner)
+            navigation.modalPresentationStyle = .fullScreen
+            self.present(navigation, animated: true)
         }
     }
 
