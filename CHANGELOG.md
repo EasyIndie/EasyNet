@@ -7,6 +7,25 @@
 
 ## [Unreleased]
 
+暂无。
+
+## [0.9.0] - 2026-12-20
+
+### 架构与跨平台一致性
+- **共享 UI 模块化**：`app/ui/App.tsx` 从 5920 行拆分出 `types.ts`、`env.ts`、`state.ts`、
+  `actions.ts`、`components.tsx`、`navigation.tsx`、`terminal.tsx`、`profiles.tsx`，视图只负责渲染；
+  29 个 NSH 测试与类型检查保持通过。
+- **统一本地元数据存储**：新增 `core/src/store.rs`（SQLite `state.db`，0600，`BEGIN IMMEDIATE`
+  事务与原子读改写），托管 costs、access domains、server DNS bindings、cloud/account metadata；
+  旧 JSON 文件首次读取自动迁移并删除，敏感文件继续使用加密文件存储。
+- **消除 host 重复编排**：macOS host 移除自有的 server/profile/deploy 逻辑，统一调用共享
+  `easynet-mobile-bridge`（含 iOS/Android/macOS 三端）；新增 `call_json_with_events` 为 macOS
+  部署提供实时日志流，app 体积/行为与其他平台一致。
+- **Cloudflare OAuth 刷新验证**：抽取 `refresh_oauth_if_needed` 并新增过期刷新/持久化/缺 refresh
+  token 失败关闭测试。
+- **Android 构建一致性**：本地构建脚本与 release workflow 共用 `major*10000+minor*100+patch`
+  versionCode 规则（0.9.0 → 900），并在文档/测试中固定。
+
 ### 安全与质量加固
 - **平台密钥库加密**：SSH 私钥、云厂商/DNS API Key 与 Token、导入订阅/自有配置等敏感文件
   使用 XChaCha20-Poly1305 加密保存；iOS/macOS 主密钥存 Keychain，Android 使用 AndroidKeyStore
@@ -26,7 +45,7 @@
   校验 outbound 白名单）；刷新支持 ETag/Last-Modified 条件请求。
 - **本地状态边界**：backup 恢复强制要求匹配 manifest 与 SHA256 校验、限制归档名；
   dns/cloud account 与 backup server 参数统一校验，阻止路径遍历；costs/access-domains/
-  profile index 等读改写使用文件锁；备份流式哈希避免整文件入内存。
+  等读改写使用文件锁；备份流式哈希避免整文件入内存。
 - **macOS root helper**：增加 peer uid + 代码签名 requirement 校验、根专用 0700 运行时目录、
   `create_new` 0600 临时配置、日志 0600 与配置 schema/inbound 校验；安装脚本写入 root-only
   designated requirement；host helper 日志移入私有状态目录。
@@ -68,8 +87,10 @@
   - 新增 profiles.* bridge（list/import/refresh/select_node/delete/export）与 vpn.prepare
     imported profile 支持；连接页新增「导入的配置 / 订阅」区域：节点选择、风险提示、跳过原因、
     手动刷新、连接/断开、订阅链接/二维码导出与本地删除。
-  - iOS 新增二维码扫描（AVFoundation + 相机权限说明）；Android/macOS 已注册 profiles bridge，
-    平台入口完整适配在后续阶段。
+  - iOS/Android/macOS 全部支持二维码扫描订阅链接：iOS 使用 AVFoundation，Android 使用
+    平台 Camera API + ZXing core 3.5.3（校验和固定，无 Google Play Services 依赖），
+    macOS 使用打包的 `easynet-qr-scan`（Swift AVFoundation/CoreImage，支持图片解码测试）；
+    Android/macOS 均补上相机权限说明与取消/错误路径。
   - UI 走查修复：创建 VPS 尚未部署时不再提前显示红色“服务器连接异常？销毁并重新创建”；临时域名
     改为纵向展示避免换行；域名入口文案缩短；服务器详情标题单行自适应；订阅链接副标题与导入说明收紧。
   - 自定义域名简化：选中或填写根域名后，自定义字段只接受子域名前缀（如 `edge`），完整域名为

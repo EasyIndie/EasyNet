@@ -9,7 +9,8 @@
   通过环境变量传给 `app/ios/build-ios.sh` / `release-ios.sh`；同一版本每次上传 TestFlight
   必须使用递增的 build number。当前默认版本 `0.9.0`。
 - Android：`VERSION_NAME` 与 `VERSION_CODE` 控制 APK/AAB manifest；默认版本 `0.9.0`，
-  versionCode `8000` 规则由 workflow 按 `major*10000 + minor*100 + patch` 计算。
+  versionCode 由构建脚本和 workflow 统一按 `major*10000 + minor*100 + patch` 计算
+  （`0.9.0` → `900`），确保本地与 CI 产物一致。
 - tag 触发时使用 tag 名（去掉前导 `v`）作为版本名。
 
 ## iOS：archive → IPA → TestFlight
@@ -102,7 +103,7 @@ set -a
 source "$HOME/.easynet/android-release/credentials.env"
 set +a
 BUNDLETOOL_JAR=/path/to/bundletool-all-1.18.3.jar \
-  VERSION_NAME=0.9.0 VERSION_CODE=8000 \
+  VERSION_NAME=0.9.0 VERSION_CODE=900 \
   app/android/build-android.sh --release --aab
 ```
 
