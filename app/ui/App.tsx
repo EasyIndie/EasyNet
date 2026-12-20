@@ -1521,6 +1521,52 @@ const wizardManagedName = computed(() => {
   const id = wizardServerId() || simpleResumable()?.id || "";
   return id && cloudManaged().some((item) => item.server === id) ? id : "";
 });
+function normalizeWizardDomain(value: string): string {
+  return value.trim().toLowerCase().replace(/^\.+|\.+$/g, "");
+}
+
+function deriveWizardSubdomain(domain: string, zone: string): string {
+  const cleanDomain = normalizeWizardDomain(domain);
+  const cleanZone = normalizeWizardDomain(zone);
+  if (!cleanZone) return cleanDomain;
+  if (!cleanDomain || cleanDomain === cleanZone) return "";
+  return cleanDomain.endsWith(`.${cleanZone}`)
+    ? cleanDomain.slice(0, -(cleanZone.length + 1))
+    : cleanDomain;
+}
+
+function normalizeWizardSubdomain(value: string, zone: string): string {
+  let cleaned = value.trim().toLowerCase().replace(/^\.+|\.+$/g, "");
+  const cleanZone = normalizeWizardDomain(zone);
+  if (cleanZone && cleaned.endsWith(`.${cleanZone}`)) {
+    cleaned = cleaned.slice(0, -(cleanZone.length + 1));
+  }
+  if (cleanZone && cleaned === cleanZone) return "";
+  return cleaned;
+}
+
+function validWizardSubdomain(value: string): boolean {
+  if (!value || value.length > 253) return false;
+  return value.split(".").every(
+    (label) => label.length >= 1 && label.length <= 63 && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label),
+  );
+}
+
+const wizardSubdomain = computed(() => deriveWizardSubdomain(wizardDomain(), wizardZone()));
+const wizardSubdomainError = computed(() => {
+  const zone = normalizeWizardDomain(wizardZone());
+  if (!zone) return "";
+  const subdomain = wizardSubdomain();
+  if (!subdomain) return tr("请输入子域名，例如 edge", "Enter a subdomain, e.g. edge");
+  if (!validWizardSubdomain(subdomain)) {
+    return tr(
+      "子域名格式不正确：仅支持小写字母、数字、连字符和点，例如 edge 或 my.edge",
+      "Invalid subdomain: use lowercase letters, digits, hyphens and dots, e.g. edge or my.edge",
+    );
+  }
+  return "";
+});
+
 const wizardDnsReady = computed(() => {
   if (dnsConfigured()) return true;
   if (oauthAvailable() && !wizardTokenFallback()) return false;
@@ -2997,7 +3043,8 @@ function App() {
       const id = wizardServerId() || simpleResumable()?.id || "";
       if (!id) throw new Error(tr("缺少服务器信息，请打开高级设置继续", "Server information is missing. Open Servers to continue."));
       wizardServerId.set(id);
-      const domain = wizardDomain().trim();
+      if (wizardSubdomainError()) throw new Error(wizardSubdomainError());
+      const domain = normalizeWizardDomain(wizardDomain());
       if (!domain) throw new Error(tr("请输入已解析到服务器的域名", "Enter a domain that resolves to the server"));
       await deployWizardAction(id, domain);
     });
@@ -3040,14 +3087,30 @@ function App() {
     });
 
   const handleWizardZone = (value: string) => {
-    const previousZone = wizardZone().trim().toLowerCase().replace(/^\.+|\.+$/g, "");
-    const previousAuto = previousZone ? `edge.${previousZone}` : "";
+    const previousZone = normalizeWizardDomain(wizardZone());
+    const clean = normalizeWizardDomain(value);
+    const previousDomain = normalizeWizardDomain(wizardDomain());
+    const previousSubdomain = previousZone ? deriveWizardSubdomain(previousDomain, previousZone) : "";
     wizardZone.set(value);
-    const clean = value.trim().toLowerCase().replace(/^\.+|\.+$/g, "");
-    const currentDomain = wizardDomain().trim().toLowerCase();
-    if (clean && (!currentDomain || currentDomain === previousAuto)) {
+    if (!clean) return;
+    if (previousDomain && previousDomain.endsWith(`.${clean}`)) {
+      return;
+    }
+    if (previousSubdomain && validWizardSubdomain(previousSubdomain)) {
+      wizardDomain.set(`${previousSubdomain}.${clean}`);
+    } else {
       wizardDomain.set(`edge.${clean}`);
     }
+  };
+
+  const handleWizardSubdomain = (value: string) => {
+    const zone = normalizeWizardDomain(wizardZone());
+    if (!zone) {
+      wizardDomain.set(value);
+      return;
+    }
+    const subdomain = normalizeWizardSubdomain(value, zone);
+    wizardDomain.set(subdomain ? `${subdomain}.${zone}` : "");
   };
 
   const autoDnsAndDeploy = () =>
@@ -3061,7 +3124,8 @@ function App() {
       if (!zone || !zone.includes(".") || zone.startsWith(".") || zone.endsWith(".")) {
         throw new Error(tr("请输入有效的根域名（例如 example.com）", "Enter a valid root domain (for example example.com)"));
       }
-      let fqdn = wizardDomain().trim().toLowerCase().replace(/^\.+|\.+$/g, "");
+      if (wizardSubdomainError()) throw new Error(wizardSubdomainError());
+      let fqdn = normalizeWizardDomain(wizardDomain());
       if (!fqdn) {
         fqdn = `edge.${zone}`;
         wizardDomain.set(fqdn);
@@ -3522,8 +3586,8 @@ function App() {
                         )}
                         <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
                           {tr(
-                            "建议使用中性子域名（例如 edge.example.com），避免 vpn、proxy 等容易被扫描和拦截的关键词。",
-                            "Use a neutral subdomain such as edge.example.com. Avoid words like vpn or proxy, which are commonly scanned and blocked.",
+                            "自定义时只需填写子域名部分（例如 edge），完整域名会自动拼接为 子域名.根域名；建议使用中性子域名，避免 vpn、proxy 等关键词。",
+                            "For a custom domain, enter only the subdomain prefix (e.g. edge); the full domain is built as subdomain.root. Use a neutral subdomain and avoid words like vpn or proxy.",
                           )}
                         </Text>
                         <PrimaryButton
@@ -3533,13 +3597,36 @@ function App() {
                           disabled={currentBusy()}
                         />
                         {wizardCustomDomain() ? (
-                          <Field
-                            testID="wizard-domain"
-                            label={tr("自定义服务器域名", "Custom server domain")}
-                            value={wizardDomain()}
-                            onChange={wizardDomain.set}
-                            placeholder="edge.example.com"
-                          />
+                          <View style={{ gap: 4 }}>
+                            <Field
+                              testID="wizard-domain"
+                              label={
+                                normalizeWizardDomain(wizardZone())
+                                  ? tr("子域名（仅填写前缀）", "Subdomain (prefix only)")
+                                  : tr("自定义服务器域名", "Custom server domain")
+                              }
+                              value={normalizeWizardDomain(wizardZone()) ? wizardSubdomain() : wizardDomain()}
+                              onChange={
+                                normalizeWizardDomain(wizardZone())
+                                  ? handleWizardSubdomain
+                                  : wizardDomain.set
+                              }
+                              placeholder={normalizeWizardDomain(wizardZone()) ? "edge" : "edge.example.com"}
+                            />
+                            {normalizeWizardDomain(wizardZone()) ? (
+                              <Text
+                                testID="wizard-domain-preview"
+                                class={wizardSubdomainError() ? "text-destructive" : "text-muted-foreground"}
+                                style={{ fontSize: 12, lineHeight: 17 }}
+                              >
+                                {wizardSubdomainError() ||
+                                  tr(
+                                    `完整域名：${wizardDomain() || `（子域名）.${normalizeWizardDomain(wizardZone())}`}`,
+                                    `Full domain: ${wizardDomain() || `(subdomain).${normalizeWizardDomain(wizardZone())}`}`,
+                                  )}
+                              </Text>
+                            ) : null}
+                          </View>
                         ) : null}
                       </View>
                       <PrimaryButton
@@ -3551,7 +3638,8 @@ function App() {
                           currentBusy() ||
                           !wizardZone().trim() ||
                           !wizardDnsReady() ||
-                          !wizardDomain().trim()
+                          !wizardDomain().trim() ||
+                          Boolean(wizardSubdomainError())
                         }
                     busy={isBusyAction("wizard-dns")}
                   />
@@ -3562,7 +3650,7 @@ function App() {
                         testID="wizard-deploy"
                         label={tr("我已手动配置解析，部署并连接", "I added DNS manually — deploy & connect")}
                         onPress={deployWizard}
-                        disabled={currentBusy() || !wizardDomain().trim()}
+                        disabled={currentBusy() || !wizardDomain().trim() || Boolean(wizardSubdomainError())}
                     busy={isBusyAction("wizard-deploy")}
                   />
                     </View>

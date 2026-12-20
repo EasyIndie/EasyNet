@@ -785,6 +785,71 @@ test("wizard explains network permission errors and allows retry", async () => {
   await app.waitFor("确认创建 $3.50/月");
 });
 
+test("wizard custom domain asks only for the subdomain when a root domain is set", async () => {
+  const calls: { name: string; data: unknown }[] = [];
+  const server: Server = {
+    id: "beta", host: "203.0.113.25", port: 22, user: "root", profile_fetched: false,
+  };
+  const handlers = {
+    "servers.list": () => ({
+      servers: [{ ...server }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "server.probe": () => ({
+      id: "beta", address: "203.0.113.25:22", algorithm: "ssh-ed25519",
+      fingerprint: "SHA256:test", trust: "trusted", user_known_hosts: "",
+    }),
+    "server.trust": () => ({ message: "trusted" }),
+    "deploy.quick": (data: unknown) => {
+      calls.push({ name: "deploy.quick", data });
+      server.profile_fetched = true;
+      return {
+        servers: [{ ...server }],
+        vpn: { status: "disconnected", mode: "tun", server: null },
+        message: "deployed",
+      };
+    },
+    "vpn.connect": (data: unknown) => {
+      calls.push({ name: "vpn.connect", data });
+      return { status: "connected", mode: "tun", server: "beta", detail: "connected" };
+    },
+    "vpn.disconnect": () => ({ status: "disconnected", mode: "tun", server: null }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("配置域名并连接");
+  await app.press("id:wizard-own-domain-toggle");
+  await app.type("id:wizard-zone", "example.com");
+  await app.press("id:wizard-custom-domain-toggle");
+  expect(app.value("id:wizard-domain")).toBe("edge");
+  expect(app.texts().some((text) => text.includes("完整域名：edge.example.com"))).toBe(true);
+
+  await app.clear("id:wizard-domain");
+  await app.type("id:wizard-domain", "my.example.com");
+  expect(app.value("id:wizard-domain")).toBe("my");
+  expect(app.texts().some((text) => text.includes("完整域名：my.example.com"))).toBe(true);
+
+  await app.clear("id:wizard-domain");
+  await app.type("id:wizard-domain", "bad name");
+  expect(app.texts().some((text) => text.includes("子域名格式不正确"))).toBe(true);
+  expect(app.enabled("id:wizard-deploy")).toBe(false);
+
+  await app.clear("id:wizard-domain");
+  await app.type("id:wizard-domain", "my");
+  await app.press("id:wizard-deploy");
+  await app.waitFor("连接已就绪");
+  expect(calls.find((call) => call.name === "deploy.quick")?.data).toMatchObject({
+    id: "beta",
+    domain: "my.example.com",
+  });
+});
+
 test("wizard auto-configures Cloudflare DNS and deploys with visible progress", async () => {
   let dnsReady = false;
   const calls: { name: string; data: unknown }[] = [];
