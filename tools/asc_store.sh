@@ -50,7 +50,7 @@ case "$TASK" in
     asc app-info-localizations update       --localization-id "$APP_INFO_LOC"       --name "EasyNet Connect"       --subtitle "Manage your own VPS"       --privacy-policy-url "https://easynet.jokerhub.cn/privacy.html"
     asc apps update --app-id "$APP_ID" --content-rights-declaration DOES_NOT_USE_THIRD_PARTY_CONTENT
 
-    DESC=$(cat <<'DESC'
+    read -r -d '' DESC <<'DESC' || true
 EasyNet Connect is a local-first manager for your own VPS and self-hosted server.
 
 Features:
@@ -71,8 +71,8 @@ Requirements:
 
 EasyNet Connect does not provide hosted servers, network nodes or a managed network service. It does not collect analytics, advertising data or account information.
 DESC
-)
-    WHATS=$(cat <<'WHATSNEW'
+
+    read -r -d '' WHATS <<'WHATSNEW' || true
 EasyNet 0.9.0
 - Universal client profiles: import HTTPS subscriptions or scan QR codes on iOS, Android and macOS, with protocol safety checks and sanitized configurations.
 - New guided setup for creating and connecting to your own VPS.
@@ -80,7 +80,7 @@ EasyNet 0.9.0
 - Backup/restore improvements, Cloudflare OAuth refresh and safer deployment.
 - Bug fixes and performance improvements.
 WHATSNEW
-)
+
     asc version-localizations update       --localization-id "$VERSION_LOC"       --description "$DESC"       --keywords "VPS,SSH,server,self-hosted,deploy,backup,DNS,cloud,manager,ops"       --promotional-text "Local-first manager for your own VPS: deploy, connect, import subscriptions, manage backups, cloud instances and DNS without a central account."       --support-url "https://easynet.jokerhub.cn/support.html"       --marketing-url "https://easynet.jokerhub.cn/"       --whats-new "$WHATS"
 
     asc versions set-build --version-id "$VERSION_ID" --build-id "$BUILD_ID"
@@ -93,10 +93,10 @@ WHATSNEW
     asc builds update-beta-notes --build-id "$BUILD_ID" --locale en-US \
       --notes "0.9.0 (12): subscription import and QR scanning on iOS, Android and macOS; guided VPS setup; encrypted local state; backup/restore and deployment fixes." || true
 
-    REVIEW_NOTES=$(cat <<'NOTES'
+    read -r -d '' REVIEW_NOTES <<'NOTES' || true
 EasyNet Connect is a local-first VPS management app. There is no app account or hosted service; all credentials stay on the device. To evaluate: 1) Generate the built-in SSH key in Settings and add its public key to a VPS you control. 2) Add or create a server, trust its host key, and deploy. 3) Connect with the built-in tunnel. Cloud/DNS and subscription features are optional and require the reviewer's own credentials or an HTTPS subscription URL. A temporary review VPS can be provided on request.
 NOTES
-)
+
     asc version-review-detail update --version-id "$VERSION_ID" \
       --demo-account-required false --notes "$REVIEW_NOTES" || true
 
