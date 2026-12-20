@@ -163,6 +163,18 @@ fn parse_default_interface(output: &str) -> Option<String> {
 }
 
 #[cfg(target_os = "macos")]
+fn parse_netstat_default_interface(output: &str) -> Option<String> {
+    output.lines().find_map(|line| {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.first() != Some(&"default") || fields.len() < 4 {
+            return None;
+        }
+        let interface = fields[3];
+        (!interface.starts_with("utun")).then(|| interface.to_string())
+    })
+}
+
+#[cfg(target_os = "macos")]
 fn parse_service_for_device(output: &str, device: &str) -> Option<String> {
     let wanted = format!("Device: {device}");
     let mut current: Option<String> = None;
@@ -278,19 +290,36 @@ fn restore_dns_backup() -> Result<(), String> {
 }
 
 #[cfg(target_os = "macos")]
-fn configure_tun_dns() -> Result<(), String> {
+fn prepare_tun_dns() -> Result<String, String> {
     // Clear any stale backup from an interrupted helper before recording the
-    // current system resolver values.
+    // current system resolver values. The actual DNS switch happens after the
+    // TUN is up, but the network service lookup must run before sing-box
+    // changes the routing table.
     let _ = restore_dns_backup();
     let route = Command::new("/sbin/route")
         .args(["n", "get", "default"])
         .output()
         .map_err(|e| format!("route get default failed: {e}"))?;
-    if !route.status.success() {
-        return Err("cannot determine default network interface".into());
+    let mut device = if route.status.success() {
+        parse_default_interface(&String::from_utf8_lossy(&route.stdout))
+    } else {
+        None
+    };
+    if device.is_none() {
+        let netstat = Command::new("/usr/sbin/netstat")
+            .args(["-rn", "-f", "inet"])
+            .output()
+            .map_err(|e| format!("netstat default route failed: {e}"))?;
+        if netstat.status.success() {
+            device = parse_netstat_default_interface(&String::from_utf8_lossy(&netstat.stdout));
+        }
     }
-    let device = parse_default_interface(&String::from_utf8_lossy(&route.stdout))
-        .ok_or_else(|| "default network interface not found".to_string())?;
+    let device = device.ok_or_else(|| {
+        format!(
+            "cannot determine default network interface: {}",
+            String::from_utf8_lossy(&route.stderr).trim()
+        )
+    })?;
     if device.starts_with("utun") {
         return Err(format!("default route is already on {device}"));
     }
@@ -313,12 +342,16 @@ fn configure_tun_dns() -> Result<(), String> {
         .map_err(|e| format!("cannot write DNS backup: {e}"))?;
     file.write_all(backup.to_string().as_bytes())
         .map_err(|e| format!("cannot write DNS backup: {e}"))?;
+    Ok(service)
+}
+
+#[cfg(target_os = "macos")]
+fn apply_tun_dns(service: &str) -> Result<(), String> {
     let out = Command::new("/usr/sbin/networksetup")
-        .args(["-setdnsservers", &service, TUN_DNS_SERVER])
+        .args(["-setdnsservers", service, TUN_DNS_SERVER])
         .output()
         .map_err(|e| format!("networksetup set DNS failed: {e}"))?;
     if !out.status.success() {
-        let _ = restore_dns_backup();
         return Err(format!(
             "networksetup set DNS for {service} failed: {}",
             String::from_utf8_lossy(&out.stderr).trim()
@@ -335,7 +368,12 @@ fn restore_dns_backup() -> Result<(), String> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn configure_tun_dns() -> Result<(), String> {
+fn prepare_tun_dns() -> Result<String, String> {
+    Ok(String::new())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn apply_tun_dns(_service: &str) -> Result<(), String> {
     Ok(())
 }
 
@@ -729,6 +767,19 @@ impl State {
             self.detail = err;
             return self.payload();
         }
+        let tun_dns_service = if mode == "tun" && is_root() {
+            match prepare_tun_dns() {
+                Ok(service) => Some(service),
+                Err(err) => {
+                    let _ = fs::remove_file(&config_path);
+                    self.status = "error".into();
+                    self.detail = format!("failed to prepare system DNS: {err}");
+                    return self.payload();
+                }
+            }
+        } else {
+            None
+        };
         let log = match OpenOptions::new()
             .create(true)
             .append(true)
@@ -738,6 +789,9 @@ impl State {
             Ok(file) => file,
             Err(e) => {
                 let _ = fs::remove_file(&config_path);
+                if is_root() {
+                    let _ = restore_dns_backup();
+                }
                 self.status = "error".into();
                 self.detail = format!("cannot open helper log: {e}");
                 return self.payload();
@@ -747,6 +801,9 @@ impl State {
             Ok(file) => file,
             Err(e) => {
                 let _ = fs::remove_file(&config_path);
+                if is_root() {
+                    let _ = restore_dns_backup();
+                }
                 self.status = "error".into();
                 self.detail = format!("cannot clone helper log: {e}");
                 return self.payload();
@@ -769,14 +826,16 @@ impl State {
                 std::thread::sleep(Duration::from_millis(500));
                 self.refresh();
                 if self.status == "connected"
-                    && self.mode == "tun"
-                    && is_root()
-                    && let Err(error) = configure_tun_dns()
+                    && let Some(service) = tun_dns_service.as_deref()
+                    && let Err(error) = apply_tun_dns(service)
                 {
                     self.stop_inner();
                     self.status = "error".into();
                     self.detail = format!("failed to configure system DNS: {error}");
                     return self.payload();
+                }
+                if self.status != "connected" && is_root() {
+                    let _ = restore_dns_backup();
                 }
                 if self.status == "connected" {
                     self.detail = format!(
@@ -789,6 +848,9 @@ impl State {
             }
             Err(e) => {
                 let _ = fs::remove_file(&config_path);
+                if is_root() {
+                    let _ = restore_dns_backup();
+                }
                 self.status = "error".into();
                 self.detail = format!("spawn sing-box failed: {e}");
             }
@@ -1104,6 +1166,15 @@ mod tests {
         assert_eq!(parse_service_for_device(order, "en99"), None);
         let route = "   route to: default\ninterface: en0\n    flags: UP\n";
         assert_eq!(parse_default_interface(route).as_deref(), Some("en0"));
+        let netstat = "Routing tables\n\ndefault            192.168.0.1        UGScg                 en0\n128.0/1            172.19.0.1         UGSc                  utun7\n";
+        assert_eq!(
+            parse_netstat_default_interface(netstat).as_deref(),
+            Some("en0")
+        );
+        assert_eq!(
+            parse_netstat_default_interface("default 172.19.0.1 UGSc utun7\n"),
+            None
+        );
     }
 
     #[test]
