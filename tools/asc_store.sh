@@ -47,6 +47,16 @@ case "$TASK" in
     echo "=== current images ==="
     asc asset-images list --library-id "$APP_ID" --pretty || true
     ;;
+  attach-build-13)
+    VERSION_ID=e595792a-9645-42d5-bd7b-d462efdd6647
+    BUILDS=$(asc builds list --app-id "$APP_ID" --platform ios --limit 10 --json)
+    BUILD_ID=$(printf '%s' "$BUILDS" | jq -r '.data[] | select(.buildNumber=="13" and .version=="0.9.0") | .id' | head -n1)
+    echo "BUILD_ID=$BUILD_ID"
+    test -n "$BUILD_ID"
+    asc versions set-build --version-id "$VERSION_ID" --build-id "$BUILD_ID" --pretty
+    echo "=== readiness ==="
+    asc versions check-readiness --version-id "$VERSION_ID" --pretty || true
+    ;;
   upload-screenshots)
     VERSION_LOC=4c675699-ccde-470e-a224-64580c3ebc11
     OUT=$(asc asset-images upload --library-id "$APP_ID" --file docs/assets/store/ios/01-connect.png --reference-name "connect-home" --wait --pretty)

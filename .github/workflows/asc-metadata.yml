@@ -12,6 +12,7 @@ on:
           - inspect-detail
           - inspect-assets
           - upload-screenshots
+          - attach-build-13
           - sync
 
 permissions:
