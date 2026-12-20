@@ -352,6 +352,8 @@ const subscriptionLinks = signal<SubscriptionLink[]>([]);
 const subscriptionQr = signal("");
 const subscriptionNotice = signal("");
 const subscriptionNoticeError = signal(false);
+const subscriptionCopied = signal("");
+let subscriptionCopiedTimer: number | undefined;
 const importedProfiles = signal<ImportedProfile[]>([]);
 const profileUrl = signal("");
 const profilesNotice = signal("");
@@ -359,6 +361,8 @@ const profilesNoticeError = signal(false);
 const profileNoticeTarget = signal("");
 const profileExport = signal<SubscriptionLink | null>(null);
 const profileExportId = signal("");
+const profileExportCopied = signal("");
+let profileExportCopiedTimer: number | undefined;
 const profileDeleteConfirm = signal("");
 const LOG_MIN_FONT_SIZE = 5;
 const LOG_MAX_FONT_SIZE = 22;
@@ -414,6 +418,7 @@ function clearContextStatus() {
   logsNoticeError.set(false);
   subscriptionNotice.set("");
   subscriptionNoticeError.set(false);
+  subscriptionCopied.set("");
   subscriptionQr.set("");
   subscriptionLinksOpen.set(false);
   profilesNotice.set("");
@@ -421,6 +426,7 @@ function clearContextStatus() {
   profileNoticeTarget.set("");
   profileExport.set(null);
   profileExportId.set("");
+  profileExportCopied.set("");
   profileDeleteConfirm.set("");
   diagnosticsNotice.set("");
   diagnosticsNoticeError.set(false);
@@ -1661,6 +1667,8 @@ function selectServer(id: string) {
   subscriptionQr.set("");
   subscriptionNotice.set("");
   subscriptionNoticeError.set(false);
+  subscriptionCopied.set("");
+  profileExportCopied.set("");
   log.set("");
   serverDnsOpen.set(false);
   dnsPending.set(null);
@@ -2400,14 +2408,16 @@ function App() {
     run("clipboard-write", async () => {
       await host.call("clipboard.write", { text: link.url }, { timeout: 15000 });
       subscriptionNoticeError.set(false);
-      subscriptionNotice.set(
-        english
-          ? `Copied ${subscriptionFormatLabel(link.format)} link`
-          : `已复制${subscriptionFormatLabel(link.format)}链接`,
-      );
+      subscriptionNotice.set("");
+      subscriptionCopied.set(link.format);
+      if (subscriptionCopiedTimer !== undefined) clearTimeout(subscriptionCopiedTimer);
+      subscriptionCopiedTimer = setTimeout(() => {
+        if (subscriptionCopied() === link.format) subscriptionCopied.set("");
+      }, 1800);
     }, (text) => {
       subscriptionNotice.set(text);
       subscriptionNoticeError.set(true);
+      subscriptionCopied.set("");
     });
 
   const deployServer = (id: string) =>
@@ -2565,6 +2575,7 @@ function App() {
       importedProfiles.set(result.profiles ?? importedProfiles());
       profileDeleteConfirm.set("");
       profileNoticeTarget.set("");
+      profileExportCopied.set("");
       profileUrl.set("");
       if (profileExportId() === id) {
         profileExportId.set("");
@@ -2601,8 +2612,16 @@ function App() {
     return run("clipboard-write", async () => {
       await host.call("clipboard.write", { text: link.url }, { timeout: 15000 });
       profilesNoticeError.set(false);
-      profilesNotice.set(tr("已复制订阅链接", "Subscription link copied"));
-    }, setProfileError);
+      profilesNotice.set("");
+      profileExportCopied.set(profileId);
+      if (profileExportCopiedTimer !== undefined) clearTimeout(profileExportCopiedTimer);
+      profileExportCopiedTimer = setTimeout(() => {
+        if (profileExportCopied() === profileId) profileExportCopied.set("");
+      }, 1800);
+    }, (text) => {
+      profileExportCopied.set("");
+      setProfileError(text);
+    });
   };
 
   const generateSshKey = () =>
@@ -4141,7 +4160,8 @@ function App() {
                           </Text>
                           <PrimaryButton
                             testID={`profile-export-copy-${profile.id}`}
-                            label={tr("复制订阅链接", "Copy subscription link")}
+                            tone={profileExportCopied() === profile.id ? "primary" : "secondary"}
+                            label={profileExportCopied() === profile.id ? tr("已复制", "Copied") : tr("复制订阅链接", "Copy subscription link")}
                             onPress={() => copyProfileExport(profile.id, profileExport()!)}
                             disabled={currentBusy()}
                           />
@@ -4681,7 +4701,8 @@ function App() {
                           <View style={{ flex: 1, minWidth: 0 }}>
                             <PrimaryButton
                               testID={`subscription-copy-${link.format}`}
-                              label={tr("复制链接", "Copy link")}
+                              tone={subscriptionCopied() === link.format ? "primary" : "secondary"}
+                              label={subscriptionCopied() === link.format ? tr("已复制", "Copied") : tr("复制链接", "Copy link")}
                               onPress={() => copySubscriptionLink(link)}
                               disabled={currentBusy()}
                             />

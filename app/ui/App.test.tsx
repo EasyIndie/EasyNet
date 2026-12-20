@@ -276,7 +276,8 @@ test("server detail loads subscription links, copies URLs and toggles QR codes",
   await app.press("id:subscription-qr-toggle-uri");
   await app.waitFor("id:subscription-qr-uri");
   await app.press("id:subscription-copy-uri");
-  await app.waitFor("已复制URI 订阅链接");
+  await app.waitUntil(() => app.texts().includes("已复制"));
+  expect(app.layout("id:subscription-links-feedback")).toBeNull();
   expect(state.calls.find((call) => call.name === "clipboard.write")?.data).toEqual({
     text: "https://edge.example.com/s/token/sub",
   });
@@ -420,7 +421,8 @@ test("imported subscription URL flow selects nodes, connects, exports and delete
   expect(app.layout("id:profile-export-hidden-sub-demo")).not.toBeNull();
   expect(app.texts().some((text) => text.includes("?token=secret"))).toBe(false);
   await app.press("id:profile-export-copy-sub-demo");
-  await app.waitFor("已复制订阅链接");
+  await app.waitUntil(() => app.texts().includes("已复制"));
+  expect(app.layout("id:profile-feedback-sub-demo")).toBeNull();
   expect(calls.find((call) => call.name === "clipboard.write")?.data).toEqual({
     text: "https://subscription.example.com/sub?token=secret",
   });
