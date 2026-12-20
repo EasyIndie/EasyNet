@@ -17,23 +17,23 @@
 <a href="terms.html">Terms</a>
 </nav></div></header>
 <main><div class="wrap"><article class="article"><h1>EasyNet Connect Privacy Policy</h1>
-<p>Effective date: 2026-12-18</p>
-<p>EasyNet Connect is a local-first management app for your own server and self-hosted proxy service. There is no EasyNet central service or developer-operated backend.</p>
+<p>Effective date: 2026-12-20</p>
+<p>EasyNet Connect is a local-first management app for your own server and self-hosted network service. There is no EasyNet central service or developer-operated backend.</p>
 <h2>We do not collect data</h2>
 <ul>
 <li>EasyNet Connect contains no analytics, telemetry, advertising, crash reporting, or developer account system.</li>
-<li>We do not receive, store, or sell your server details, SSH keys, cloud provider API keys, Cloudflare tokens, subscription URLs, proxy configurations, cost records, or backup archives.</li>
+<li>We do not receive, store, or sell your server details, SSH keys, cloud provider API keys, Cloudflare tokens, subscription URLs, connection configurations, cost records, or backup archives.</li>
 <li>Data is not shared between clients; state stays on your device.</li>
 </ul>
 <h2>Data stored locally on your device</h2>
 <p>To provide management features, the app stores on your device:</p>
 <ul>
 <li>Server inventory, host fingerprints, and fetched client profiles;</li>
-<li>SSH private keys that you import;</li>
+<li>SSH private keys that you generate or import;</li>
 <li>Cloud provider API keys, Cloudflare DNS tokens/config, cost ledger, and backup archives that you enter or create;</li>
 <li>Temporary connection configuration and operational logs needed to connect.</li>
 </ul>
-<p>Sensitive files are kept with restricted permissions (0600/0700) in the app sandbox/state directory and are not automatically uploaded to any EasyNet service. Uninstalling the app or clearing app data removes this local state.</p>
+<p>Sensitive files are kept with restricted permissions (0600/0700) in the app sandbox/state directory, and SSH private keys, API keys/tokens, subscription profiles and fetched configurations are encrypted at rest using a per-install key protected by the platform key store (iOS/macOS Keychain, Android Keystore). They are never automatically uploaded to any EasyNet service. Uninstalling the app or clearing app data removes this local state.</p>
 <h2>Network connections</h2>
 <p>The app connects only when you initiate an action to:</p>
 <ul>
@@ -44,9 +44,11 @@
 <p>Your device establishes a connection tunnel with the server you choose. Traffic goes directly to your configured server and does not pass through EasyNet. Third-party providers (VPS, Cloudflare, etc.) handle requests under their own privacy policies.</p>
 <h2>Permissions</h2>
 <ul>
-<li>Network Extension permission is used only to establish the secure connection tunnel you request;</li>
-<li>Network access is used for SSH management, profile retrieval, provider APIs, and proxy connections;</li>
-<li>EasyNet Connect does not request contacts, location, camera, microphone, or advertising identifier access.</li>
+<li>VPN / Network Extension permission is used only to establish the secure connection tunnel you request (iOS Network Extension, Android VpnService, macOS privileged helper);</li>
+<li>Network access is used for SSH management, profile retrieval, provider APIs, and connection tunnels;</li>
+<li>Camera access is requested only when you choose to scan a subscription QR code (iOS, Android and macOS); camera frames and QR contents are processed only on your device, are not saved as photos and are not uploaded;</li>
+<li>Foreground service permission on Android is used only to keep the VPN tunnel active while connected;</li>
+<li>EasyNet Connect does not request contacts, location, microphone, photo library, or advertising identifier access.</li>
 </ul>
 <h2>Contact</h2>
 <p>For privacy questions, please contact the maintainer on GitHub: https://github.com/wangzhizhou</p></article></div></main>
