@@ -81,10 +81,17 @@ EasyNet 0.9.0
 - Bug fixes and performance improvements.
 WHATSNEW
 
-    asc version-localizations update       --localization-id "$VERSION_LOC"       --description "$DESC"       --keywords "VPS,SSH,server,self-hosted,deploy,backup,DNS,cloud,manager,ops"       --promotional-text "Local-first manager for your own VPS: deploy, connect, import subscriptions, manage backups, cloud instances and DNS without a central account."       --support-url "https://easynet.jokerhub.cn/support.html"       --marketing-url "https://easynet.jokerhub.cn/"       --whats-new "$WHATS"
+    asc version-localizations update \
+      --localization-id "$VERSION_LOC" \
+      --description "$DESC" \
+      --keywords "VPS,SSH,server,self-hosted,deploy,backup,DNS,cloud,manager,ops" \
+      --promotional-text "Local-first manager for your own VPS: deploy, connect, import subscriptions, manage backups, cloud instances and DNS without a central account." \
+      --support-url "https://easynet.jokerhub.cn/support.html" \
+      --marketing-url "https://easynet.jokerhub.cn/"
 
     asc versions set-build --version-id "$VERSION_ID" --build-id "$BUILD_ID"
     asc builds add-beta-group --build-id "$BUILD_ID" --beta-group-id "$BETA_GROUP_ID"
+    asc version-localizations update --localization-id "$VERSION_LOC" --whats-new "$WHATS" || true
 
     asc beta-app-localizations create --app-id "$APP_ID" --locale en-US \
       --description "EasyNet Connect beta. Local-first manager for your own VPS and self-hosted server. Build 12 adds QR subscription scanning on all platforms, encrypted local state and guided setup." \
