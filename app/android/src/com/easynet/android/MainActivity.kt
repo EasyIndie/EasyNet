@@ -1,6 +1,9 @@
 package com.easynet.android
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
@@ -161,6 +164,7 @@ class MainActivity : Activity() {
         for (method in listOf(
             "servers.list", "server.add", "server.remove", "server.probe",
             "server.trust", "server.check", "server.status", "server.logs", "profile.fetch",
+            "subscription.server_links",
             "ssh.status", "ssh.import_key", "ssh.remove_key",
             "ssh.generate_key", "deploy.quick",
             "cloud.status", "cloud.accounts", "cloud.auth", "cloud.plans", "cloud.regions",
@@ -173,6 +177,18 @@ class MainActivity : Activity() {
             nsh.handle(method) { data, reply -> handleCore(method, data, reply) }
         }
         nsh.handle("deploy.start") { data, reply -> handleCore("deploy.start", data, reply, deployLog = true) }
+        nsh.handle("clipboard.write") { data, reply ->
+            val text = (data as? Map<*, *>)?.get("text") as? String
+            if (text.isNullOrEmpty()) {
+                mainHandler.post { reply.reject("missing text") }
+                return@handle
+            }
+            mainHandler.post {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("EasyNet", text))
+                reply.resolve(mapOf("message" to "copied"))
+            }
+        }
         nsh.handle("app.info") { _, reply ->
             reply.resolve(
                 mapOf(

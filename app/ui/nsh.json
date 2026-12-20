@@ -16,6 +16,8 @@
       "server.logs",
       "deploy.start",
       "profile.fetch",
+      "subscription.server_links",
+      "clipboard.write",
       "vpn.status",
       "vpn.connect",
       "vpn.disconnect",

@@ -11,6 +11,12 @@ setup_file() {
     grep -q "\"$method\"" "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
     grep -q "\"$method\"" "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
   done
+  for method in subscription.server_links clipboard.write; do
+    grep -q "\"$method\"" "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
+    grep -q "\"$method\"" "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
+    grep -q "\"$method\"" "$REPO_ROOT/app/macos/host/src/main.rs"
+    grep -q "\"$method\"" "$REPO_ROOT/app/ui/nsh.json"
+  done
   for method in ssh.generate_key deploy.quick; do
     grep -q "\"$method\"" "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
     grep -q "\"$method\"" "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"

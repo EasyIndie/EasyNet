@@ -14,6 +14,7 @@ use easynet_core::{
     costs, deploy, dns,
     engine::{self, Mode, Options, Profile},
     inventory::{self, InventoryError, Privilege, Ssh, Target},
+    profiles,
     remote::{self, Auth, AuthMethod, Client, Endpoint, RemoteError, Trust},
     state::{self, Dirs},
 };
@@ -47,6 +48,7 @@ fn handle_call(method: &str, args: &str, state_dir: &str) -> Result<Value, Strin
             value["message"] = json!(message);
             Ok(value)
         }
+        "subscription.server_links" => subscription_server_links(&dirs, &data),
         "deploy.start" => deploy_server(&dirs, &data),
         "deploy.quick" => deploy_quick(&dirs, &data),
         "vpn.prepare" => prepare_vpn(&dirs, &data),
@@ -638,6 +640,25 @@ fn logs_server(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         .map_err(|e| e.to_string())?;
     let _ = client.close();
     Ok(json!({"id": id, "text": String::from_utf8_lossy(&out)}))
+}
+
+fn subscription_server_links(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let target = target(dirs, &id)?;
+    let client = dial(dirs, &target)?;
+    let sudo = target.privilege.mode == "sudo";
+    let command = remote::as_root(
+        sudo,
+        &format!(
+            "cd {} && bash scripts/show_subscription.sh --json",
+            deploy::INSTALL_DIR
+        ),
+    );
+    let output = client.output(&command);
+    let _ = client.close();
+    let output = output.map_err(|e| e.to_string())?;
+    let links = profiles::parse_server_links(&String::from_utf8_lossy(&output))?;
+    Ok(json!({"id": id, "links": links}))
 }
 
 fn fetch_profile(dirs: &Dirs, id: &str) -> Result<String, String> {

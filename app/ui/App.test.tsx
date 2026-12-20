@@ -99,6 +99,21 @@ function handlers(state: { servers: Server[]; deployed: boolean; sshKey: string;
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
     "cost.list": () => ({ entries: [], totals: [] }),
+    "subscription.server_links": (data: unknown) => {
+      state.calls.push({ name: "subscription.server_links", data });
+      return {
+        id: "alpha",
+        links: [
+          { format: "uri", url: "https://edge.example.com/s/token/sub", qr_payload: "https://edge.example.com/s/token/sub", qr: { width: 4, lines: ["████", "    "] } },
+          { format: "clash", url: "https://edge.example.com/s/token/clash", qr_payload: "https://edge.example.com/s/token/clash", qr: { width: 4, lines: ["████", "    "] } },
+          { format: "singbox", url: "https://edge.example.com/s/token/singbox", qr_payload: "https://edge.example.com/s/token/singbox", qr: { width: 4, lines: ["████", "    "] } },
+        ],
+      };
+    },
+    "clipboard.write": (data: unknown) => {
+      state.calls.push({ name: "clipboard.write", data });
+      return { message: "copied" };
+    },
     "bridge.ready": null,
   };
 }
@@ -233,6 +248,39 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   await app.waitFor("xray active");
 });
 
+
+test("server detail loads subscription links, copies URLs and toggles QR codes", async () => {
+  const state = {
+    servers: [{ ...initialServer, profile_fetched: true }],
+    deployed: false,
+    sshKey: "GENERATED",
+    calls: [] as { name: string; data: unknown }[],
+  };
+  const app = await open("./App.tsx", {
+    host: {
+      params: { host: "ios-swift", mode: "tun", source_dir: "/repo" },
+      handlers: handlers(state),
+    },
+  });
+  await app.waitFor("服务器已就绪");
+  await app.press("id:tab-servers");
+  await app.waitFor("订阅链接与二维码");
+  expect(app.layout("id:subscription-link-uri")).toBeNull();
+  await app.press("id:subscription-links-toggle");
+  await app.waitFor("id:subscription-link-uri");
+  expect(app.texts()).toContain("https://edge.example.com/s/token/clash");
+  expect(app.texts()).toContain("https://edge.example.com/s/token/singbox");
+  expect(app.layout("id:subscription-qr-uri")).toBeNull();
+  await app.press("id:subscription-qr-toggle-uri");
+  await app.waitFor("id:subscription-qr-uri");
+  await app.press("id:subscription-copy-uri");
+  await app.waitFor("已复制URI 订阅链接");
+  expect(state.calls.find((call) => call.name === "clipboard.write")?.data).toEqual({
+    text: "https://edge.example.com/s/token/sub",
+  });
+  await app.press("id:subscription-qr-toggle-uri");
+  expect(app.layout("id:subscription-qr-uri")).toBeNull();
+});
 
 test("cloud key, provider billing and backup actions flow through the new ops bridge", async () => {
   let cloudConfigured = false;

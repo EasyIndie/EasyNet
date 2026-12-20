@@ -12,6 +12,7 @@ pub mod dns;
 pub mod engine;
 pub mod inventory;
 pub mod privatepath;
+pub mod profiles;
 pub mod remote;
 pub mod sshkey;
 pub mod state;

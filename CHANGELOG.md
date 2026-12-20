@@ -8,6 +8,13 @@
 ## [Unreleased]
 
 ### 变更
+- **通用客户端（Phase 1：自有服务器订阅链接/二维码）**：
+  - 服务端 `show_subscription.sh --json` 新增只读机器可读订阅链接输出（URI / Clash / sing-box），
+    不改变现有文本与二维码输出。
+  - 核心新增 `profiles` 存储骨架（`<state>/subscriptions/`、0700/0600 原子写入、索引/URL 脱敏）
+    和纯 Rust 二维码矩阵生成；新增 `subscription.server_links` bridge 方法（移动桥/ macOS host）。
+  - iOS/macOS/Android 宿主新增 `clipboard.write`、`subscription.server_links` 注册；共享 UI 服务器
+    详情新增「订阅链接与二维码」折叠区，自动加载三种链接，支持复制、显示/隐藏二维码与安全提示。
 - **Cloudflare OAuth 登录流程修复（iOS）**：
   - 首次通过 OAuth Client 登录时，如果 Cloudflare 登录成功后落到 Dashboard 而不是继续授权页面，
     应用内登录页（`WKWebView`）会自动重新加载原授权地址并在同一次弹层中完成授权（最多重试 2 次），

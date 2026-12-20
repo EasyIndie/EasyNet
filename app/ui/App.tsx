@@ -21,6 +21,7 @@ import clockIcon from "./icons/clock.svg";
 import plusIcon from "./icons/plus.svg";
 import slidersIcon from "./icons/sliders-horizontal.svg";
 import chevronDownIcon from "./icons/chevron-down.svg";
+import linkIcon from "./icons/link.svg";
 
 type VPN = {
   status: string;
@@ -131,6 +132,9 @@ type BackupListResult = { id?: string; backups?: BackupItem[] };
 type DnsAccount = { id: string; provider: string; label: string; configured?: boolean; oauth?: boolean; zones?: { domain: string; zone_id: string }[] };
 type DnsStatus = { configured?: boolean; provider?: string; oauth?: boolean; zones?: { domain: string; zone_id: string }[]; account?: string | null; accounts?: DnsAccount[]; message?: string };
 type DnsResult = { message?: string; host?: string; ip?: string; action?: string; removed_aaaa?: number };
+type QrMatrix = { width: number; lines: string[] };
+type SubscriptionLink = { format: string; url: string; qr_payload?: string; qr?: QrMatrix };
+type SubscriptionLinksResult = { id?: string; links?: SubscriptionLink[] };
 
 const params = host.params as Record<string, unknown>;
 const localeTag = String(params.locale ?? "zh-Hans").toLowerCase();
@@ -309,6 +313,11 @@ const diagnosticsNotice = signal("");
 const diagnosticsNoticeError = signal(false);
 const logsOpen = signal(false);
 const backupsOpen = signal(false);
+const subscriptionLinksOpen = signal(false);
+const subscriptionLinks = signal<SubscriptionLink[]>([]);
+const subscriptionQr = signal("");
+const subscriptionNotice = signal("");
+const subscriptionNoticeError = signal(false);
 const LOG_MIN_FONT_SIZE = 5;
 const LOG_MAX_FONT_SIZE = 22;
 const logFontSize = signal(10);
@@ -361,6 +370,10 @@ function clearContextStatus() {
   backupNoticeError.set(false);
   logsNotice.set("");
   logsNoticeError.set(false);
+  subscriptionNotice.set("");
+  subscriptionNoticeError.set(false);
+  subscriptionQr.set("");
+  subscriptionLinksOpen.set(false);
   diagnosticsNotice.set("");
   diagnosticsNoticeError.set(false);
   sshNotice.set("");
@@ -430,6 +443,9 @@ function friendlyError(error: unknown): string {
   if (/HOST KEY CHANGED|fingerprint|untrusted/i.test(raw)) {
     return tr("服务器主机指纹尚未信任或发生变化，请到“高级”中检查主机指纹后重试。", "The server host key is untrusted or changed. Check the host key in Servers, then try again.");
   }
+  if (/没有找到可公开访问的订阅域名|no public subscription domain/i.test(raw)) {
+    return tr("尚未配置可公开访问的域名，请先部署域名解析后再查看订阅链接。", "No public domain is configured yet. Deploy domain access before viewing subscription links.");
+  }
   if (/public_key|OpenSSH public key/i.test(raw)) {
     return tr("SSH 密钥生成失败，请重试。", "Could not generate an SSH key. Try again.");
   }
@@ -456,6 +472,8 @@ function busyText(key: string): string {
     "deploy": tr("重新部署服务器", "Redeploy server"),
     "status": tr("加载服务状态", "Load status"),
     "logs": tr("加载日志", "Load logs"),
+    "subscription-links": tr("获取订阅链接", "Load subscription links"),
+    "clipboard-write": tr("复制订阅链接", "Copy subscription link"),
     "connect": tr("连接 VPN", "Connect VPN"),
     "disconnect": tr("断开 VPN", "Disconnect VPN"),
     "ssh-generate": tr("生成 SSH 密钥", "Generate SSH key"),
@@ -1470,6 +1488,11 @@ function selectServer(id: string) {
   removeConfirm.set("");
   logsOpen.set(false);
   backupsOpen.set(false);
+  subscriptionLinksOpen.set(false);
+  subscriptionLinks.set([]);
+  subscriptionQr.set("");
+  subscriptionNotice.set("");
+  subscriptionNoticeError.set(false);
   log.set("");
   serverDnsOpen.set(false);
   dnsPending.set(null);
@@ -1962,6 +1985,37 @@ function FloatingTabBar() {
   );
 }
 
+function subscriptionFormatLabel(format: string): string {
+  if (format === "uri") return tr("URI 订阅", "URI subscription");
+  if (format === "clash") return tr("Clash / Mihomo", "Clash / Mihomo");
+  if (format === "singbox") return tr("sing-box", "sing-box");
+  return format;
+}
+
+function subscriptionFormatHint(format: string): string {
+  if (format === "uri") return tr("适用于 Shadowrocket / v2rayN / v2rayNG", "For Shadowrocket / v2rayN / v2rayNG");
+  if (format === "clash") return tr("适用于 Clash Verge Rev / Mihomo", "For Clash Verge Rev / Mihomo");
+  if (format === "singbox") return tr("适用于 sing-box / 卡片机 / 无界面客户端", "For sing-box / embedded / headless clients");
+  return "";
+}
+
+function QrMatrixView(props: { qr: QrMatrix; testID?: string }) {
+  return (
+    <View testID={props.testID} style={{ alignItems: "center", gap: 6 }}>
+      <View class="rounded-xl" style={{ backgroundColor: "#000000", padding: 10, alignItems: "center" }}>
+        {props.qr.lines.map((line) => (
+          <Text class="whitespace-nowrap" style={{ color: "#FFFFFF", fontSize: 7, lineHeight: 7, fontFamily: "Menlo" }}>
+            {line}
+          </Text>
+        ))}
+      </View>
+      <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+        {tr("使用对应客户端扫描二维码", "Scan with the matching client")}
+      </Text>
+    </View>
+  );
+}
+
 function App() {
   const addServer = () =>
     run("add", async () => {
@@ -2064,6 +2118,41 @@ function App() {
       setDiagnosticsNotice(localizeMessage(result.message ?? tr("已获取客户端配置", "Client profile fetched")));
     }, diagnosticError);
   };
+
+  const loadSubscriptionLinks = (id: string) =>
+    run("subscription-links", async () => {
+      subscriptionQr.set("");
+      const result = await host.call<SubscriptionLinksResult>(
+        "subscription.server_links",
+        { id },
+        { timeout: 30000 },
+      );
+      const links = result.links ?? [];
+      subscriptionLinks.set(links);
+      subscriptionNoticeError.set(false);
+      subscriptionNotice.set(
+        links.length > 0
+          ? tr("订阅链接已加载", "Subscription links loaded")
+          : tr("没有可用的订阅链接", "No subscription links available"),
+      );
+    }, (text) => {
+      subscriptionNotice.set(text);
+      subscriptionNoticeError.set(true);
+    });
+
+  const copySubscriptionLink = (link: SubscriptionLink) =>
+    run("clipboard-write", async () => {
+      await host.call("clipboard.write", { text: link.url }, { timeout: 15000 });
+      subscriptionNoticeError.set(false);
+      subscriptionNotice.set(
+        english
+          ? `Copied ${subscriptionFormatLabel(link.format)} link`
+          : `已复制${subscriptionFormatLabel(link.format)}链接`,
+      );
+    }, (text) => {
+      subscriptionNotice.set(text);
+      subscriptionNoticeError.set(true);
+    });
 
   const deployServer = (id: string) =>
     run("deploy", async () => {
@@ -3849,6 +3938,82 @@ function App() {
                         />
                       </View>
                     )}
+                  </DisclosureSection>
+
+                  <DisclosureSection
+                    icon={linkIcon}
+                    title={tr("订阅链接与二维码", "Subscription links & QR")}
+                    subtitle={tr(
+                      `服务器 ${current()!.id} · URI / Clash / sing-box 订阅入口。`,
+                      `Server ${current()!.id} · URI / Clash / sing-box subscription links.`,
+                    )}
+                    open={subscriptionLinksOpen()}
+                    onToggle={() => {
+                      const next = !subscriptionLinksOpen();
+                      subscriptionLinksOpen.set(next);
+                      subscriptionQr.set("");
+                      if (next && current() && !currentBusy()) void loadSubscriptionLinks(current()!.id);
+                    }}
+                    testID="subscription-links-toggle"
+                  >
+                    <InlineNotice testID="subscription-links-feedback" text={subscriptionNotice()} error={subscriptionNoticeError()} />
+                    {isBusyAction("subscription-links") ? (
+                      <View testID="subscription-links-loading" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                        <View class="animate-spin rounded-full border-2 border-primary/30 border-t-primary" style={{ width: 14, height: 14 }} />
+                        <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{tr("正在获取订阅链接…", "Loading subscription links…")}</Text>
+                      </View>
+                    ) : null}
+                    {subscriptionLinks().map((link) => (
+                      <View
+                        testID={`subscription-link-${link.format}`}
+                        class="rounded-xl border border-border bg-muted"
+                        style={{ padding: 12, gap: 8 }}
+                      >
+                        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                          <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600", flexShrink: 1 }}>
+                            {subscriptionFormatLabel(link.format)}
+                          </Text>
+                          <Badge label={tr("含访问凭据", "Contains credentials")} tone="muted" />
+                        </View>
+                        <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
+                          {subscriptionFormatHint(link.format)}
+                        </Text>
+                        <Text
+                          testID={`subscription-link-url-${link.format}`}
+                          class="text-foreground"
+                          style={{ fontSize: 11, lineHeight: 16, fontFamily: "Menlo", userSelect: "text" }}
+                        >
+                          {link.url}
+                        </Text>
+                        <View style={{ flexDirection: "row", gap: 8, width: "100%" }}>
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <PrimaryButton
+                              testID={`subscription-copy-${link.format}`}
+                              label={tr("复制链接", "Copy link")}
+                              onPress={() => copySubscriptionLink(link)}
+                              disabled={currentBusy()}
+                            />
+                          </View>
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <PrimaryButton
+                              testID={`subscription-qr-toggle-${link.format}`}
+                              label={subscriptionQr() === link.format ? tr("隐藏二维码", "Hide QR") : tr("显示二维码", "Show QR")}
+                              onPress={() => subscriptionQr.set(subscriptionQr() === link.format ? "" : link.format)}
+                              disabled={currentBusy()}
+                            />
+                          </View>
+                        </View>
+                        {subscriptionQr() === link.format && link.qr ? (
+                          <QrMatrixView testID={`subscription-qr-${link.format}`} qr={link.qr} />
+                        ) : null}
+                      </View>
+                    ))}
+                    <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
+                      {tr(
+                        "订阅链接包含访问凭据，请勿公开分享；如链接泄露，请在服务器上轮换订阅路径。",
+                        "Subscription links contain access credentials. Keep them private and rotate the subscription path on the server if leaked.",
+                      )}
+                    </Text>
                   </DisclosureSection>
 
                   <DisclosureSection

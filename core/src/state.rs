@@ -102,6 +102,10 @@ impl Dirs {
         self.root.join("profiles").join(id)
     }
 
+    pub fn subscriptions(&self) -> PathBuf {
+        self.root.join("subscriptions")
+    }
+
     /// Creates the root (0700) if missing and refuses group/other access.
     pub fn ensure_root(&self) -> Result<(), StateError> {
         DirBuilder::new()

@@ -28,14 +28,14 @@ app/ui (shared NSH TSX)  -> host.call bridge -> app/macos | app/ios | app/androi
    - `core/src/cloud/` — `Provider` trait + registry (`provider(dirs, name)`);
      new cloud = implement the trait and register it. Never expose API keys.
    - `core/src/dns.rs` — DNS automation providers; currently Cloudflare.
-   - planned `core/src/profiles/` — imported subscription profiles/contract
-     (Phase 0 design; see `docs/design/client-profiles.md`), separate from
-     server inventory.
+   - `core/src/profiles/` — imported subscription storage skeleton and
+     subscription-link/QR helpers (Phase 1; see
+     `docs/design/client-profiles.md`), separate from server inventory.
    - `core/mobile-bridge/` — shared JSON-in/JSON-out API
-     (`cloud.*`, `cost.*`, `backup.*`, `dns.*`, `server.*`, `vpn.prepare`,
-     `ssh.*`, `deploy.start`; `profiles.*` planned per
-     `docs/design/client-profiles.md`). Platform hosts must call this instead of
-     reimplementing logic.
+     (`cloud.*`, `cost.*`, `backup.*`, `dns.*`, `server.*`,
+     `subscription.server_links`, `vpn.prepare`, `ssh.*`, `deploy.start`;
+     `profiles.*` planned per `docs/design/client-profiles.md`). Platform hosts
+     must call this instead of reimplementing logic.
    - `core/android-jni/` and `core/ios-ffi/` are thin wrappers around
      `mobile-bridge`.
 3. **app/** — thin clients: shared `app/ui` TSX + platform hosts.

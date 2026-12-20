@@ -179,6 +179,38 @@ JSON
     rm -rf "$TMP_DIR"
 }
 
+@test "Show subscription command emits machine-readable subscription link JSON" {
+    TMP_DIR=$(mktemp -d)
+    STATE_DIR="$TMP_DIR/state"
+    mkdir -p "$STATE_DIR/exposure/edge"
+    echo "/s/test" > "$STATE_DIR/exposure/edge/subscription_path_prefix.txt"
+    echo "edge.example.com" > "$STATE_DIR/exposure/edge/domain.txt"
+    echo "https" > "$STATE_DIR/exposure/edge/scheme.txt"
+    echo "443" > "$STATE_DIR/exposure/edge/port.txt"
+    run env EASYNET_STATE_DIR="$STATE_DIR" \
+        bash "$PROJECT_ROOT/scripts/show_subscription.sh" --json
+    [ "$status" -eq 0 ]
+    echo "$output" | jq -e '.links | length == 3' >/dev/null
+    echo "$output" | jq -e '.links[0] == {"format":"uri","url":"https://edge.example.com/s/test/sub"}' >/dev/null
+    echo "$output" | jq -e '.links[1] == {"format":"clash","url":"https://edge.example.com/s/test/clash"}' >/dev/null
+    echo "$output" | jq -e '.links[2] == {"format":"singbox","url":"https://edge.example.com/s/test/singbox"}' >/dev/null
+    ! echo "$output" | grep -qE '二维码|订阅链接|\[WARN\]'
+    rm -rf "$TMP_DIR"
+}
+
+@test "Show subscription JSON mode fails cleanly without a public domain" {
+    TMP_DIR=$(mktemp -d)
+    STATE_DIR="$TMP_DIR/state"
+    mkdir -p "$STATE_DIR/exposure/edge"
+    run env EASYNET_STATE_DIR="$STATE_DIR" \
+        bash "$PROJECT_ROOT/scripts/show_subscription.sh" --json
+    [ "$status" -ne 0 ]
+    run env EASYNET_STATE_DIR="$STATE_DIR" \
+        bash "$PROJECT_ROOT/scripts/show_subscription.sh" --bad-arg
+    [ "$status" -eq 2 ]
+    rm -rf "$TMP_DIR"
+}
+
 @test "Show subscription command prints QR codes or explicit QR fallback messages" {
     run rg -q "show_qrcode.*订阅二维码|无法显示.*订阅二维码" "$PROJECT_ROOT/scripts/show_subscription.sh"
     [ "$status" -eq 0 ]

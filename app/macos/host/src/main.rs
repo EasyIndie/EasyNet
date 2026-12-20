@@ -22,6 +22,7 @@ use easynet_core::{
     deploy,
     engine::{self, Format, Mode, Options, Profile},
     inventory::{self, InventoryError, Privilege, Ssh, Target},
+    profiles,
     remote::{self, Auth, Client, Endpoint, RemoteError, Trust},
     state::{self, Dirs},
 };
@@ -666,6 +667,26 @@ impl CoreState {
         result
     }
 
+    fn subscription_links(&self, data: &Value) -> Result<Value, String> {
+        let id = string_field(data, "id")?;
+        let target = self.target(&id)?;
+        self.dirs.ensure_root().map_err(|error| error.to_string())?;
+        let client = self.dial(&target)?;
+        let sudo = target.privilege.mode == "sudo";
+        let command = remote::as_root(
+            sudo,
+            &format!(
+                "cd {} && bash scripts/show_subscription.sh --json",
+                deploy::INSTALL_DIR
+            ),
+        );
+        let output = client.output(&command);
+        let _ = client.close();
+        let output = output.map_err(|error| error.to_string())?;
+        let links = profiles::parse_server_links(&String::from_utf8_lossy(&output))?;
+        Ok(json!({"id": id, "links": links}))
+    }
+
     fn connect(&self, id: &str) -> Value {
         let prepared = (|| -> Result<String, String> {
             let target = self.target(id)?;
@@ -1235,6 +1256,54 @@ fn main() -> ExitCode {
                             Err(error) => call.reject(error),
                         }
                     }
+                    Err(error) => call.reject(error),
+                }
+            });
+        });
+    }
+    {
+        let state = Arc::clone(&state);
+        host.handle("subscription.server_links", move |call| {
+            let data = call.data().clone();
+            match state.subscription_links(&data) {
+                Ok(value) => call.resolve(value),
+                Err(error) => call.reject(error),
+            }
+        });
+    }
+    {
+        host.handle("clipboard.write", move |call| {
+            let text = call
+                .data()
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            if text.is_empty() {
+                call.reject("missing text".to_string());
+                return;
+            }
+            thread::spawn(move || {
+                let result = (|| -> Result<(), String> {
+                    let mut child = Command::new("pbcopy")
+                        .stdin(Stdio::piped())
+                        .spawn()
+                        .map_err(|error| format!("cannot run pbcopy: {error}"))?;
+                    if let Some(mut stdin) = child.stdin.take() {
+                        stdin
+                            .write_all(text.as_bytes())
+                            .map_err(|error| format!("cannot write clipboard: {error}"))?;
+                    }
+                    let status = child
+                        .wait()
+                        .map_err(|error| format!("cannot wait for pbcopy: {error}"))?;
+                    if !status.success() {
+                        return Err(format!("pbcopy exited with {status}"));
+                    }
+                    Ok(())
+                })();
+                match result {
+                    Ok(()) => call.resolve(json!({"message": "copied"})),
                     Err(error) => call.reject(error),
                 }
             });

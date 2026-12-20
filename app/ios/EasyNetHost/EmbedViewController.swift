@@ -92,7 +92,8 @@ final class EmbedViewController: UIViewController {
         let coreMethods = [
             "servers.list", "server.add", "server.remove", "server.probe",
             "server.trust", "server.check", "server.status", "server.logs",
-            "profile.fetch", "ssh.status", "ssh.import_key", "ssh.remove_key",
+            "profile.fetch", "subscription.server_links",
+            "ssh.status", "ssh.import_key", "ssh.remove_key",
             "ssh.generate_key", "deploy.quick",
             "cloud.status", "cloud.accounts", "cloud.auth", "cloud.plans", "cloud.regions",
             "cloud.os", "cloud.instances", "cloud.managed", "cloud.create",
@@ -110,6 +111,15 @@ final class EmbedViewController: UIViewController {
         appView.handle("deploy.start") { [weak self] data in
             guard let self else { return nil }
             return try await self.callCore("deploy.start", data)
+        }
+        appView.handle("clipboard.write") { data in
+            guard let text = (data as? [String: Any])?["text"] as? String, !text.isEmpty else {
+                throw NSError(domain: "EasyNet", code: 30, userInfo: [
+                    NSLocalizedDescriptionKey: "missing text",
+                ])
+            }
+            UIPasteboard.general.string = text
+            return ["message": "copied"]
         }
         appView.handle("app.info") { [weak self] _ in
             guard let self else { return nil }

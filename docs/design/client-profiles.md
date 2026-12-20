@@ -191,8 +191,8 @@ Tunnel / Android VpnService / macOS helper 对 TUN 的要求。
 | `profiles.refresh` | `{id}` | `ProfileSummary + skipped_nodes` |
 | `profiles.select_node` | `{id, node_id}` | `ProfileSummary` |
 | `profiles.delete` | `{id}` | `{message}` |
-| `profiles.export` | `{id}` | `{links:[{format:"source", url, qr_payload}]}` |
-| `subscription.server_links` | `{id}` | `{links:[{format:"uri"\|"clash"\|"singbox", url, qr_payload}]}` |
+| `profiles.export` | `{id}` | `{links:[{format:"source", url, qr_payload, qr:{width,lines}}]}` |
+| `subscription.server_links` | `{id}` | `{links:[{format:"uri"\|"clash"\|"singbox", url, qr_payload, qr:{width,lines}}]}` |
 | `vpn.prepare` | `{id, kind?}` | `{id, engine, config}` |
 | `vpn.connect` | `{id, kind?}` | VPN status payload |
 
@@ -202,7 +202,8 @@ Tunnel / Android VpnService / macOS helper 对 TUN 的要求。
 - `vpn.connect {id}` 先按服务器 inventory 解析，再按 imported profile 解析；
   `sub-` 前缀保留给导入 profile。可选 `kind: "server" | "imported"` 用于显式消歧。
 - `vpn.status` 增加 `connection_kind`、`connection_id`、`engine`；保留旧 `server` 字段。
-- `qr_payload` 是订阅 URL；二维码矩阵/显示由共享 UI 或宿主渲染，不把配置内容塞进二维码。
+- `qr_payload` 是订阅 URL；`qr` 是共享核心生成的黑白矩阵压缩行（UTF-8 半块字符），
+  由共享 UI 渲染，不把配置内容塞进二维码。
 
 ### 错误分类
 
