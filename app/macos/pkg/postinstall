@@ -1,27 +1,16 @@
 #!/bin/bash
-# Installs/updates the EasyNet privileged helper after the app payload has
-# been copied into /Applications. Runs as root from the macOS installer.
+# Removes the legacy privileged tunnel helper left by EasyNet <= 0.9.0.
+# EasyNet now uses the Apple Network Extension on both iOS and macOS and does
+# not install or run a root helper.
 set -euo pipefail
 
-APP="/Applications/EasyNet.app"
-INSTALLER="$APP/Contents/Resources/install-helper.sh"
-SOCKET="/var/run/easynet-helper.sock"
-
-if [[ ! -x "$INSTALLER" ]]; then
-  echo "EasyNet installer: missing $INSTALLER" >&2
-  exit 1
-fi
-
-"$INSTALLER"
-
-# Wait briefly for launchd to bring up the helper socket so the first app
-# launch can connect immediately.
-for _ in $(seq 1 50); do
-  if [[ -S "$SOCKET" ]]; then
-    exit 0
-  fi
-  sleep 0.1
-done
-
-echo "EasyNet installer: helper installed but socket $SOCKET is not ready" >&2
-exit 1
+LABEL="com.easynet.tunnelhelper"
+launchctl bootout "system/$LABEL" 2>/dev/null || true
+rm -f "/Library/LaunchDaemons/$LABEL.plist"
+rm -f "/Library/PrivilegedHelperTools/$LABEL"
+rm -f "/Library/PrivilegedHelperTools/$LABEL.require"
+rm -f "/Library/PrivilegedHelperTools/com.easynet.singbox"
+rm -f "/var/run/easynet-helper.sock"
+rm -f "/var/log/easynet-helper.log"
+rm -rf "/private/var/run/easynet-helper"
+exit 0

@@ -1,74 +1,119 @@
-# macOS 发布与 PKG 安装包
+# macOS Network Extension 与 PKG 发布
 
-正式发布采用签名并公证的 `.pkg` 安装包。用户双击安装包并完成一次管理员授权即可：
-`postinstall` 会自动把内置的 `easynet-tunnel-helper`、`sing-box`、LaunchDaemon plist、
-host requirement 文件和 socket 安装好，不需要打开终端手动执行 `install-helper.sh`。
+EasyNet 的 Apple 平台（iOS / macOS）共用同一套 Network Extension 实现：
+`app/shared/apple/PacketTunnelProvider.swift` + libbox（sing-box），由系统
+`NEPacketTunnelProvider` 管理 TUN、路由和 DNS。macOS 不再安装或运行 root helper，
+也不再打包 `sing-box` 命令行二进制。
+
+## 架构
+
+- `app/shared/apple/PacketTunnelProvider.swift`：iOS Packet Tunnel 与 macOS
+  System Extension 共用的 provider 实现；
+- `app/macos/ne/`：macOS System Extension 的 `main.swift`、`Info.plist` 与
+  entitlements 模板；
+- `app/macos/build-extension.sh`：编译
+  `Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension`，
+  嵌入 macOS 版 `Libbox.framework`；
+- `app/macos/host/ne_bridge.m` + `build.rs`：Rust host 通过 Objective-C bridge
+  调用 `NETunnelProviderManager`，并通过 `OSSystemExtensionManager` 激活/更新
+  System Extension；
+- `app/macos/package.sh`：打包 app（含 extension、UI bundle、服务器脚本、二维码
+  扫码组件）、写入并签名 embedded provisioning profile；
+- `app/macos/pkg/postinstall`：仅用于升级时清理旧版（<= 0.9.0）的
+  `/Library/PrivilegedHelperTools/com.easynet.tunnelhelper` 与 LaunchDaemon，
+  不安装任何 root helper。
+
+Bundle ID：
+
+- host：`com.easynet.macos`
+- System Extension：`com.easynet.macos.tunnel`
+- 两个 bundle ID 均启用 Network Extensions capability；host 额外启用
+  System Extension Install capability。macOS profile 类型为 `MAC_APP_DIRECT`
+  （Developer ID 直接分发）。
+
+System Extension 首次连接时，macOS 会要求用户在“系统设置 > 隐私与安全性”中允许
+EasyNet 的网络扩展；授权后后续连接无需重复操作。升级扩展版本时系统会提示替换。
 
 ## 产物
 
 - `app/dist/EasyNet.app`：Developer ID Application + hardened runtime 签名；
-- `dist/EasyNet-<VERSION>.pkg`：Developer ID Installer 签名，包含 `/Applications/EasyNet.app`
-  与 `postinstall`；
+- `dist/EasyNet-<VERSION>.pkg`：Developer ID Installer 签名，包含
+  `/Applications/EasyNet.app`（含 System Extension 与 embedded profiles）；
 - `dist/EasyNet-<VERSION>.pkg.sha256`；
 - 可选：`dist/EasyNet-<VERSION>-notarized.zip`（公证并 staple 的 app 备份）。
 
-`postinstall` 调用 app 内的 `Contents/Resources/install-helper.sh`：
-
-- 安装 `/Library/PrivilegedHelperTools/com.easynet.tunnelhelper` 与 `com.easynet.singbox`；
-- 从已安装的 `/Applications/EasyNet.app` 读取 Developer ID designated requirement，
-  写入 root-only 的 `com.easynet.tunnelhelper.require`；
-- 写入并启动 `/Library/LaunchDaemons/com.easynet.tunnelhelper.plist`；
-- socket 所有者优先使用安装时已登录的控制台用户（也可用 `EASYNET_SOCKET_UID` 覆盖）；
-- 等待 `/var/run/easynet-helper.sock` 就绪后结束安装。
-
-升级 `.pkg` 时会覆盖 app 并重新运行 `postinstall`，因此 helper 二进制和 requirement 也会同步更新。
-
 ## 本地构建
 
-要求已安装 Rust、NSH 0.10.0、sing-box 校验缓存（或 `--sing-box`）、Developer ID 证书：
+要求：macOS + Xcode、Rust、NSH 0.10.0、Go 1.26.10、macOS 版
+Libbox（`tools/spikes/nsh-embed/.vendor/macos/Libbox.xcframework`）、
+Developer ID Application 证书以及两个 Developer ID provisioning profile。
 
 ```sh
+# 构建 macOS Libbox（首次或升级 sing-box 时）
+bash tools/spikes/nsh-embed/macos/build-libbox-macos.sh
+
+export EASYNET_MACOS_PROFILE=/path/to/EasyNet-macos-app.provisionprofile
+export EASYNET_MACOS_TUNNEL_PROFILE=/path/to/EasyNet-macos-tunnel.provisionprofile
+
 cd app/macos
-./package.sh --identity "Developer ID Application: ... (TEAMID)"
+./package.sh \
+  --identity "Developer ID Application: ... (2N62934Y28)" \
+  --profile "$EASYNET_MACOS_PROFILE" \
+  --tunnel-profile "$EASYNET_MACOS_TUNNEL_PROFILE"
 
 cd ../..
 app/macos/build-pkg.sh \
   --app app/dist/EasyNet.app \
-  --identity "Developer ID Installer: ... (TEAMID)" \
+  --identity "Developer ID Installer: ... (2N62934Y28)" \
   --version "$(cat VERSION)" \
   --out dist
 ```
 
-不带 `--identity` 时会生成未签名 `.pkg`，仅用于本地检查包结构，不能用于发布。
+不带 `--identity` 会生成 ad-hoc/未签名包，仅供本地检查结构；System Extension
+激活需要正式 Developer ID 签名和匹配的 profile。
+
+## Provisioning profiles
+
+仓库提供 `tools/apple_macos_profiles.py`，使用 App Store Connect API 幂等创建/复用到：
+
+- `com.easynet.macos`（capability：`SYSTEM_EXTENSION_INSTALL`、`NETWORK_EXTENSIONS`）
+- `com.easynet.macos.tunnel`（capability：`NETWORK_EXTENSIONS`）
+
+以及使用 Developer ID Application 证书的 `MAC_APP_DIRECT` profiles。所需环境变量：
+
+- `ASC_KEY` / `ASC_KEY_ID` / `ASC_ISSUER_ID`（或 `ASC_KEY_PATH`）
+- `SIGN_SHA1`：签名证书 SHA-1 指纹
+
+生成的 `.provisionprofile` 不进入 git；应保存为仓库 Secrets：
+
+- `APPLE_PROFILE_MACOS_APP_BASE64`
+- `APPLE_PROFILE_MACOS_TUNNEL_BASE64`
 
 ## CI：`macos-release.yml`
 
-workflow：`.github/workflows/macos-release.yml`
-
 - 支持 `workflow_dispatch`（`ref`、`version`、`release_tag`）和版本 tag 触发。
-- 导入 Developer ID Application 与 Developer ID Installer 证书；
-- 构建并签名 app 与 pkg；
-- 先对 app 公证并 staple，再对 pkg 公证并 staple，校验 `spctl`、`pkgutil --check-signature`；
+- 准备/缓存 `LibboxMac.xcframework`。
+- 导入 Developer ID Application、Developer ID Installer 证书与两个 macOS profile；
+- 构建并签名 app（含 System Extension）与 pkg；
+- 校验 host/extension entitlements 与 embedded profiles；
+- 先对 app 公证并 staple，再对 pkg 公证并 staple，校验 `spctl`、
+  `pkgutil --check-signature`；
 - 上传 pkg、sha256、公证结果及公证后的 app zip；
-- tag 触发或指定 `release_tag` 时，将 `EasyNet-<VERSION>.pkg` 与 `.pkg.sha256` 附加到 GitHub Release。
+- tag 触发或指定 `release_tag` 时，把 `EasyNet-<VERSION>.pkg` 与 `.pkg.sha256`
+  附加到 GitHub Release。
 
 需要的仓库 Secrets：
 
 | Secret | 用途 |
 |---|---|
-| `APPLE_CERTIFICATE_P12_BASE64` / `APPLE_CERTIFICATE_P12_PASSWORD` | Developer ID Application 证书及私钥（base64 p12），用于签名 app 内二进制 |
-| `APPLE_INSTALLER_CERTIFICATE_P12_BASE64` / `APPLE_INSTALLER_CERTIFICATE_P12_PASSWORD` | **新增**：Developer ID Installer 证书及私钥（base64 p12），用于 `productsign` 签名 pkg |
-| `APPLE_ASC_API_KEY` / `APPLE_ASC_API_KEY_ID` / `APPLE_ASC_ISSUER_ID` | Apple notarytool 公证凭据 |
+| `APPLE_CERTIFICATE_P12_BASE64` / `APPLE_CERTIFICATE_P12_PASSWORD` | Developer ID Application 证书及私钥 |
+| `APPLE_INSTALLER_CERTIFICATE_P12_BASE64` / `APPLE_INSTALLER_CERTIFICATE_P12_PASSWORD` | Developer ID Installer 证书及私钥 |
+| `APPLE_PROFILE_MACOS_APP_BASE64` | host `MAC_APP_DIRECT` profile |
+| `APPLE_PROFILE_MACOS_TUNNEL_BASE64` | System Extension `MAC_APP_DIRECT` profile |
+| `APPLE_ASC_API_KEY` / `APPLE_ASC_API_KEY_ID` / `APPLE_ASC_ISSUER_ID` | notarytool 公证凭据 |
 
-在 Apple Developer 后台 Certificates 中创建 `Developer ID Installer` 证书，导入 Keychain 后导出
-含私钥的 `.p12`，再写入仓库 Secrets（密码由 `gh` 交互读取）：
-
-```sh
-base64 < DeveloperIDInstaller.p12 | gh secret set APPLE_INSTALLER_CERTIFICATE_P12_BASE64 --repo EasyIndie/EasyNet
-gh secret set APPLE_INSTALLER_CERTIFICATE_P12_PASSWORD --repo EasyIndie/EasyNet
-```
-
-`notarize-preview.yml` 仍只构建/公证 app zip 预览，不发布安装包；正式发布使用本 workflow。
+`notarize-preview.yml` 只构建/公证 app zip 预览，不发布安装包；同样需要上述
+macOS profiles 和 Libbox 缓存。
 
 ## 安装包验证
 
@@ -77,8 +122,16 @@ shasum -a 256 -c EasyNet-<VERSION>.pkg.sha256
 pkgutil --check-signature EasyNet-<VERSION>.pkg
 spctl -a -vv --type install EasyNet-<VERSION>.pkg
 sudo installer -pkg EasyNet-<VERSION>.pkg -target /
-launchctl print system/com.easynet.tunnelhelper
+codesign --verify --deep --strict /Applications/EasyNet.app
+plutil -p /Applications/EasyNet.app/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension/Contents/Info.plist
 ```
 
-安装后应用启动不再需要手动执行 `install-helper.sh`；开发调试的 ad-hoc `.app` 签名会变化，
-仍按 `docs/hot-reload.md`/本地验收流程手动重装 helper。
+确认旧 helper 已被清理（应不存在）：
+
+```sh
+launchctl print system/com.easynet.tunnelhelper 2>&1 || true
+ls /Library/LaunchDaemons/com.easynet.tunnelhelper.plist 2>/dev/null || true
+```
+
+首次连接后在“系统设置 > 隐私与安全性”允许 EasyNet 网络扩展；检查连接时系统 DNS
+由 Network Extension 自动接管，不再需要手工设置 `networksetup`。

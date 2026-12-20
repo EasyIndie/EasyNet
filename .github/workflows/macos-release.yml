@@ -37,6 +37,42 @@ jobs:
           ref: ${{ inputs.ref || github.ref }}
           persist-credentials: false
 
+      - name: Set up Go for libbox
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.10'
+
+      - name: Restore macOS Libbox.xcframework cache
+        id: cache-libbox-mac
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/easynet/LibboxMac.xcframework
+          key: libbox-macos-singbox-v1.14.2-gomobile-v0.1.12-minimal-v1
+
+      - name: Prepare macOS Libbox.xcframework
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          if [[ ! -d "$HOME/.cache/easynet/LibboxMac.xcframework" ]]; then
+            mkdir -p "$HOME/.cache/easynet"
+            SING_BOX_SRC="$RUNNER_TEMP/sing-box" \
+              LIBBOX_XCFRAMEWORK="$HOME/.cache/easynet/LibboxMac.xcframework" \
+              bash tools/spikes/nsh-embed/macos/build-libbox-macos.sh
+          fi
+          rm -rf tools/spikes/nsh-embed/.vendor/macos/Libbox.xcframework
+          mkdir -p tools/spikes/nsh-embed/.vendor/macos
+          cp -R "$HOME/.cache/easynet/LibboxMac.xcframework" \
+            tools/spikes/nsh-embed/.vendor/macos/Libbox.xcframework
+          test -d tools/spikes/nsh-embed/.vendor/macos/Libbox.xcframework
+
+      - name: Save macOS Libbox.xcframework cache
+        if: steps.cache-libbox-mac.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/easynet/LibboxMac.xcframework
+          key: libbox-macos-singbox-v1.14.2-gomobile-v0.1.12-minimal-v1
+
       - name: Import macOS signing identities
         env:
           APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
@@ -108,9 +144,25 @@ jobs:
 
       - name: Build and sign app and PKG
         id: build
+        env:
+          APPLE_PROFILE_MACOS_APP_BASE64: ${{ secrets.APPLE_PROFILE_MACOS_APP_BASE64 }}
+          APPLE_PROFILE_MACOS_TUNNEL_BASE64: ${{ secrets.APPLE_PROFILE_MACOS_TUNNEL_BASE64 }}
         run: |
           set -euo pipefail
           export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin:$PATH"
+          if [[ -z "${APPLE_PROFILE_MACOS_APP_BASE64:-}" || -z "${APPLE_PROFILE_MACOS_TUNNEL_BASE64:-}" ]]; then
+            echo "missing APPLE_PROFILE_MACOS_APP_BASE64 / APPLE_PROFILE_MACOS_TUNNEL_BASE64" >&2
+            exit 1
+          fi
+          umask 077
+          MAC_PROFILE_DIR="$RUNNER_TEMP/macos-profiles"
+          mkdir -p "$MAC_PROFILE_DIR"
+          printf '%s' "$APPLE_PROFILE_MACOS_APP_BASE64" | base64 -D > "$MAC_PROFILE_DIR/app.provisionprofile"
+          printf '%s' "$APPLE_PROFILE_MACOS_TUNNEL_BASE64" | base64 -D > "$MAC_PROFILE_DIR/tunnel.provisionprofile"
+          chmod 600 "$MAC_PROFILE_DIR"/*.provisionprofile
+          export EASYNET_MACOS_PROFILE="$MAC_PROFILE_DIR/app.provisionprofile"
+          export EASYNET_MACOS_TUNNEL_PROFILE="$MAC_PROFILE_DIR/tunnel.provisionprofile"
+          export EASYNET_BUILD_NUMBER="${GITHUB_RUN_NUMBER:-1}"
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             VERSION_NAME="${GITHUB_REF_NAME#v}"
           else
@@ -126,6 +178,12 @@ jobs:
           cd ../..
           APP="$GITHUB_WORKSPACE/app/dist/EasyNet.app"
           codesign --verify --deep --strict --verbose=2 "$APP"
+          EXT="$APP/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension"
+          test -d "$EXT"
+          codesign -d --entitlements :- "$EXT" 2>/dev/null | grep -q 'packet-tunnel-provider-systemextension'
+          codesign -d --entitlements :- "$APP" 2>/dev/null | grep -q 'com.apple.developer.system-extension.install'
+          test -f "$EXT/Contents/embedded.provisionprofile"
+          test -f "$APP/Contents/embedded.provisionprofile"
           shasum -a 256 app/dist/EasyNet.app/Contents/MacOS/EasyNet >/dev/null
 
           app/macos/build-pkg.sh \

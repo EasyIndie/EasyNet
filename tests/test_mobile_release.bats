@@ -104,23 +104,25 @@ setup_file() {
     "$REPO_ROOT/app/macos/package.sh"
 }
 
-@test "macOS privileged helper installer renders restricted launchd configuration" {
-  run bash "$REPO_ROOT/app/macos/install-helper.sh" --print-plist
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"com.easynet.tunnelhelper"* ]]
-  [[ "$output" == *"--host-requirement"* ]]
-  [[ "$output" == *"com.easynet.tunnelhelper.require"* ]]
-  grep -q 'root mode requires --host-requirement' "$REPO_ROOT/app/macos/helper/src/main.rs"
-  run env EASYNET_SINGBOX=/bin/true bash "$REPO_ROOT/app/macos/install-helper.sh"
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"run with sudo"* ]]
+@test "macOS uses the shared Apple Network Extension instead of a root helper" {
+  [ ! -e "$REPO_ROOT/app/macos/helper" ]
+  [ ! -e "$REPO_ROOT/app/macos/install-helper.sh" ]
+  [ -f "$REPO_ROOT/app/shared/apple/PacketTunnelProvider.swift" ]
+  grep -q 'PacketTunnelProvider' "$REPO_ROOT/app/shared/apple/PacketTunnelProvider.swift"
+  grep -q 'shared/apple/PacketTunnelProvider.swift' "$REPO_ROOT/app/ios/project.yml"
+  grep -q 'shared/apple/PacketTunnelProvider.swift' "$REPO_ROOT/app/macos/build-extension.sh"
+  grep -q 'packet-tunnel-provider-systemextension' "$REPO_ROOT/app/macos/ne/Extension.entitlements.in"
+  grep -q 'com.apple.developer.system-extension.install' "$REPO_ROOT/app/macos/ne/Host.entitlements.in"
+  grep -q 'Libbox.xcframework' "$REPO_ROOT/app/macos/package.sh"
+  grep -q 'LibboxMac.xcframework' "$REPO_ROOT/.github/workflows/macos-release.yml"
+  ! grep -rq 'easynet-tunnel-helper' "$REPO_ROOT/app/macos/package.sh" "$REPO_ROOT/.github/workflows/macos-release.yml"
 }
 
 @test "app identifiers stay unified across platforms" {
   grep -q 'PRODUCT_BUNDLE_IDENTIFIER: com.easynet.ios$' "$REPO_ROOT/app/ios/project.yml"
   grep -q 'PRODUCT_BUNDLE_IDENTIFIER: com.easynet.ios.tunnel$' "$REPO_ROOT/app/ios/project.yml"
   grep -q 'providerBundleID = "com.easynet.ios.tunnel"' "$REPO_ROOT/app/ios/Shared/VPNTunnelContract.swift"
-  grep -q 'com.easynet.ios.tunnel' "$REPO_ROOT/app/ios/VPNExtension/PacketTunnelProvider.swift"
+  grep -q 'com.easynet.ios.tunnel' "$REPO_ROOT/app/shared/apple/PacketTunnelProvider.swift"
   grep -q 'package="com.easynet.android"' "$REPO_ROOT/app/android/AndroidManifest.xml"
   grep -q '<string>com.easynet.macos</string>' "$REPO_ROOT/app/macos/package.sh"
   grep -q '"id": "com.easynet.app"' "$REPO_ROOT/app/ui/nsh.json"
@@ -128,7 +130,7 @@ setup_file() {
   for file in \
     app/ios/project.yml \
     app/ios/Shared/VPNTunnelContract.swift \
-    app/ios/VPNExtension/PacketTunnelProvider.swift \
+    app/shared/apple/PacketTunnelProvider.swift \
     app/README.md \
     docs/mobile-release.md \
     app/ui/nsh.json

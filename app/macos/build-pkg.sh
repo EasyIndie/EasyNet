@@ -2,18 +2,13 @@
 set -euo pipefail
 
 # Builds the macOS installer package for EasyNet:
-#   payload: /Applications/EasyNet.app (must already be signed)
-#   postinstall: runs the bundled install-helper.sh as root so the privileged
-#                helper, sing-box, launchd plist, host requirement and socket
-#                are installed together with the app.
+#   payload: /Applications/EasyNet.app (must already be signed) including the
+#            Network Extension system extension.
+#   postinstall: removes a legacy EasyNet <= 0.9.0 privileged helper if present.
 #
 # Usage:
 #   ./build-pkg.sh [--app PATH] [--identity "Developer ID Installer: ..."]
 #                  [--version VERSION] [--out DIR]
-#
-# Without --identity an unsigned package is produced (useful for local
-# inspection only; formal releases must sign with a Developer ID Installer
-# certificate and notarize the package).
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 APP_ROOT="$(cd "$ROOT/.." && pwd)"
@@ -31,7 +26,7 @@ while [[ $# -gt 0 ]]; do
     --version) VERSION="${2:?}"; shift 2 ;;
     --out) OUT="${2:?}"; shift 2 ;;
     -h|--help)
-      sed -n '1,18p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '1,12p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -39,12 +34,12 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -d "$APP" ]] || { echo "app bundle missing: $APP" >&2; exit 1; }
-[[ -x "$APP/Contents/Resources/install-helper.sh" ]] || {
-  echo "app is missing Contents/Resources/install-helper.sh: $APP" >&2
+[[ -d "$APP/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension" ]] || {
+  echo "app is missing the Network Extension system extension: $APP" >&2
   exit 1
 }
-[[ -x "$APP/Contents/Resources/easynet-tunnel-helper" && -x "$APP/Contents/Resources/sing-box" ]] || {
-  echo "app is missing bundled helper/sing-box binaries: $APP" >&2
+[[ -f "$APP/Contents/embedded.provisionprofile" ]] || {
+  echo "app is missing its Developer ID provisioning profile: $APP" >&2
   exit 1
 }
 if [[ -n "$IDENTITY" && "$IDENTITY" != "none" && "$IDENTITY" != "-" ]]; then
@@ -68,9 +63,8 @@ mkdir -p "$OUT"
 UNSIGNED="$TMP/EasyNet-${VERSION}-unsigned.pkg"
 COMPONENTS="$TMP/components.plist"
 pkgbuild --analyze --root "$STAGE" "$COMPONENTS" >/dev/null
-# Never relocate the app to an existing copy elsewhere on disk (e.g. a local
-# development build): the payload must always install to /Applications so the
-# postinstall helper path is stable.
+# Never relocate the app to an existing copy elsewhere on disk: the payload
+# must always install to /Applications.
 if /usr/libexec/PlistBuddy -c "Print :0:BundleIsRelocatable" "$COMPONENTS" >/dev/null 2>&1; then
   /usr/libexec/PlistBuddy -c "Set :0:BundleIsRelocatable false" "$COMPONENTS"
 else

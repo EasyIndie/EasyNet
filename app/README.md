@@ -1,159 +1,86 @@
-# EasyNet desktop app (v0.9)
+# EasyNet desktop app
 
-NSH TSX UI + Rust macOS host over the `easynet-core` management core, plus the
-root privileged sing-box helper.
+NSH TSX UI + Rust macOS host over the `easynet-core` management core, using the
+same Apple Network Extension Packet Tunnel implementation as iOS (libbox +
+`PacketTunnelProvider.swift`). No root helper or standalone `sing-box` binary is
+used on macOS.
 
 ```text
 app/
 ├── ui/                 shared NSH app (App.tsx modules, App.test.tsx, nsh.json)
-├── macos/host/         Rust host: AppView + shared bridge + helper adapter
-├── macos/helper/       root tunnel helper (Unix socket; proxy/TUN sing-box)
-├── macos/qr-scan/      Swift AVFoundation QR scanner helper (camera/permissions/image test)
-└── macos/install-helper.sh
+├── shared/apple/       PacketTunnelProvider.swift shared by iOS and macOS NE
+├── macos/host/         Rust host: AppView + shared bridge + NE ObjC bridge
+├── macos/ne/           macOS System Extension entry/Info.plist/entitlements
+├── macos/qr-scan/      Swift AVFoundation QR scanner helper
+├── macos/build-extension.sh
+├── macos/package.sh
+└── macos/build-pkg.sh
 ```
 
 ## Build and test
 
 Requires macOS 14+ (NSH `0.10.0`'s macOS backend uses `NSView.displayLink`),
-NSH `0.10.0`, Xcode/Swift command-line tools (for the bundled QR scanner helper),
-Rust 1.98+, and `sing-box` on PATH.
+NSH `0.10.0`, Xcode/Swift command-line tools, Rust 1.98+, Go 1.26.10 (for
+Libbox), and macOS Libbox (`tools/spikes/nsh-embed/.vendor/macos/Libbox.xcframework`).
 
 ```sh
 # TSX app
 cd app/ui
 nsh check
-nsh test                         # headless UI + fake host bridge test
+nsh test
 nsh build App.tsx --release --out bundle
 
-# Rust host (and helper)
+# macOS Libbox (first build / sing-box update)
+bash tools/spikes/nsh-embed/macos/build-libbox-macos.sh
+
+# Rust host
 cd app
-cargo build -p easynet-macos
-cargo build --release -p easynet-tunnel-helper
+cargo check --workspace --locked
 
-# Package dist/EasyNet.app (host + UI bundle + scripts + helper + sing-box,
-# app icon, LICENSE/THIRD_PARTY_NOTICES and sing-box license)
+# Package dist/EasyNet.app (host + UI bundle + server scripts + extension +
+# QR scanner + licenses)
 cd app/macos
-./package.sh --sing-box /path/to/sing-box-for-this-arch
-
-# Developer ID + hardened runtime signed package
-./package.sh --sing-box /opt/homebrew/bin/sing-box \
-  --identity "Developer ID Application: Zhizhou Wang (2N62934Y28)"
+export EASYNET_MACOS_PROFILE=/path/to/EasyNet-macos-app.provisionprofile
+export EASYNET_MACOS_TUNNEL_PROFILE=/path/to/EasyNet-macos-tunnel.provisionprofile
+./package.sh \
+  --identity "Developer ID Application: Zhizhou Wang (2N62934Y28)" \
+  --profile "$EASYNET_MACOS_PROFILE" \
+  --tunnel-profile "$EASYNET_MACOS_TUNNEL_PROFILE"
 ```
 
-Notarization is run by `.github/workflows/notarize-preview.yml` (manual
-`workflow_dispatch`, no public Release). It uses repository-level secrets
-(`APPLE_CERTIFICATE_P12_BASE64`, `APPLE_CERTIFICATE_P12_PASSWORD`,
-`APPLE_ASC_API_KEY_ID`, `APPLE_ASC_ISSUER_ID`, `APPLE_ASC_API_KEY`): imports
-the Developer ID certificate into a temporary keychain, builds/signs the app
-and nested helper/sing-box via `package.sh`, submits with `notarytool`,
-staples, runs `spctl`, and uploads `EasyNet-0.9.0-notarized.zip` plus SHA-256
-and notary result for 14 days:
-
-```sh
-gh workflow run notarize-preview.yml --ref main -f ref=main
-gh run download <run-id> -n easynet-macos-notarized -D /tmp/easynet-notarized
-```
-
-Verified preview (run `50018635174`, notarization id
-`ca0e2a6d-f565-42ba-a101-709794dd2fb8`): status `Accepted`, `stapler validate`
-passed, `spctl` reports `accepted / source=Notarized Developer ID`; app and
-nested `easynet-tunnel-helper`/`sing-box` are all Developer ID signed with
-hardened runtime and secure timestamps.
-
-Local manual notarization (requires issuer id or a stored profile):
-
-```sh
-ditto -c -k --keepParent dist/EasyNet.app dist/EasyNet.zip
-xcrun notarytool submit dist/EasyNet.zip \
-  --key ~/.appstoreconnect/private_keys/AuthKey_KEYID.p8 \
-  --key-id KEYID --issuer ISSUER-UUID --wait
-xcrun stapler staple dist/EasyNet.app
-```
-
-Install/update the root helper on macOS (once, or after helper changes):
-
-```sh
-cd app/macos
-sudo ./install-helper.sh
-```
-
-The helper listens on `/var/run/easynet-helper.sock` (mode 600, owned by the
-invoking user), runs `sing-box check` before starting, refuses TUN mode without
-root, and cleans up the child process/temp config on stop.
+Signing/notarization/PKG details are in `docs/macos-release.md`. The host app,
+System Extension and embedded Libbox framework are Developer ID signed with
+hardened runtime and embedded `MAC_APP_DIRECT` provisioning profiles.
 
 ## Run
 
 ```sh
-# UI app (default mode tun; state defaults to ~/Library/Application Support/EasyNet)
+# UI app (state defaults to ~/Library/Application Support/EasyNet)
 app/target/debug/easynet-macos
-
-# development / proxy mode without root helper changes
-app/target/debug/easynet-macos --mode proxy
 ```
 
 The UI supports server add/remove/select, host-key probe and fingerprint
 confirmation, read-only preflight check, profile fetch, deploy with streamed
 progress/log output, status/logs, QR subscription scanning, and one-click
 connect/disconnect. All state is shared with the Rust CLI/core formats
-(`inventory/`, `state.db`, `known_hosts`, `profiles/<id>/`); the privileged
-helper is intentionally the only macOS-specific orchestration left in the host
-(all other methods dispatch to `easynet-mobile-bridge`).
+(`inventory/`, `state.db`, `known_hosts`, `profiles/<id>/`); the Network
+Extension bridge is the only macOS-specific network orchestration left in the
+host (all other methods dispatch to `easynet-mobile-bridge`).
 
-## Selftest (host -> core -> helper)
+## Selftest
 
 Pre-populate a private state dir with `easynet-controller` (`server add/trust`,
-`profile fetch`), then:
+`profile fetch`), then install a signed app/extension and run:
 
 ```sh
-# proxy: deploy (optional), connect, HTTP check through proxy, disconnect
 app/target/debug/easynet-macos \
-  --state-dir /path/to/state --mode proxy --background \
-  --selftest --selftest-server test \
-  --selftest-deploy-env /path/to/mode-600.env \
-  --http-check api.ipify.org
-
-# tun (requires the root helper and no competing local VPN default route)
-app/target/debug/easynet-macos \
-  --state-dir /path/to/state --mode tun --background \
+  --state-dir /path/to/state --background \
   --selftest --selftest-server test --http-check api.ipify.org
 ```
 
-Verified in development (macOS arm64):
-
-- `nsh check`, `nsh test` (UI bridge flow: add, probe, trust, check, fetch,
-  deploy + streamed log event, connect/disconnect, logs, status);
-- host `--mode proxy` selftest on the test VPS: deploy, profile fetch,
-  `sing-box` proxy start, HTTP egress check, clean disconnect and no leftover
-  sing-box process;
-- host `--mode tun` selftest on the test VPS (with the local Mac VPN
-  disconnected): root helper created `utun7`, the HTTP egress check returned the
-  test server's address, disconnect removed `utun7`, restored the `en0` default
-  route, and left no sing-box process;
-- Intel (x86_64) build: Rust core's full test suite passes on macOS 13.7.8
-  x86_64; the ad-hoc signed x86_64 `EasyNet.app` was packaged and on a clean
-  Intel Mac reached deploy/profile fetch and bundled-helper proxy connect.
-  That machine runs macOS 13.7.8, below NSH 0.10.0's macOS 14+ requirement
-  (`NshView displayLinkWithTarget:` aborts), so full clean-Mac UI/TUN
-  acceptance needs a macOS 14+ Mac (and admin rights to install the root
-  helper).
-- Clean arm64 Mac (macOS 27.2.1, no EasyNet state/helper): ad-hoc signed
-  `EasyNet.app` installed in `~/Applications` with only system library
-  dependencies (vendored OpenSSL), GUI launched and stayed running in
-  LaunchServices, packaged `scripts/`/assets resolved from Resources; bundled
-  helper+sing-box proxy connect returned the test server egress and disconnected
-  cleanly; profile fetch succeeded. Deploy uploaded scripts/env and ran
-  `deploy.sh` until an external Ubuntu mirror package 404 interrupted that test
-  VPS run (the same packaged deploy succeeded earlier on arm64 and x86_64 hosts).
-- Clean arm64 Mac (macOS 27.2.1, admin installed root helper via bundled
-  `install-helper.sh`): full host TUN selftest passed — root helper created
-  `utun11`, HTTP egress check returned the test server address, disconnect
-  removed `utun11`, restored the `en0` default route, and left no sing-box
-  process. TUN uses the gVisor stack: the macOS `system` stack returned no
-  payload on this macOS 27.2.1 host when other utun/Network Extension state was
-  present, while gVisor worked on both arm64 and Intel hosts.
-- Developer ID signing/notarization: verified via `notarize-preview` workflow
-  (see the macOS notarization section above).
-
+The first connection requires approving the EasyNet System Extension in macOS
+System Settings (Privacy & Security). After approval, TUN routes and DNS are
+managed by the Network Extension; no root helper is installed.
 
 ## Android (v0.3, in progress)
 

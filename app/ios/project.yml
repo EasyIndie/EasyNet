@@ -58,6 +58,7 @@ targets:
     sources:
       - VPNExtension
       - Shared
+      - ../shared/apple/PacketTunnelProvider.swift
     dependencies:
       - framework: ../../tools/spikes/nsh-embed/.vendor/ios/Libbox.xcframework
         embed: false

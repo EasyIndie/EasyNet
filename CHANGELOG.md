@@ -11,12 +11,14 @@
 - **应用内语言切换**：设置页新增“语言 / Language”选择（简体中文 / English），默认跟随系统语言，
   切换后界面立即更新并保存到本机存储（`easynet.language`）；导航、设置、表单、提示与节点/服务器
   文案均响应语言变化。
-- **macOS 正式 PKG 安装包**：新增 `app/macos/build-pkg.sh` 与 `pkg/postinstall`，安装包将 `EasyNet.app`
-  安装到 `/Applications` 后自动以 root 安装/更新特权 helper、sing-box、LaunchDaemon plist、
-  host requirement 与 socket（无需手动执行命令）；postinstall 会等待 helper socket 就绪。
-  新增 `.github/workflows/macos-release.yml`，使用 Developer ID Application + Developer ID
-  Installer 双证书签名 app/pkg、分别公证并 staple，tag 触发时把 `EasyNet-<VERSION>.pkg` 与
-  SHA256 附加到 GitHub Release；文档见 `docs/macos-release.md`。
+- **macOS 迁移到 Network Extension（与 iOS 统一）**：Apple 平台共用
+  `app/shared/apple/PacketTunnelProvider.swift` + libbox；macOS 新增
+  `com.easynet.macos.tunnel` System Extension，host 通过 ObjC bridge 调用
+  `NETunnelProviderManager` / `OSSystemExtensionManager`，TUN、路由和 DNS 全部由系统管理。
+  移除 root helper、root LaunchDaemon、独立 sing-box 命令行与手动系统 DNS 逻辑；升级 PKG
+  的 postinstall 会清理旧版 helper。macOS 正式 PKG 继续使用 Developer ID Application +
+  Installer 双证书签名、分别公证并 staple，tag 时附加 `EasyNet-<VERSION>.pkg` 与 SHA256 到
+  GitHub Release；文档见 `docs/macos-release.md`。
 - **服务器与订阅节点国家/国旗标识**：
   - 使用内置离线 IPv4 国家/地区数据库（源自公开的 `sapics/ip-location-db` `user-country` 快照，无需联网查询），
     自建服务器按 IP/域名解析结果显示国旗及国家/地区名称。
@@ -25,7 +27,6 @@
   - 服务器地址不会发送给任何第三方地理查询服务；私有/本地地址不查询。
 
 ### 修复
-- **macOS 导入订阅连接后 DNS 失效**：macOS CLI sing-box 的 TUN 不会自动接管系统 DNS，导致系统仍向局域网 DNS 查询并得到污染结果（部分网站/应用连接后无效）。helper 在 TUN 启动后把当前默认网络服务的 DNS 临时设为 TUN DNS（172.19.0.2），停止、断开、sing-box 异常退出或 helper 重启恢复时自动还原原始 DNS 并刷新缓存；备份写入 root-only 运行时目录，避免异常退出后遗留错误 DNS。
 - **销毁实例执行动画按实例隔离**：多个受管实例时，只有正在销毁的那一个按钮显示执行状态，其他实例的“销毁实例”按钮不再同时播放动画（仍保持禁用避免并发销毁）。
 - **审计并修复其它列表项忙碌状态串扰**：导入订阅列表中的连接、刷新、导出/复制、删除确认等按钮改为按订阅 ID 隔离忙碌动画；同步检查订阅链接复制、备份恢复、DNS、云账户与 SSH 等操作，确认均为单目标或已有独立目标状态。
 - **订阅列表顺序稳定**：导入的订阅改为按 `created_at`（相同则按 id）排序，不再使用会在切换节点或刷新时变化的 `updated_at`，切换节点后列表顺序保持不变。

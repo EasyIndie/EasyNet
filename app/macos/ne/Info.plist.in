@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleDisplayName</key><string>EasyNet Tunnel</string>
+  <key>CFBundleExecutable</key><string>MacTunnel</string>
+  <key>CFBundleIdentifier</key><string>com.easynet.macos.tunnel</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleName</key><string>MacTunnel</string>
+  <key>CFBundlePackageType</key><string>SYSX</string>
+  <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+  <key>CFBundleVersion</key><string>@BUILD@</string>
+  <key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>NetworkExtension</key>
+  <dict>
+    <key>NEProviderClasses</key>
+    <dict>
+      <key>com.apple.networkextension.packet-tunnel</key>
+      <string>MacTunnel.PacketTunnelProvider</string>
+    </dict>
+    <key>NEMachServiceName</key>
+    <string>@TEAM_ID@.com.easynet.macos.tunnel</string>
+  </dict>
+  <key>NSSystemExtensionUsageDescription</key>
+  <string>EasyNet uses a Network Extension to connect to your own VPN server.</string>
+</dict>
+</plist>

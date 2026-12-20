@@ -1,17 +1,17 @@
-//! EasyNet macOS host (v0.2):
+//! EasyNet macOS host:
 //! NSH TSX UI embedded with `nsh-platform-macos` `AppView`, Rust core from
-//! `easynet-core` for inventory/SSH/deploy/profile/engine, and the privileged
-//! tunnel helper over a Unix socket for real TUN/proxy sing-box sessions.
+//! `easynet-core` for inventory/SSH/deploy/profile/engine, and the Apple
+//! Network Extension Packet Tunnel (same implementation as iOS) for VPN.
 
 use std::{
-    env, fs,
-    io::{BufRead, BufReader, Read, Write},
+    env,
+    ffi::{CStr, CString, c_char},
+    io::{Read, Write},
     net::TcpStream,
-    os::unix::net::UnixStream,
-    path::{Path, PathBuf},
-    process::{Child, Command, ExitCode, Stdio},
+    path::PathBuf,
+    process::{Command, ExitCode, Stdio},
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicBool, Ordering},
     },
     thread,
@@ -22,8 +22,64 @@ use easynet_core::state::{self, Dirs};
 use nsh_platform_macos::{AppOptions, AppSource, AssetBase, Bundle, run_app, set_ui_sets};
 use serde_json::{Map, Value, json};
 
-const PROXY_ADDR: &str = "127.0.0.1:17890";
-const SYSTEM_SOCKET: &str = "/var/run/easynet-helper.sock";
+unsafe extern "C" {
+    fn easynet_ne_initialize();
+    fn easynet_ne_payload() -> *mut c_char;
+    fn easynet_ne_start(config: *const c_char, server: *const c_char) -> *mut c_char;
+    fn easynet_ne_stop() -> *mut c_char;
+    fn easynet_ne_free(value: *mut c_char);
+}
+
+fn ne_value(pointer: *mut c_char) -> Value {
+    if pointer.is_null() {
+        return serde_json::json!({
+            "status": "error",
+            "mode": "tun",
+            "detail": "Network Extension bridge returned no response",
+            "server": null,
+        });
+    }
+    let text = unsafe { CStr::from_ptr(pointer) }
+        .to_string_lossy()
+        .to_string();
+    unsafe { easynet_ne_free(pointer) };
+    serde_json::from_str(&text).unwrap_or_else(|error| {
+        serde_json::json!({
+            "status": "error",
+            "mode": "tun",
+            "detail": format!("invalid Network Extension response: {error}"),
+            "server": null,
+        })
+    })
+}
+
+fn ne_payload() -> Value {
+    ne_value(unsafe { easynet_ne_payload() })
+}
+
+fn ne_start(config: &str, server: &str) -> Value {
+    let Ok(config) = CString::new(config) else {
+        return serde_json::json!({
+            "status": "error",
+            "mode": "tun",
+            "detail": "VPN config contains NUL byte",
+            "server": null,
+        });
+    };
+    let Ok(server) = CString::new(server) else {
+        return serde_json::json!({
+            "status": "error",
+            "mode": "tun",
+            "detail": "server id contains NUL byte",
+            "server": null,
+        });
+    };
+    ne_value(unsafe { easynet_ne_start(config.as_ptr(), server.as_ptr()) })
+}
+
+fn ne_stop() -> Value {
+    ne_value(unsafe { easynet_ne_stop() })
+}
 
 fn resource_dir() -> Option<PathBuf> {
     let exe = env::current_exe().ok()?;
@@ -35,9 +91,6 @@ struct Args {
     state_dir: Option<String>,
     mode: String,
     bundle_dir: PathBuf,
-    helper: PathBuf,
-    sing_box: PathBuf,
-    socket: PathBuf,
     source_dir: PathBuf,
     selftest: bool,
     selftest_server: Option<String>,
@@ -60,34 +113,6 @@ impl Args {
         let mut bundle_dir = env::var_os("EASYNET_NSH_BUNDLE")
             .map(PathBuf::from)
             .unwrap_or(default_bundle);
-        let default_helper = resources
-            .as_ref()
-            .map(|dir| dir.join("easynet-tunnel-helper"))
-            .filter(|path| path.is_file())
-            .or_else(|| {
-                env::current_exe()
-                    .ok()
-                    .and_then(|p| p.parent().map(|d| d.join("easynet-tunnel-helper")))
-            })
-            .unwrap_or_else(|| PathBuf::from("easynet-tunnel-helper"));
-        let mut helper = env::var_os("EASYNET_HELPER")
-            .map(PathBuf::from)
-            .unwrap_or(default_helper);
-        let default_sing_box = resources
-            .as_ref()
-            .map(|dir| dir.join("sing-box"))
-            .filter(|path| path.is_file())
-            .or_else(|| env::var_os("EASYNET_SINGBOX").map(PathBuf::from))
-            .unwrap_or_else(|| PathBuf::from("/opt/homebrew/bin/sing-box"));
-        let mut sing_box = default_sing_box;
-        let default_socket = if PathBuf::from(SYSTEM_SOCKET).exists() {
-            PathBuf::from(SYSTEM_SOCKET)
-        } else {
-            manifest_dir.join("../../dev-helper.sock")
-        };
-        let mut socket = env::var_os("EASYNET_HELPER_SOCKET")
-            .map(PathBuf::from)
-            .unwrap_or(default_socket);
         let mut source_dir = resources
             .as_ref()
             .filter(|dir| dir.join("server").join("deploy.sh").is_file())
@@ -104,9 +129,6 @@ impl Args {
             match arg.as_str() {
                 "--state-dir" => state_dir = it.next(),
                 "--mode" => mode = it.next().unwrap_or_else(|| "tun".into()),
-                "--helper" => helper = it.next().map(PathBuf::from).unwrap_or(helper),
-                "--sing-box" => sing_box = it.next().map(PathBuf::from).unwrap_or(sing_box),
-                "--socket" => socket = it.next().map(PathBuf::from).unwrap_or(socket),
                 "--bundle" => {
                     bundle_dir = it.next().map(PathBuf::from).unwrap_or(bundle_dir);
                 }
@@ -125,9 +147,6 @@ impl Args {
             state_dir,
             mode,
             bundle_dir,
-            helper,
-            sing_box,
-            socket,
             source_dir,
             selftest,
             selftest_server,
@@ -138,177 +157,9 @@ impl Args {
     }
 }
 
-struct Helper {
-    socket: PathBuf,
-    helper: PathBuf,
-    sing_box: PathBuf,
-    helper_log: PathBuf,
-    child: Option<Child>,
-    status: String,
-    detail: String,
-    mode: String,
-    root: bool,
-}
-
-impl Helper {
-    fn new(args: &Args, state_root: &Path) -> Self {
-        Self {
-            socket: args.socket.clone(),
-            helper: args.helper.clone(),
-            sing_box: args.sing_box.clone(),
-            helper_log: state_root.join("logs").join("macos-helper.log"),
-            child: None,
-            status: "disconnected".into(),
-            detail: String::new(),
-            mode: args.mode.clone(),
-            root: false,
-        }
-    }
-
-    fn request(&self, request: &Value) -> Result<Value, String> {
-        let mut stream = UnixStream::connect(&self.socket)
-            .map_err(|e| format!("connect helper socket {}: {e}", self.socket.display()))?;
-        stream.set_read_timeout(Some(Duration::from_secs(10))).ok();
-        stream.set_write_timeout(Some(Duration::from_secs(5))).ok();
-        let mut bytes = serde_json::to_vec(request).map_err(|e| e.to_string())?;
-        bytes.push(b'\n');
-        stream
-            .write_all(&bytes)
-            .map_err(|e| format!("write helper request: {e}"))?;
-        let mut reader = BufReader::new(stream);
-        let mut line = String::new();
-        reader
-            .read_line(&mut line)
-            .map_err(|e| format!("read helper response: {e}"))?;
-        if line.trim().is_empty() {
-            return Err("helper closed the connection without a response".into());
-        }
-        serde_json::from_str(line.trim()).map_err(|e| format!("invalid helper response: {e}"))
-    }
-
-    fn ensure_started(&mut self) -> Result<(), String> {
-        if self.request(&json!({"action": "status"})).is_ok() {
-            return Ok(());
-        }
-        if self.socket == Path::new(SYSTEM_SOCKET) {
-            return Err(format!(
-                "privileged helper socket {} is not available; install/launch the helper with sudo",
-                self.socket.display()
-            ));
-        }
-        if let Some(parent) = self.helper_log.parent() {
-            fs::create_dir_all(parent).map_err(|e| format!("create helper log dir: {e}"))?;
-        }
-        state::write_private(&self.helper_log, b"")
-            .map_err(|e| format!("prepare helper log: {e}"))?;
-        let log = fs::OpenOptions::new()
-            .append(true)
-            .open(&self.helper_log)
-            .map_err(|e| format!("open helper log: {e}"))?;
-        let log_err = log.try_clone().map_err(|e| e.to_string())?;
-        let child = Command::new(&self.helper)
-            .arg("serve")
-            .arg("--socket")
-            .arg(&self.socket)
-            .arg("--sing-box")
-            .arg(&self.sing_box)
-            .arg("--log")
-            .arg(&self.helper_log)
-            .stdin(Stdio::null())
-            .stdout(Stdio::from(log))
-            .stderr(Stdio::from(log_err))
-            .spawn()
-            .map_err(|e| format!("spawn helper daemon failed: {e}"))?;
-        self.child = Some(child);
-        for _ in 0..40 {
-            thread::sleep(Duration::from_millis(50));
-            if self.request(&json!({"action": "status"})).is_ok() {
-                return Ok(());
-            }
-        }
-        Err("helper daemon did not start listening".into())
-    }
-
-    fn apply(&mut self, response: &Value) {
-        if let Some(status) = response.get("status").and_then(Value::as_str) {
-            self.status = status.to_string();
-        }
-        if let Some(detail) = response.get("detail").and_then(Value::as_str) {
-            self.detail = detail.to_string();
-        }
-        if let Some(mode) = response.get("mode").and_then(Value::as_str) {
-            self.mode = mode.to_string();
-        }
-        if let Some(root) = response.get("root").and_then(Value::as_bool) {
-            self.root = root;
-        }
-    }
-
-    fn refresh(&mut self) -> bool {
-        match self.request(&json!({"action": "status"})) {
-            Ok(response) => {
-                self.apply(&response);
-                true
-            }
-            Err(_) => false,
-        }
-    }
-
-    fn start(&mut self, config: &str, mode: &str) -> Value {
-        if let Err(error) = self.ensure_started() {
-            self.status = "error".into();
-            self.detail = error;
-            return self.response_payload();
-        }
-        match self.request(&json!({"action":"start","config":config,"mode":mode})) {
-            Ok(response) => self.apply(&response),
-            Err(error) => {
-                self.status = "error".into();
-                self.detail = error;
-            }
-        }
-        self.response_payload()
-    }
-
-    fn stop(&mut self) -> Value {
-        if let Ok(response) = self.request(&json!({"action":"stop"})) {
-            self.apply(&response);
-        } else {
-            self.status = "disconnected".into();
-            self.detail.clear();
-        }
-        self.response_payload()
-    }
-
-    fn response_payload(&self) -> Value {
-        json!({
-            "status": self.status,
-            "mode": self.mode,
-            "detail": self.detail,
-            "root": self.root,
-        })
-    }
-
-    fn shutdown(&mut self) {
-        let _ = self.request(&json!({"action":"shutdown"}));
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
-}
-
-impl Drop for Helper {
-    fn drop(&mut self) {
-        self.shutdown();
-    }
-}
-
 struct CoreState {
     dirs: Dirs,
     mode: String,
-    helper: Mutex<Helper>,
-    active_server: Mutex<Option<String>>,
     source_dir: PathBuf,
 }
 
@@ -317,25 +168,9 @@ impl CoreState {
         self.dirs.root.to_string_lossy().to_string()
     }
 
-    fn vpn_payload_locked(&self, helper: &Helper) -> Value {
-        let mut payload = helper.response_payload();
-        let active = self
-            .active_server
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        payload["server"] = json!(active);
-        payload["helper_socket"] = json!(helper.socket.display().to_string());
-        payload
-    }
-
     fn vpn_payload(&self) -> Value {
-        let mut helper = self.helper.lock().unwrap_or_else(|e| e.into_inner());
-        let reachable = helper.refresh();
-        let mut payload = self.vpn_payload_locked(&helper);
-        if !reachable {
-            payload["detail"] = json!("helper is not running");
-        }
+        let mut payload = ne_payload();
+        payload["mode"] = serde_json::json!("tun");
         payload
     }
 
@@ -363,40 +198,23 @@ impl CoreState {
         let config_text = match prepared {
             Ok(config) => config,
             Err(error) => {
-                let mut helper = self.helper.lock().unwrap_or_else(|e| e.into_inner());
-                let _ = helper.stop();
-                *self.active_server.lock().unwrap_or_else(|e| e.into_inner()) = None;
-                helper.status = "error".into();
-                helper.detail = error;
-                return self.vpn_payload_locked(&helper);
+                let _ = ne_stop();
+                let mut payload = self.vpn_payload();
+                payload["status"] = json!("error");
+                payload["detail"] = json!(error);
+                payload["server"] = Value::Null;
+                return payload;
             }
         };
-        let payload = {
-            let mut helper = self.helper.lock().unwrap_or_else(|e| e.into_inner());
-            helper.start(&config_text, &self.mode)
-        };
-        *self.active_server.lock().unwrap_or_else(|e| e.into_inner()) =
-            if payload.get("status").and_then(Value::as_str) == Some("connected") {
-                Some(id.to_string())
-            } else {
-                None
-            };
-        let helper = self.helper.lock().unwrap_or_else(|e| e.into_inner());
-        let mut result = self.vpn_payload_locked(&helper);
-        result["status"] = payload.get("status").cloned().unwrap_or(Value::Null);
-        result["detail"] = payload.get("detail").cloned().unwrap_or(Value::Null);
-        result["mode"] = payload.get("mode").cloned().unwrap_or(Value::Null);
-        result["root"] = payload.get("root").cloned().unwrap_or(Value::Null);
-        result
+        let mut payload = ne_start(&config_text, id);
+        payload["mode"] = json!("tun");
+        payload
     }
 
     fn disconnect(&self) -> Value {
-        {
-            let mut helper = self.helper.lock().unwrap_or_else(|e| e.into_inner());
-            let _ = helper.stop();
-        }
-        *self.active_server.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        self.vpn_payload()
+        let mut payload = ne_stop();
+        payload["mode"] = json!("tun");
+        payload
     }
 }
 
@@ -431,35 +249,6 @@ fn qr_helper() -> PathBuf {
         dev
     } else {
         PathBuf::from("easynet-qr-scan")
-    }
-}
-
-fn probe_proxy_http(target: &str) -> Result<String, String> {
-    let mut stream =
-        TcpStream::connect(PROXY_ADDR).map_err(|e| format!("connect {PROXY_ADDR}: {e}"))?;
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .map_err(|e| format!("set timeout: {e}"))?;
-    write!(
-        stream,
-        "GET http://{target}/ HTTP/1.1\r\nHost: {target}\r\nConnection: close\r\n\r\n"
-    )
-    .map_err(|e| format!("write request: {e}"))?;
-    let mut response = String::new();
-    stream
-        .read_to_string(&mut response)
-        .map_err(|e| format!("read response: {e}"))?;
-    let first = response.lines().next().unwrap_or("").trim().to_string();
-    let body = response
-        .split("\r\n\r\n")
-        .nth(1)
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    if first.contains(" 200 ") || first.contains(" 301 ") {
-        Ok(format!("{first} body={body}"))
-    } else {
-        Err(format!("unexpected response: {first:?}"))
     }
 }
 
@@ -501,7 +290,6 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let state_root_for_helper = dirs.root.clone();
     if let Err(error) = state::init_platform_secret_key() {
         eprintln!("[host] secret storage key unavailable, falling back to plaintext: {error}");
     } else if let Err(error) = state::migrate_plaintext_secrets(&dirs.root) {
@@ -521,10 +309,11 @@ fn main() -> ExitCode {
     let state = Arc::new(CoreState {
         dirs,
         mode: args.mode.clone(),
-        helper: Mutex::new(Helper::new(&args, &state_root_for_helper)),
-        active_server: Mutex::new(None),
         source_dir: args.source_dir.clone(),
     });
+    unsafe {
+        easynet_ne_initialize();
+    }
     let mut options = AppOptions {
         title: "EasyNet".into(),
         size: (820, 880),
@@ -534,8 +323,8 @@ fn main() -> ExitCode {
     };
     let host = options.host.clone();
     host.set_params(Map::from_iter([
-        ("host".to_string(), json!("macos-rust")),
-        ("mode".to_string(), json!(args.mode)),
+        ("host".to_string(), json!("macos-ne")),
+        ("mode".to_string(), json!("tun")),
         (
             "state_dir".to_string(),
             json!(state.dirs.root.display().to_string()),
@@ -543,10 +332,6 @@ fn main() -> ExitCode {
         (
             "source_dir".to_string(),
             json!(state.source_dir.display().to_string()),
-        ),
-        (
-            "helper_socket".to_string(),
-            json!(args.socket.display().to_string()),
         ),
         (
             "locale".to_string(),
@@ -562,7 +347,7 @@ fn main() -> ExitCode {
         let state = Arc::clone(&state);
         host.handle("app.info", move |call| {
             let info = json!({
-                "host": "macos-rust",
+                "host": "macos-ne",
                 "mode": state.mode,
                 "state_dir": state.state_dir(),
                 "source_dir": state.source_dir.display().to_string(),
@@ -902,11 +687,7 @@ fn main() -> ExitCode {
                     let mut last_error = String::new();
                     let mut ok = false;
                     for _ in 0..12 {
-                        let result = if mode == "proxy" {
-                            probe_proxy_http(&target)
-                        } else {
-                            probe_direct_http(&target)
-                        };
+                        let result = probe_direct_http(&target);
                         match result {
                             Ok(first) => {
                                 eprintln!("[selftest] HTTP check OK: {first}");
@@ -934,19 +715,30 @@ fn main() -> ExitCode {
         });
     }
 
+    let poll_events = host.clone();
     options.host = host;
     eprintln!(
-        "[host] starting: mode={} state={} source={} socket={} selftest={}",
-        args.mode,
+        "[host] starting: mode=tun state={} source={} selftest={}",
         state.dirs.root.display(),
         state.source_dir.display(),
-        args.socket.display(),
         args.selftest
     );
-    let code = run_app(AppSource::Bundle(bundle), options);
-    {
-        let mut helper = state.helper.lock().unwrap_or_else(|e| e.into_inner());
-        helper.shutdown();
-    }
-    code
+    thread::spawn(move || {
+        let mut last_key = String::new();
+        loop {
+            thread::sleep(Duration::from_millis(400));
+            let payload = ne_payload();
+            let key = format!(
+                "{}|{}|{}",
+                payload.get("status").and_then(Value::as_str).unwrap_or(""),
+                payload.get("detail").and_then(Value::as_str).unwrap_or(""),
+                payload.get("server").and_then(Value::as_str).unwrap_or(""),
+            );
+            if !last_key.is_empty() && key != last_key {
+                let _ = poll_events.send("vpn.status", payload);
+            }
+            last_key = key;
+        }
+    });
+    run_app(AppSource::Bundle(bundle), options)
 }

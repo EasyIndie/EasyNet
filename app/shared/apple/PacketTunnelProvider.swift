@@ -1,14 +1,17 @@
 import Foundation
 import Libbox
 import Network
-import NetworkExtension
+@preconcurrency import NetworkExtension
 import os
 
 final class PacketTunnelProvider: NEPacketTunnelProvider,
     LibboxPlatformInterfaceProtocol,
     LibboxCommandServerHandlerProtocol
 {
-    private let log = Logger(subsystem: "com.easynet.ios.tunnel", category: "tunnel")
+    private let log = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "com.easynet.apple.tunnel",
+        category: "tunnel"
+    )
     private var commandServer: LibboxCommandServer?
     private var networkSettings: NEPacketTunnelNetworkSettings?
     private var pathMonitor: NWPathMonitor?
@@ -19,6 +22,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider,
 
     private func extLog(_ message: String) {
         NSLog("EasyNetTunnel %@", message)
+        #if os(iOS)
         let line = "\(Date().timeIntervalSince1970) \(message)\n"
         guard let data = line.data(using: .utf8) else { return }
         Self.logQueue.async {
@@ -44,6 +48,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider,
                 try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
             }
         }
+        #endif
     }
 
     override func startTunnel(
@@ -435,7 +440,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider,
     }
 
     func tailscaleHostname() -> String {
-        "ios-easynet"
+        "easynet-apple"
     }
 
     func usePlatformBridge() -> Bool {
