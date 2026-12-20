@@ -78,7 +78,7 @@ jobs:
             printf '%s' "$APPLE_INSTALLER_CERTIFICATE_P12_BASE64" | base64 -D > "$RUNNER_TEMP/installer.p12"
             security import "$RUNNER_TEMP/installer.p12" -k "$KEYCHAIN" \
               -P "$APPLE_INSTALLER_CERTIFICATE_P12_PASSWORD" \
-              -T /usr/bin/productsign -T /usr/bin/pkgutil -T /usr/bin/security
+              -T /usr/bin/productsign -T /usr/bin/security
             rm -f "$RUNNER_TEMP/installer.p12"
           else
             echo "APPLE_INSTALLER_CERTIFICATE_P12_BASE64 not set; checking whether the combined signing p12 contains a Developer ID Installer identity"
