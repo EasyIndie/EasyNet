@@ -38,6 +38,15 @@ case "$TASK" in
     echo "=== app availability ==="
     asc app-availability get --app-id "$APP_ID" --pretty 2>/dev/null || true
     ;;
+  inspect-assets)
+    VERSION_LOC=4c675699-ccde-470e-a224-64580c3ebc11
+    echo "=== screenshot placement groups ==="
+    asc asset-placement-groups list --placement-type APP_SCREENSHOT --pretty
+    echo "=== current placements ==="
+    asc asset-placements list --localization-id "$VERSION_LOC" --pretty || true
+    echo "=== current images ==="
+    asc asset-images list --library-id "$APP_ID" --pretty || true
+    ;;
   sync)
     VERSION_ID=e595792a-9645-42d5-bd7b-d462efdd6647
     APP_INFO_ID=5d32a7e1-4cfb-41e3-9e10-656c57c2ef92
