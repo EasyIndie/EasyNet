@@ -72,10 +72,8 @@ if [[ -z "$SING_BOX" ]]; then
   SING_BOX="$CACHE_DIR/sing-box"
 fi
 [[ -x "$SING_BOX" ]] || { echo "sing-box binary missing: $SING_BOX" >&2; exit 1; }
-if [[ ! -f "$UI_BUNDLE/bundle.js" ]]; then
-  command -v nsh >/dev/null || { echo "missing $UI_BUNDLE/bundle.js and nsh not on PATH" >&2; exit 1; }
-  (cd "$APP_ROOT/ui" && nsh build App.tsx --release --out bundle)
-fi
+command -v nsh >/dev/null || { echo "nsh is required to build the shared UI bundle" >&2; exit 1; }
+(cd "$APP_ROOT/ui" && nsh build App.tsx --release --out bundle)
 
 for bin in "$HOST" "$HELPER" "$SING_BOX"; do
   if otool -L "$bin" | awk 'NR > 1 { print $1 }' | grep -vE '^(/System/|/usr/lib/|@rpath/|@loader_path/)' | grep -q .; then
