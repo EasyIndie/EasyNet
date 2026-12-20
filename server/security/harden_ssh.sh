@@ -1,9 +1,9 @@
 #!/bin/bash
-# EasyNet SSH 加固（可选、独立脚本）
+# EasyNet SSH 加固（带自动回滚保险，可独立执行）
 #
 # 目标：关闭「root 密码登录」这一根本攻击面，同时用多层保险确保不会把自己关在门外。
-#
-# 它【不会】被 deploy.sh 调用——只有你显式执行才会改动系统。
+# deploy.sh 默认会在首次引导时自动 apply，并在部署成功后 confirm；设置
+# EASYNET_HARDEN_SSH=false 可关闭自动加固。缺少公钥或非公钥会话时会安全跳过。
 #
 # 用法：
 #   bash scripts/security/harden_ssh.sh check          # 只读体检，给出「是否可安全加固」结论

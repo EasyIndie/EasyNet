@@ -82,7 +82,10 @@ rules:
   - MATCH,Proxy
 RULES
 
-    chmod 644 "$output_file"
+    chmod 0640 "$output_file" 2>/dev/null || true
+    if getent group www-data >/dev/null 2>&1; then
+        chown root:www-data "$output_file" 2>/dev/null || true
+    fi
 }
 
 # ============================================================

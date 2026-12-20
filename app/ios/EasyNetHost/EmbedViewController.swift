@@ -44,6 +44,7 @@ final class EmbedViewController: UIViewController {
         }
         registerHandlers()
 
+        #if DEBUG
         if let devServer = launchArgument("--easynet-dev-server"),
            let url = URL(string: devServer)
         {
@@ -53,7 +54,17 @@ final class EmbedViewController: UIViewController {
             } catch {
                 NSLog("EasyNetNSH cannot connect dev server: \(error.localizedDescription)")
             }
-        } else if let url = Bundle.main.url(forResource: "bundle", withExtension: "nshc", subdirectory: "nsh") {
+        } else {
+            loadBundledUI()
+        }
+        runAutotestIfNeeded()
+        #else
+        loadBundledUI()
+        #endif
+    }
+
+    private func loadBundledUI() {
+        if let url = Bundle.main.url(forResource: "bundle", withExtension: "nshc", subdirectory: "nsh") {
             do {
                 try appView.loadBundle(at: url)
             } catch {
@@ -62,7 +73,6 @@ final class EmbedViewController: UIViewController {
         } else {
             NSLog("EasyNetNSH missing bundle.nshc in main bundle")
         }
-        runAutotestIfNeeded()
     }
 
     private func vpnPayload() -> [String: Any] {
@@ -80,6 +90,9 @@ final class EmbedViewController: UIViewController {
     private func callCore(_ method: String, _ data: Any?) async throws -> Any? {
         let args = data as? [String: Any] ?? [:]
         let result = try await core.callAsync(method, args)
+        if method == "dns.logout" {
+            Task { await CloudflareOAuth.clearWebsiteData() }
+        }
         if method == "deploy.start" {
             let id = args["id"] as? String ?? ""
             let text = result["log"] as? String ?? ""
@@ -92,7 +105,10 @@ final class EmbedViewController: UIViewController {
         let coreMethods = [
             "servers.list", "server.add", "server.remove", "server.probe",
             "server.trust", "server.check", "server.status", "server.logs",
-            "profile.fetch", "ssh.status", "ssh.import_key", "ssh.remove_key",
+            "profile.fetch", "subscription.server_links",
+            "profiles.list", "profiles.import", "profiles.refresh",
+            "profiles.select_node", "profiles.delete", "profiles.export",
+            "ssh.status", "ssh.import_key", "ssh.remove_key",
             "ssh.generate_key", "deploy.quick",
             "cloud.status", "cloud.accounts", "cloud.auth", "cloud.plans", "cloud.regions",
             "cloud.os", "cloud.instances", "cloud.managed", "cloud.create",
@@ -110,6 +126,20 @@ final class EmbedViewController: UIViewController {
         appView.handle("deploy.start") { [weak self] data in
             guard let self else { return nil }
             return try await self.callCore("deploy.start", data)
+        }
+        appView.handle("qr.scan") { [weak self] _ in
+            guard let self else { return nil }
+            let value = try await self.scanQRCode()
+            return ["text": value]
+        }
+        appView.handle("clipboard.write") { data in
+            guard let text = (data as? [String: Any])?["text"] as? String, !text.isEmpty else {
+                throw NSError(domain: "EasyNet", code: 30, userInfo: [
+                    NSLocalizedDescriptionKey: "missing text",
+                ])
+            }
+            UIPasteboard.general.string = text
+            return ["message": "copied"]
         }
         appView.handle("app.info") { [weak self] _ in
             guard let self else { return nil }
@@ -179,6 +209,24 @@ final class EmbedViewController: UIViewController {
         }
     }
 
+    @MainActor
+    private func scanQRCode() async throws -> String {
+        try await withCheckedThrowingContinuation { continuation in
+            let scanner = QRScannerViewController { result in
+                switch result {
+                case .success(let value):
+                    continuation.resume(returning: value)
+                case .failure(let error):
+                    continuation.resume(throwing: error)
+                }
+            }
+            let navigation = UINavigationController(rootViewController: scanner)
+            navigation.modalPresentationStyle = .fullScreen
+            self.present(navigation, animated: true)
+        }
+    }
+
+#if DEBUG
     private func launchArgument(_ flag: String) -> String? {
         let args = ProcessInfo.processInfo.arguments
         guard let index = args.firstIndex(of: flag), index + 1 < args.count else { return nil }
@@ -186,6 +234,13 @@ final class EmbedViewController: UIViewController {
     }
 
     private func runAutotestIfNeeded() {
+        if let subscriptionURL = launchArgument("--easynet-subscription-url") {
+            Task { @MainActor in
+                await self.runSubscriptionAutotest(url: subscriptionURL)
+                NSLog("EASYNET_SUB_AUTOTEST done")
+            }
+            return
+        }
         let wizardMode = launchArgument("--easynet-wizard-mode")
         guard ProcessInfo.processInfo.arguments.contains("--easynet-autotest") || wizardMode != nil else { return }
         let server = launchArgument("--easynet-server") ?? "test"
@@ -344,6 +399,66 @@ final class EmbedViewController: UIViewController {
         }
     }
 
+    private func runSubscriptionAutotest(url: String) async {
+        do {
+            let imported = try await core.callAsync("profiles.import", ["url": url])
+            let profile = imported["profile"] as? [String: Any] ?? [:]
+            let id = profile["id"] as? String ?? ""
+            NSLog(
+                "EASYNET_SUB_AUTOTEST import id=\(id) nodes=\(profile["node_count"] ?? 0) supported=\(profile["supported_node_count"] ?? 0) skipped=\((profile["warnings"] as? [Any])?.count ?? 0)"
+            )
+            if id.isEmpty {
+                throw NSError(domain: "EasyNet", code: 50, userInfo: [
+                    NSLocalizedDescriptionKey: "subscription import returned no profile id",
+                ])
+            }
+            let refreshed = try await core.callAsync("profiles.refresh", ["id": id])
+            let refreshedProfile = refreshed["profile"] as? [String: Any] ?? [:]
+            NSLog("EASYNET_SUB_AUTOTEST refresh nodes=\(refreshedProfile["node_count"] ?? 0)")
+            let exported = try await core.callAsync("profiles.export", ["id": id])
+            let links = exported["links"] as? [[String: Any]] ?? []
+            NSLog("EASYNET_SUB_AUTOTEST export links=\(links.count)")
+            let prepared = try await core.callAsync("vpn.prepare", ["id": id])
+            let config = prepared["config"] as? String ?? ""
+            let engine = prepared["engine"] as? String ?? ""
+            NSLog("EASYNET_SUB_AUTOTEST prepare engine=\(engine) bytes=\(config.utf8.count)")
+            guard !config.isEmpty else {
+                throw NSError(domain: "EasyNet", code: 51, userInfo: [
+                    NSLocalizedDescriptionKey: "empty prepared profile config",
+                ])
+            }
+            _ = await vpn.start(config: config, server: id)
+            var connected = false
+            for _ in 0..<40 {
+                try await Task.sleep(nanoseconds: 500_000_000)
+                let payload = vpn.refreshPayload()
+                let status = payload[VPNTunnelContract.statusKey] as? String ?? ""
+                if status == VPNTunnelContract.connected {
+                    connected = true
+                    break
+                }
+                if status == "error" { break }
+            }
+            if connected {
+                let url = URL(string: "https://api.ipify.org")!
+                let (data, _) = try await URLSession.shared.data(from: url)
+                let ip = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                NSLog("EASYNET_SUB_AUTOTEST ip=\(ip)")
+                _ = await vpn.stop()
+                try await Task.sleep(nanoseconds: 1_000_000_000)
+            } else {
+                NSLog("EASYNET_SUB_AUTOTEST failed to connect")
+                _ = await vpn.stop()
+            }
+            let deleted = try await core.callAsync("profiles.delete", ["id": id])
+            let remaining = (deleted["profiles"] as? [[String: Any]])?.count ?? 0
+            NSLog("EASYNET_SUB_AUTOTEST delete remaining=\(remaining)")
+        } catch {
+            NSLog("EASYNET_SUB_AUTOTEST error=\(error.localizedDescription)")
+            _ = await vpn.stop()
+        }
+    }
+
     private static var coreSourceDirForAutotest: String { CoreBridge.shared.sourceDir }
 
     private func runWizardAutotest(
@@ -484,4 +599,6 @@ final class EmbedViewController: UIViewController {
             NSLog("EASYNET_OPS cost.remove=\(removed["message"] as? String ?? "ok")")
         }
     }
+#endif
+
 }

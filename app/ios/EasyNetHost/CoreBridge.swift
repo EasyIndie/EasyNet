@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 /// Thin Swift wrapper around the Rust mobile bridge (`easynet_call`).
 final class CoreBridge: @unchecked Sendable {
@@ -13,13 +14,76 @@ final class CoreBridge: @unchecked Sendable {
         let root = support.appendingPathComponent("EasyNet", isDirectory: true)
         let state = root.appendingPathComponent("state", isDirectory: true)
         let source = root.appendingPathComponent("source", isDirectory: true)
+        let protection: [FileAttributeKey: Any] = [
+            .posixPermissions: 0o700,
+            .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication,
+        ]
         for dir in [root, state, source] {
-            try? fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: protection)
+            try? fm.setAttributes(protection, ofItemAtPath: dir.path)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            var mutableDir = dir
+            try? mutableDir.setResourceValues(values)
         }
         self.stateDir = state.path
         self.sourceDir = source.path
         copyBundledScripts(into: source, fileManager: fm)
+        for dir in [root, state, source] {
+            try? fm.setAttributes(protection, ofItemAtPath: dir.path)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            var mutableDir = dir
+            try? mutableDir.setResourceValues(values)
+        }
+        Self.installSecretKey()
+        _ = try? call("state.migrate_secrets", [:])
+    }
+
+    private static func loadOrCreateSecretKey() -> Data? {
+        let baseQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.easynet.ios",
+            kSecAttrAccount as String: "state-secret-key-v1",
+        ]
+        var query = baseQuery
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        if status == errSecSuccess, let data = item as? Data, data.count == 32 {
+            return data
+        }
+        guard status == errSecItemNotFound else {
+            NSLog("EasyNet: cannot read Keychain secret key (status \(status))")
+            return nil
+        }
+        var bytes = [UInt8](repeating: 0, count: 32)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
+            NSLog("EasyNet: cannot generate random secret key")
+            return nil
+        }
+        let data = Data(bytes)
+        var addQuery = baseQuery
+        addQuery[kSecValueData as String] = data
+        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
+        if addStatus == errSecSuccess || addStatus == errSecDuplicateItem {
+            return data
+        }
+        NSLog("EasyNet: cannot store Keychain secret key (status \(addStatus))")
+        return nil
+    }
+
+    private static func installSecretKey() {
+        guard let key = loadOrCreateSecretKey(), key.count == 32 else { return }
+        let ok = key.withUnsafeBytes { raw -> Int32 in
+            guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+            return easynet_set_secret_key(base, UInt(key.count))
+        }
+        if ok != 1 {
+            NSLog("EasyNet: Rust core rejected Keychain secret key")
+        }
     }
 
     func call(_ method: String, _ args: [String: Any] = [:]) throws -> [String: Any] {
@@ -73,9 +137,6 @@ final class CoreBridge: @unchecked Sendable {
 
     private func copyBundledScripts(into source: URL, fileManager fm: FileManager) {
         let destination = source.appendingPathComponent("server", isDirectory: true)
-        if fm.fileExists(atPath: destination.appendingPathComponent("deploy.sh").path) {
-            return
-        }
         let candidates: [URL] = [
             Bundle.main.url(forResource: "server", withExtension: nil),
             Bundle.main.resourceURL?.appendingPathComponent("server"),
@@ -90,6 +151,14 @@ final class CoreBridge: @unchecked Sendable {
         let scriptsSource = fm.fileExists(atPath: bundled.appendingPathComponent("deploy.sh").path)
             ? bundled
             : bundled.appendingPathComponent("server")
+        let bundledDeploy = scriptsSource.appendingPathComponent("deploy.sh")
+        let currentDeploy = destination.appendingPathComponent("deploy.sh")
+        if let bundledData = try? Data(contentsOf: bundledDeploy),
+           let currentData = try? Data(contentsOf: currentDeploy),
+           bundledData == currentData
+        {
+            return
+        }
         do {
             try? fm.removeItem(at: destination)
             try fm.copyItem(at: scriptsSource, to: destination)

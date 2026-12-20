@@ -186,7 +186,7 @@ fn cost_lifecycle() {
     assert!(text.contains("17.50 USD"), "{text}");
     assert!(text.contains("monthly"));
     assert_eq!(
-        fs::metadata(root.join("costs.json"))
+        fs::metadata(root.join("state.db"))
             .unwrap()
             .permissions()
             .mode()

@@ -9,15 +9,37 @@ source "$PROJECT_ROOT/scripts/core/subscription.sh"
 source "$PROJECT_ROOT/scripts/core/display.sh"
 
 main() {
-    local sub_url clash_url singbox_url installer_url
+    local sub_url clash_url singbox_url installer_url json_mode=0
+    case "${1:-}" in
+        --json) json_mode=1 ;;
+        "") ;;
+        *)
+            echo "usage: show_subscription.sh [--json]" >&2
+            exit 2
+            ;;
+    esac
 
     if ! sub_url="$(easynet_subscription_url "sub")"; then
+        if [ "$json_mode" = 1 ]; then
+            echo "没有找到可公开访问的订阅域名；请先配置域名并部署 Edge Gateway" >&2
+            exit 1
+        fi
         log_warn "没有找到可公开访问的订阅域名。请先配置 EASYNET_DOMAIN 或 EASYNET_SUBSCRIPTION_DOMAIN 并部署 Edge Gateway。"
         exit 1
     fi
     clash_url="$(easynet_subscription_url "clash")"
     singbox_url="$(easynet_subscription_url "singbox")"
     installer_url="$(easynet_subscription_url "singbox-client.sh")"
+
+    if [ "$json_mode" = 1 ]; then
+        jq -n             --arg uri "$sub_url"             --arg clash "$clash_url"             --arg singbox "$singbox_url" \
+            '{links: [
+                {format: "uri", url: $uri},
+                {format: "clash", url: $clash},
+                {format: "singbox", url: $singbox}
+            ]}'
+        exit 0
+    fi
 
     echo ""
     echo "========================================"

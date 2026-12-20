@@ -7,7 +7,128 @@
 
 ## [Unreleased]
 
+暂无。
+
+## [0.9.0] - 2026-12-20
+
+### 架构与跨平台一致性
+- **共享 UI 模块化**：`app/ui/App.tsx` 从 5920 行拆分出 `types.ts`、`env.ts`、`state.ts`、
+  `actions.ts`、`components.tsx`、`navigation.tsx`、`terminal.tsx`、`profiles.tsx`，视图只负责渲染；
+  29 个 NSH 测试与类型检查保持通过。
+- **统一本地元数据存储**：新增 `core/src/store.rs`（SQLite `state.db`，0600，`BEGIN IMMEDIATE`
+  事务与原子读改写），托管 costs、access domains、server DNS bindings、cloud/account metadata；
+  旧 JSON 文件首次读取自动迁移并删除，敏感文件继续使用加密文件存储。
+- **消除 host 重复编排**：macOS host 移除自有的 server/profile/deploy 逻辑，统一调用共享
+  `easynet-mobile-bridge`（含 iOS/Android/macOS 三端）；新增 `call_json_with_events` 为 macOS
+  部署提供实时日志流，app 体积/行为与其他平台一致。
+- **Cloudflare OAuth 刷新验证**：抽取 `refresh_oauth_if_needed` 并新增过期刷新/持久化/缺 refresh
+  token 失败关闭测试。
+- **Android 构建一致性**：本地构建脚本与 release workflow 共用 `major*10000+minor*100+patch`
+  versionCode 规则（0.9.0 → 900），并在文档/测试中固定。
+
+### 安全与质量加固
+- **平台密钥库加密**：SSH 私钥、云厂商/DNS API Key 与 Token、导入订阅/自有配置等敏感文件
+  使用 XChaCha20-Poly1305 加密保存；iOS/macOS 主密钥存 Keychain，Android 使用 AndroidKeyStore
+  AES-GCM 包装主密钥；启动时自动迁移旧明文文件；CLI 可通过 `EASYNET_STATE_KEY` 提供主密钥。
+- **DNS rebinding 防护**：订阅抓取改用自定义解析器，在 ureq 建立连接时解析并验证每个地址，
+  校验与连接共享同一 DNS 结果；拒绝私有/回环地址并返回明确错误。
+- **本地状态健壮性**：新增 `core/tests/secret_store.rs` 验证加密/解密/旧明文迁移与缺钥失败；
+  公共 SSH 公钥保持明文、敏感私钥/凭据/订阅与配置保持加密，README/架构/隐私说明同步。
+- **发布供应链签名**：release workflow 使用 GitHub OIDC keyless cosign 为 tarball、checksum 与
+  installer 生成 `.sig`/`.pem` 并附带到 GitHub Release；新增验证文档与独立 pinned SHA256 用法。
+- **CI 移动端编译**：PR/push 检查新增 Android debug APK 与 iOS Simulator Debug 编译 job。
+- **发布安全**：Android release 构建移除设备自动化入口并校验 APK 不含 autotest 后门字符串；
+  iOS release 用 `#if DEBUG` 隔离 dev server/autotest，归档后自动校验可执行文件不含调试钩子。
+- **订阅导入边界**：强制 HTTPS 并校验公网解析、手动校验重定向目标（防 SSRF/私网访问）；
+  拒绝 `insecure`/`skip-cert-verify`/`allowInsecure` 节点；净化 sing-box 导入配置
+  （仅保留回环 mixed/socks/http，剥离 TUN/experimental/services/远程 rule_set/日志输出路径，
+  校验 outbound 白名单）；刷新支持 ETag/Last-Modified 条件请求。
+- **本地状态边界**：backup 恢复强制要求匹配 manifest 与 SHA256 校验、限制归档名；
+  dns/cloud account 与 backup server 参数统一校验，阻止路径遍历；costs/access-domains/
+  等读改写使用文件锁；备份流式哈希避免整文件入内存。
+- **macOS root helper**：增加 peer uid + 代码签名 requirement 校验、根专用 0700 运行时目录、
+  `create_new` 0600 临时配置、日志 0600 与配置 schema/inbound 校验；安装脚本写入 root-only
+  designated requirement；host helper 日志移入私有状态目录。
+- **隐私与平台**：更新 `PRIVACY.md` 相机说明；iOS 状态目录排除 iCloud/Finder 备份并设置文件保护；
+  iOS VPN 扩展关闭 release libbox debug、日志轮转限长并限制权限；修复 Cloudflare OAuth
+  重复 query 崩溃、限制登录页 Cloudflare 域名、改用非持久化 WebView 并在退出时清理网站数据；
+  Cloud API 强制同源 HTTPS、禁止自动重定向；FFI/JNI panic 转为结构化错误。
+- **服务端基线**：UFW 显式默认 deny incoming/allow outgoing/deny routed；SSH 加固默认随部署应用
+  （部署成功后自动确认，失败保留回滚定时器，可 `EASYNET_HARDEN_SSH=false` 关闭）；Edge 订阅
+  路径前缀严格白名单；订阅凭据文件 0640 且部署日志静默隐藏订阅链接/二维码；首次引导后跳过
+  重复 `apt upgrade`/依赖安装；installer 解压加 `--no-same-owner` 并支持固定
+  `EASYNET_TARBALL_SHA256`。
+- **质量与性能**：版本号统一由 `VERSION` 驱动并加一致性检查；新增 bridge capability/三端 host
+  契约测试；CI 增加 UI `nsh check/test`（固定 NSH 0.10.0 校验和）、Clippy `-D warnings`、
+  Rust locked 测试、依赖审计与 gitleaks 历史扫描，GitHub Actions 固定 commit SHA；日志改为
+  有界缓冲与批量刷新、减少重复解析；启动不再自动拉取账单和备份；Android bridge 改用有界线程池；
+  QR 渲染缓存几何数据；原生日志轮转限长。
+
+### 服务端与发布验收修复
+- Protocol 模块部署脚本在 `EASYNET_SUBSCRIPTION_QUIET=true` 时隐藏客户端配置、密钥与二维码，
+  部署日志不再泄漏订阅链接或节点凭据；部署工具会写入远端 `VERSION` 供 `easynet version` 显示。
+- 依赖审计：`ssh-key` 升级到 0.7.1（`ed25519-dalek` 3 / `curve25519-dalek` 5.1），清除
+  RustSec `rsa` / `crypto-bigint` / `curve25519-dalek` 告警；iOS 脚本适配 macOS Bash 3.2
+  空数组在 `set -u` 下的展开。
+- 修复 `app/ios/release-ios.sh --export` 在 build-release 目录不存在时失败的问题；新增 Debug 构建
+  订阅导入/连接/删除自动化冒烟入口与文档（Release 字符串断言扩展覆盖新钩子）。
+- 测试 VPS（`compat`）完成新版部署、SSH 自动加固、UFW 默认策略、订阅 0640 权限、静默日志、
+  备份恢复与 `audit_runtime.sh`（39 通过 / 0 失败）验收；iOS/Android 真机完成 Keychain/Keystore
+  初始化与旧明文迁移、服务器连接、订阅导入/刷新/导出/连接/删除验证。
+
 ### 变更
+- **通用客户端（Phase 2：第三方订阅导入与连接，iOS 优先）**：
+  - 支持订阅 URL 与 iOS 二维码扫描导入 sing-box JSON、Clash YAML 子集、URI/Base64 URI；
+    仅支持订阅链接/二维码导入导出，不做文本/文件导入导出。
+  - 协议安全筛选：VLESS+Reality（非 XHTTP）、Hysteria2 推荐；Shadowsocks 2022 支持但强风险提示；
+    XHTTP/AWG 标注当前引擎不支持；VMess/Trojan/TUIC 等不支持；旧 SS cipher/无 TLS 拒绝。
+  - 导入的 sing-box 配置执行安全白名单内的 inbound / route / dns 子集（剥离 experimental、
+    远程 rule_set 等危险字段）；仅做平台 TUN 最小适配与节点直连绕过，本地代理入站限制回环地址。
+  - 新增 profiles.* bridge（list/import/refresh/select_node/delete/export）与 vpn.prepare
+    imported profile 支持；连接页新增「导入的配置 / 订阅」区域：节点选择、风险提示、跳过原因、
+    手动刷新、连接/断开、订阅链接/二维码导出与本地删除。
+  - iOS/Android/macOS 全部支持二维码扫描订阅链接：iOS 使用 AVFoundation，Android 使用
+    平台 Camera API + ZXing core 3.5.3（校验和固定，无 Google Play Services 依赖），
+    macOS 使用打包的 `easynet-qr-scan`（Swift AVFoundation/CoreImage，支持图片解码测试）；
+    Android/macOS 均补上相机权限说明与取消/错误路径。
+  - UI 走查修复：创建 VPS 尚未部署时不再提前显示红色“服务器连接异常？销毁并重新创建”；临时域名
+    改为纵向展示避免换行；域名入口文案缩短；服务器详情标题单行自适应；订阅链接副标题与导入说明收紧。
+  - 自定义域名简化：选中或填写根域名后，自定义字段只接受子域名前缀（如 `edge`），完整域名为
+    `子域名.根域名` 自动拼接；粘贴完整域名自动剥离根域名后缀；非法子域名显示错误并阻止部署。
+  - 支持 Shadowrocket 导出的 `sub://` 订阅链接：本地 Base64 解码为真实 `http/https` 订阅 URL 后再拉取，
+    URL 输入与二维码扫描均支持；解码失败给出明确错误。
+  - 订阅输入框优化：导入成功（含二维码扫描）与删除本地订阅后自动清空订阅链接输入框；输入框增加
+    一键清空按钮，非空时显示。
+  - 订阅链接隐私：自有服务器与已导入订阅的链接均不再在界面展示具体 URL 文本，仅保留复制到剪贴板
+    按钮与二维码展示，复制内容仍为完整订阅链接。
+  - 二维码显示优化：由等宽字符半块渲染改为真实像素网格（白底深色模块、自适应单元格尺寸、
+    圆角卡片与阴影），边缘更清晰，减少扫描识别不稳。
+  - 复制链接按钮反馈内联：复制自有服务器或导入订阅的链接后，按钮原地变为「已复制」并高亮约 1.8 秒，
+    不再把成功提示放在版块底部状态条；失败仍保留原地错误提示。
+  - 服务器页版块重组：按使用频率与优先级排列为 服务器列表 → 当前服务器概览（仅连接/前往连接页）→
+    域名与解析 → 订阅链接与二维码 → 部署与更新 → 连接与检查 → 日志 → 备份/恢复 → 移除服务器；
+    部署与移除改为独立折叠区，危险操作固定最底部，切换服务器时自动收起。
+  - 设置页版块重排：按使用优先级调整为 云服务商账户 → 域名解析服务 → 费用与账单 → SSH 密钥 →
+    关于 EasyNet，SSH 密钥从页首移至低频维护区。
+  - 危险操作二次确认强化：移除服务器、删除订阅、退出云账户、销毁实例、断开 DNS、恢复备份、
+    重建服务器等改为醒目红色警告面板，包含风险说明、确认按钮与取消按钮；取消即可解除待确认状态。
+  - 二次确认全量补齐：SSH 密钥移除与回退临时域名（会清理旧域名 DNS 记录并重新部署）新增同样的
+    红色确认面板；创建付费实例保留现有“先确认价格再点确认创建”的流程，不叠加第三层确认。
+  - 修复服务器页「订阅链接与二维码」报错：订阅链接改为直接调用服务端现有 `subscription.sh`
+    辅助函数输出 JSON，兼容旧部署；iOS/Android 更新时会同步刷新内置 server 脚本，后续部署生效。
+    未部署服务器时给出明确提示。
+  - Cloudflare OAuth 增加 `offline_access` scope，以获取 refresh token；access token 到期后自动刷新，
+    不再需要每小时重新登录（已有的旧授权需重新登录一次获取 refresh token）。
+  - 修复「自动配置域名并部署」失败反馈不可见：错误/进度从卡片顶部移到域名操作按钮附近，并补充
+    Cloudflare OAuth 过期提示；同步修复云服务商创建/销毁/退出、DNS 登录/断开、备份恢复、
+    订阅链接复制、已导入配置操作等按钮的错误与确认反馈位置，避免在长卡片中滚到顶部才看到结果。
+- **通用客户端（Phase 1：自有服务器订阅链接/二维码）**：
+  - 服务端 `show_subscription.sh --json` 新增只读机器可读订阅链接输出（URI / Clash / sing-box），
+    不改变现有文本与二维码输出。
+  - 核心新增 `profiles` 存储骨架（`<state>/subscriptions/`、0700/0600 原子写入、索引/URL 脱敏）
+    和纯 Rust 二维码矩阵生成；新增 `subscription.server_links` bridge 方法（移动桥/ macOS host）。
+  - iOS/macOS/Android 宿主新增 `clipboard.write`、`subscription.server_links` 注册；共享 UI 服务器
+    详情新增「订阅链接与二维码」折叠区，自动加载三种链接，支持复制、显示/隐藏二维码与安全提示。
 - **Cloudflare OAuth 登录流程修复（iOS）**：
   - 首次通过 OAuth Client 登录时，如果 Cloudflare 登录成功后落到 Dashboard 而不是继续授权页面，
     应用内登录页（`WKWebView`）会自动重新加载原授权地址并在同一次弹层中完成授权（最多重试 2 次），

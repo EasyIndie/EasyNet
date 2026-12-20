@@ -376,6 +376,11 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK"
 }
 
 show_config() {
+    if [ "${EASYNET_SUBSCRIPTION_QUIET:-false}" = "true" ]; then
+        "$SCRIPT_DIR/export.sh" >/dev/null
+        echo "Hysteria2 部署成功（客户端配置与二维码已隐藏，请在 EasyNet 客户端查看）。"
+        return 0
+    fi
     local domain port config_url hop_range
 
     # shellcheck disable=SC1090

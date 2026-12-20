@@ -511,6 +511,10 @@ ensure_short_id() {
 }
 
 show_config() {
+    if [ "${EASYNET_SUBSCRIPTION_QUIET:-false}" = "true" ]; then
+        echo "Xray+Reality 部署成功（客户端配置与二维码已隐藏，请在 EasyNet 客户端查看）。"
+        return 0
+    fi
     local config_file="$XRAY_DIR/config.json"
     local uuid public_key short_id server_names public_ip config_url transport xhttp_mode fingerprint max_time_diff dest
 

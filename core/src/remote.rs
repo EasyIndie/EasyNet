@@ -378,7 +378,7 @@ impl Auth {
             let ssh_dir = root.join("ssh");
             for name in ["id_ed25519", "id_ecdsa", "id_rsa"] {
                 let path = ssh_dir.join(name);
-                if let Ok(data) = fs::read(&path) {
+                if let Ok(data) = crate::state::read_secret(&path) {
                     if openssh_key_encrypted(&data) {
                         if auth.hint.is_empty() {
                             auth.hint = format!(
@@ -387,13 +387,12 @@ impl Auth {
                         }
                         continue;
                     }
-                    if !auth.methods.iter().any(|method| {
-                        matches!(method, AuthMethod::KeyFile { path: existing, .. } if existing == &path)
-                    }) {
-                        auth.methods.push(AuthMethod::KeyFile {
-                            path,
-                            encrypted: false,
-                        });
+                    if let Ok(key) = String::from_utf8(data)
+                        && !auth.methods.iter().any(
+                            |method| matches!(method, AuthMethod::Memory { key: existing } if existing == &key),
+                        )
+                    {
+                        auth.methods.push(AuthMethod::Memory { key });
                     }
                 }
             }

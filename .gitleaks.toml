@@ -1,0 +1,19 @@
+title = "EasyNet gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test fixtures and documentation examples use reserved domains and fake secrets."
+paths = [
+  '''tests/.*''',
+  '''app/ui/App\.test\.tsx''',
+  '''docs/.*''',
+  '''README\.md''',
+  '''tools/spikes/.*''',
+  '''server/core/pins\.sh''',
+  '''scripts/core/pins\.sh''',
+]
+regexes = [
+  '''EASYNET_PIN_[A-Z0-9_]+_SHA256_[A-Z0-9_]+="[0-9a-f]{64}"''',
+]

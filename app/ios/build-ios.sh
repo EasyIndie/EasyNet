@@ -43,6 +43,11 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
+SWIFT_CONDITIONS="Release"
+if [[ "$NSH_FRAMEWORK_NAME" == NativeShellDev* || "$CONFIG" == "Debug" ]]; then
+  SWIFT_CONDITIONS="DEBUG"
+fi
+
 [[ -x "$NSH" ]] || { echo "missing NSH CLI at $NSH" >&2; exit 1; }
 [[ -x "$XCODEGEN" ]] || { echo "missing xcodegen at $XCODEGEN" >&2; exit 1; }
 if [[ ! -d "$VENDOR_NSH/NativeShell.xcframework" ]]; then
@@ -62,8 +67,6 @@ rm -f "$ROOT/nsh/bundle.js.map"
 echo "==> 2/4 build Rust iOS staticlibs + XCFramework"
 RUST_PROFILE="release"
 [[ "$CONFIG" == "Debug" ]] && RUST_PROFILE="debug"
-PROFILE_FLAG=()
-[[ "$RUST_PROFILE" == "release" ]] && PROFILE_FLAG=(--release)
 if [[ "$TARGET" == "device" ]]; then
   RUST_TARGET="aarch64-apple-ios"
 else
@@ -73,8 +76,13 @@ if ! rustup target list --installed | grep -qx "$RUST_TARGET"; then
   echo "installing Rust target $RUST_TARGET"
   rustup target add "$RUST_TARGET"
 fi
-(cd "$REPO_ROOT/core" && \
-  IPHONEOS_DEPLOYMENT_TARGET=15.0 cargo build "${PROFILE_FLAG[@]}" -p easynet-ios-ffi --target "$RUST_TARGET")
+if [[ "$RUST_PROFILE" == "release" ]]; then
+  (cd "$REPO_ROOT/core" && \
+    IPHONEOS_DEPLOYMENT_TARGET=15.0 cargo build --release -p easynet-ios-ffi --target "$RUST_TARGET")
+else
+  (cd "$REPO_ROOT/core" && \
+    IPHONEOS_DEPLOYMENT_TARGET=15.0 cargo build -p easynet-ios-ffi --target "$RUST_TARGET")
+fi
 mkdir -p "$ROOT/vendor"
 rm -rf "$ROOT/vendor/EasyNetCore.xcframework"
 xcodebuild -create-xcframework \
@@ -111,8 +119,14 @@ if [[ "$ARCHIVE" == 1 ]]; then
     -archivePath "$ARCHIVE_PATH" \
     -derivedDataPath "$DERIVED" \
     DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
-    "${VERSION_ARGS[@]}" \
-    -allowProvisioningUpdates "${AUTH_ARGS[@]}" archive
+    SWIFT_ACTIVE_COMPILATION_CONDITIONS="$SWIFT_CONDITIONS" \
+    ${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"} \
+    -allowProvisioningUpdates ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"} archive
+  HOST_BIN="$ARCHIVE_PATH/Products/Applications/EasyNet.app/EasyNet"
+  if [[ -f "$HOST_BIN" ]] && strings "$HOST_BIN" | grep -Eq 'easynet-autotest|easynet-dev-server|easynet-subscription-url|EASYNET_AUTOTEST|EASYNET_WIZARD|EASYNET_SUB_AUTOTEST'; then
+    echo "release archive contains debug automation/dev-server hooks" >&2
+    exit 1
+  fi
   echo "archived $ARCHIVE_PATH"
 elif [[ "$TARGET" == "simulator" ]]; then
   DERIVED="${DERIVED_DATA:-$ROOT/build}"
@@ -120,6 +134,7 @@ elif [[ "$TARGET" == "simulator" ]]; then
     -configuration "$CONFIG" -sdk iphonesimulator \
     -destination "generic/platform=iOS Simulator" \
     -derivedDataPath "$DERIVED" \
+    SWIFT_ACTIVE_COMPILATION_CONDITIONS="$SWIFT_CONDITIONS" \
     ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build
   echo "built $DERIVED/Build/Products/${CONFIG}-iphonesimulator/EasyNet.app"
 else
@@ -128,7 +143,9 @@ else
   xcodebuild -project "$ROOT/EasyNet.xcodeproj" -scheme EasyNet \
     -configuration "$CONFIG" -sdk iphoneos \
     -destination "platform=iOS,id=$DEVICE_ID" \
-    -derivedDataPath "$DERIVED" -allowProvisioningUpdates build
+    -derivedDataPath "$DERIVED" \
+    SWIFT_ACTIVE_COMPILATION_CONDITIONS="$SWIFT_CONDITIONS" \
+    -allowProvisioningUpdates build
   echo "built $DERIVED/Build/Products/${CONFIG}-iphoneos/EasyNet.app"
   if [[ "${EASYNET_SKIP_INSTALL:-0}" != "1" ]]; then
     xcrun devicectl device install app --device "$DEVICE_ID" \

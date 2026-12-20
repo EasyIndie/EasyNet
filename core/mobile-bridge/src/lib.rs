@@ -14,24 +14,54 @@ use easynet_core::{
     costs, deploy, dns,
     engine::{self, Mode, Options, Profile},
     inventory::{self, InventoryError, Privilege, Ssh, Target},
+    profiles,
     remote::{self, Auth, AuthMethod, Client, Endpoint, RemoteError, Trust},
     state::{self, Dirs},
+    store::Store,
 };
 use serde_json::{Value, json};
 
+/// Installs the platform master key used for local secret encryption at rest.
+pub fn set_secret_key(key: &[u8]) -> bool {
+    easynet_core::state::set_secret_key(key).is_ok()
+}
+
 pub fn call_json(method: &str, args: &str, state_dir: &str) -> String {
-    let body = match handle_call(method, args, state_dir) {
+    let mut noop = |_: &str| {};
+    call_json_with_events(method, args, state_dir, &mut noop)
+}
+
+/// Shared bridge entry point with a streaming log callback. Hosts use this
+/// for `deploy.start` / `deploy.quick` so deployment output is forwarded live
+/// while the final JSON response still contains the complete log.
+pub fn call_json_with_events<F: FnMut(&str) + Send>(
+    method: &str,
+    args: &str,
+    state_dir: &str,
+    on_event: &mut F,
+) -> String {
+    let body = match handle_call(method, args, state_dir, on_event) {
         Ok(result) => json!({"ok": true, "result": result}),
         Err(error) => json!({"ok": false, "error": error}),
     };
     body.to_string()
 }
 
-fn handle_call(method: &str, args: &str, state_dir: &str) -> Result<Value, String> {
+fn handle_call(
+    method: &str,
+    args: &str,
+    state_dir: &str,
+    on_event: &mut (dyn FnMut(&str) + Send),
+) -> Result<Value, String> {
     let data: Value = serde_json::from_str(args).map_err(|e| format!("invalid args: {e}"))?;
     let root = PathBuf::from(state_dir);
     let dirs = Dirs::resolve(root.to_str()).map_err(|e| e.to_string())?;
     match method {
+        "state.migrate_secrets" => {
+            let migrated =
+                state::migrate_plaintext_secrets(&dirs.root).map_err(|e| e.to_string())?;
+            Ok(json!({"migrated": migrated}))
+        }
         "servers.list" => servers_value(&dirs),
         "server.add" => add_server(&dirs, &data),
         "server.remove" => remove_server(&dirs, &data),
@@ -47,8 +77,15 @@ fn handle_call(method: &str, args: &str, state_dir: &str) -> Result<Value, Strin
             value["message"] = json!(message);
             Ok(value)
         }
-        "deploy.start" => deploy_server(&dirs, &data),
-        "deploy.quick" => deploy_quick(&dirs, &data),
+        "subscription.server_links" => subscription_server_links(&dirs, &data),
+        "profiles.list" => profiles_list(&dirs),
+        "profiles.import" => profiles_import(&dirs, &data),
+        "profiles.refresh" => profiles_refresh(&dirs, &data),
+        "profiles.select_node" => profiles_select_node(&dirs, &data),
+        "profiles.delete" => profiles_delete(&dirs, &data),
+        "profiles.export" => profiles_export(&dirs, &data),
+        "deploy.start" => deploy_server(&dirs, &data, on_event),
+        "deploy.quick" => deploy_quick(&dirs, &data, on_event),
         "vpn.prepare" => prepare_vpn(&dirs, &data),
         "ssh.status" => {
             let ssh_dir = dirs.root.join("ssh");
@@ -76,7 +113,7 @@ fn handle_call(method: &str, args: &str, state_dir: &str) -> Result<Value, Strin
             }
             let ssh_dir = dirs.root.join("ssh");
             fs::create_dir_all(&ssh_dir).map_err(|e| e.to_string())?;
-            state::write_private(
+            state::write_secret(
                 &ssh_dir.join("id_ed25519"),
                 format!("{trimmed}\n").as_bytes(),
             )
@@ -219,15 +256,23 @@ fn access_domains_path(dirs: &Dirs) -> PathBuf {
 }
 
 fn read_access_domains(dirs: &Dirs) -> BTreeMap<String, String> {
-    fs::read_to_string(access_domains_path(dirs))
+    let Ok(store) = Store::open(dirs) else {
+        return BTreeMap::new();
+    };
+    let _ = store
+        .import_legacy::<BTreeMap<String, String>>("access-domains", &access_domains_path(dirs));
+    store
+        .get("access-domains")
         .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
+        .flatten()
         .unwrap_or_default()
 }
 
 fn write_access_domains(dirs: &Dirs, domains: &BTreeMap<String, String>) -> Result<(), String> {
-    let data = serde_json::to_vec_pretty(domains).map_err(|e| e.to_string())?;
-    state::write_private(&access_domains_path(dirs), &data).map_err(|e| e.to_string())
+    let store = Store::open(dirs).map_err(|e| e.to_string())?;
+    store
+        .put("access-domains", domains)
+        .map_err(|e| e.to_string())
 }
 
 fn record_access_domain(dirs: &Dirs, id: &str, domain: &str) -> Result<(), String> {
@@ -235,16 +280,30 @@ fn record_access_domain(dirs: &Dirs, id: &str, domain: &str) -> Result<(), Strin
     if domain.is_empty() {
         return Ok(());
     }
-    let mut domains = read_access_domains(dirs);
-    domains.insert(id.to_string(), domain.to_string());
-    write_access_domains(dirs, &domains)
+    let mut store = Store::open(dirs).map_err(|e| e.to_string())?;
+    store
+        .import_legacy::<BTreeMap<String, String>>("access-domains", &access_domains_path(dirs))
+        .map_err(|e| e.to_string())?;
+    store
+        .update::<BTreeMap<String, String>, ()>("access-domains", |current| {
+            let mut domains = current.unwrap_or_default();
+            domains.insert(id.to_string(), domain.to_string());
+            Ok((domains, ()))
+        })
+        .map_err(|e| e.to_string())
 }
 
 fn forget_access_domain(dirs: &Dirs, id: &str) {
-    let mut domains = read_access_domains(dirs);
-    if domains.remove(id).is_some() {
-        let _ = write_access_domains(dirs, &domains);
-    }
+    let Ok(mut store) = Store::open(dirs) else {
+        return;
+    };
+    let _ = store
+        .import_legacy::<BTreeMap<String, String>>("access-domains", &access_domains_path(dirs));
+    let _ = store.update::<BTreeMap<String, String>, ()>("access-domains", |current| {
+        let mut domains = current.unwrap_or_default();
+        domains.remove(id);
+        Ok((domains, ()))
+    });
 }
 
 fn server_dns_bindings_path(dirs: &Dirs) -> PathBuf {
@@ -252,44 +311,47 @@ fn server_dns_bindings_path(dirs: &Dirs) -> PathBuf {
 }
 
 fn read_server_dns_bindings(dirs: &Dirs) -> BTreeMap<String, String> {
-    fs::read_to_string(server_dns_bindings_path(dirs))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+    let Ok(store) = Store::open(dirs) else {
+        return BTreeMap::new();
+    };
+    let _ = store
+        .import_legacy::<BTreeMap<String, String>>("server-dns", &server_dns_bindings_path(dirs));
+    store.get("server-dns").ok().flatten().unwrap_or_default()
 }
 
-fn write_server_dns_bindings(
-    dirs: &Dirs,
-    bindings: &BTreeMap<String, String>,
-) -> Result<(), String> {
-    let data = serde_json::to_vec_pretty(bindings).map_err(|e| e.to_string())?;
-    state::write_private(&server_dns_bindings_path(dirs), &data).map_err(|e| e.to_string())
+fn update_server_dns_bindings(dirs: &Dirs, action: impl FnOnce(&mut BTreeMap<String, String>)) {
+    let Ok(mut store) = Store::open(dirs) else {
+        return;
+    };
+    let _ = store
+        .import_legacy::<BTreeMap<String, String>>("server-dns", &server_dns_bindings_path(dirs));
+    let _ = store.update::<BTreeMap<String, String>, ()>("server-dns", |current| {
+        let mut bindings = current.unwrap_or_default();
+        action(&mut bindings);
+        Ok((bindings, ()))
+    });
 }
 
 fn record_server_dns_account(dirs: &Dirs, id: &str, account: &str) {
-    let mut bindings = read_server_dns_bindings(dirs);
-    bindings.insert(id.to_string(), account.to_string());
-    let _ = write_server_dns_bindings(dirs, &bindings);
+    update_server_dns_bindings(dirs, |bindings| {
+        bindings.insert(id.to_string(), account.to_string());
+    });
 }
 
 fn forget_server_dns_account(dirs: &Dirs, id: &str) {
-    let mut bindings = read_server_dns_bindings(dirs);
-    if bindings.remove(id).is_some() {
-        let _ = write_server_dns_bindings(dirs, &bindings);
-    }
+    update_server_dns_bindings(dirs, |bindings| {
+        bindings.remove(id);
+    });
 }
 
 fn clear_server_dns_account(dirs: &Dirs, account: &str) {
-    let mut bindings = read_server_dns_bindings(dirs);
-    let before = bindings.len();
-    bindings.retain(|_, value| value != account);
-    if bindings.len() != before {
-        let _ = write_server_dns_bindings(dirs, &bindings);
-    }
+    update_server_dns_bindings(dirs, |bindings| {
+        bindings.retain(|_, value| value != account);
+    });
 }
 
 fn server_dns_account(dirs: &Dirs, id: &str) -> Option<String> {
-    read_server_dns_bindings(dirs).remove(id)
+    read_server_dns_bindings(dirs).get(id).cloned()
 }
 
 fn hostname_like(value: &str) -> Option<String> {
@@ -307,7 +369,8 @@ fn hostname_like(value: &str) -> Option<String> {
 }
 
 fn domain_from_profile(dirs: &Dirs, id: &str) -> Option<String> {
-    let text = fs::read_to_string(dirs.profile(id).join("singbox")).ok()?;
+    let bytes = state::read_secret(&dirs.profile(id).join("singbox")).ok()?;
+    let text = String::from_utf8(bytes).ok()?;
     let config: Value = serde_json::from_str(&text).ok()?;
     let outbounds = config.get("outbounds")?.as_array()?;
     for outbound in outbounds {
@@ -433,7 +496,9 @@ fn mobile_auth(dirs: &Dirs) -> Auth {
     let ssh_dir = dirs.root.join("ssh");
     for name in ["id_ed25519", "id_ecdsa", "id_rsa"] {
         let path = ssh_dir.join(name);
-        if let Ok(key) = fs::read_to_string(&path) {
+        if let Ok(bytes) = state::read_secret(&path)
+            && let Ok(key) = String::from_utf8(bytes)
+        {
             methods.push(AuthMethod::Memory { key });
         }
     }
@@ -640,6 +705,19 @@ fn logs_server(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     Ok(json!({"id": id, "text": String::from_utf8_lossy(&out)}))
 }
 
+fn subscription_server_links(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let target = target(dirs, &id)?;
+    let client = dial(dirs, &target)?;
+    let sudo = target.privilege.mode == "sudo";
+    let command = remote::as_root(sudo, &deploy::subscription_links_cmd());
+    let output = client.output(&command);
+    let _ = client.close();
+    let output = output.map_err(|e| e.to_string())?;
+    let links = profiles::parse_server_links(&String::from_utf8_lossy(&output))?;
+    Ok(json!({"id": id, "links": links}))
+}
+
 fn fetch_profile(dirs: &Dirs, id: &str) -> Result<String, String> {
     let target = target(dirs, id)?;
     dirs.ensure_root().map_err(|e| e.to_string())?;
@@ -687,7 +765,7 @@ fn fetch_profile_with(client: &Client, dirs: &Dirs, target: &Target) -> Result<S
                 String::from_utf8_lossy(&err).trim()
             ));
         }
-        state::write_private(&path, &out).map_err(|e| e.to_string())?;
+        state::write_secret(&path, &out).map_err(|e| e.to_string())?;
         got.push(format);
     }
     if got.is_empty() {
@@ -725,10 +803,47 @@ fn run_quiet(
     Ok(())
 }
 
-struct SinkWriter<'a>(&'a mut Vec<u8>);
-impl std::io::Write for SinkWriter<'_> {
+fn deploy_server(
+    dirs: &Dirs,
+    data: &Value,
+    on_event: &mut (dyn FnMut(&str) + Send),
+) -> Result<Value, String> {
+    let env_path = string_field(data, "env_path")?;
+    let env = deploy::read_env(Path::new(&env_path)).map_err(|e| e.to_string())?;
+    deploy_with_env(dirs, data, env, on_event)
+}
+
+fn deploy_quick(
+    dirs: &Dirs,
+    data: &Value,
+    on_event: &mut (dyn FnMut(&str) + Send),
+) -> Result<Value, String> {
+    let domain = string_field(data, "domain")?;
+    let profile_name = optional_string(data, "profile").unwrap_or_else(|| "balanced".into());
+    let env = deploy::quick_env(&domain, &profile_name).map_err(|e| e.to_string())?;
+    let mut data = data.clone();
+    data["profile"] = json!(profile_name);
+    deploy_with_env(dirs, &data, env, on_event)
+}
+
+struct SharedLog<'a> {
+    log: std::sync::Mutex<&'a mut Vec<u8>>,
+    on_event: std::sync::Mutex<&'a mut (dyn FnMut(&str) + Send)>,
+}
+
+struct StreamWriter<'a>(std::sync::Arc<SharedLog<'a>>);
+
+impl std::io::Write for StreamWriter<'_> {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.extend_from_slice(buf);
+        self.0
+            .log
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .extend_from_slice(buf);
+        let text = String::from_utf8_lossy(buf);
+        if let Ok(mut handler) = self.0.on_event.lock() {
+            handler(&text);
+        }
         Ok(buf.len())
     }
     fn flush(&mut self) -> std::io::Result<()> {
@@ -736,22 +851,17 @@ impl std::io::Write for SinkWriter<'_> {
     }
 }
 
-fn deploy_server(dirs: &Dirs, data: &Value) -> Result<Value, String> {
-    let env_path = string_field(data, "env_path")?;
-    let env = deploy::read_env(Path::new(&env_path)).map_err(|e| e.to_string())?;
-    deploy_with_env(dirs, data, env)
+fn append_log(log: &mut Vec<u8>, on_event: &mut (dyn FnMut(&str) + Send), text: &str) {
+    log.extend_from_slice(text.as_bytes());
+    on_event(text);
 }
 
-fn deploy_quick(dirs: &Dirs, data: &Value) -> Result<Value, String> {
-    let domain = string_field(data, "domain")?;
-    let profile_name = optional_string(data, "profile").unwrap_or_else(|| "balanced".into());
-    let env = deploy::quick_env(&domain, &profile_name).map_err(|e| e.to_string())?;
-    let mut data = data.clone();
-    data["profile"] = json!(profile_name);
-    deploy_with_env(dirs, &data, env)
-}
-
-fn deploy_with_env(dirs: &Dirs, data: &Value, env: deploy::Env) -> Result<Value, String> {
+fn deploy_with_env(
+    dirs: &Dirs,
+    data: &Value,
+    env: deploy::Env,
+    on_event: &mut (dyn FnMut(&str) + Send),
+) -> Result<Value, String> {
     let id = string_field(data, "id")?;
     let previous_domain = read_access_domains(dirs).get(&id).cloned();
     let profile_name = data
@@ -785,29 +895,31 @@ fn deploy_with_env(dirs: &Dirs, data: &Value, env: deploy::Env) -> Result<Value,
     let findings = deploy::evaluate(&preflight);
     let mut log = Vec::new();
     for finding in &findings {
-        log.extend_from_slice(
-            format!(
+        append_log(
+            &mut log,
+            on_event,
+            &format!(
                 "{}\t{}\t{}\n",
                 finding.status.to_uppercase(),
                 finding.name,
                 finding.detail
-            )
-            .as_bytes(),
+            ),
         );
     }
     if deploy::blocking(&findings) {
         let _ = client.close();
         return Err("preflight failed; nothing was changed on the server".into());
     }
-    log.extend_from_slice(
-        format!(
+    append_log(
+        &mut log,
+        on_event,
+        &format!(
             "plan: profile={profile_name} source={} rev={} bundle={}KB env={}\n",
             root.display(),
             deploy::revision(&root),
             archive.len() / 1024,
             env.keys().join(" ")
-        )
-        .as_bytes(),
+        ),
     );
     let sudo = target.privilege.mode == "sudo";
     if let Err(error) = run_quiet(
@@ -831,13 +943,15 @@ fn deploy_with_env(dirs: &Dirs, data: &Value, env: deploy::Env) -> Result<Value,
         let _ = client.close();
         return Err(error);
     }
-    let mut out = Vec::new();
-    let mut err = Vec::new();
+    let shared = std::sync::Arc::new(SharedLog {
+        log: std::sync::Mutex::new(&mut log),
+        on_event: std::sync::Mutex::new(on_event),
+    });
     let code = match client.run(
         &remote::as_root(sudo, &deploy::run_deploy_cmd()),
         None,
-        &mut SinkWriter(&mut out),
-        &mut SinkWriter(&mut err),
+        &mut StreamWriter(std::sync::Arc::clone(&shared)),
+        &mut StreamWriter(std::sync::Arc::clone(&shared)),
     ) {
         Ok(code) => code,
         Err(error) => {
@@ -845,8 +959,7 @@ fn deploy_with_env(dirs: &Dirs, data: &Value, env: deploy::Env) -> Result<Value,
             return Err(format!("connection lost during deploy ({error})"));
         }
     };
-    log.extend_from_slice(&out);
-    log.extend_from_slice(&err);
+    drop(shared);
     if code != 0 {
         let _ = client.close();
         return Err(format!("deploy.sh exited with {code}"));
@@ -854,7 +967,7 @@ fn deploy_with_env(dirs: &Dirs, data: &Value, env: deploy::Env) -> Result<Value,
     let fetched = fetch_profile_with(&client, dirs, &target);
     let _ = client.close();
     let fetched = fetched?;
-    log.extend_from_slice(format!("{fetched}\n").as_bytes());
+    append_log(&mut log, on_event, &format!("{fetched}\n"));
     let domain = env.get("EASYNET_DOMAIN").trim().to_string();
     if !domain.is_empty() {
         let _ = record_access_domain(dirs, &id, &domain);
@@ -875,15 +988,19 @@ fn deploy_with_env(dirs: &Dirs, data: &Value, env: deploy::Env) -> Result<Value,
                 .unwrap_or_else(|| dns::delete_host_records(dirs, &old));
             let info = match deleted {
                 Ok(removed) => {
-                    let note = format!("; DNS {old}: removed {removed} old record(s)");
-                    log.extend_from_slice(note.as_bytes());
-                    log.push(b'\n');
+                    append_log(
+                        &mut log,
+                        on_event,
+                        &format!("; DNS {old}: removed {removed} old record(s)\n"),
+                    );
                     json!({"host": old, "removed": removed, "error": null})
                 }
                 Err(error) => {
-                    let note = format!("; DNS cleanup skipped for {old}: {error}");
-                    log.extend_from_slice(note.as_bytes());
-                    log.push(b'\n');
+                    append_log(
+                        &mut log,
+                        on_event,
+                        &format!("; DNS cleanup skipped for {old}: {error}\n"),
+                    );
                     json!({"host": old, "removed": null, "error": error.to_string()})
                 }
             };
@@ -899,8 +1016,114 @@ fn deploy_with_env(dirs: &Dirs, data: &Value, env: deploy::Env) -> Result<Value,
     Ok(value)
 }
 
+fn profile_json(profile: &profiles::ImportedProfile) -> Value {
+    let selected_node_name = profile
+        .nodes
+        .iter()
+        .find(|node| node.id == profile.selected_node_id)
+        .map(|node| node.name.clone())
+        .unwrap_or_default();
+    json!({
+        "id": profile.id,
+        "name": profile.name,
+        "source_format": profile.source_format,
+        "engine": profile.engine,
+        "created_at": profile.created_at,
+        "updated_at": profile.updated_at,
+        "selected_node_id": profile.selected_node_id,
+        "selected_node_name": selected_node_name,
+        "node_count": profile.nodes.len(),
+        "supported_node_count": profile.nodes.iter().filter(|node| node.supported).count(),
+        "error": profile.error,
+        "warnings": profile.warnings,
+        "source_masked": profiles::redact_url(&profile.source_url),
+        "last_refresh": profile.last_refresh,
+        "nodes": profile.nodes,
+        "skipped_nodes": profiles::service::skipped_nodes(profile),
+    })
+}
+
+fn profiles_payload(dirs: &Dirs) -> Result<Value, String> {
+    let listed = profiles::list_profiles(dirs).map_err(|error| error.to_string())?;
+    let items: Vec<Value> = listed.iter().map(profile_json).collect();
+    Ok(json!({"profiles": items}))
+}
+
+fn profiles_list(dirs: &Dirs) -> Result<Value, String> {
+    profiles_payload(dirs)
+}
+
+fn profiles_import(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let url = string_field(data, "url")?;
+    let name = optional_string(data, "name");
+    let profile = profiles::service::import_url(dirs, &url, name.as_deref())
+        .map_err(|error| error.to_string())?;
+    let mut value = profiles_payload(dirs)?;
+    let supported = profile.nodes.iter().filter(|node| node.supported).count();
+    let skipped = profile.nodes.len().saturating_sub(supported);
+    value["profile"] = profile_json(&profile);
+    value["message"] = json!(format!(
+        "已导入 {} 个可用节点{}",
+        supported,
+        if skipped > 0 {
+            format!("，跳过 {skipped} 个不支持或不安全节点")
+        } else {
+            String::new()
+        }
+    ));
+    Ok(value)
+}
+
+fn profiles_refresh(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let profile =
+        profiles::service::refresh_profile(dirs, &id).map_err(|error| error.to_string())?;
+    let mut value = profiles_payload(dirs)?;
+    value["profile"] = profile_json(&profile);
+    value["message"] = json!("订阅已刷新");
+    Ok(value)
+}
+
+fn profiles_select_node(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let node_id = string_field(data, "node_id")?;
+    let profile =
+        profiles::service::select_node(dirs, &id, &node_id).map_err(|error| error.to_string())?;
+    let mut value = profiles_payload(dirs)?;
+    value["profile"] = profile_json(&profile);
+    value["message"] = json!(format!("已选择节点：{node_id}"));
+    Ok(value)
+}
+
+fn profiles_delete(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let removed =
+        profiles::service::remove_profile(dirs, &id).map_err(|error| error.to_string())?;
+    let mut value = profiles_payload(dirs)?;
+    value["message"] = json!(if removed {
+        "订阅已删除"
+    } else {
+        "订阅不存在"
+    });
+    Ok(value)
+}
+
+fn profiles_export(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let link = profiles::service::export_link(dirs, &id).map_err(|error| error.to_string())?;
+    Ok(json!({"id": id, "links": [link]}))
+}
+
 fn prepare_vpn(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let id = string_field(data, "id")?;
+    if profiles::valid_profile_id(&id) {
+        let profile = profiles::load_profile(dirs, &id)
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| format!("找不到已导入的订阅：{id}"))?;
+        let config =
+            profiles::service::rendered_config(dirs, &id).map_err(|error| error.to_string())?;
+        return Ok(json!({"id": id, "engine": profile.engine, "config": config}));
+    }
     let target = target(dirs, &id)?;
     let profile = Profile::new(dirs.profile(&target.id));
     if !profile.has(engine::Format::SingBox) {
@@ -908,7 +1131,8 @@ fn prepare_vpn(dirs: &Dirs, data: &Value) -> Result<Value, String> {
             "no sing-box config for {id}; run profile fetch first"
         ));
     }
-    let source = fs::read(profile.path(engine::Format::SingBox)).map_err(|e| e.to_string())?;
+    let source =
+        state::read_secret(&profile.path(engine::Format::SingBox)).map_err(|e| e.to_string())?;
     let config = engine::default_engine()
         .prepare(
             &source,
@@ -972,11 +1196,21 @@ fn account_dir(dirs: &Dirs, kind: &str, id: &str) -> PathBuf {
     dirs.root.join("accounts").join(kind).join(id)
 }
 
+fn account_meta_key(kind: &str, id: &str) -> String {
+    format!("account:{kind}:{id}")
+}
+
 fn read_account_meta(dirs: &Dirs, kind: &str, id: &str) -> Option<Value> {
-    let path = account_dir(dirs, kind, id).join("account.json");
-    fs::read_to_string(path)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
+    if !valid_account_id(id) {
+        return None;
+    }
+    let store = Store::open(dirs).ok()?;
+    let key = account_meta_key(kind, id);
+    let legacy = account_dir(dirs, kind, id).join("account.json");
+    if store.get::<Value>(&key).ok().flatten().is_none() && legacy.is_file() {
+        let _ = store.import_legacy::<Value>(&key, &legacy);
+    }
+    store.get::<Value>(&key).ok().flatten()
 }
 
 fn write_account_meta(
@@ -986,16 +1220,29 @@ fn write_account_meta(
     provider: &str,
     label: &str,
 ) -> Result<(), String> {
+    if !valid_account_id(id) {
+        return Err(format!("invalid account id {id:?}"));
+    }
+    if kind == "cloud" && !cloud::PROVIDERS.contains(&provider) {
+        return Err(format!("unknown cloud provider {provider:?}"));
+    }
+    if kind == "dns" && provider != "cloudflare" {
+        return Err(format!("unknown DNS provider {provider:?}"));
+    }
     let dir = account_dir(dirs, kind, id);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let data = serde_json::to_vec_pretty(&json!({
-        "version": 1,
-        "id": id,
-        "provider": provider,
-        "label": label,
-    }))
-    .map_err(|e| e.to_string())?;
-    state::write_private(&dir.join("account.json"), &data).map_err(|e| e.to_string())
+    let store = Store::open(dirs).map_err(|e| e.to_string())?;
+    store
+        .put(
+            &account_meta_key(kind, id),
+            &json!({
+                "version": 1,
+                "id": id,
+                "provider": provider,
+                "label": label,
+            }),
+        )
+        .map_err(|e| e.to_string())
 }
 
 fn next_account_id(dirs: &Dirs, kind: &str, provider: &str, reserved: &[&str]) -> String {
@@ -1016,20 +1263,6 @@ fn now_unix_pub() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
-}
-
-fn cloud_account_dirs(dirs: &Dirs, id: &str) -> Result<Dirs, String> {
-    if id == "vultr" {
-        return Ok(Dirs {
-            root: dirs.root.clone(),
-        });
-    }
-    if !valid_account_id(id) || read_account_meta(dirs, "cloud", id).is_none() {
-        return Err(format!("unknown cloud account {id:?}"));
-    }
-    Ok(Dirs {
-        root: account_dir(dirs, "cloud", id),
-    })
 }
 
 fn cloud_accounts(dirs: &Dirs) -> Result<Value, String> {
@@ -1054,6 +1287,9 @@ fn cloud_accounts(dirs: &Dirs) -> Result<Value, String> {
             let Some(id) = path.file_name().and_then(|name| name.to_str()) else {
                 continue;
             };
+            if !valid_account_id(id) {
+                continue;
+            }
             let Some(meta) = read_account_meta(dirs, "cloud", id) else {
                 continue;
             };
@@ -1062,6 +1298,9 @@ fn cloud_accounts(dirs: &Dirs) -> Result<Value, String> {
                 .and_then(Value::as_str)
                 .unwrap_or("vultr")
                 .to_string();
+            if !cloud::PROVIDERS.contains(&provider.as_str()) {
+                continue;
+            }
             let label = meta
                 .get("label")
                 .and_then(Value::as_str)
@@ -1092,6 +1331,9 @@ fn cloud_provider(
             let provider = cloud::provider(dirs, &name).map_err(|e| e.to_string())?;
             return Ok((account, name, provider));
         }
+        if !valid_account_id(&account) {
+            return Err(format!("invalid cloud account {account:?}"));
+        }
         let meta = read_account_meta(dirs, "cloud", &account)
             .ok_or_else(|| format!("unknown cloud account {account:?}"))?;
         let name = meta
@@ -1099,11 +1341,15 @@ fn cloud_provider(
             .and_then(Value::as_str)
             .unwrap_or("vultr")
             .to_string();
+        if !cloud::PROVIDERS.contains(&name.as_str()) {
+            return Err(format!("unknown cloud provider {name:?}"));
+        }
         let key_path = account_dir(dirs, "cloud", &account)
             .join("providers")
             .join(format!("{name}.key"));
-        let key = fs::read_to_string(&key_path)
+        let key_bytes = state::read_secret(&key_path)
             .map_err(|_| format!("cloud account {account:?} has no saved API key"))?;
+        let key = String::from_utf8(key_bytes).map_err(|_| "saved API key is not UTF-8")?;
         let provider = cloud::provider_with_key(&name, key.trim()).map_err(|e| e.to_string())?;
         return Ok((account, name, provider));
     }
@@ -1143,6 +1389,9 @@ fn cloud_status(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         let configured = if account == "vultr" {
             cloud::load_key(dirs, &name).is_ok()
         } else {
+            if !valid_account_id(&account) {
+                return Err(format!("invalid cloud account {account:?}"));
+            }
             read_account_meta(dirs, "cloud", &account)
                 .map(|meta| {
                     let provider = meta
@@ -1164,6 +1413,9 @@ fn cloud_status(dirs: &Dirs, data: &Value) -> Result<Value, String> {
 
 fn cloud_auth(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let provider_name = optional_string(data, "provider").unwrap_or_else(|| "vultr".into());
+    if !cloud::PROVIDERS.contains(&provider_name.as_str()) {
+        return Err(format!("unknown cloud provider {provider_name:?}"));
+    }
     let key = string_field(data, "key")?;
     if let Some(account) = optional_string(data, "account")
         .map(|value| value.trim().to_string())
@@ -1178,6 +1430,9 @@ fn cloud_auth(dirs: &Dirs, data: &Value) -> Result<Value, String> {
                 "message": format!("API key saved ({} mode 600)", path.display())
             }));
         }
+        if !valid_account_id(&account) {
+            return Err(format!("invalid cloud account {account:?}"));
+        }
         let meta = read_account_meta(dirs, "cloud", &account)
             .ok_or_else(|| format!("unknown cloud account {account:?}"))?;
         let provider = meta
@@ -1185,6 +1440,9 @@ fn cloud_auth(dirs: &Dirs, data: &Value) -> Result<Value, String> {
             .and_then(Value::as_str)
             .unwrap_or(provider_name.as_str())
             .to_string();
+        if !cloud::PROVIDERS.contains(&provider.as_str()) {
+            return Err(format!("unknown cloud provider {provider:?}"));
+        }
         let acct_dirs = Dirs {
             root: account_dir(dirs, "cloud", &account),
         };
@@ -1221,6 +1479,9 @@ fn cloud_auth(dirs: &Dirs, data: &Value) -> Result<Value, String> {
 
 fn cloud_logout(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let provider = optional_string(data, "provider").unwrap_or_else(|| "vultr".into());
+    if !cloud::PROVIDERS.contains(&provider.as_str()) {
+        return Err(format!("unknown cloud provider {provider:?}"));
+    }
     if let Some(account) = optional_string(data, "account")
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
@@ -1241,6 +1502,10 @@ fn cloud_logout(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         }
         let dir = account_dir(dirs, "cloud", &account);
         let removed = if dir.exists() {
+            let meta = fs::symlink_metadata(&dir).map_err(|e| e.to_string())?;
+            if !meta.file_type().is_dir() || meta.file_type().is_symlink() {
+                return Err(format!("cloud account path {account:?} is unsafe"));
+            }
             fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
             true
         } else {
@@ -1577,7 +1842,8 @@ fn cloud_create(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         if let Some(source) = optional_string(data, "source") {
             deploy["source"] = json!(source);
         }
-        let value = deploy_server(dirs, &deploy)?;
+        let mut noop = |_: &str| {};
+        let value = deploy_server(dirs, &deploy, &mut noop)?;
         let mut out = servers_value(dirs)?;
         out["message"] = json!(summary);
         out["log"] = value.get("log").cloned().unwrap_or(Value::Null);
@@ -1648,8 +1914,7 @@ fn cloud_destroy(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         ));
     };
     let provider = if let Some(account) = meta.account_id.clone() {
-        let (_account, _name, provider) =
-            cloud_provider(dirs, &json!({"account": account})).map_err(|e| e)?;
+        let (_account, _name, provider) = cloud_provider(dirs, &json!({"account": account}))?;
         provider
     } else {
         cloud::provider(dirs, &meta.provider).map_err(|e| e.to_string())?
@@ -1667,9 +1932,9 @@ fn cloud_destroy(dirs: &Dirs, data: &Value) -> Result<Value, String> {
             ));
             let _ = remove_server_if_present(dirs, &name);
             let dns_note = cleanup_dns_for_server(dirs, &name);
-            return Ok(json!({
+            Ok(json!({
                 "message": format!("instance {} already absent; metadata removed{}", meta.instance_id, dns_note)
-            }));
+            }))
         }
         Some(instance) => {
             if instance.id != meta.instance_id || instance.label != meta.label {
@@ -1736,6 +2001,9 @@ fn cost_remove(dirs: &Dirs, data: &Value) -> Result<Value, String> {
 
 fn backup_list(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let id = string_field(data, "id")?;
+    if !inventory::valid_id(&id) {
+        return Err(format!("invalid server id {id:?}"));
+    }
     let manifests = backup::backup_list(dirs, &id).map_err(|e| e.to_string())?;
     let backups: Vec<Value> = manifests
         .into_iter()
@@ -1760,7 +2028,13 @@ fn backup_create(dirs: &Dirs, data: &Value) -> Result<Value, String> {
 fn backup_restore(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     require_confirm(data)?;
     let id = string_field(data, "id")?;
+    if !inventory::valid_id(&id) {
+        return Err(format!("invalid server id {id:?}"));
+    }
     let backup_server = optional_string(data, "backup_server").unwrap_or_else(|| id.clone());
+    if !inventory::valid_id(&backup_server) {
+        return Err(format!("invalid backup server {backup_server:?}"));
+    }
     let archive_arg = optional_string(data, "archive").unwrap_or_else(|| "latest".into());
     let backup_dir = dirs.root.join("backups").join(&backup_server);
     let archive_path = if archive_arg == "latest" {
@@ -1770,11 +2044,16 @@ fn backup_restore(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         };
         backup_dir.join(&latest.archive)
     } else {
-        let direct = PathBuf::from(&archive_arg);
-        if direct.is_file() {
-            direct
-        } else if backup_dir.join(&archive_arg).is_file() {
-            backup_dir.join(&archive_arg)
+        if archive_arg.contains('/')
+            || archive_arg.contains('\\')
+            || archive_arg.starts_with('.')
+            || archive_arg.contains("..")
+        {
+            return Err("backup archive must be a file name under the backup directory".into());
+        }
+        let candidate = backup_dir.join(&archive_arg);
+        if candidate.is_file() {
+            candidate
         } else {
             return Err(format!("backup archive not found: {archive_arg}"));
         }
@@ -1820,10 +2099,7 @@ fn backup_restore(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     out["message"] = json!(format!(
         "restored {} (sha256 {})\n{}",
         archive_path.display(),
-        manifest
-            .as_ref()
-            .map(|m| m.sha256.as_str())
-            .unwrap_or("(unverified)"),
+        manifest.sha256,
         fetched
     ));
     out["log"] = json!(String::from_utf8_lossy(&log));
@@ -1985,8 +2261,15 @@ fn dns_logout(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         .filter(|value| !value.is_empty());
     if let Some(account) = requested {
         if account != "cloudflare" {
+            if !valid_account_id(&account) {
+                return Err(format!("invalid DNS account {account:?}"));
+            }
             let dir = account_dir(dirs, "dns", &account);
             if dir.exists() {
+                let meta = fs::symlink_metadata(&dir).map_err(|e| e.to_string())?;
+                if !meta.file_type().is_dir() || meta.file_type().is_symlink() {
+                    return Err(format!("DNS account path {account:?} is unsafe"));
+                }
                 fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
             }
             clear_server_dns_account(dirs, &account);
@@ -2181,12 +2464,44 @@ mod tests {
             read_access_domains(&dirs).get("alpha").map(String::as_str),
             Some("edge.example.com")
         );
-        let metadata = fs::metadata(access_domains_path(&dirs)).unwrap();
+        let metadata = fs::metadata(dirs.root.join("state.db")).unwrap();
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
+        assert!(!access_domains_path(&dirs).exists());
         forget_access_domain(&dirs, "alpha");
         assert!(read_access_domains(&dirs).is_empty());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn profiles_bridge_lists_and_rejects_bad_imports() {
+        let root = std::env::temp_dir().join(format!(
+            "easynet-bridge-profiles-{}-{}",
+            std::process::id(),
+            now_unix_pub()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let path = root.to_string_lossy().to_string();
+        let listed: Value = serde_json::from_str(&call_json("profiles.list", "{}", &path)).unwrap();
+        assert_eq!(listed["ok"], true);
+        assert_eq!(listed["result"]["profiles"].as_array().unwrap().len(), 0);
+        let bad: Value = serde_json::from_str(&call_json(
+            "profiles.import",
+            r#"{"url":"file:///etc/passwd"}"#,
+            &path,
+        ))
+        .unwrap();
+        assert_eq!(bad["ok"], false);
+        let missing: Value =
+            serde_json::from_str(&call_json("vpn.prepare", r#"{"id":"sub-deadbeef"}"#, &path))
+                .unwrap();
+        assert_eq!(missing["ok"], false);
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
@@ -2341,6 +2656,59 @@ mod tests {
         let status = call_json("dns.status", "{}", &path);
         let status: Value = serde_json::from_str(&status).unwrap();
         assert_eq!(status["result"]["accounts"].as_array().unwrap().len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rejects_path_traversal_in_accounts_backups_and_archives() {
+        let dir = std::env::temp_dir().join(format!(
+            "easynet-mobile-traversal-{}-{}",
+            std::process::id(),
+            now_unix_pub()
+        ));
+        let path = dir.to_string_lossy().to_string();
+        let dirs = Dirs::resolve(Some(&path)).unwrap();
+        dirs.ensure_root().unwrap();
+        let victim = dir.join("victim");
+        fs::create_dir_all(&victim).unwrap();
+        fs::write(victim.join("keep.txt"), b"keep").unwrap();
+
+        let out = call_json("dns.logout", r#"{"account":"../../victim"}"#, &path);
+        let value: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(value["ok"], false, "{out}");
+        assert!(
+            victim.join("keep.txt").is_file(),
+            "traversal deleted victim"
+        );
+
+        let out = call_json(
+            "cloud.status",
+            r#"{"provider":"vultr","account":"../../victim"}"#,
+            &path,
+        );
+        let value: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(value["ok"], false, "{out}");
+
+        let out = call_json("backup.list", r#"{"id":"../../victim"}"#, &path);
+        let value: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(value["ok"], false, "{out}");
+
+        let out = call_json(
+            "backup.restore",
+            r#"{"id":"alpha","backup_server":"../victim","confirmed":true}"#,
+            &path,
+        );
+        let value: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(value["ok"], false, "{out}");
+
+        let out = call_json(
+            "backup.restore",
+            r#"{"id":"alpha","archive":"/tmp/anything.tar.gz","confirmed":true}"#,
+            &path,
+        );
+        let value: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(value["ok"], false, "{out}");
+        assert!(victim.join("keep.txt").is_file());
         let _ = fs::remove_dir_all(&dir);
     }
 

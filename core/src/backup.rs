@@ -17,7 +17,7 @@
 
 use std::fmt;
 use std::fs::{self, DirBuilder, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -32,6 +32,7 @@ use crate::remote::{self, Client};
 use crate::state::{self, Dirs};
 
 const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_EXTRACTED_BYTES: u64 = 256 * 1024 * 1024;
 
 #[derive(Debug)]
 pub struct BackupError(pub String);
@@ -62,15 +63,53 @@ pub struct BackupManifest {
     pub env_keys: Vec<String>,
 }
 
-fn backups_root(dirs: &Dirs, server: &str) -> PathBuf {
-    dirs.root.join("backups").join(server)
+struct HashingWriter<W: Write> {
+    inner: W,
+    hasher: Sha256,
+    size: u64,
+}
+
+impl<W: Write> Write for HashingWriter<W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let next = self.size.saturating_add(buf.len() as u64);
+        if next > MAX_ARCHIVE_BYTES {
+            return Err(std::io::Error::other("backup archive is too large"));
+        }
+        let written = self.inner.write(buf)?;
+        self.hasher.update(&buf[..written]);
+        self.size = self.size.saturating_add(written as u64);
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+fn valid_backup_name(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 96
+        && !value.starts_with('.')
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        && !value.contains("..")
+}
+
+fn backups_root(dirs: &Dirs, server: &str) -> Result<PathBuf, BackupError> {
+    if !crate::inventory::valid_id(server) {
+        return Err(BackupError(format!(
+            "invalid backup server name: {server:?}"
+        )));
+    }
+    Ok(dirs.root.join("backups").join(server))
 }
 
 pub fn backup_list(
     dirs: &Dirs,
     server: &str,
 ) -> Result<Vec<(PathBuf, BackupManifest)>, BackupError> {
-    let dir = backups_root(dirs, server);
+    let dir = backups_root(dirs, server)?;
     if !dir.is_dir() {
         return Ok(Vec::new());
     }
@@ -85,6 +124,26 @@ pub fn backup_list(
         let data = fs::read(&path).map_err(|e| BackupError(e.to_string()))?;
         let manifest: BackupManifest = serde_json::from_slice(&data)
             .map_err(|e| BackupError(format!("invalid manifest {}: {e}", path.display())))?;
+        if manifest.server != server {
+            return Err(BackupError(format!(
+                "manifest server mismatch in {}",
+                path.display()
+            )));
+        }
+        if !valid_backup_name(&manifest.archive) || !manifest.archive.ends_with(".tar.gz") {
+            return Err(BackupError(format!(
+                "invalid archive name in manifest {}",
+                path.display()
+            )));
+        }
+        let stem = manifest.archive.trim_end_matches(".tar.gz");
+        let expected_manifest = format!("{stem}.json");
+        if path.file_name().and_then(|name| name.to_str()) != Some(expected_manifest.as_str()) {
+            return Err(BackupError(format!(
+                "manifest filename does not match archive: {}",
+                path.display()
+            )));
+        }
         result.push((path, manifest));
     }
     result.sort_by_key(|(_, manifest)| manifest.created_unix);
@@ -95,65 +154,115 @@ pub fn verify_backup(
     dirs: &Dirs,
     server: &str,
     archive: &Path,
-) -> Result<Option<BackupManifest>, BackupError> {
+) -> Result<BackupManifest, BackupError> {
     verify_backup_for(dirs, server, archive)
 }
 
 /// Verifies an archive against the server/backup owner recorded in its
-/// manifest. Used when restoring a backup onto a newly provisioned server with
-/// a different local name.
+/// manifest. A sidecar manifest is mandatory: archives without one are never
+/// accepted for restore.
 pub fn verify_backup_for(
     _dirs: &Dirs,
     backup_server: &str,
     archive: &Path,
-) -> Result<Option<BackupManifest>, BackupError> {
-    if fs::metadata(archive)
-        .map_err(|e| BackupError(e.to_string()))?
-        .len()
-        > MAX_ARCHIVE_BYTES
-    {
+) -> Result<BackupManifest, BackupError> {
+    if !crate::inventory::valid_id(backup_server) {
+        return Err(BackupError(format!(
+            "invalid backup server name: {backup_server:?}"
+        )));
+    }
+    let meta = fs::symlink_metadata(archive).map_err(|e| BackupError(e.to_string()))?;
+    if !meta.file_type().is_file() || meta.file_type().is_symlink() {
+        return Err(BackupError("backup archive must be a regular file".into()));
+    }
+    if meta.len() > MAX_ARCHIVE_BYTES {
         return Err(BackupError("backup archive is too large".into()));
     }
-    let manifest_name = archive
+    let archive_name = archive
         .file_name()
         .and_then(|name| name.to_str())
-        .and_then(|name| name.strip_suffix(".tar.gz"))
-        .map(|stem| format!("{stem}.json"));
-    let manifest_path = manifest_name
-        .as_ref()
-        .map(|name| archive.with_file_name(name));
-    let manifest = if let Some(path) = manifest_path.as_ref().filter(|path| path.is_file()) {
-        let data = fs::read(path).map_err(|e| BackupError(e.to_string()))?;
-        let manifest: BackupManifest = serde_json::from_slice(&data)
-            .map_err(|e| BackupError(format!("invalid manifest: {e}")))?;
-        if manifest.server != backup_server {
-            return Err(BackupError(format!(
-                "backup belongs to server {}, not {backup_server}",
-                manifest.server
-            )));
-        }
-        let data = fs::read(archive).map_err(|e| BackupError(e.to_string()))?;
-        let sha = format!("{:x}", Sha256::digest(&data));
-        if data.len() as u64 != manifest.size || sha != manifest.sha256 {
-            return Err(BackupError("backup checksum/size mismatch".into()));
-        }
-        Some(manifest)
-    } else {
-        None
-    };
+        .ok_or_else(|| BackupError("invalid backup archive name".into()))?;
+    if !valid_backup_name(archive_name) || !archive_name.ends_with(".tar.gz") {
+        return Err(BackupError("invalid backup archive name".into()));
+    }
+    let stem = archive_name.trim_end_matches(".tar.gz");
+    let manifest_path = archive.with_file_name(format!("{stem}.json"));
+    let manifest_meta = fs::symlink_metadata(&manifest_path).map_err(|_| {
+        BackupError("backup manifest is missing; refusing unverified restore".into())
+    })?;
+    if !manifest_meta.file_type().is_file() || manifest_meta.file_type().is_symlink() {
+        return Err(BackupError("backup manifest must be a regular file".into()));
+    }
+    let data = fs::read(&manifest_path).map_err(|e| BackupError(e.to_string()))?;
+    let manifest: BackupManifest =
+        serde_json::from_slice(&data).map_err(|e| BackupError(format!("invalid manifest: {e}")))?;
+    if manifest.version != 1 {
+        return Err(BackupError("unsupported backup manifest version".into()));
+    }
+    if manifest.server != backup_server {
+        return Err(BackupError(format!(
+            "backup belongs to server {}, not {backup_server}",
+            manifest.server
+        )));
+    }
+    if manifest.archive != archive_name {
+        return Err(BackupError("manifest archive name mismatch".into()));
+    }
+    if manifest.sha256.len() != 64 || !manifest.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(BackupError("invalid manifest checksum".into()));
+    }
+    let (sha, size) = hash_file(archive)?;
+    if size != manifest.size || sha != manifest.sha256 {
+        return Err(BackupError("backup checksum/size mismatch".into()));
+    }
     validate_archive(archive)?;
     Ok(manifest)
 }
 
+fn hash_file(path: &Path) -> Result<(String, u64), BackupError> {
+    let mut file = fs::File::open(path).map_err(|e| BackupError(e.to_string()))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    let mut size = 0u64;
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .map_err(|e| BackupError(e.to_string()))?;
+        if read == 0 {
+            break;
+        }
+        size = size.saturating_add(read as u64);
+        if size > MAX_ARCHIVE_BYTES {
+            return Err(BackupError("backup archive is too large".into()));
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok((format!("{:x}", hasher.finalize()), size))
+}
+
 pub fn validate_archive(path: &Path) -> Result<(), BackupError> {
+    let meta = fs::symlink_metadata(path).map_err(|e| BackupError(e.to_string()))?;
+    if !meta.file_type().is_file() || meta.file_type().is_symlink() {
+        return Err(BackupError("backup archive must be a regular file".into()));
+    }
+    if meta.len() > MAX_ARCHIVE_BYTES {
+        return Err(BackupError("backup archive is too large".into()));
+    }
     let file = fs::File::open(path).map_err(|e| BackupError(e.to_string()))?;
     let decoder = GzDecoder::new(file);
     let mut archive = Archive::new(decoder);
     let entries = archive.entries().map_err(|e| BackupError(e.to_string()))?;
     let mut env_seen = false;
     let mut count = 0usize;
+    let mut extracted_bytes = 0u64;
     for entry in entries {
         let entry = entry.map_err(|e| BackupError(e.to_string()))?;
+        extracted_bytes = extracted_bytes.saturating_add(entry.header().size().unwrap_or(0));
+        if extracted_bytes > MAX_EXTRACTED_BYTES {
+            return Err(BackupError(
+                "backup archive expands beyond size limit".into(),
+            ));
+        }
         let raw = String::from_utf8(entry.path_bytes().to_vec())
             .map_err(|_| BackupError("non-UTF-8 archive entry".into()))?;
         if raw.starts_with('/') || raw.contains('\\') {
@@ -236,7 +345,7 @@ pub fn create(
     sudo: bool,
 ) -> Result<BackupManifest, BackupError> {
     dirs.ensure_root()?;
-    let dir = backups_root(dirs, server);
+    let dir = backups_root(dirs, server)?;
     DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -250,25 +359,36 @@ pub fn create(
     let archive_name = format!("{base_name}.tar.gz");
     let temp_path = dir.join(format!(".tmp-{archive_name}"));
     let final_path = dir.join(&archive_name);
-    let mut file = OpenOptions::new()
+    let file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
         .open(&temp_path)
         .map_err(|e| BackupError(e.to_string()))?;
+    let mut writer = HashingWriter {
+        inner: file,
+        hasher: Sha256::new(),
+        size: 0,
+    };
     let mut stderr = Vec::new();
     let code = client
         .run(
             &remote::as_root(sudo, &backup_cmd()),
             None,
-            &mut file,
+            &mut writer,
             &mut stderr,
         )
         .map_err(|e| {
             let _ = fs::remove_file(&temp_path);
             BackupError(e.to_string())
         })?;
-    drop(file);
+    let HashingWriter {
+        inner,
+        hasher,
+        size,
+    } = writer;
+    drop(inner);
+    let sha256 = format!("{:x}", hasher.finalize());
     if code != 0 {
         let _ = fs::remove_file(&temp_path);
         return Err(BackupError(format!(
@@ -281,13 +401,10 @@ pub fn create(
         return Err(error);
     }
     let metadata = fs::metadata(&temp_path).map_err(|e| BackupError(e.to_string()))?;
-    if metadata.len() > MAX_ARCHIVE_BYTES {
+    if metadata.len() > MAX_ARCHIVE_BYTES || metadata.len() != size {
         let _ = fs::remove_file(&temp_path);
         return Err(BackupError("backup archive is too large".into()));
     }
-    let data = fs::read(&temp_path).map_err(|e| BackupError(e.to_string()))?;
-    let sha256 = format!("{:x}", Sha256::digest(&data));
-    drop(data);
     fs::rename(&temp_path, &final_path).map_err(|e| BackupError(e.to_string()))?;
     let env_keys = read_remote_env_keys(client, sudo);
     let manifest = BackupManifest {
@@ -321,6 +438,7 @@ fn read_remote_env_keys(client: &Client, sudo: bool) -> Vec<String> {
         .collect()
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn restore(
     client: &Client,
     dirs: &Dirs,
@@ -345,6 +463,7 @@ pub fn restore(
 
 /// Restores a backup whose manifest belongs to `backup_server` onto the target
 /// server already selected by the caller's SSH client.
+#[allow(clippy::too_many_arguments)]
 pub fn restore_from(
     client: &Client,
     dirs: &Dirs,
@@ -443,6 +562,21 @@ mod tests {
         let file = encoder.finish().unwrap();
         let _ = file.sync_all();
         (temp, path)
+    }
+
+    #[test]
+    fn verify_requires_matching_manifest_and_rejects_bad_names() {
+        let temp = tempfile::tempdir().unwrap();
+        let dirs = Dirs::resolve(Some(temp.path().to_str().unwrap())).unwrap();
+        let (_temp2, archive) = make_archive(&[("opt/easynet/.env", b"x", false)]);
+        let dest = temp.path().join("backup.tar.gz");
+        fs::copy(&archive, &dest).unwrap();
+        let error = verify_backup_for(&dirs, "alpha", &dest)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("manifest"), "{error}");
+        assert!(backup_list(&dirs, "../escape").is_err());
+        assert!(verify_backup_for(&dirs, "../escape", &dest).is_err());
     }
 
     #[test]

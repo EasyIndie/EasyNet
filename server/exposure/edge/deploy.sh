@@ -57,9 +57,9 @@ ensure_edge_subscription_path_prefix() {
     if [ -n "$requested" ]; then
         # A pinned prefix keeps subscription URLs stable across re-installs,
         # but it is also the only secret protecting the subscription: reject
-        # values that would break URLs or that are too short to resist guessing.
-        if [[ "$requested" == *[[:space:]\?\#\&]* ]]; then
-            log_error "EASYNET_SUBSCRIPTION_PATH_PREFIX 不能包含空白、?、# 或 &"
+        # values that would break URLs, inject nginx config, or be too short.
+        if [[ "$requested" == *[[:space:]\?\#\&\;\{\}\"\'\$\`]* ]]; then
+            log_error "EASYNET_SUBSCRIPTION_PATH_PREFIX 包含不允许的字符（仅允许字母、数字、. _ - /）"
             exit 1
         fi
         if [ "${#requested}" -lt 16 ]; then
@@ -75,6 +75,10 @@ ensure_edge_subscription_path_prefix() {
 
     path_prefix="/${path_prefix#/}"
     path_prefix="${path_prefix%/}"
+    if [[ ! "$path_prefix" =~ ^(/[A-Za-z0-9._-]+)+$ ]] || [[ "$path_prefix" == *..* ]]; then
+        log_error "EASYNET_SUBSCRIPTION_PATH_PREFIX 格式无效（仅允许字母、数字、. _ - /，且不能包含 ..）"
+        exit 1
+    fi
     echo "$path_prefix" > "$path_file"
     # The prefix is the only secret gating all credentials: root-only.
     chmod 600 "$path_file" 2>/dev/null || true

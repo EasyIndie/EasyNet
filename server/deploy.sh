@@ -71,17 +71,78 @@ check_os() {
     log_info "检测到操作系统: $OS $VERSION"
 }
 
+bootstrap_marker_path() {
+    echo "$(easynet_state_dir)/.bootstrap-v1"
+}
+
+system_bootstrapped() {
+    [ "${EASYNET_UPDATE_SYSTEM:-false}" != "true" ] && [ -f "$(bootstrap_marker_path)" ]
+}
+
+mark_system_bootstrapped() {
+    local state_dir marker
+    state_dir="$(easynet_state_dir)"
+    marker="$(bootstrap_marker_path)"
+    mkdir -p "$state_dir"
+    chmod 700 "$state_dir" 2>/dev/null || true
+    : > "$marker"
+    chmod 600 "$marker" 2>/dev/null || true
+}
+
 update_system() {
+    if system_bootstrapped; then
+        log_info "系统已完成首次引导，跳过全量 apt upgrade（设置 EASYNET_UPDATE_SYSTEM=true 可强制更新）"
+        return 0
+    fi
     log_info "更新系统软件包..."
     apt update -y
     apt upgrade -y
 }
 
 install_dependencies() {
+    local cmd missing=()
+    for cmd in curl wget unzip gpg lsb_release qrencode jq envsubst; do
+        command -v "$cmd" >/dev/null 2>&1 || missing+=("$cmd")
+    done
+    if [ "${#missing[@]}" -eq 0 ] && command -v apt-get >/dev/null 2>&1; then
+        log_info "基础依赖已安装，跳过重复安装"
+        return 0
+    fi
     log_info "安装基础依赖..."
     # 不装 git：release 安装（唯一推荐路径）不需要它，`easynet update` 对非 git
     # 安装会明确报错并指引用 `easynet upgrade`。仓库文档里的 git clone 仅供贡献者使用。
-    apt install -y curl wget unzip ca-certificates gnupg2 lsb-release qrencode jq gettext-base
+    DEBIAN_FRONTEND=noninteractive apt-get update -y >/dev/null
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        curl wget unzip ca-certificates gnupg2 lsb-release qrencode jq gettext-base
+}
+
+apply_ssh_hardening() {
+    if [ "${EASYNET_HARDEN_SSH:-true}" != "true" ]; then
+        log_info "已禁用 SSH 自动加固（EASYNET_HARDEN_SSH=false）"
+        return 0
+    fi
+    local script="$DEPLOY_SCRIPT_DIR/security/harden_ssh.sh"
+    if [ ! -f "$script" ]; then
+        log_warn "未找到 SSH 加固脚本，跳过"
+        return 0
+    fi
+    if bash "$script" apply; then
+        SSH_HARDENING_APPLIED=true
+        log_info "SSH 加固已应用，部署成功后自动确认（失败时保留自动回滚定时器）"
+    else
+        log_warn "SSH 加固未应用（缺少可用公钥或当前会话不是公钥认证），已跳过；可稍后运行 easynet harden-ssh apply"
+    fi
+}
+
+confirm_ssh_hardening() {
+    if [ "${SSH_HARDENING_APPLIED:-false}" = "true" ]; then
+        local script="$DEPLOY_SCRIPT_DIR/security/harden_ssh.sh"
+        if [ -f "$script" ] && bash "$script" confirm; then
+            SSH_HARDENING_APPLIED=false
+        else
+            log_warn "SSH 加固自动确认失败；请尽快在另一个终端验证登录后运行 easynet harden-ssh confirm"
+        fi
+    fi
 }
 
 enable_bbr() {
@@ -108,8 +169,12 @@ setup_firewall() {
 }
 
 setup_auto_update() {
+    if system_bootstrapped; then
+        log_info "自动更新已配置，跳过重复安装"
+        return 0
+    fi
     log_info "配置自动更新..."
-    apt install -y unattended-upgrades
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends unattended-upgrades
     dpkg-reconfigure -f noninteractive unattended-upgrades
 }
 
@@ -384,6 +449,7 @@ deploy_modules() {
         create_backup
     fi
 
+    apply_ssh_hardening
     ensure_edge_domain
     if edge_gateway_enabled; then
         deploy_edge_gateway
@@ -402,6 +468,7 @@ deploy_modules() {
     easynet_secure_state_dir
     # Refresh the operational hub (~/.easynet) so every path stays indexed.
     ensure_easynet_hub
+    confirm_ssh_hardening
 }
 
 main() {
@@ -411,6 +478,7 @@ main() {
 
     bootstrap_system
     bootstrap_security
+    mark_system_bootstrapped
 
     while true; do
         show_menu

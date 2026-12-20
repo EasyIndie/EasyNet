@@ -183,11 +183,16 @@ teardown() {
     export EASYNET_STATE_DIR="$TMP_DIR/state"
     EDGE_STATE_DIR="$EASYNET_STATE_DIR/exposure/edge"
     mkdir -p "$EDGE_STATE_DIR"
-    EASYNET_SUBSCRIPTION_PATH_PREFIX="/s/bad path"
-    EDGE_SUBSCRIPTION_PATH_PREFIX=""
-
-    run ensure_edge_subscription_path_prefix
-    [ "$status" -ne 0 ]
+    local bad
+    for bad in "/s/bad path" "/s/tag;return 200" "/s/{brace}" "/s/../escape" "/s//double"; do
+        EASYNET_SUBSCRIPTION_PATH_PREFIX="$bad"
+        EDGE_SUBSCRIPTION_PATH_PREFIX=""
+        run ensure_edge_subscription_path_prefix
+        [ "$status" -ne 0 ] || {
+            echo "accepted unsafe prefix: $bad" >&3
+            return 1
+        }
+    done
 }
 
 # ============================================================

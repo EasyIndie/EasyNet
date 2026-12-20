@@ -604,7 +604,7 @@ impl App {
                     String::from_utf8_lossy(&err).trim()
                 )));
             }
-            state::write_private(&path, &out)?;
+            state::write_secret(&path, &out)?;
             got.push(format);
         }
         if got.is_empty() {
@@ -663,7 +663,7 @@ impl App {
                 engine.input()
             )));
         }
-        let source = fs::read(profile.path(engine.input()))?;
+        let source = state::read_secret(&profile.path(engine.input()))?;
         let config = engine.prepare(
             &source,
             Options {
@@ -789,6 +789,11 @@ impl App {
             }
             index += 1;
         }
+        if !inventory::valid_id(&backup_server) {
+            return Err(AppError::message(format!(
+                "invalid backup server name: {backup_server}"
+            )));
+        }
         let backup_dir = self.dirs.root.join("backups").join(&backup_server);
         let archive_path = match archive_arg.as_deref() {
             None | Some("latest") => {
@@ -801,11 +806,14 @@ impl App {
                 backup_dir.join(&latest.archive)
             }
             Some(value) => {
-                let direct = PathBuf::from(value);
-                if direct.is_file() {
-                    direct
-                } else if backup_dir.join(value).is_file() {
-                    backup_dir.join(value)
+                if value.contains('/') || value.contains('\\') || value.starts_with('.') {
+                    return Err(AppError::message(
+                        "backup archive must be a file name under the backup directory",
+                    ));
+                }
+                let path = backup_dir.join(value);
+                if path.is_file() {
+                    path
                 } else {
                     return Err(AppError::message(format!(
                         "backup archive not found: {value}"
@@ -836,7 +844,7 @@ impl App {
             endpoint(&target).addr(),
             backup_server,
             archive_path.display(),
-            manifest.as_ref().map(|m| m.sha256.as_str()).unwrap_or("(unverified archive)"),
+            manifest.sha256,
             root.display()
         );
         if !yes && !confirm("Apply this restore?") {
@@ -1386,8 +1394,8 @@ impl App {
         meta.host = active.main_ip.clone();
         cloud::save_meta(&self.dirs, &meta)?;
         println!(
-            "instance ready: {}@{} (status={}, ip={})",
-            "root", active.main_ip, active.status, active.main_ip
+            "instance ready: root@{} (status={}, ip={})",
+            active.main_ip, active.status, active.main_ip
         );
 
         let target = Target {
@@ -1439,8 +1447,8 @@ impl App {
         if let Some(host) = dns_host {
             let applied = dns::set_a(&self.dirs, &host, &active.main_ip, true)?;
             println!(
-                "DNS {} {} -> {} ({}; removed AAAA: {})",
-                applied.host, applied.ip, applied.action, "DNS-only", applied.removed_aaaa
+                "DNS {} {} -> {} (DNS-only; removed AAAA: {})",
+                applied.host, applied.ip, applied.action, applied.removed_aaaa
             );
         }
         if record_cost {
@@ -1679,8 +1687,8 @@ impl App {
         }
         let applied = dns::set_a(&self.dirs, &host, &ip, true)?;
         println!(
-            "DNS {} {} -> {} ({}; removed AAAA: {})",
-            applied.host, applied.ip, applied.action, "DNS-only", applied.removed_aaaa
+            "DNS {} {} -> {} (DNS-only; removed AAAA: {})",
+            applied.host, applied.ip, applied.action, applied.removed_aaaa
         );
         Ok(())
     }

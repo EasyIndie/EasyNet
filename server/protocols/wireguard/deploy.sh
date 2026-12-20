@@ -331,6 +331,10 @@ EOF
 }
 
 show_config() {
+    if [ "${EASYNET_SUBSCRIPTION_QUIET:-false}" = "true" ]; then
+        echo "AmneziaWG 部署成功（客户端配置与二维码已隐藏，请在 EasyNet 客户端查看）。"
+        return 0
+    fi
     local client_name="client1"
     local wg_conf="$CLIENT_CONFIG_DIR/$client_name.conf"
     local wg_priv_key wg_addr wg_dns wg_pub_key wg_psk wg_endpoint wg_mtu

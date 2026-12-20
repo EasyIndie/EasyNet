@@ -7,9 +7,10 @@
 
 - iOS：`VERSION_NAME`（`MARKETING_VERSION`）与 `BUILD_NUMBER`（`CURRENT_PROJECT_VERSION`）
   通过环境变量传给 `app/ios/build-ios.sh` / `release-ios.sh`；同一版本每次上传 TestFlight
-  必须使用递增的 build number。当前默认版本 `0.8.0`。
-- Android：`VERSION_NAME` 与 `VERSION_CODE` 控制 APK/AAB manifest；默认版本 `0.8.0`，
-  versionCode `8000` 规则由 workflow 按 `major*10000 + minor*100 + patch` 计算。
+  必须使用递增的 build number。当前默认版本 `0.9.0`。
+- Android：`VERSION_NAME` 与 `VERSION_CODE` 控制 APK/AAB manifest；默认版本 `0.9.0`，
+  versionCode 由构建脚本和 workflow 统一按 `major*10000 + minor*100 + patch` 计算
+  （`0.9.0` → `900`），确保本地与 CI 产物一致。
 - tag 触发时使用 tag 名（去掉前导 `v`）作为版本名。
 
 ## iOS：archive → IPA → TestFlight
@@ -22,7 +23,7 @@ Go `1.26.10`（首次构建 libbox 时使用）；vendor 目录可复用已有
 
 ```sh
 # 生成 EasyNet.xcarchive 并导出 Distribution 签名 IPA
-VERSION_NAME=0.8.0 BUILD_NUMBER=1 app/ios/release-ios.sh --build
+VERSION_NAME=0.9.0 BUILD_NUMBER=1 app/ios/release-ios.sh --build
 
 # 只重新导出已有 archive
 app/ios/release-ios.sh --export
@@ -54,7 +55,7 @@ app/ios/release-ios.sh --upload
 workflow：`.github/workflows/ios-release.yml`
 
 - `workflow_dispatch` 输入：`ref`、`version`、`build_number`、`upload_testflight`、`release_tag`
-- 推送版本 tag（如 `0.8.0`）时自动构建 IPA 并附加到 GitHub Release，默认不上传 TestFlight
+- 推送版本 tag（如 `0.9.0`）时自动构建 IPA 并附加到 GitHub Release，默认不上传 TestFlight
 - 构建过程会下载并校验 NSH embed iOS zip，必要时从 sing-box `v1.14.2` 构建并缓存
   `Libbox.xcframework`；导入 Apple Distribution 证书并自动签名/导出。
 
@@ -102,7 +103,7 @@ set -a
 source "$HOME/.easynet/android-release/credentials.env"
 set +a
 BUNDLETOOL_JAR=/path/to/bundletool-all-1.18.3.jar \
-  VERSION_NAME=0.8.0 VERSION_CODE=8000 \
+  VERSION_NAME=0.9.0 VERSION_CODE=900 \
   app/android/build-android.sh --release --aab
 ```
 
@@ -126,11 +127,30 @@ workflow：`.github/workflows/android-release.yml`
   `credentials.env`；丢失后将无法对已安装的 Play 版本做原地升级（除非启用/使用 Play
   App Signing 的上传密钥轮换流程）。
 
+## 真机调试自动化（仅 Debug 构建）
+
+Debug 构建包含设备冒烟入口；Release 构建会通过字符串断言拒绝任何自动化/开发服务器符号。
+
+- iOS（`app/ios/build-ios.sh --device --debug` 安装到 `EASYNET_DEVICE_ID`）：
+  - 基础连接：`--easynet-autotest --easynet-server <id> --easynet-host <host>`
+  - 订阅导入/连接/清理：`--easynet-subscription-url <https-subscription-url>`
+  - 日志关键字：`EASYNET_AUTOTEST`、`EASYNET_SUB_AUTOTEST`
+- Android（`build-android.sh` 默认 debug APK；自动化 Kotlin 位于 `src-debug`）：
+  - 基础连接：`am start -n com.easynet.android/.MainActivity --ez easynet_autotest true --es easynet_server <id> --es easynet_host <host> [--es easynet_ssh_key_base64 <b64>]`
+  - 订阅导入/连接/清理：追加 `--ez easynet_profile_autotest true --es easynet_subscription_url <url>`
+  - 日志关键字：`adb logcat -s EasyNetAndroid`（`EASYNET_AUTOTEST` / `EASYNET_SUB_AUTOTEST`）
+
+订阅自动化不会把 URL、配置或节点密钥写入日志；验证完成后会删除临时导入的订阅。
+
 ## 发布前检查清单
 
 - [ ] 本地 `nsh check` / `nsh test` 通过
-- [ ] `cd core && cargo test --workspace` 通过
+- [ ] `cd core && cargo test --workspace --locked`、`cargo clippy --workspace --all-targets --locked -- -D warnings` 通过
+- [ ] `cd app/ui && nsh check && nsh test` 通过
+- [ ] `bash server/check_version_consistency.sh` 通过
 - [ ] `bash tests/run_all_tests.bash` 通过
+- [ ] 发布产物经过 cosign 签名校验（见 [release-signing.md](./release-signing.md)）
+- [ ] 真机升级验证：Keychain/Keystore 主密钥创建、旧明文状态迁移、SSH 连接/订阅/云账户读取正常
 - [ ] iOS 真机/模拟器安装、启动、VPN 连接与断开正常
 - [ ] Android 真机/模拟器安装、启动、VPN 连接与断开正常
 - [ ] iOS/Android 新 UI 运维入口（云厂商、DNS、成本、备份）在设备上完整走通

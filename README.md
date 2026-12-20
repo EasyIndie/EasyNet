@@ -198,6 +198,7 @@ EASYNET_UNINSTALL_MODULE=edge ./server/uninstall.sh
 
 - [架构与模块边界](./docs/architecture.md) — 目录分层、依赖规则与扩展方式
 - [移动端发布](./docs/mobile-release.md) — iOS TestFlight / Android Play 打包与发布检查清单
+- [发布签名与校验](./docs/release-signing.md) — cosign 无密钥签名、校验步骤与固定 SHA256 用法
 - [App Store 上架资料](./docs/app-store-listing.md) — EasyNet Connect 商店文案、隐私/审核设置与公开页面
 - [隐私说明](./PRIVACY.md) — 本地优先、不收集用户数据
 - [路线图](./docs/roadmap.md) — 本地管理应用（Rust 核心 + 客户端）路线与里程碑；技术决策见 [docs/adr](./docs/adr/)
@@ -212,7 +213,7 @@ EASYNET_UNINSTALL_MODULE=edge ./server/uninstall.sh
 - [统一跨平台客户端方案](./docs/unified-client-analysis.md) — Flutter + sing-box 核心的 7 平台方案（仅方案）
 - [第三轮全面审计（2026-09-27）](./docs/audit-round3.md) — 重置后复验 + 历史问题闭环核验（31 项）
 - [第二轮全面审计（2026-09-27）](./docs/audit-2026-09-27.md) — 重置后全新部署验收 + 安全/稳定/性能/客户端体验
-- [SSH 加固（可选）](./server/security/harden_ssh.sh) — `check\|apply\|confirm\|revert`，带 10 分钟自动回滚保险
+- [SSH 加固](./server/security/harden_ssh.sh) — 部署默认应用（`EASYNET_HARDEN_SSH=false` 可关闭），部署成功后自动确认，失败保留 10 分钟自动回滚保险
 - [运维 Runbook](./docs/runbooks/) — [VPS 运行时审计](./docs/runbooks/vps-audit.md)、[SSH 加固手册](./docs/runbooks/ssh-hardening.md)、[监控告警配置](./docs/runbooks/monitoring.md)
 
 ## 贡献指南

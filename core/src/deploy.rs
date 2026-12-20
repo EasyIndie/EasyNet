@@ -310,7 +310,8 @@ impl Env {
 /// Replaces InstallDir/scripts with the tarball read from stdin.
 pub fn upload_scripts_cmd() -> String {
     format!(
-        "set -eu\nd={INSTALL_DIR}\nmkdir -p \"$d\"\nt=$(mktemp -d \"$d/.upload.XXXXXX\")\ntrap 'rm -rf \"$t\"' EXIT\ntar -xzf - -C \"$t\" --no-same-owner\ntest -f \"$t/scripts/deploy.sh\"\nrm -rf \"$d/scripts.prev\"\nif [ -d \"$d/scripts\" ]; then mv \"$d/scripts\" \"$d/scripts.prev\"; fi\nmv \"$t/scripts\" \"$d/scripts\"\nrm -rf \"$d/scripts.prev\""
+        "set -eu\nd={INSTALL_DIR}\nmkdir -p \"$d\"\nt=$(mktemp -d \"$d/.upload.XXXXXX\")\ntrap 'rm -rf \"$t\"' EXIT\ntar -xzf - -C \"$t\" --no-same-owner\ntest -f \"$t/scripts/deploy.sh\"\nrm -rf \"$d/scripts.prev\"\nif [ -d \"$d/scripts\" ]; then mv \"$d/scripts\" \"$d/scripts.prev\"; fi\nmv \"$t/scripts\" \"$d/scripts\"\nprintf '%s\\n' '{}' > \"$d/VERSION\"\nrm -rf \"$d/scripts.prev\"",
+        env!("CARGO_PKG_VERSION")
     )
 }
 
@@ -323,7 +324,9 @@ pub fn upload_env_cmd() -> String {
 
 /// Runs the non-interactive deployment through the server-side wrapper.
 pub fn run_deploy_cmd() -> String {
-    format!("cd {INSTALL_DIR} && bash scripts/easynet deploy </dev/null")
+    format!(
+        "cd {INSTALL_DIR} && EASYNET_SUBSCRIPTION_QUIET=true bash scripts/easynet deploy </dev/null"
+    )
 }
 
 /// Runs the server-side ops CLI with fixed, validated arguments.
@@ -344,6 +347,19 @@ pub fn fetch_cmd(web_root: &str, name: &str) -> String {
     let path = format!("{}/{}", web_root.trim_end_matches('/'), name);
     let quoted = shell_quote(&path);
     format!("if [ -f {quoted} ]; then cat {quoted}; else exit 3; fi")
+}
+
+/// Builds the link JSON directly from the server's shell helpers so it also
+/// works on servers deployed before `show_subscription.sh --json` existed.
+pub fn subscription_links_cmd() -> String {
+    let script = r#"cd /opt/easynet 2>/dev/null || { echo "服务器尚未完成部署（缺少 /opt/easynet），请先部署服务器" >&2; exit 1; }
+[ -f scripts/core/subscription.sh ] || { echo "服务器脚本版本过旧，请重新部署服务器后再试" >&2; exit 1; }
+. scripts/core/subscription.sh >/dev/null 2>&1 || exit 1
+uri="$(easynet_subscription_url sub)" || exit 1
+clash="$(easynet_subscription_url clash)" || exit 1
+singbox="$(easynet_subscription_url singbox)" || exit 1
+jq -n --arg uri "$uri" --arg clash "$clash" --arg singbox "$singbox" '{links:[{format:"uri",url:$uri},{format:"clash",url:$clash},{format:"singbox",url:$singbox}]}'"#;
+    format!("bash -c {}", shell_quote(script))
 }
 
 /// Collects read-only preflight facts as key=value lines.
@@ -562,6 +578,15 @@ mod tests {
         )));
         assert!(blocking(&evaluate(
             b"os=debian 12\narch=x86_64\nroot=no\nsystemd=yes\ndisk_free_mb=20000\nmem_mb=2048\n"
+        )));
+    }
+
+    #[test]
+    fn upload_scripts_records_version() {
+        let snippet = upload_scripts_cmd();
+        assert!(snippet.contains(&format!(
+            "printf '%s\\n' '{}' > \"$d/VERSION\"",
+            env!("CARGO_PKG_VERSION")
         )));
     }
 

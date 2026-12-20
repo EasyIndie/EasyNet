@@ -15,6 +15,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::state::{self, Dirs, StateError};
+use crate::store::Store;
 
 pub const PROVIDERS: &[&str] = &["vultr"];
 
@@ -209,7 +210,7 @@ pub fn store_key(dirs: &Dirs, provider: &str, key: &str) -> Result<PathBuf, Clou
     }
     dirs.ensure_root()?;
     let path = provider_key_path(dirs, provider);
-    state::write_private(&path, format!("{key}\n").as_bytes())?;
+    state::write_secret(&path, format!("{key}\n").as_bytes())?;
     Ok(path)
 }
 
@@ -237,12 +238,13 @@ pub fn load_key(dirs: &Dirs, provider: &str) -> Result<String, CloudError> {
         }
     }
     let path = provider_key_path(dirs, provider);
-    let data = fs::read_to_string(&path).map_err(|_| {
+    let bytes = state::read_secret(&path).map_err(|_| {
         message(format!(
             "missing {env_name} or provider key file {}; run: easynet-controller cloud auth {provider} --key-file FILE",
             path.display()
         ))
     })?;
+    let data = String::from_utf8(bytes).map_err(|_| message("provider key file is not UTF-8"))?;
     let value = data.trim();
     if value.is_empty() {
         return Err(message(format!(
@@ -280,45 +282,80 @@ fn cloud_meta_path(dirs: &Dirs, server: &str) -> PathBuf {
     dirs.root.join("cloud").join(format!("{server}.json"))
 }
 
-pub fn save_meta(dirs: &Dirs, meta: &CloudMeta) -> Result<(), CloudError> {
-    dirs.ensure_root()?;
-    let data = serde_json::to_vec_pretty(meta).map_err(|e| message(e.to_string()))?;
-    state::write_private(&cloud_meta_path(dirs, &meta.server), &data)?;
-    Ok(())
+fn cloud_meta_key(server: &str) -> String {
+    format!("cloud:{server}")
 }
 
-pub fn load_meta(dirs: &Dirs, server: &str) -> Result<Option<CloudMeta>, CloudError> {
-    let path = cloud_meta_path(dirs, server);
-    if !path.is_file() {
-        return Ok(None);
-    }
-    let data = fs::read(&path).map_err(|e| message(e.to_string()))?;
-    let meta: CloudMeta = serde_json::from_slice(&data)
-        .map_err(|e| message(format!("invalid cloud metadata: {e}")))?;
+fn validate_meta(meta: CloudMeta) -> Result<CloudMeta, CloudError> {
     if meta.version != 1 {
         return Err(message("unsupported cloud metadata version"));
     }
-    Ok(Some(meta))
+    Ok(meta)
+}
+
+pub fn save_meta(dirs: &Dirs, meta: &CloudMeta) -> Result<(), CloudError> {
+    if !crate::inventory::valid_id(&meta.server) {
+        return Err(message(format!("invalid server name {:?}", meta.server)));
+    }
+    let store = Store::open(dirs).map_err(|e| message(e.to_string()))?;
+    store
+        .put(&cloud_meta_key(&meta.server), meta)
+        .map_err(|e| message(e.to_string()))
+}
+
+pub fn load_meta(dirs: &Dirs, server: &str) -> Result<Option<CloudMeta>, CloudError> {
+    if !crate::inventory::valid_id(server) {
+        return Err(message(format!("invalid server name {server:?}")));
+    }
+    let store = Store::open(dirs).map_err(|e| message(e.to_string()))?;
+    let key = cloud_meta_key(server);
+    let legacy = cloud_meta_path(dirs, server);
+    if store
+        .get::<CloudMeta>(&key)
+        .map_err(|e| message(e.to_string()))?
+        .is_none()
+        && legacy.is_file()
+    {
+        store
+            .import_legacy::<CloudMeta>(&key, &legacy)
+            .map_err(|e| message(e.to_string()))?;
+    }
+    let meta = store
+        .get::<CloudMeta>(&key)
+        .map_err(|e| message(e.to_string()))?;
+    match meta {
+        Some(meta) => validate_meta(meta).map(Some),
+        None => Ok(None),
+    }
 }
 
 /// Lists local metadata for instances created by EasyNet (never provider-wide
 /// instances). Used by clients to offer safe destroy actions.
 pub fn list_meta(dirs: &Dirs) -> Result<Vec<CloudMeta>, CloudError> {
+    let store = Store::open(dirs).map_err(|e| message(e.to_string()))?;
     let dir = dirs.root.join("cloud");
-    if !dir.is_dir() {
-        return Ok(Vec::new());
+    if dir.is_dir() {
+        let paths: Vec<PathBuf> = fs::read_dir(&dir)
+            .map_err(|e| message(e.to_string()))?
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("json"))
+            .collect();
+        for path in paths {
+            if let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) {
+                let _ = load_meta(dirs, stem)?;
+            }
+        }
     }
     let mut metas = Vec::new();
-    for entry in fs::read_dir(&dir).map_err(|e| message(e.to_string()))? {
-        let entry = entry.map_err(|e| message(e.to_string()))?;
-        let path = entry.path();
-        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
-            continue;
-        }
-        if let Some(stem) = path.file_stem().and_then(|stem| stem.to_str())
-            && let Some(meta) = load_meta(dirs, stem)?
+    for key in store
+        .keys_with_prefix("cloud:")
+        .map_err(|e| message(e.to_string()))?
+    {
+        if let Some(meta) = store
+            .get::<CloudMeta>(&key)
+            .map_err(|e| message(e.to_string()))?
         {
-            metas.push(meta);
+            metas.push(validate_meta(meta)?);
         }
     }
     metas.sort_by(|a, b| a.server.cmp(&b.server));
@@ -326,6 +363,13 @@ pub fn list_meta(dirs: &Dirs) -> Result<Vec<CloudMeta>, CloudError> {
 }
 
 pub fn remove_meta(dirs: &Dirs, server: &str) -> Result<(), CloudError> {
+    if !crate::inventory::valid_id(server) {
+        return Err(message(format!("invalid server name {server:?}")));
+    }
+    let store = Store::open(dirs).map_err(|e| message(e.to_string()))?;
+    store
+        .remove(&cloud_meta_key(server))
+        .map_err(|e| message(e.to_string()))?;
     let path = cloud_meta_path(dirs, server);
     match fs::remove_file(path) {
         Ok(()) => Ok(()),

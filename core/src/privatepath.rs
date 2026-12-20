@@ -194,14 +194,14 @@ mod imp {
                 return -1;
             }
             let mode = st.st_mode as u32;
-            let file_type = mode & (libc::S_IFMT as u32);
-            if file_type == libc::S_IFLNK as u32 {
+            let file_type = mode & u32::from(libc::S_IFMT);
+            if file_type == u32::from(libc::S_IFLNK) {
                 return -1;
             }
             let type_ok = match kind {
-                Kind::Socket => file_type == libc::S_IFSOCK as u32,
-                Kind::Directory => file_type == libc::S_IFDIR as u32,
-                Kind::File => file_type == libc::S_IFREG as u32,
+                Kind::Socket => file_type == u32::from(libc::S_IFSOCK),
+                Kind::Directory => file_type == u32::from(libc::S_IFDIR),
+                Kind::File => file_type == u32::from(libc::S_IFREG),
             };
             if !type_ok {
                 return -1;
@@ -244,6 +244,9 @@ mod imp {
     use super::Kind;
     use std::ffi::CStr;
 
+    // libc file-type constants are u32 on Linux and u16 on macOS; keep the
+    // explicit conversion portable across both targets.
+    #[allow(clippy::unnecessary_cast, clippy::useless_conversion)]
     pub(super) fn owned(path: &CStr, ancestor: bool, kind: Kind) -> i32 {
         unsafe {
             let mut st: libc::stat = std::mem::zeroed();
@@ -251,14 +254,14 @@ mod imp {
                 return -1;
             }
             let mode = st.st_mode as u32;
-            let file_type = mode & (libc::S_IFMT as u32);
-            if file_type == libc::S_IFLNK as u32 {
+            let file_type = mode & u32::from(libc::S_IFMT);
+            if file_type == u32::from(libc::S_IFLNK) {
                 return -1;
             }
             let type_ok = match kind {
-                Kind::Socket => file_type == libc::S_IFSOCK as u32,
-                Kind::Directory => file_type == libc::S_IFDIR as u32,
-                Kind::File => file_type == libc::S_IFREG as u32,
+                Kind::Socket => file_type == u32::from(libc::S_IFSOCK),
+                Kind::Directory => file_type == u32::from(libc::S_IFDIR),
+                Kind::File => file_type == u32::from(libc::S_IFREG),
             };
             if !type_ok {
                 return -1;

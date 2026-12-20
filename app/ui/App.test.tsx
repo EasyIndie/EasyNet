@@ -99,6 +99,21 @@ function handlers(state: { servers: Server[]; deployed: boolean; sshKey: string;
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
     "cost.list": () => ({ entries: [], totals: [] }),
+    "subscription.server_links": (data: unknown) => {
+      state.calls.push({ name: "subscription.server_links", data });
+      return {
+        id: "alpha",
+        links: [
+          { format: "uri", url: "https://edge.example.com/s/token/sub", qr_payload: "https://edge.example.com/s/token/sub", qr: { width: 4, lines: ["████", "    "] } },
+          { format: "clash", url: "https://edge.example.com/s/token/clash", qr_payload: "https://edge.example.com/s/token/clash", qr: { width: 4, lines: ["████", "    "] } },
+          { format: "singbox", url: "https://edge.example.com/s/token/singbox", qr_payload: "https://edge.example.com/s/token/singbox", qr: { width: 4, lines: ["████", "    "] } },
+        ],
+      };
+    },
+    "clipboard.write": (data: unknown) => {
+      state.calls.push({ name: "clipboard.write", data });
+      return { message: "copied" };
+    },
     "bridge.ready": null,
   };
 }
@@ -143,8 +158,13 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   await app.press("id:server-alpha");
   await app.waitFor("服务器 alpha");
   expect(app.texts()).toContain("手动 VPS");
-  expect(app.layout("id:remove-toggle")).toBeNull();
-  expect(app.texts()).toContain("移除 alpha（仅本机）");
+  expect(app.layout("id:remove-toggle")).not.toBeNull();
+  expect(app.layout("id:remove-server")).toBeNull();
+  expect(app.layout("id:deploy-server")).toBeNull();
+  const sectionOrder = ["server-dns-toggle", "subscription-links-toggle", "deploy-toggle", "diagnostics-toggle", "logs-toggle", "backups-toggle", "remove-toggle"];
+  const sectionYs = sectionOrder.map((id) => app.layout(`id:${id}`)?.y ?? -1);
+  expect(sectionYs.every((y) => y >= 0)).toBe(true);
+  expect(sectionYs.every((y, index) => index === 0 || y > sectionYs[index - 1])).toBe(true);
   expect(app.texts().some((text) => text.includes("服务器 alpha · 查看部署日志"))).toBe(true);
   expect(app.texts().some((text) => text.includes("探测主机密钥"))).toBe(false);
   await app.press("id:diagnostics-toggle");
@@ -177,9 +197,12 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   await app.waitFor("fetched singbox, clash, sub");
   expect(app.layout("id:diagnostics-feedback")).not.toBeNull();
 
-  // Deploy is inside the server card and redeploys with the active domain.
-  expect(app.layout("id:deploy-toggle")).toBeNull();
-  expect(app.texts()).toContain("重新部署 alpha");
+  // Deploy is its own collapsible section and redeploys with the active domain.
+  expect(app.layout("id:deploy-toggle")).not.toBeNull();
+  expect(app.layout("id:deploy-server")).toBeNull();
+  expect(app.texts()).not.toContain("重新部署 alpha");
+  await app.press("id:deploy-toggle");
+  await app.waitFor("重新部署 alpha");
   expect(app.layout("id:env-path")).toBeNull();
   expect(app.layout("id:source-path")).toBeNull();
   expect(app.layout("id:profile-balanced")).toBeNull();
@@ -213,12 +236,23 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   // SSH key is generated automatically when adding a manual VPS; settings can still manage it.
   await app.press("id:tab-settings");
   await app.waitFor("SSH 密钥");
+  const settingsOrder = ["cloud-toggle", "dns-toggle", "cost-toggle", "ssh-toggle"];
+  const settingsYs = settingsOrder.map((id) => app.layout(`id:${id}`)?.y ?? -1);
+  expect(settingsYs.every((y) => y >= 0)).toBe(true);
+  expect(settingsYs.every((y, index) => index === 0 || y > settingsYs[index - 1])).toBe(true);
   await app.press("id:ssh-toggle");
   await app.waitFor("移除 SSH 密钥");
   expect(app.texts()).toContain("已配置");
   expect(app.layout("id:ssh-manual-toggle")).toBeNull();
   expect(app.layout("id:ssh-key")).toBeNull();
   expect(app.layout("id:ssh-import")).toBeNull();
+  await app.press("id:ssh-remove");
+  await app.waitFor("确认移除 SSH 密钥？");
+  expect(app.layout("id:ssh-remove-panel")).not.toBeNull();
+  await app.press("id:ssh-remove-cancel");
+  expect(app.layout("id:ssh-remove-panel")).toBeNull();
+  await app.press("id:ssh-remove");
+  await app.waitFor("确认移除 SSH 密钥？");
   await app.press("id:ssh-remove");
   await app.waitFor("已删除 1 个应用 SSH 私钥文件");
   expect(state.sshKey).toBe("");
@@ -233,6 +267,204 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   await app.waitFor("xray active");
 });
 
+
+test("server detail loads subscription links, copies URLs and toggles QR codes", async () => {
+  const state = {
+    servers: [{ ...initialServer, profile_fetched: true }],
+    deployed: false,
+    sshKey: "GENERATED",
+    calls: [] as { name: string; data: unknown }[],
+  };
+  const app = await open("./App.tsx", {
+    host: {
+      params: { host: "ios-swift", mode: "tun", source_dir: "/repo" },
+      handlers: handlers(state),
+    },
+  });
+  await app.waitFor("服务器已就绪");
+  await app.press("id:tab-servers");
+  await app.waitFor("订阅链接与二维码");
+  expect(app.layout("id:subscription-link-uri")).toBeNull();
+  await app.press("id:subscription-links-toggle");
+  await app.waitFor("id:subscription-link-uri");
+  expect(app.texts().some((text) => text.includes("/s/token/clash"))).toBe(false);
+  expect(app.texts().some((text) => text.includes("/s/token/singbox"))).toBe(false);
+  expect(app.texts().some((text) => text.includes("/s/token/sub"))).toBe(false);
+  expect(app.layout("id:subscription-link-hidden-uri")).not.toBeNull();
+  expect(app.layout("id:subscription-qr-uri")).toBeNull();
+  await app.press("id:subscription-qr-toggle-uri");
+  await app.waitFor("id:subscription-qr-uri");
+  await app.press("id:subscription-copy-uri");
+  await app.waitUntil(() => app.texts().includes("已复制"));
+  expect(app.layout("id:subscription-links-feedback")).toBeNull();
+  expect(state.calls.find((call) => call.name === "clipboard.write")?.data).toEqual({
+    text: "https://edge.example.com/s/token/sub",
+  });
+  await app.press("id:subscription-qr-toggle-uri");
+  expect(app.layout("id:subscription-qr-uri")).toBeNull();
+});
+
+test("imported subscription URL flow selects nodes, connects, exports and deletes", async () => {
+  const calls: { name: string; data: unknown }[] = [];
+  let profiles = [] as any[];
+  let connected = false;
+  const demoProfile = () => ({
+    id: "sub-demo",
+    name: "Demo Sub",
+    source_format: "uri",
+    engine: "sing-box",
+    created_at: 1,
+    updated_at: 2,
+    selected_node_id: profiles[0]?.selected_node_id ?? "Hy2",
+    selected_node_name: profiles[0]?.selected_node_id === "SS2022" ? "SS2022" : "Hy2",
+    node_count: 3,
+    supported_node_count: 2,
+    error: "",
+    warnings: ["已跳过暂不支持的 Clash 规则：GEOIP,CN,DIRECT"],
+    source_masked: "https://subscription.example.com/…",
+    nodes: [
+      { id: "Hy2", name: "Hy2", protocol: "hysteria2", supported: true, risk: "recommended", risk_reason: "" },
+      { id: "SS2022", name: "SS2022", protocol: "shadowsocks", supported: true, risk: "caution", risk_reason: "Shadowsocks 2022 抗 DPI 能力弱于 TLS/QUIC" },
+      { id: "Bad", name: "Bad", protocol: "vmess", supported: false, risk: "unsupported", risk_reason: "协议暂不支持" },
+    ],
+    skipped_nodes: [
+      { id: "Bad", name: "Bad", protocol: "vmess", supported: false, risk: "unsupported", risk_reason: "协议暂不支持" },
+    ],
+    last_refresh: { unix: 2, etag: "", last_modified: "", error: "" },
+  });
+  const handlers = {
+    "servers.list": () => ({ servers: [], vpn: { status: connected ? "connected" : "disconnected", mode: "tun", server: connected ? "sub-demo" : null } }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "profiles.list": () => ({ profiles }),
+    "profiles.import": (data: unknown) => {
+      calls.push({ name: "profiles.import", data });
+      const input = data as { url: string };
+      expect(input.url.startsWith("https://") || input.url.startsWith("sub://")).toBe(true);
+      profiles = [demoProfile()];
+      return { profiles, profile: profiles[0], message: "已导入 2 个可用节点，跳过 1 个不支持或不安全节点" };
+    },
+    "profiles.select_node": (data: unknown) => {
+      calls.push({ name: "profiles.select_node", data });
+      const input = data as { id: string; node_id: string };
+      profiles = [{ ...demoProfile(), selected_node_id: input.node_id }];
+      return { profiles, profile: profiles[0], message: `已选择节点：${input.node_id}` };
+    },
+    "profiles.refresh": (data: unknown) => {
+      calls.push({ name: "profiles.refresh", data });
+      profiles = [demoProfile()];
+      return { profiles, profile: profiles[0], message: "订阅已刷新" };
+    },
+    "profiles.export": (data: unknown) => {
+      calls.push({ name: "profiles.export", data });
+      return {
+        id: "sub-demo",
+        links: [{
+          format: "source",
+          url: "https://subscription.example.com/sub?token=secret",
+          qr_payload: "https://subscription.example.com/sub?token=secret",
+          qr: { width: 4, lines: ["████", "    "] },
+        }],
+      };
+    },
+    "profiles.delete": (data: unknown) => {
+      calls.push({ name: "profiles.delete", data });
+      profiles = [];
+      return { profiles, message: "订阅已删除" };
+    },
+    "clipboard.write": (data: unknown) => {
+      calls.push({ name: "clipboard.write", data });
+      return { message: "copied" };
+    },
+    "qr.scan": () => {
+      calls.push({ name: "qr.scan", data: null });
+      return { text: "sub://aHR0cHM6Ly9zdWJzY3JpcHRpb24uZXhhbXBsZS5jb20vc2Nhbj90b2tlbj1xcg==" };
+    },
+    "vpn.connect": (data: unknown) => {
+      calls.push({ name: "vpn.connect", data });
+      connected = true;
+      return { status: "connected", mode: "tun", server: "sub-demo", detail: "connected" };
+    },
+    "vpn.disconnect": () => {
+      calls.push({ name: "vpn.disconnect", data: null });
+      connected = false;
+      return { status: "disconnected", mode: "tun", server: null, detail: "" };
+    },
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("导入的配置 / 订阅");
+  expect(app.layout("id:imported-profile-sub-demo")).toBeNull();
+  await app.type("id:profile-url", "sub://aHR0cHM6Ly9zdWJzY3JpcHRpb24uZXhhbXBsZS5jb20vc3ViP3Rva2VuPXNlY3JldA==");
+  expect(app.layout("id:profile-url-clear")).not.toBeNull();
+  await app.press("id:profile-url-clear");
+  expect(app.value("id:profile-url")).toBe("");
+  expect(app.layout("id:profile-url-clear")).toBeNull();
+  await app.type("id:profile-url", "sub://aHR0cHM6Ly9zdWJzY3JpcHRpb24uZXhhbXBsZS5jb20vc3ViP3Rva2VuPXNlY3JldA==");
+  await app.press("id:profile-import");
+  await app.waitFor("id:imported-profile-sub-demo");
+  expect(app.value("id:profile-url")).toBe("");
+  expect(app.layout("id:profile-url-clear")).toBeNull();
+  expect(app.texts()).toContain("已导入 2 个可用节点，跳过 1 个不支持或不安全节点");
+  expect(app.layout("id:profile-skipped-sub-demo")).not.toBeNull();
+  expect(app.texts().some((text) => text.includes("已跳过 1 个不支持或不安全的节点"))).toBe(true);
+  expect(calls.find((call) => call.name === "profiles.import")?.data).toEqual({
+    url: "sub://aHR0cHM6Ly9zdWJzY3JpcHRpb24uZXhhbXBsZS5jb20vc3ViP3Rva2VuPXNlY3JldA==",
+  });
+
+  await app.press("id:profile-node-select-sub-demo");
+  await app.waitFor("SS2022");
+  await app.press("text:SS2022");
+  await app.waitFor("id:profile-risk-sub-demo");
+  expect(calls.find((call) => call.name === "profiles.select_node")?.data).toEqual({
+    id: "sub-demo",
+    node_id: "SS2022",
+  });
+  expect(app.texts().some((text) => text.includes("Shadowsocks 2022 加密安全"))).toBe(true);
+
+  await app.press("id:profile-connect-sub-demo");
+  await app.waitFor("已连接到 sub-demo（tun）");
+  expect(app.texts()).toContain("断开 VPN");
+  await app.press("id:profile-connect-sub-demo");
+  await app.waitFor("已断开连接");
+
+  await app.press("id:profile-refresh-sub-demo");
+  await app.waitFor("订阅已刷新");
+  await app.press("id:profile-export-sub-demo");
+  await app.waitFor("id:profile-export-card-sub-demo");
+  await app.waitFor("id:profile-export-qr-sub-demo");
+  expect(app.layout("id:profile-export-hidden-sub-demo")).not.toBeNull();
+  expect(app.texts().some((text) => text.includes("?token=secret"))).toBe(false);
+  await app.press("id:profile-export-copy-sub-demo");
+  await app.waitUntil(() => app.texts().includes("已复制"));
+  expect(app.layout("id:profile-feedback-sub-demo")).toBeNull();
+  expect(calls.find((call) => call.name === "clipboard.write")?.data).toEqual({
+    text: "https://subscription.example.com/sub?token=secret",
+  });
+  await app.press("id:profile-export-sub-demo");
+  expect(app.layout("id:profile-export-card-sub-demo")).toBeNull();
+
+  await app.type("id:profile-url", "https://stale.example.com/sub");
+  await app.press("id:profile-delete-sub-demo");
+  await app.waitFor("确认删除本地订阅");
+  await app.press("id:profile-delete-sub-demo");
+  await app.waitUntil(() => app.layout("id:imported-profile-sub-demo") === null);
+  expect(app.value("id:profile-url")).toBe("");
+  expect(calls.some((call) => call.name === "profiles.delete")).toBe(true);
+
+  await app.press("id:profile-scan");
+  await app.waitFor("id:imported-profile-sub-demo");
+  expect(app.value("id:profile-url")).toBe("");
+  expect(app.texts()).toContain("已导入 2 个可用节点，跳过 1 个不支持或不安全节点");
+  expect(calls.some((call) => call.name === "qr.scan")).toBe(true);
+  expect(calls.filter((call) => call.name === "profiles.import").at(-1)?.data).toEqual({
+    url: "sub://aHR0cHM6Ly9zdWJzY3JpcHRpb24uZXhhbXBsZS5jb20vc2Nhbj90b2tlbj1xcg==",
+  });
+});
 
 test("cloud key, provider billing and backup actions flow through the new ops bridge", async () => {
   let cloudConfigured = false;
@@ -588,6 +820,71 @@ test("wizard explains network permission errors and allows retry", async () => {
   await app.waitFor("确认创建 $3.50/月");
 });
 
+test("wizard custom domain asks only for the subdomain when a root domain is set", async () => {
+  const calls: { name: string; data: unknown }[] = [];
+  const server: Server = {
+    id: "beta", host: "203.0.113.25", port: 22, user: "root", profile_fetched: false,
+  };
+  const handlers = {
+    "servers.list": () => ({
+      servers: [{ ...server }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "server.probe": () => ({
+      id: "beta", address: "203.0.113.25:22", algorithm: "ssh-ed25519",
+      fingerprint: "SHA256:test", trust: "trusted", user_known_hosts: "",
+    }),
+    "server.trust": () => ({ message: "trusted" }),
+    "deploy.quick": (data: unknown) => {
+      calls.push({ name: "deploy.quick", data });
+      server.profile_fetched = true;
+      return {
+        servers: [{ ...server }],
+        vpn: { status: "disconnected", mode: "tun", server: null },
+        message: "deployed",
+      };
+    },
+    "vpn.connect": (data: unknown) => {
+      calls.push({ name: "vpn.connect", data });
+      return { status: "connected", mode: "tun", server: "beta", detail: "connected" };
+    },
+    "vpn.disconnect": () => ({ status: "disconnected", mode: "tun", server: null }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("配置域名并连接");
+  await app.press("id:wizard-own-domain-toggle");
+  await app.type("id:wizard-zone", "example.com");
+  await app.press("id:wizard-custom-domain-toggle");
+  expect(app.value("id:wizard-domain")).toBe("edge");
+  expect(app.texts().some((text) => text.includes("完整域名：edge.example.com"))).toBe(true);
+
+  await app.clear("id:wizard-domain");
+  await app.type("id:wizard-domain", "my.example.com");
+  expect(app.value("id:wizard-domain")).toBe("my");
+  expect(app.texts().some((text) => text.includes("完整域名：my.example.com"))).toBe(true);
+
+  await app.clear("id:wizard-domain");
+  await app.type("id:wizard-domain", "bad name");
+  expect(app.texts().some((text) => text.includes("子域名格式不正确"))).toBe(true);
+  expect(app.enabled("id:wizard-deploy")).toBe(false);
+
+  await app.clear("id:wizard-domain");
+  await app.type("id:wizard-domain", "my");
+  await app.press("id:wizard-deploy");
+  await app.waitFor("连接已就绪");
+  expect(calls.find((call) => call.name === "deploy.quick")?.data).toMatchObject({
+    id: "beta",
+    domain: "my.example.com",
+  });
+});
+
 test("wizard auto-configures Cloudflare DNS and deploys with visible progress", async () => {
   let dnsReady = false;
   const calls: { name: string; data: unknown }[] = [];
@@ -660,6 +957,43 @@ test("wizard auto-configures Cloudflare DNS and deploys with visible progress", 
     id: "beta", domain: "edge.example.com", profile: "balanced",
   });
   expect(calls.find((call) => call.name === "vpn.connect")?.data).toEqual({ id: "beta" });
+});
+
+test("auto DNS failure is shown inline next to the wizard action buttons", async () => {
+  const server: Server = {
+    id: "beta", host: "203.0.113.26", port: 22, user: "root", profile_fetched: false,
+  };
+  const handlers = {
+    "servers.list": () => ({
+      servers: [{ ...server }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "dns.auth": () => ({ message: "Cloudflare DNS 已配置" }),
+    "dns.set": () => {
+      throw new Error("Cloudflare OAuth session expired; sign in again");
+    },
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("配置域名并连接");
+  await app.press("id:wizard-own-domain-toggle");
+  await app.type("id:wizard-zone", "example.com");
+  await app.type("id:wizard-dns-token", "test-token");
+  await app.press("id:wizard-custom-domain-toggle");
+  await app.clear("id:wizard-domain");
+  await app.type("id:wizard-domain", "my");
+  expect(app.value("id:wizard-domain")).toBe("my");
+  expect(app.layout("id:connect-feedback")).toBeNull();
+  await app.press("id:wizard-auto-dns");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("Cloudflare 授权已过期或失效")));
+  expect(app.layout("id:wizard-own-domain-feedback")).not.toBeNull();
+  expect(app.texts().some((text) => text.includes("请到设置重新登录 Cloudflare"))).toBe(true);
 });
 
 test("wizard can deploy without a domain using a free sslip.io temporary domain", async () => {
@@ -1117,6 +1451,11 @@ test("provider accounts and domain connection can be signed out symmetrically", 
   await app.waitFor("退出 Vultr 账户");
   await app.press("id:cloud-logout");
   await app.waitFor("确认退出 Vultr 账户");
+  expect(app.layout("id:cloud-logout-panel")).not.toBeNull();
+  await app.press("id:cloud-logout-cancel");
+  expect(app.layout("id:cloud-logout-panel")).toBeNull();
+  await app.press("id:cloud-logout");
+  await app.waitFor("确认退出 Vultr 账户");
   await app.press("id:cloud-logout");
   await app.waitFor("VULTR API KEY");
   expect(calls.find((call) => call.name === "cloud.logout")?.data).toMatchObject({ provider: "vultr" });
@@ -1282,6 +1621,9 @@ test("DNS redeploy failure can fall back to the temporary domain without keeping
   expect(app.layout("id:dns-feedback")).not.toBeNull();
   expect(app.texts().some((text) => text.includes("重新部署失败"))).toBe(true);
   expect(app.layout("id:dns-fallback-temp")).not.toBeNull();
+  await app.press("id:dns-fallback-temp");
+  await app.waitFor("确认回退到临时域名？");
+  expect(app.layout("id:dns-fallback-temp-panel")).not.toBeNull();
   await app.press("id:dns-fallback-temp");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已回退到临时域名")));
   expect(app.texts().some((text) => text.includes("已清理旧域名 edge.alt.example.com 的 1 条"))).toBe(true);
