@@ -211,8 +211,7 @@ jobs:
           set -euo pipefail
           for asset in easynet.tar.gz easynet.tar.gz.sha256 easynet-install.sh; do
             cosign sign-blob --yes \
-              --output-signature "${asset}.sig" \
-              --output-certificate "${asset}.pem" \
+              --bundle "${asset}.sigstore.json" \
               "$asset"
           done
           ls -l easynet.tar.gz* easynet-install.sh*
@@ -229,9 +228,6 @@ jobs:
             easynet.tar.gz \
             easynet.tar.gz.sha256 \
             easynet-install.sh \
-            easynet.tar.gz.sig \
-            easynet.tar.gz.pem \
-            easynet.tar.gz.sha256.sig \
-            easynet.tar.gz.sha256.pem \
-            easynet-install.sh.sig \
-            easynet-install.sh.pem
+            easynet.tar.gz.sigstore.json \
+            easynet.tar.gz.sha256.sigstore.json \
+            easynet-install.sh.sigstore.json

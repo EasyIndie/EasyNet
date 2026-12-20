@@ -12,11 +12,11 @@ setup() {
     rg -q "sigstore/cosign-installer@[0-9a-f]{40}" "$workflow"
     rg -q "cosign-release: v3\." "$workflow"
     rg -q "cosign sign-blob --yes" "$workflow"
-    rg -q "output-signature" "$workflow"
-    rg -q "output-certificate" "$workflow"
+    rg -q "--bundle" "$workflow"
+    rg -q "sigstore\.json" "$workflow"
     rg -q "id-token: write" "$workflow"
-    rg -q "easynet-install\.sh\.sig" "$workflow"
-    rg -q "easynet\.tar\.gz\.pem" "$workflow"
+    rg -q "easynet-install\.sh\.sigstore\.json" "$workflow"
+    rg -q "easynet\.tar\.gz\.sigstore\.json" "$workflow"
     rg -q "needs: \[automated-tests, integration-test, client-config-validation, secret-scan\]" "$workflow"
 }
 
@@ -24,6 +24,7 @@ setup() {
     rg -q "EASYNET_TARBALL_SHA256" "$PROJECT_ROOT/server/install.sh"
     rg -q "EASYNET_TARBALL_SHA256" "$PROJECT_ROOT/.env.example"
     rg -q "cosign verify-blob" "$PROJECT_ROOT/docs/release-signing.md"
+    rg -q -- "--bundle easynet.tar.gz.sigstore.json" "$PROJECT_ROOT/docs/release-signing.md"
 }
 
 @test "CI runs mobile compile checks" {
