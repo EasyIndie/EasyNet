@@ -25,7 +25,11 @@ jobs:
               key = OpenSSL::PKey.read(File.read('/tmp/asc.p8'))
               h = Base64.urlsafe_encode64({alg:'ES256',kid:ENV['ASC_KEY_ID'],typ:'JWT'}.to_json, padding:false)
               p = Base64.urlsafe_encode64({iss:ENV['ASC_ISSUER_ID'],iat:Time.now.to_i,exp:Time.now.to_i+600,aud:'appstoreconnect-v1'}.to_json, padding:false)
-              sig = Base64.urlsafe_encode64(key.sign(OpenSSL::Digest::SHA256.new, "#{h}.#{p}"), padding:false)
+              der = key.sign(OpenSSL::Digest::SHA256.new, "#{h}.#{p}")
+              asn1 = OpenSSL::ASN1.decode(der)
+              r = asn1.value[0].value.to_s(2).rjust(32, "\0")
+              s = asn1.value[1].value.to_s(2).rjust(32, "\0")
+              sig = Base64.urlsafe_encode64(r + s, padding:false)
               puts "#{h}.#{p}.#{sig}"
               '''
               return subprocess.check_output(['ruby','-e',script], env=os.environ).decode().strip()
