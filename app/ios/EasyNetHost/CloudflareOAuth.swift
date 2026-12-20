@@ -17,7 +17,7 @@ final class CloudflareOAuth: NSObject {
     static let clientID = "b01f9c9d743547bf7c6385ca45fa8af2"
     static let redirectURI = "http://127.0.0.1:52731/oauth/cloudflare"
     private static let authEndpoint = "https://dash.cloudflare.com/oauth2/auth"
-    private static let scope = "zone.read dns.read dns.write"
+    private static let scope = "zone.read dns.read dns.write offline_access"
 
     struct Authorization {
         let code: String

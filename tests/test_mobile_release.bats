@@ -23,6 +23,7 @@ setup_file() {
     grep -q "\"$method\"" "$REPO_ROOT/app/macos/host/src/main.rs"
     grep -q "\"$method\"" "$REPO_ROOT/app/ui/nsh.json"
   done
+  grep -q 'offline_access' "$REPO_ROOT/app/ios/EasyNetHost/CloudflareOAuth.swift"
   grep -q '\"qr.scan\"' "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
   grep -q 'NSCameraUsageDescription' "$REPO_ROOT/app/ios/EasyNetHost/Info.plist"
   for method in ssh.generate_key deploy.quick; do
