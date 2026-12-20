@@ -4,6 +4,9 @@ use std::io::Read;
 use std::sync::Arc;
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD};
+
 use super::{ProfileError, redact_url};
 
 pub const MAX_SUBSCRIPTION_BYTES: usize = 5 * 1024 * 1024;
@@ -15,6 +18,52 @@ pub struct FetchedPayload {
     pub body: Vec<u8>,
     pub etag: String,
     pub last_modified: String,
+}
+
+/// Resolves Shadowrocket-style `sub://<base64(url)>` wrappers to the real
+/// http/https subscription URL. Plain http/https URLs pass through.
+pub fn resolve_subscription_url(input: &str) -> Result<String, ProfileError> {
+    let trimmed = input.trim();
+    let Some(rest) = trimmed
+        .strip_prefix("sub://")
+        .or_else(|| trimmed.strip_prefix("SUB://"))
+    else {
+        validate_subscription_url(trimmed)?;
+        return Ok(trimmed.to_string());
+    };
+    let rest = rest.trim();
+    if rest.is_empty() {
+        return Err(ProfileError::Fetch("sub:// 链接缺少订阅内容".into()));
+    }
+    if rest.starts_with("http://") || rest.starts_with("https://") {
+        validate_subscription_url(rest)?;
+        return Ok(rest.to_string());
+    }
+    let compact: String = rest.chars().filter(|ch| !ch.is_whitespace()).collect();
+    for engine in [&STANDARD, &STANDARD_NO_PAD, &URL_SAFE, &URL_SAFE_NO_PAD] {
+        if let Ok(bytes) = engine.decode(compact.as_bytes())
+            && let Ok(decoded) = String::from_utf8(bytes)
+        {
+            let decoded = decoded.trim();
+            if (decoded.starts_with("http://") || decoded.starts_with("https://"))
+                && validate_subscription_url(decoded).is_ok()
+            {
+                return Ok(decoded.to_string());
+            }
+        }
+    }
+    let percent_decoded = percent_encoding::percent_decode_str(rest)
+        .decode_utf8_lossy()
+        .trim()
+        .to_string();
+    if (percent_decoded.starts_with("http://") || percent_decoded.starts_with("https://"))
+        && validate_subscription_url(&percent_decoded).is_ok()
+    {
+        return Ok(percent_decoded);
+    }
+    Err(ProfileError::Fetch(
+        "sub:// 链接解析失败：内容不是有效的 http/https 订阅链接".into(),
+    ))
 }
 
 pub fn validate_subscription_url(url: &str) -> Result<(), ProfileError> {
@@ -45,8 +94,8 @@ fn fetch_error(url: &str, message: &str) -> ProfileError {
 /// Fetches a subscription URL with native TLS, redirect/size/timeout bounds.
 /// Error strings never include the URL path/query (which may contain tokens).
 pub fn fetch_subscription(url: &str) -> Result<FetchedPayload, ProfileError> {
-    validate_subscription_url(url)?;
-    let trimmed = url.trim();
+    let resolved = resolve_subscription_url(url)?;
+    let trimmed = resolved.as_str();
     let builder = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(10))
         .timeout(Duration::from_secs(FETCH_TIMEOUT_SECS))
@@ -124,6 +173,22 @@ mod tests {
         assert!(validate_subscription_url("ftp://example.com/sub").is_err());
         assert!(validate_subscription_url("https://example.com/a b").is_err());
         assert!(validate_subscription_url("").is_err());
+    }
+
+    #[test]
+    fn resolves_shadowrocket_sub_wrapper() {
+        let target = "https://subscription.example.com/sub?token=test";
+        let wrapped = format!("sub://{}", STANDARD.encode(target));
+        assert_eq!(resolve_subscription_url(&wrapped).unwrap(), target);
+        let no_pad = format!("sub://{}", STANDARD_NO_PAD.encode(target));
+        assert_eq!(resolve_subscription_url(&no_pad).unwrap(), target);
+        assert_eq!(
+            resolve_subscription_url("https://subscription.example.com/sub").unwrap(),
+            "https://subscription.example.com/sub"
+        );
+        assert!(resolve_subscription_url("sub://not-valid-base64").is_err());
+        let bad = format!("sub://{}", STANDARD.encode("file:///etc/passwd"));
+        assert!(resolve_subscription_url(&bad).is_err());
     }
 
     #[test]

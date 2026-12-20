@@ -84,8 +84,8 @@ pub fn import_url(
     url: &str,
     name: Option<&str>,
 ) -> Result<ImportedProfile, ProfileError> {
-    let url = url.trim();
-    fetch::validate_subscription_url(url)?;
+    let url = fetch::resolve_subscription_url(url)?;
+    let url = url.as_str();
     let fetched = fetch::fetch_subscription(url)?;
     let raw = parse_bytes(&fetched.body)?;
     let parsed = parse::parse_source(&raw, None)?;
@@ -269,6 +269,7 @@ pub fn profile_directory_exists(dirs: &Dirs, id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::Engine as _;
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::os::unix::fs::PermissionsExt;
@@ -323,7 +324,12 @@ mod tests {
         let status = Arc::new(Mutex::new(200u16));
         let (url, server) = serve(Arc::clone(&body), Arc::clone(&status));
 
-        let profile = import_url(&dirs, &url, Some("My Sub")).unwrap();
+        let wrapped = format!(
+            "sub://{}",
+            base64::engine::general_purpose::STANDARD.encode(&url)
+        );
+        let profile = import_url(&dirs, &wrapped, Some("My Sub")).unwrap();
+        assert_eq!(profile.source_url, url);
         assert_eq!(profile.name, "My Sub");
         assert!(profile.id.starts_with("sub-"));
         assert_eq!(profile.source_format, "uri");

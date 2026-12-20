@@ -504,6 +504,9 @@ function friendlyError(error: unknown): string {
   if (/format_unsupported|仅支持 sing-box JSON/.test(raw)) {
     return tr("无法识别订阅格式，仅支持 sing-box JSON、Clash YAML 子集与 URI/Base64 URI。", "Unsupported subscription format. Only sing-box JSON, Clash YAML subset and URI/Base64 URI are supported.");
   }
+  if (/sub:\/\/ 链接解析失败|sub:\/\/ 链接缺少/.test(raw)) {
+    return tr("sub:// 链接解析失败，请确认它是 Shadowrocket 导出的有效订阅链接。", "Could not decode the sub:// link. Make sure it is a valid subscription link exported by Shadowrocket.");
+  }
   if (/订阅链接仅支持|订阅链接无效|订阅链接格式|订阅内容为空|订阅内容不是有效|订阅请求失败|订阅内容超过/.test(raw)) {
     if (!english) return raw;
     if (/5 MB/.test(raw)) return "Subscription is larger than the 5 MB limit.";
@@ -2417,8 +2420,8 @@ function App() {
     run("profile-scan", async () => {
       const scanned = await host.call<{ text?: string }>("qr.scan", null, { timeout: 0 });
       const text = (scanned.text ?? "").trim();
-      if (!/^https?:\/\//i.test(text)) {
-        throw new Error(tr("二维码内容不是 http/https 订阅链接", "The QR code is not an http/https subscription URL"));
+      if (!/^(https?:|sub:)\/\//i.test(text)) {
+        throw new Error(tr("二维码内容不是 http/https 或 sub:// 订阅链接", "The QR code is not an http/https or sub:// subscription URL"));
       }
       profileUrl.set(text);
       await importProfileRequest(text);
@@ -3887,8 +3890,8 @@ function App() {
               >
                 <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
                   {tr(
-                    "通过订阅链接或二维码导入第三方配置；支持切换节点连接并执行配置语义，不提供文本/文件导入导出。",
-                    "Import third-party profiles from subscription URLs or QR; supports node selection and config semantics, without text/file import or export.",
+                    "通过订阅链接或二维码导入第三方配置（支持 http/https 与 Shadowrocket 的 sub:// 链接）；支持切换节点连接并执行配置语义，不提供文本/文件导入导出。",
+                    "Import third-party profiles from subscription URLs or QR (http/https and Shadowrocket sub:// links); supports node selection and config semantics, without text/file import or export.",
                   )}
                 </Text>
                 {profileNoticeTarget() ? null : (
@@ -3899,7 +3902,7 @@ function App() {
                   label={tr("订阅链接", "SUBSCRIPTION URL")}
                   value={profileUrl()}
                   onChange={profileUrl.set}
-                  placeholder="https://example.com/subscription"
+                  placeholder="https://example.com/subscription 或 sub://..."
                   onSubmit={() => {
                     if (!currentBusy() && profileUrl().trim()) void importProfile();
                   }}

@@ -320,7 +320,7 @@ test("imported subscription URL flow selects nodes, connects, exports and delete
     "profiles.import": (data: unknown) => {
       calls.push({ name: "profiles.import", data });
       const input = data as { url: string };
-      expect(input.url.startsWith("https://")).toBe(true);
+      expect(input.url.startsWith("https://") || input.url.startsWith("sub://")).toBe(true);
       profiles = [demoProfile()];
       return { profiles, profile: profiles[0], message: "已导入 2 个可用节点，跳过 1 个不支持或不安全节点" };
     },
@@ -358,7 +358,7 @@ test("imported subscription URL flow selects nodes, connects, exports and delete
     },
     "qr.scan": () => {
       calls.push({ name: "qr.scan", data: null });
-      return { text: "https://subscription.example.com/scan?token=qr" };
+      return { text: "sub://aHR0cHM6Ly9zdWJzY3JpcHRpb24uZXhhbXBsZS5jb20vc2Nhbj90b2tlbj1xcg==" };
     },
     "vpn.connect": (data: unknown) => {
       calls.push({ name: "vpn.connect", data });
@@ -377,14 +377,14 @@ test("imported subscription URL flow selects nodes, connects, exports and delete
   });
   await app.waitFor("导入的配置 / 订阅");
   expect(app.layout("id:imported-profile-sub-demo")).toBeNull();
-  await app.type("id:profile-url", "https://subscription.example.com/sub?token=secret");
+  await app.type("id:profile-url", "sub://aHR0cHM6Ly9zdWJzY3JpcHRpb24uZXhhbXBsZS5jb20vc3ViP3Rva2VuPXNlY3JldA==");
   await app.press("id:profile-import");
   await app.waitFor("id:imported-profile-sub-demo");
   expect(app.texts()).toContain("已导入 2 个可用节点，跳过 1 个不支持或不安全节点");
   expect(app.layout("id:profile-skipped-sub-demo")).not.toBeNull();
   expect(app.texts().some((text) => text.includes("已跳过 1 个不支持或不安全的节点"))).toBe(true);
   expect(calls.find((call) => call.name === "profiles.import")?.data).toEqual({
-    url: "https://subscription.example.com/sub?token=secret",
+    url: "sub://aHR0cHM6Ly9zdWJzY3JpcHRpb24uZXhhbXBsZS5jb20vc3ViP3Rva2VuPXNlY3JldA==",
   });
 
   await app.press("id:profile-node-select-sub-demo");
@@ -427,7 +427,7 @@ test("imported subscription URL flow selects nodes, connects, exports and delete
   expect(app.texts()).toContain("已导入 2 个可用节点，跳过 1 个不支持或不安全节点");
   expect(calls.some((call) => call.name === "qr.scan")).toBe(true);
   expect(calls.filter((call) => call.name === "profiles.import").at(-1)?.data).toEqual({
-    url: "https://subscription.example.com/scan?token=qr",
+    url: "sub://aHR0cHM6Ly9zdWJzY3JpcHRpb24uZXhhbXBsZS5jb20vc2Nhbj90b2tlbj1xcg==",
   });
 });
 
