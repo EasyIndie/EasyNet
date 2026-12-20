@@ -4076,8 +4076,8 @@ function App() {
                       </View>
                       {profileExportId() === profile.id && profileExport() ? (
                         <View testID={`profile-export-card-${profile.id}`} class="rounded-xl border border-border bg-background" style={{ padding: 10, gap: 8 }}>
-                          <Text testID={`profile-export-url-${profile.id}`} class="text-foreground" style={{ fontSize: 11, lineHeight: 16, fontFamily: "Menlo", userSelect: "text" }}>
-                            {profileExport()!.url}
+                          <Text testID={`profile-export-hidden-${profile.id}`} class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                            {tr("订阅链接已隐藏，点击复制后会进入剪贴板，可直接粘贴到客户端。", "The subscription link is hidden. Copy it to the clipboard and paste it into your client.")}
                           </Text>
                           <PrimaryButton
                             testID={`profile-export-copy-${profile.id}`}
@@ -4614,12 +4614,8 @@ function App() {
                         <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
                           {subscriptionFormatHint(link.format)}
                         </Text>
-                        <Text
-                          testID={`subscription-link-url-${link.format}`}
-                          class="text-foreground"
-                          style={{ fontSize: 11, lineHeight: 16, fontFamily: "Menlo", userSelect: "text" }}
-                        >
-                          {link.url}
+                        <Text testID={`subscription-link-hidden-${link.format}`} class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                          {tr("链接已隐藏，点击下方复制后会进入剪贴板，可直接粘贴到客户端。", "The link is hidden. Copy it to the clipboard and paste it into your client.")}
                         </Text>
                         <View style={{ flexDirection: "row", gap: 8, width: "100%" }}>
                           <View style={{ flex: 1, minWidth: 0 }}>

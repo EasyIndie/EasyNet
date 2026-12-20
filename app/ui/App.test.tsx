@@ -268,8 +268,10 @@ test("server detail loads subscription links, copies URLs and toggles QR codes",
   expect(app.layout("id:subscription-link-uri")).toBeNull();
   await app.press("id:subscription-links-toggle");
   await app.waitFor("id:subscription-link-uri");
-  expect(app.texts()).toContain("https://edge.example.com/s/token/clash");
-  expect(app.texts()).toContain("https://edge.example.com/s/token/singbox");
+  expect(app.texts().some((text) => text.includes("/s/token/clash"))).toBe(false);
+  expect(app.texts().some((text) => text.includes("/s/token/singbox"))).toBe(false);
+  expect(app.texts().some((text) => text.includes("/s/token/sub"))).toBe(false);
+  expect(app.layout("id:subscription-link-hidden-uri")).not.toBeNull();
   expect(app.layout("id:subscription-qr-uri")).toBeNull();
   await app.press("id:subscription-qr-toggle-uri");
   await app.waitFor("id:subscription-qr-uri");
@@ -415,6 +417,8 @@ test("imported subscription URL flow selects nodes, connects, exports and delete
   await app.press("id:profile-export-sub-demo");
   await app.waitFor("id:profile-export-card-sub-demo");
   await app.waitFor("id:profile-export-qr-sub-demo");
+  expect(app.layout("id:profile-export-hidden-sub-demo")).not.toBeNull();
+  expect(app.texts().some((text) => text.includes("?token=secret"))).toBe(false);
   await app.press("id:profile-export-copy-sub-demo");
   await app.waitFor("已复制订阅链接");
   expect(calls.find((call) => call.name === "clipboard.write")?.data).toEqual({
