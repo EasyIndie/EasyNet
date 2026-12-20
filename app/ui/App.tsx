@@ -342,6 +342,8 @@ const addServerOpen = signal(true);
 const manualAddOpen = signal(false);
 const manualAdvancedOpen = signal(false);
 const sshOpen = signal(false);
+const sshRemoveConfirm = signal(false);
+const dnsFallbackConfirm = signal(false);
 const diagnosticsOpen = signal(false);
 const serverDnsOpen = signal(false);
 const deployOpen = signal(false);
@@ -449,6 +451,8 @@ function clearContextStatus() {
   dnsAccountNotice.set("");
   dnsAccountNoticeError.set(false);
   serverDnsOpen.set(false);
+  sshRemoveConfirm.set(false);
+  dnsFallbackConfirm.set(false);
 }
 
 function switchTab(next: TabId) {
@@ -1728,6 +1732,7 @@ function selectServer(id: string) {
   serverDnsOpen.set(false);
   deployOpen.set(false);
   removeOpen.set(false);
+  dnsFallbackConfirm.set(false);
   dnsPending.set(null);
   dnsNotice.set("");
   dnsNoticeError.set(false);
@@ -4450,6 +4455,7 @@ function App() {
                         serverDnsOpen.set(false);
                         dnsPending.set(null);
                         resetDnsNotice();
+                        dnsFallbackConfirm.set(false);
                         dnsLogoutConfirm.set("");
                       } else {
                         serverDnsOpen.set(true);
@@ -4605,13 +4611,31 @@ function App() {
                 />
                 {tempDomainForTarget() && !(isTemporaryDomain(dnsTargetServer()?.domain) && (dnsTargetServer()?.domain ?? "").trim().toLowerCase() === tempDomainForTarget()) ? (
                   <View style={{ gap: 6 }}>
-                    <PrimaryButton
-                      testID="dns-fallback-temp"
-                      label={tr("回退到临时域名并部署", "Fall back to temporary domain and redeploy")}
-                      onPress={fallbackToTempDomain}
-                      disabled={currentBusy()}
-                      busy={isBusyAction("dns-fallback-temp")}
-                    />
+                    {dnsFallbackConfirm() ? (
+                      <ConfirmPanel
+                        testID="dns-fallback-temp"
+                        cancelTestID="dns-fallback-temp-cancel"
+                        title={tr("确认回退到临时域名？", "Fall back to temporary domain?")}
+                        message={tr("VPS 将改用临时域名并重新部署，自定义域名不再生效，同时会清理旧域名的 Cloudflare A/AAAA 记录。", "The VPS will switch to a temporary domain and redeploy; the custom domain stops working and old Cloudflare A/AAAA records will be removed.")}
+                        confirmLabel={tr("确认回退到临时域名并部署", "Confirm fallback and redeploy")}
+                        onConfirm={() => {
+                          dnsFallbackConfirm.set(false);
+                          void fallbackToTempDomain();
+                        }}
+                        onCancel={() => dnsFallbackConfirm.set(false)}
+                        disabled={currentBusy()}
+                        busy={isBusyAction("dns-fallback-temp")}
+                      />
+                    ) : (
+                      <PrimaryButton
+                        testID="dns-fallback-temp"
+                        label={tr("回退到临时域名并部署", "Fall back to temporary domain and redeploy")}
+                        onPress={() => {
+                          if (!currentBusy()) dnsFallbackConfirm.set(true);
+                        }}
+                        disabled={currentBusy()}
+                      />
+                    )}
                     <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
                       {tr(
                         "回退后 VPS 只使用临时域名，自定义域名不再生效，并会清理旧域名的 Cloudflare A/AAAA 记录，避免记录越积越多。",
@@ -4655,13 +4679,31 @@ function App() {
                         <InlineNotice testID="dns-feedback" text={dnsNotice()} error={dnsNoticeError()} />
                         {tempDomainForTarget() && !(isTemporaryDomain(current()?.domain) && (current()?.domain ?? "").trim().toLowerCase() === tempDomainForTarget()) ? (
                           <View style={{ gap: 6 }}>
-                            <PrimaryButton
-                              testID="dns-fallback-temp"
-                              label={tr("回退到临时域名并部署", "Fall back to temporary domain and redeploy")}
-                              onPress={fallbackToTempDomain}
-                              disabled={currentBusy()}
-                              busy={isBusyAction("dns-fallback-temp")}
-                            />
+                            {dnsFallbackConfirm() ? (
+                              <ConfirmPanel
+                                testID="dns-fallback-temp"
+                                cancelTestID="dns-fallback-temp-cancel"
+                                title={tr("确认回退到临时域名？", "Fall back to temporary domain?")}
+                                message={tr("VPS 将改用临时域名并重新部署，自定义域名不再生效，同时会清理旧域名的 Cloudflare A/AAAA 记录。", "The VPS will switch to a temporary domain and redeploy; the custom domain stops working and old Cloudflare A/AAAA records will be removed.")}
+                                confirmLabel={tr("确认回退到临时域名并部署", "Confirm fallback and redeploy")}
+                                onConfirm={() => {
+                                  dnsFallbackConfirm.set(false);
+                                  void fallbackToTempDomain();
+                                }}
+                                onCancel={() => dnsFallbackConfirm.set(false)}
+                                disabled={currentBusy()}
+                                busy={isBusyAction("dns-fallback-temp")}
+                              />
+                            ) : (
+                              <PrimaryButton
+                                testID="dns-fallback-temp"
+                                label={tr("回退到临时域名并部署", "Fall back to temporary domain and redeploy")}
+                                onPress={() => {
+                                  if (!currentBusy()) dnsFallbackConfirm.set(true);
+                                }}
+                                disabled={currentBusy()}
+                              />
+                            )}
                           </View>
                         ) : null}
                         <ProgressCard
@@ -5733,7 +5775,10 @@ function App() {
                 : tr("添加服务器时会自动生成，无需手动配置", "Generated automatically when adding a server; no manual setup needed")
             }
             open={sshOpen()}
-            onToggle={() => sshOpen.set(!sshOpen())}
+            onToggle={() => {
+              sshRemoveConfirm.set(false);
+              sshOpen.set(!sshOpen());
+            }}
             testID="ssh-toggle"
           >
             <Row label={tr("状态", "Status")} value={sshConfigured() ? tr("已配置", "Configured") : tr("未配置", "Not configured")} />
@@ -5767,7 +5812,32 @@ function App() {
               </View>
             ) : null}
             {sshConfigured() ? (
-              <PrimaryButton testID="ssh-remove" label={tr("移除 SSH 密钥", "Remove SSH key")} tone="danger" onPress={removeSshKey} disabled={currentBusy()} busy={isBusyAction("ssh-remove")} />
+              sshRemoveConfirm() ? (
+                <ConfirmPanel
+                  testID="ssh-remove"
+                  cancelTestID="ssh-remove-cancel"
+                  title={tr("确认移除 SSH 密钥？", "Remove SSH key?")}
+                  message={tr("仅删除本机保存的 SSH 私钥，不会修改远端 VPS 的 authorized_keys；移除后可能无法连接已有服务器。", "Deletes the SSH private key from this device only; remote VPS authorized_keys are unchanged. Existing servers may become unreachable.")}
+                  confirmLabel={tr("确认移除 SSH 密钥", "Confirm remove SSH key")}
+                  onConfirm={() => {
+                    sshRemoveConfirm.set(false);
+                    void removeSshKey();
+                  }}
+                  onCancel={() => sshRemoveConfirm.set(false)}
+                  disabled={currentBusy()}
+                  busy={isBusyAction("ssh-remove")}
+                />
+              ) : (
+                <PrimaryButton
+                  testID="ssh-remove"
+                  label={tr("移除 SSH 密钥", "Remove SSH key")}
+                  tone="danger"
+                  onPress={() => {
+                    if (!currentBusy()) sshRemoveConfirm.set(true);
+                  }}
+                  disabled={currentBusy()}
+                />
+              )
             ) : null}
           </DisclosureSection>
               <Section icon={infoIcon} title={tr("关于 EasyNet", "About EasyNet")}>

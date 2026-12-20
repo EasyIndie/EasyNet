@@ -247,6 +247,13 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   expect(app.layout("id:ssh-key")).toBeNull();
   expect(app.layout("id:ssh-import")).toBeNull();
   await app.press("id:ssh-remove");
+  await app.waitFor("确认移除 SSH 密钥？");
+  expect(app.layout("id:ssh-remove-panel")).not.toBeNull();
+  await app.press("id:ssh-remove-cancel");
+  expect(app.layout("id:ssh-remove-panel")).toBeNull();
+  await app.press("id:ssh-remove");
+  await app.waitFor("确认移除 SSH 密钥？");
+  await app.press("id:ssh-remove");
   await app.waitFor("已删除 1 个应用 SSH 私钥文件");
   expect(state.sshKey).toBe("");
   expect(app.texts()).toContain("未配置");
@@ -1614,6 +1621,9 @@ test("DNS redeploy failure can fall back to the temporary domain without keeping
   expect(app.layout("id:dns-feedback")).not.toBeNull();
   expect(app.texts().some((text) => text.includes("重新部署失败"))).toBe(true);
   expect(app.layout("id:dns-fallback-temp")).not.toBeNull();
+  await app.press("id:dns-fallback-temp");
+  await app.waitFor("确认回退到临时域名？");
+  expect(app.layout("id:dns-fallback-temp-panel")).not.toBeNull();
   await app.press("id:dns-fallback-temp");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已回退到临时域名")));
   expect(app.texts().some((text) => text.includes("已清理旧域名 edge.alt.example.com 的 1 条"))).toBe(true);
