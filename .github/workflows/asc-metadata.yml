@@ -1,0 +1,55 @@
+name: Asc metadata
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "Store metadata task"
+        type: choice
+        default: inspect
+        options:
+          - inspect
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  asc:
+    name: App Store Connect metadata
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install asc CLI
+        run: brew install asccli
+      - name: Configure App Store Connect credentials
+        env:
+          APPLE_ASC_API_KEY: ${{ secrets.APPLE_ASC_API_KEY }}
+          APPLE_ASC_API_KEY_ID: ${{ secrets.APPLE_ASC_API_KEY_ID }}
+          APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          KEY="$RUNNER_TEMP/AuthKey.p8"
+          if [[ "$APPLE_ASC_API_KEY" == *"BEGIN PRIVATE KEY"* ]]; then
+            printf '%s\n' "$APPLE_ASC_API_KEY" > "$KEY"
+          else
+            printf '%s' "$APPLE_ASC_API_KEY" | base64 -D > "$KEY"
+          fi
+          chmod 600 "$KEY"
+          asc auth login \
+            --key-id "$APPLE_ASC_API_KEY_ID" \
+            --issuer-id "$APPLE_ASC_ISSUER_ID" \
+            --private-key-path "$KEY" \
+            --name ci
+          asc auth check
+      - name: Run metadata task
+        env:
+          TASK: ${{ inputs.task }}
+        run: bash tools/asc_store.sh "$TASK"
