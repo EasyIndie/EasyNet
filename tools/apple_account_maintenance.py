@@ -195,6 +195,33 @@ def ensure_versions(client: Client, version: str, bundle: str = "com.easynet.app
                 f"version already exists: {platform} {version} | id {current['id']} | state {current['attributes'].get('appStoreState', '')}"
             )
             continue
+        editable = [
+            item
+            for item in existing
+            if item.get("attributes", {}).get("platform") == platform
+            and item.get("attributes", {}).get("appStoreState")
+            in {"PREPARE_FOR_SUBMISSION", "METADATA_REJECTED", "DEVELOPER_REJECTED"}
+        ]
+        if editable:
+            item = editable[0]
+            attrs = item.get("attributes", {})
+            body = {
+                "data": {
+                    "type": "appStoreVersions",
+                    "id": item["id"],
+                    "attributes": {
+                        "versionString": version,
+                        "copyright": "2026 EasyIndie",
+                    },
+                }
+            }
+            updated = client.request(
+                "PATCH", f"/appStoreVersions/{item['id']}", body=body
+            )["data"]
+            print(
+                f"updated version: {platform} {attrs.get('versionString', '')} -> {version} | id {updated['id']} | state {updated['attributes'].get('appStoreState', '')}"
+            )
+            continue
         body = {
             "data": {
                 "type": "appStoreVersions",
