@@ -50,6 +50,9 @@ class CloudflareOAuthActivity : Activity() {
             settings.domStorageEnabled = true
             settings.javaScriptCanOpenWindowsAutomatically = true
             settings.setSupportMultipleWindows(false)
+            settings.setUseWideViewPort(true)
+            settings.setLoadWithOverviewMode(true)
+            settings.textZoom = 100
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             webViewClient = object : WebViewClient() {
@@ -116,11 +119,33 @@ class CloudflareOAuthActivity : Activity() {
         toolbar.addView(backButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(52)))
         toolbar.addView(title, LinearLayout.LayoutParams(0, dp(52), 1f).apply { gravity = Gravity.CENTER })
         toolbar.addView(refresh, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(52)))
-        val container = FrameLayout(this)
+        // PICO's 2D panel reports a tablet/desktop CSS width (~1280dp), which
+        // makes Cloudflare's responsive login page render as a tiny desktop
+        // column in the corner. Lay the WebView out at a phone-width CSS
+        // viewport and scale it up to fill the panel so the mobile layout fills
+        // the screen and remains readable on PICO.
+        val metrics = resources.displayMetrics
+        val panelWidthPx = metrics.widthPixels
+        val panelHeightPx = (metrics.heightPixels - dp(52)).coerceAtLeast(1)
+        val targetWidthPx = 600f * metrics.density
+        val webScale = if (panelWidthPx > targetWidthPx) {
+            panelWidthPx.toFloat() / targetWidthPx
+        } else {
+            1f
+        }
+        val webWidthPx = (panelWidthPx / webScale).toInt().coerceAtLeast(1)
+        val webHeightPx = (panelHeightPx / webScale).toInt().coerceAtLeast(1)
+        val container = FrameLayout(this).apply {
+            clipChildren = false
+        }
         container.addView(
             webView,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+            FrameLayout.LayoutParams(webWidthPx, webHeightPx),
         )
+        webView.pivotX = 0f
+        webView.pivotY = 0f
+        webView.scaleX = webScale
+        webView.scaleY = webScale
         container.addView(
             progress,
             FrameLayout.LayoutParams(
