@@ -111,7 +111,10 @@ def cleanup(client: Client, apply: bool):
         attrs = cert["attributes"]
         print(f"  revoke {attrs.get('name')} expires {attrs.get('expirationDate')}")
         if apply:
-            client.request("DELETE", f"/certificates/{cert['id']}")
+            try:
+                client.request("DELETE", f"/certificates/{cert['id']}")
+            except SystemExit as error:
+                print(f"  warning: {error}")
 
     bundles = client.get_all("/bundleIds", {"limit": 200})
     old_bundles = [
@@ -124,7 +127,10 @@ def cleanup(client: Client, apply: bool):
         identifier = item["attributes"].get("identifier")
         print(f"  delete {identifier}")
         if apply:
-            client.request("DELETE", f"/bundleIds/{item['id']}")
+            try:
+                client.request("DELETE", f"/bundleIds/{item['id']}")
+            except SystemExit as error:
+                print(f"  warning: {error}")
 
 
 def create_certificate(client: Client, crs_path: str, out_dir: str):
