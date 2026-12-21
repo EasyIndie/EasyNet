@@ -158,6 +158,16 @@ static char *oauth_error(NSString *message) {
     WKWebViewConfiguration *configuration = [[WKWebViewConfiguration alloc] init];
     configuration.websiteDataStore = [WKWebsiteDataStore nonPersistentDataStore];
     configuration.preferences.javaScriptCanOpenWindowsAutomatically = YES;
+    NSString *cssCompatPath = [[NSBundle mainBundle] pathForResource:@"cloudflare_oauth_css_compat" ofType:@"js"];
+    if (cssCompatPath.length) {
+        NSString *script = [NSString stringWithContentsOfFile:cssCompatPath encoding:NSUTF8StringEncoding error:nil];
+        if (script.length) {
+            WKUserScript *userScript = [[WKUserScript alloc] initWithSource:script
+                                                                injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+                                                             forMainFrameOnly:NO];
+            [configuration.userContentController addUserScript:userScript];
+        }
+    }
     self.webView = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:configuration];
     self.webView.navigationDelegate = self;
     self.webView.UIDelegate = self;

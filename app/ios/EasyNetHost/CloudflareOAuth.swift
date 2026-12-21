@@ -81,6 +81,13 @@ final class CloudflareOAuth: NSObject {
         )
     }
 
+    fileprivate static func loadCssCompatScript() -> String? {
+        guard let url = Bundle.main.url(forResource: "cloudflare_oauth_css_compat", withExtension: "js") else {
+            return nil
+        }
+        return try? String(contentsOf: url, encoding: .utf8)
+    }
+
     private static func topViewController(from window: UIWindow?) -> UIViewController? {
         guard let root = window?.rootViewController else { return nil }
         var top = root
@@ -119,6 +126,10 @@ private final class OAuthWebViewController: UIViewController, WKNavigationDelega
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        if let script = CloudflareOAuth.loadCssCompatScript() {
+            let userScript = WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: false)
+            configuration.userContentController.addUserScript(userScript)
+        }
         self.webView = WKWebView(frame: .zero, configuration: configuration)
         super.init(nibName: nil, bundle: nil)
         title = "Cloudflare"

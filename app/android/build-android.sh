@@ -133,6 +133,7 @@ rm -rf "$OUT"
 mkdir -p "$OUT/assets" "$OUT/assets/server" "$OUT/aar" "$OUT/aar-libbox" "$OUT/classes" "$OUT/dex" "$OUT/stage/lib/arm64-v8a"
 (cd "$REPO_ROOT/app/ui" && "$NSH" build App.tsx --release --out "$OUT/assets/nsh")
 cp -R "$REPO_ROOT/server/." "$OUT/assets/server/"
+cp "$REPO_ROOT/app/shared/cloudflare_oauth_css_compat.js" "$OUT/assets/cloudflare_oauth_css_compat.js"
 NDK_BIN=""
 for candidate in "$NDK"/toolchains/llvm/prebuilt/*/bin; do
   if [[ -x "$candidate/aarch64-linux-android24-clang" ]]; then

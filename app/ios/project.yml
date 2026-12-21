@@ -28,6 +28,8 @@ targets:
       - ../shared/apple/VPNTunnelContract.swift
       - ../shared/apple/CloudflareOAuthPolicy.swift
       - ../shared/apple/cloudflare_oauth_policy.m
+      - path: ../shared/cloudflare_oauth_css_compat.js
+        buildPhase: resources
       - path: nsh
         type: folder
         buildPhase: resources

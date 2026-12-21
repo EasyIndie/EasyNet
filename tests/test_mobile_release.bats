@@ -38,6 +38,21 @@ setup_file() {
   grep -q 'setLoadWithOverviewMode' "$REPO_ROOT/app/android/src/com/easynet/android/CloudflareOAuthActivity.kt"
   grep -q 'setSupportZoom' "$REPO_ROOT/app/android/src/com/easynet/android/CloudflareOAuthActivity.kt"
   ! grep -q 'webScale' "$REPO_ROOT/app/android/src/com/easynet/android/CloudflareOAuthActivity.kt"
+  [ -s "$REPO_ROOT/app/shared/cloudflare_oauth_css_compat.js" ]
+  grep -q '__easynetCfCssCompat' "$REPO_ROOT/app/shared/cloudflare_oauth_css_compat.js"
+  grep -q 'unwrapLayers' "$REPO_ROOT/app/shared/cloudflare_oauth_css_compat.js"
+  grep -q 'oklch' "$REPO_ROOT/app/shared/cloudflare_oauth_css_compat.js"
+  grep -q 'color-mix' "$REPO_ROOT/app/shared/cloudflare_oauth_css_compat.js"
+  grep -q 'cloudflare_oauth_css_compat.js' "$REPO_ROOT/app/android/build-android.sh"
+  grep -q 'cloudflare_oauth_css_compat.js' "$REPO_ROOT/app/android/src/com/easynet/android/CloudflareOAuthActivity.kt"
+  grep -q 'evaluateJavascript(script' "$REPO_ROOT/app/android/src/com/easynet/android/CloudflareOAuthActivity.kt"
+  grep -q 'cloudflare_oauth_css_compat' "$REPO_ROOT/app/ios/project.yml"
+  grep -q 'WKUserScript' "$REPO_ROOT/app/ios/EasyNetHost/CloudflareOAuth.swift"
+  grep -q 'loadCssCompatScript' "$REPO_ROOT/app/ios/EasyNetHost/CloudflareOAuth.swift"
+  grep -q 'cloudflare_oauth_css_compat' "$REPO_ROOT/app/macos/host/oauth_ui.m"
+  grep -q 'WKUserScript' "$REPO_ROOT/app/macos/host/oauth_ui.m"
+  grep -q 'cloudflare_oauth_css_compat.js' "$REPO_ROOT/app/macos/package.sh"
+  grep -q 'cloudflare_oauth_css_compat.js' "$REPO_ROOT/app/macos/dev.sh"
   grep -q 'dns.oauth_begin' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
   grep -q 'dns.oauth_complete' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
   grep -q 'dns.oauth_cancel' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
@@ -107,6 +122,18 @@ setup_file() {
     grep -q "\"$method\"" "$REPO_ROOT/app/macos/host/src/main.rs"
     grep -q "\"$method\"" "$REPO_ROOT/app/ui/nsh.json"
   done
+}
+
+@test "Cloudflare OAuth CSS compatibility shim transforms legacy stylesheets" {
+  grep -q 'cloudflare_oauth_css_compat.js' "$REPO_ROOT/app/ios/project.yml"
+  if command -v node >/dev/null 2>&1; then
+    local out
+    out="$(node -e 'const c=require(process.argv[1]); const css="@layer x{.a{color:oklch(57.72% .2324 260);background:color-mix(in srgb, red 50%, blue)}}.b{display:flex}"; process.stdout.write(c.transformCss(css))' "$REPO_ROOT/app/shared/cloudflare_oauth_css_compat.js")"
+    [[ "$out" != *"@layer"* ]]
+    [[ "$out" != *"oklch("* ]]
+    [[ "$out" != *"color-mix("* ]]
+    [[ "$out" == *".b{display:flex}"* ]]
+  fi
 }
 
 @test "iOS app has store icon, privacy manifest and version placeholders" {

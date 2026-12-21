@@ -33,6 +33,7 @@ class CloudflareOAuthActivity : Activity() {
     private var recoveryAttempts = 0
     private var recoveryInFlight = false
     private var finished = false
+    private var cssCompatScript: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,6 +44,11 @@ class CloudflareOAuthActivity : Activity() {
             return
         }
         clearBrowserData(applicationContext)
+        cssCompatScript = runCatching {
+            assets.open("cloudflare_oauth_css_compat.js")
+                .bufferedReader(Charsets.UTF_8)
+                .use { it.readText() }
+        }.getOrNull()
         val progress = ProgressBar(this)
         webView = WebView(this).apply {
             setBackgroundColor(Color.WHITE)
@@ -72,8 +78,14 @@ class CloudflareOAuthActivity : Activity() {
                     updateNavigation()
                 }
 
+                override fun onPageCommitVisible(view: WebView, url: String?) {
+                    super.onPageCommitVisible(view, url)
+                    injectCssCompat(view)
+                }
+
                 override fun onPageFinished(view: WebView, url: String) {
                     super.onPageFinished(view, url)
+                    injectCssCompat(view)
                     progress.visibility = View.GONE
                     evaluateUrl(view.url)
                     updateNavigation()
@@ -144,6 +156,11 @@ class CloudflareOAuthActivity : Activity() {
         setContentView(root)
         updateNavigation()
         webView.loadUrl(authUrl)
+    }
+
+    private fun injectCssCompat(view: WebView) {
+        val script = cssCompatScript ?: return
+        if (script.isNotEmpty()) view.evaluateJavascript(script, null)
     }
 
     private fun updateNavigation() {

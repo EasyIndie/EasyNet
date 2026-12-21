@@ -80,7 +80,8 @@ TMP_ENT="$(mktemp "${TMPDIR:-/tmp}/easynet-dev-ent.XXXXXX")"
 trap 'rm -f "$TMP_ENT"' EXIT
 sed -e "s/@TEAM_ID@/$TEAM_ID/g" "$ROOT/ne/Host.entitlements.in" > "$TMP_ENT"
 cp "$APP_ROOT/shared/apple/PrivacyInfo.xcprivacy" "$DEV_APP/Contents/Resources/PrivacyInfo.xcprivacy"
-chmod 0644 "$DEV_APP/Contents/Resources/PrivacyInfo.xcprivacy"
+cp "$APP_ROOT/shared/cloudflare_oauth_css_compat.js" "$DEV_APP/Contents/Resources/cloudflare_oauth_css_compat.js"
+chmod 0644 "$DEV_APP/Contents/Resources/PrivacyInfo.xcprivacy" "$DEV_APP/Contents/Resources/cloudflare_oauth_css_compat.js"
 codesign --force --options runtime --timestamp=none \
   --entitlements "$TMP_ENT" --sign "$IDENTITY" "$DEV_APP" >/dev/null
 codesign --verify --deep --strict --verbose=2 "$DEV_APP"
