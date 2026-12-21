@@ -47,6 +47,13 @@ Application.on("reopen", () => {
   }
 });
 
+effect(() => {
+  const id = selected();
+  if (hostName() === "macos-ne") {
+    host.post("bridge.event", { type: "menu.selection", server: id });
+  }
+});
+
 function App() {
   let mainScroll: ScrollRef | null = null;
   effect(() => {

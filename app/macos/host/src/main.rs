@@ -12,7 +12,7 @@ use std::{
     path::PathBuf,
     process::{Command, ExitCode},
     sync::{
-        Arc, OnceLock,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     thread,
@@ -25,13 +25,8 @@ use nsh_platform_macos::{AppOptions, AppSource, AssetBase, Bundle, run_app, set_
 use serde_json::{Map, Value, json};
 
 unsafe extern "C" {
-    fn easynet_menu_init(toggle: extern "C" fn(), show: extern "C" fn(), quit: extern "C" fn());
-    fn easynet_menu_update(
-        status: *const c_char,
-        server: *const c_char,
-        detail: *const c_char,
-        busy: c_int,
-    );
+    fn easynet_menu_init(action: extern "C" fn(*const c_char, *const c_char, *const c_char));
+    fn easynet_menu_update(model_json: *const c_char);
     fn easynet_app_show_window();
     fn easynet_clipboard_set(text: *const c_char) -> c_int;
     fn easynet_ne_initialize();
@@ -98,6 +93,7 @@ struct MenuRuntime {
 }
 
 static MENU_RUNTIME: OnceLock<MenuRuntime> = OnceLock::new();
+static MENU_SELECTED_SERVER: Mutex<Option<String>> = Mutex::new(None);
 
 fn last_server_path(state: &CoreState) -> PathBuf {
     state.dirs.root.join("macos-last-server")
@@ -117,100 +113,357 @@ fn last_server(state: &CoreState) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-fn resolve_menu_server(state: &CoreState) -> Option<String> {
-    let remembered = last_server(state);
-    let response = easynet_mobile_bridge::call_json("servers.list", "{}", &state.state_dir());
-    let servers = serde_json::from_str::<Value>(&response)
-        .ok()
-        .and_then(|value| {
-            if value.get("ok").and_then(Value::as_bool) == Some(true) {
-                value
-                    .get("result")
-                    .and_then(|result| result.get("servers"))
-                    .and_then(Value::as_array)
-                    .cloned()
-            } else {
-                None
-            }
-        })
-        .unwrap_or_default();
-    if let Some(id) = remembered.as_deref()
-        && servers
-            .iter()
-            .any(|server| server.get("id").and_then(Value::as_str) == Some(id))
-    {
-        return Some(id.to_string());
+fn bridge_result(response: &str) -> Option<Value> {
+    let value: Value = serde_json::from_str(response).ok()?;
+    if value.get("ok").and_then(Value::as_bool) == Some(true) {
+        value.get("result").cloned()
+    } else {
+        None
     }
+}
+
+fn load_menu_servers(state: &CoreState) -> Vec<Value> {
+    let response = easynet_mobile_bridge::call_json("servers.list", "{}", &state.state_dir());
+    bridge_result(&response)
+        .and_then(|result| result.get("servers").and_then(Value::as_array).cloned())
+        .unwrap_or_default()
+}
+
+fn load_menu_profiles(state: &CoreState) -> Vec<Value> {
+    let response = easynet_mobile_bridge::call_json("profiles.list", "{}", &state.state_dir());
+    bridge_result(&response)
+        .and_then(|result| result.get("profiles").and_then(Value::as_array).cloned())
+        .unwrap_or_default()
+}
+
+fn profile_title(profile: &Value) -> String {
+    profile
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            profile
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .unwrap_or_default()
+}
+
+fn profile_node(profile: &Value) -> String {
+    profile
+        .get("selected_node_name")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_default()
+}
+
+fn profile_has_nodes(profile: &Value) -> bool {
+    profile
+        .get("supported_node_count")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+        > 0
+}
+
+fn target_info(id: &str, servers: &[Value], profiles: &[Value]) -> Option<Value> {
+    if let Some(profile) = profiles
+        .iter()
+        .find(|profile| profile.get("id").and_then(Value::as_str) == Some(id))
+    {
+        return Some(json!({
+            "id": id,
+            "title": profile_title(profile),
+            "node": profile_node(profile),
+            "kind": "profile",
+        }));
+    }
+    if let Some(server) = servers
+        .iter()
+        .find(|server| server.get("id").and_then(Value::as_str) == Some(id))
+    {
+        return Some(json!({
+            "id": id,
+            "title": id,
+            "node": "",
+            "kind": "server",
+            "subtitle": server.get("host").and_then(Value::as_str).unwrap_or(""),
+        }));
+    }
+    None
+}
+
+fn target_exists(id: &str, servers: &[Value], profiles: &[Value]) -> bool {
+    target_info(id, servers, profiles).is_some()
+}
+
+fn selectable_target(servers: &[Value], profiles: &[Value]) -> Option<String> {
     if let Some(server) = servers
         .iter()
         .find(|server| server.get("profile_fetched").and_then(Value::as_bool) == Some(true))
     {
         return server.get("id").and_then(Value::as_str).map(str::to_string);
     }
-    servers
-        .first()
-        .and_then(|server| server.get("id").and_then(Value::as_str).map(str::to_string))
-        .or(remembered)
+    if let Some(server) = servers.first() {
+        return server.get("id").and_then(Value::as_str).map(str::to_string);
+    }
+    if let Some(profile) = profiles.iter().find(|profile| profile_has_nodes(profile)) {
+        return profile
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+    }
+    profiles.first().and_then(|profile| {
+        profile
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+    })
 }
 
-fn menu_update(state: &CoreState, payload: &Value) {
+fn primary_target_id(
+    state: &CoreState,
+    payload: &Value,
+    servers: &[Value],
+    profiles: &[Value],
+) -> Option<String> {
+    let status = payload
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("disconnected");
+    if matches!(status, "connected" | "connecting" | "disconnecting")
+        && let Some(id) = payload.get("server").and_then(Value::as_str)
+    {
+        return Some(id.to_string());
+    }
+    if let Ok(selected) = MENU_SELECTED_SERVER.lock()
+        && let Some(id) = selected.as_deref()
+        && target_exists(id, servers, profiles)
+    {
+        return Some(id.to_string());
+    }
+    if let Some(id) = last_server(state)
+        && target_exists(&id, servers, profiles)
+    {
+        return Some(id);
+    }
+    selectable_target(servers, profiles)
+}
+
+fn build_menu_model(state: &CoreState, payload: &Value) -> Value {
+    let servers = load_menu_servers(state);
+    let profiles = load_menu_profiles(state);
     let status = payload
         .get("status")
         .and_then(Value::as_str)
         .unwrap_or("disconnected");
     let detail = payload.get("detail").and_then(Value::as_str).unwrap_or("");
-    let active_server = payload
-        .get("server")
-        .and_then(Value::as_str)
-        .map(str::to_string)
-        .or_else(|| last_server(state));
-    let status_c = CString::new(status).unwrap_or_default();
-    let server_c = CString::new(active_server.as_deref().unwrap_or("")).unwrap_or_default();
-    let detail_c = CString::new(detail).unwrap_or_default();
-    let busy = i32::from(status == "connecting" || status == "disconnecting");
+    let active_id = if matches!(status, "connected" | "connecting" | "disconnecting") {
+        payload.get("server").and_then(Value::as_str)
+    } else {
+        None
+    };
+    let selected_ui = MENU_SELECTED_SERVER
+        .lock()
+        .ok()
+        .and_then(|value| value.clone());
+    let primary_id = primary_target_id(state, payload, &servers, &profiles);
+    let active = active_id.and_then(|id| target_info(id, &servers, &profiles));
+    let selected = primary_id
+        .as_deref()
+        .and_then(|id| target_info(id, &servers, &profiles));
+
+    let server_items: Vec<Value> = servers
+        .iter()
+        .map(|server| {
+            let id = server.get("id").and_then(Value::as_str).unwrap_or("");
+            let host = server.get("host").and_then(Value::as_str).unwrap_or("");
+            json!({
+                "id": id,
+                "title": id,
+                "subtitle": host,
+                "ready": server.get("profile_fetched").and_then(Value::as_bool).unwrap_or(false),
+                "active": active_id == Some(id),
+                "selected": selected_ui.as_deref() == Some(id)
+                    || primary_id.as_deref() == Some(id),
+            })
+        })
+        .collect();
+
+    let profile_items: Vec<Value> = profiles
+        .iter()
+        .map(|profile| {
+            let id = profile.get("id").and_then(Value::as_str).unwrap_or("");
+            let selected_node_id = profile
+                .get("selected_node_id")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let nodes: Vec<Value> = profile
+                .get("nodes")
+                .and_then(Value::as_array)
+                .map(|nodes| {
+                    nodes
+                        .iter()
+                        .filter(|node| {
+                            node.get("supported").and_then(Value::as_bool) != Some(false)
+                        })
+                        .map(|node| {
+                            let node_id = node.get("id").and_then(Value::as_str).unwrap_or("");
+                            json!({
+                                "id": node_id,
+                                "name": node.get("name").and_then(Value::as_str).unwrap_or(node_id),
+                                "selected": node_id == selected_node_id,
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            json!({
+                "id": id,
+                "title": profile_title(profile),
+                "node": profile_node(profile),
+                "node_id": selected_node_id,
+                "active": active_id == Some(id),
+                "nodes": nodes,
+            })
+        })
+        .collect();
+
+    json!({
+        "status": status,
+        "detail": detail,
+        "busy": status == "connecting" || status == "disconnecting",
+        "active": active,
+        "selected": selected,
+        "servers": server_items,
+        "profiles": profile_items,
+    })
+}
+
+fn menu_refresh(state: &CoreState, payload: &Value) {
+    let model = build_menu_model(state, payload);
+    let Ok(model_json) = CString::new(model.to_string()) else {
+        return;
+    };
     unsafe {
-        easynet_menu_update(
-            status_c.as_ptr(),
-            server_c.as_ptr(),
-            detail_c.as_ptr(),
-            busy,
-        );
+        easynet_menu_update(model_json.as_ptr());
     }
 }
 
-extern "C" fn menu_toggle_callback() {
+fn menu_refresh_current(state: &CoreState) {
+    let payload = state.vpn_payload();
+    menu_refresh(state, &payload);
+}
+
+fn connect_menu_target(state: &CoreState, events: &HostChannel, id: &str) {
+    remember_last_server(state, id);
+    let _ = events.send("menu.target", json!({"id": id}));
+    let payload = state.connect(id);
+    let _ = events.send("vpn.status", payload.clone());
+    menu_refresh(state, &payload);
+}
+
+extern "C" fn menu_action_callback(
+    action: *const c_char,
+    arg1: *const c_char,
+    arg2: *const c_char,
+) {
     let Some(runtime) = MENU_RUNTIME.get() else {
         return;
     };
+    let action = unsafe { CStr::from_ptr(action) }
+        .to_string_lossy()
+        .to_string();
+    let arg1 = unsafe { CStr::from_ptr(arg1) }
+        .to_string_lossy()
+        .to_string();
+    let arg2 = unsafe { CStr::from_ptr(arg2) }
+        .to_string_lossy()
+        .to_string();
     let state = Arc::clone(&runtime.state);
     let events = runtime.events.clone();
-    thread::spawn(move || {
-        let current = ne_payload();
-        let status = current
-            .get("status")
-            .and_then(Value::as_str)
-            .unwrap_or("disconnected");
-        let payload = if matches!(status, "connected" | "connecting" | "disconnecting") {
-            state.disconnect()
-        } else {
-            let Some(id) = resolve_menu_server(&state) else {
+    thread::spawn(move || match action.as_str() {
+        "toggle" => {
+            let current = state.vpn_payload();
+            let status = current
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("disconnected");
+            if matches!(status, "connected" | "connecting" | "disconnecting") {
+                let payload = state.disconnect();
+                let _ = events.send("vpn.status", payload.clone());
+                menu_refresh(&state, &payload);
+                return;
+            }
+            let servers = load_menu_servers(&state);
+            let profiles = load_menu_profiles(&state);
+            let Some(id) = primary_target_id(&state, &current, &servers, &profiles) else {
                 unsafe { easynet_app_show_window() };
                 return;
             };
-            remember_last_server(&state, &id);
-            state.connect(&id)
-        };
-        let _ = events.send("vpn.status", payload.clone());
-        menu_update(&state, &payload);
+            connect_menu_target(&state, &events, &id);
+        }
+        "connect" => {
+            if arg1.is_empty() {
+                return;
+            }
+            let current = state.vpn_payload();
+            let status = current
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("disconnected");
+            if matches!(status, "connected" | "connecting" | "disconnecting")
+                && current.get("server").and_then(Value::as_str) == Some(arg1.as_str())
+            {
+                let payload = state.disconnect();
+                let _ = events.send("vpn.status", payload.clone());
+                menu_refresh(&state, &payload);
+                return;
+            }
+            let servers = load_menu_servers(&state);
+            let profiles = load_menu_profiles(&state);
+            if !target_exists(&arg1, &servers, &profiles) {
+                menu_refresh(&state, &current);
+                return;
+            }
+            connect_menu_target(&state, &events, &arg1);
+        }
+        "disconnect" => {
+            let payload = state.disconnect();
+            let _ = events.send("vpn.status", payload.clone());
+            menu_refresh(&state, &payload);
+        }
+        "select_node" => {
+            if arg1.is_empty() || arg2.is_empty() {
+                return;
+            }
+            let args = json!({"id": arg1, "node_id": arg2}).to_string();
+            let response =
+                easynet_mobile_bridge::call_json("profiles.select_node", &args, &state.state_dir());
+            let current = state.vpn_payload();
+            if bridge_result(&response).is_some() {
+                let _ = events.send("profiles.updated", json!({}));
+                let active = current
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .map(|status| matches!(status, "connected" | "connecting" | "disconnecting"))
+                    .unwrap_or(false)
+                    && current.get("server").and_then(Value::as_str) == Some(arg1.as_str());
+                if active {
+                    connect_menu_target(&state, &events, &arg1);
+                } else {
+                    menu_refresh(&state, &current);
+                }
+            } else {
+                menu_refresh(&state, &current);
+            }
+        }
+        "show" => unsafe { easynet_app_show_window() },
+        "quit" => nsh_platform_macos::quit_app(),
+        _ => {}
     });
-}
-
-extern "C" fn menu_show_callback() {
-    unsafe { easynet_app_show_window() };
-}
-
-extern "C" fn menu_quit_callback() {
-    nsh_platform_macos::quit_app();
 }
 
 fn resource_dir() -> Option<PathBuf> {
@@ -718,6 +971,7 @@ fn main() -> ExitCode {
                         result["vpn"] = state.vpn_payload();
                         result["mode"] = json!(state.mode);
                         result["state_dir"] = json!(state.state_dir());
+                        menu_refresh(&state, &result["vpn"].clone());
                         call.resolve(result);
                     }
                     other => match other {
@@ -784,6 +1038,21 @@ fn main() -> ExitCode {
         host.handle(method, move |call| {
             let state = Arc::clone(&state);
             let method = method.to_string();
+            let refresh_menu = matches!(
+                method.as_str(),
+                "server.add"
+                    | "server.remove"
+                    | "profile.fetch"
+                    | "profiles.list"
+                    | "profiles.import"
+                    | "profiles.refresh"
+                    | "profiles.select_node"
+                    | "profiles.delete"
+                    | "cloud.create"
+                    | "cloud.destroy"
+                    | "deploy.start"
+                    | "deploy.quick"
+            );
             let args = if call.data().is_null() {
                 "{}".to_string()
             } else {
@@ -791,7 +1060,14 @@ fn main() -> ExitCode {
             };
             thread::spawn(move || {
                 let response = easynet_mobile_bridge::call_json(&method, &args, &state.state_dir());
+                let ok = serde_json::from_str::<Value>(&response)
+                    .ok()
+                    .and_then(|value| value.get("ok").and_then(Value::as_bool))
+                    .unwrap_or(false);
                 resolve_bridge_response(&response, call);
+                if ok && refresh_menu {
+                    menu_refresh_current(&state);
+                }
             });
         });
     }
@@ -824,6 +1100,7 @@ fn main() -> ExitCode {
                 );
                 batcher.flush();
                 resolve_bridge_response(&response, call);
+                menu_refresh_current(&state);
             });
         });
     }
@@ -854,8 +1131,10 @@ fn main() -> ExitCode {
                     return;
                 };
                 remember_last_server(&state, &id);
+                let _ = events.send("menu.target", json!({"id": id}));
                 let payload = state.connect(&id);
                 let _ = events.send("vpn.status", payload.clone());
+                menu_refresh(&state, &payload);
                 call.resolve(payload);
             });
         });
@@ -869,13 +1148,36 @@ fn main() -> ExitCode {
             thread::spawn(move || {
                 let payload = state.disconnect();
                 let _ = events.send("vpn.status", payload.clone());
+                menu_refresh(&state, &payload);
                 call.resolve(payload);
             });
         });
     }
     {
+        let state = Arc::clone(&state);
         host.handle("bridge.event", move |call| {
             eprintln!("[host] bridge.event: {}", call.data());
+            if call.data().get("type").and_then(Value::as_str) == Some("menu.selection") {
+                let server = call
+                    .data()
+                    .get("server")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let changed = if let Ok(mut selected) = MENU_SELECTED_SERVER.lock() {
+                    let changed = selected.as_deref() != Some(server.as_str());
+                    if changed {
+                        *selected = Some(server);
+                    }
+                    changed
+                } else {
+                    false
+                };
+                if changed {
+                    let state = Arc::clone(&state);
+                    thread::spawn(move || menu_refresh_current(&state));
+                }
+            }
             call.resolve(Value::Null);
         });
     }
@@ -1011,7 +1313,7 @@ fn main() -> ExitCode {
             events,
         });
         unsafe {
-            easynet_menu_init(menu_toggle_callback, menu_show_callback, menu_quit_callback);
+            easynet_menu_init(menu_action_callback);
         }
     }
 
@@ -1036,7 +1338,7 @@ fn main() -> ExitCode {
                 payload.get("server").and_then(Value::as_str).unwrap_or(""),
             );
             if last_key.is_empty() || key != last_key {
-                menu_update(&poll_state, &payload);
+                menu_refresh(&poll_state, &payload);
                 if !last_key.is_empty() {
                     let _ = poll_events.send("vpn.status", payload);
                 }

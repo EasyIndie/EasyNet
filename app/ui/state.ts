@@ -1025,3 +1025,18 @@ export function logServiceLabel(value: string): string {
   const found = LOG_SERVICE_OPTIONS().find(([option]) => option === value || (value === "deploy" && option === ""));
   return found?.[1] ?? value;
 }
+
+
+host.on<{ id?: string }>("menu.target", (payload) => {
+  const id = (payload?.id ?? "").trim();
+  if (!id) return;
+  if (servers().some((server) => server.id === id)) {
+    if (selected() !== id) selectServer(id);
+  } else {
+    void refreshProfiles();
+  }
+});
+
+host.on<unknown>("profiles.updated", () => {
+  void refreshProfiles();
+});
