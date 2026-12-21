@@ -198,9 +198,9 @@ jobs:
           test ! -e "$APP/Contents/Resources/easynet-cloudflare-oauth"
           codesign -d --entitlements :- "$APP" 2>/dev/null | grep -q 'com.apple.security.app-sandbox'
           codesign -d --entitlements :- "$APP" 2>/dev/null | grep -q 'com.apple.developer.system-extension.install'
-          codesign -d --entitlements :- "$APP" 2>/dev/null | grep -q 'com.apple.developer.networking.networkextension'
+          codesign -d --entitlements :- "$APP" 2>/dev/null | grep -q '<string>packet-tunnel-provider</string>'
           codesign -d --entitlements :- "$EXT" 2>/dev/null | grep -q 'com.apple.security.app-sandbox'
-          codesign -d --entitlements :- "$EXT" 2>/dev/null | grep -q 'packet-tunnel-provider-systemextension'
+          codesign -d --entitlements :- "$EXT" 2>/dev/null | grep -q '<string>packet-tunnel-provider</string>'
           /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist" | grep -qx "$VERSION_NAME"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist" | grep -qx "$EASYNET_BUILD_NUMBER"
 
