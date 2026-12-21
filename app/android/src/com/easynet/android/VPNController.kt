@@ -63,11 +63,10 @@ class AndroidVPNController(private val activity: Activity) : VPNControlling {
     override fun onConsentResult(granted: Boolean) {
         if (granted) {
             startService()
-            status = VPNTunnelContract.authorizing
             detail = "consent granted, starting VpnService"
         } else {
-            status = VPNTunnelContract.disconnected
-            detail = "VPN consent denied"
+            status = VPNTunnelContract.error
+            detail = "VPN permission denied"
         }
     }
 

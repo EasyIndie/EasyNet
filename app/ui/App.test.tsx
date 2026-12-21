@@ -1345,6 +1345,53 @@ test("imported subscription connection notice updates after async Network Extens
   expect(app.texts()).not.toContain("正在启动 VPN 隧道…");
 });
 
+test("first VPN authorization keeps imported profile button busy until connected", async () => {
+  const profile = {
+    id: "sub-auth",
+    name: "Auth Sub",
+    source_format: "uri",
+    engine: "sing-box",
+    created_at: 1,
+    updated_at: 2,
+    selected_node_id: "n1",
+    selected_node_name: "Node 1",
+    node_count: 1,
+    supported_node_count: 1,
+    error: "",
+    warnings: [],
+    nodes: [{ id: "n1", name: "Node 1", protocol: "vless", supported: true, risk: "recommended", risk_reason: "" }],
+    skipped_nodes: [],
+  };
+  const handlers = {
+    "servers.list": () => ({ servers: [], vpn: { status: "disconnected", mode: "tun", server: null } }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "profiles.list": () => ({ profiles: [profile] }),
+    "vpn.connect": () => ({ status: "authorizing", mode: "tun", server: "sub-auth", detail: "waiting for system VPN consent" }),
+    "vpn.disconnect": () => ({ status: "disconnected", mode: "tun", server: null, detail: "" }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "android-kotlin", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("id:profile-connect-sub-auth");
+  await app.press("id:profile-connect-sub-auth");
+  await app.waitFor("等待系统 VPN 授权…");
+  expect(app.accessibility("id:profile-connect-sub-auth")?.busy).toBe(true);
+  expect(app.accessibility("id:profile-connect-sub-auth")?.disabled).toBe(true);
+  await app.host.send("vpn.status", {
+    status: "connected",
+    mode: "tun",
+    server: "sub-auth",
+    detail: "TUN active",
+  });
+  await app.waitFor("断开 VPN");
+  expect(app.accessibility("id:profile-connect-sub-auth")?.busy).not.toBe(true);
+  expect(app.accessibility("id:profile-connect-sub-auth")?.disabled).not.toBe(true);
+});
+
 test("collapsible modules hide safely, preserve reachability and reset on server switch", async () => {
   const handlers = {
     "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),

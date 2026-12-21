@@ -331,6 +331,18 @@ export function flushDeployLog() {
   }
 }
 
+function vpnFailureNotice(detailRaw: string): string {
+  const detail = detailRaw.trim();
+  if (/VPN permission denied|consent denied/i.test(detail)) {
+    return tr(
+      "未允许 VPN 权限；请重试并在系统弹窗中允许 VPN 配置。",
+      "VPN permission was not granted. Retry and allow VPN configuration in the system prompt.",
+    );
+  }
+  if (detail) return tr(`VPN 连接失败：${detail}`, `VPN connection failed: ${detail}`);
+  return tr("VPN 连接失败，请检查 VPN 权限或网络后重试。", "VPN connection failed. Check VPN permission or network and try again.");
+}
+
 host.on<VPN>("vpn.status", (payload) => {
   const previous = vpn().status;
   vpn.set(payload);
@@ -349,11 +361,11 @@ host.on<VPN>("vpn.status", (payload) => {
     isError = false;
     if (wizardStep() === "deployed") wizardStep.set("done");
   } else if (payload.status === "error" && previous !== "error") {
-    const detail = (payload.detail ?? "").trim();
-    notice = detail
-      ? tr(`VPN 连接失败：${detail}`, `VPN connection failed: ${detail}`)
-      : tr("VPN 连接失败，请检查 VPN 权限或网络后重试。", "VPN connection failed. Check VPN permission or network and try again.");
+    notice = vpnFailureNotice(payload.detail ?? "");
     isError = true;
+  } else if (payload.status === "authorizing" && previous !== "authorizing") {
+    notice = tr("等待系统 VPN 授权…", "Waiting for system VPN permission…");
+    isError = false;
   } else if (payload.status === "disconnected" && (previous === "connected" || previous === "disconnecting")) {
     notice = tr("已断开连接", "Disconnected");
     isError = false;
@@ -643,11 +655,11 @@ export const selectedServer = () => {
 export const current = computed(() => selectedServer());
 export const probeValue = computed(() => probe());
 export const connected = computed(() => vpn().status === "connected");
-export const vpnConnecting = computed(() => vpn().status === "connecting");
-export const vpnTransitioning = computed(() => vpn().status === "connecting" || vpn().status === "disconnecting");
+export const vpnConnecting = computed(() => vpn().status === "connecting" || vpn().status === "authorizing");
+export const vpnTransitioning = computed(() => vpn().status === "connecting" || vpn().status === "authorizing" || vpn().status === "disconnecting");
 export const activeVpnServer = computed(() => {
   const status = vpn().status;
-  if (status === "connected" || status === "connecting" || status === "disconnecting") {
+  if (status === "connected" || status === "connecting" || status === "authorizing" || status === "disconnecting") {
     return vpn().server ?? "";
   }
   return "";
@@ -656,7 +668,7 @@ export function serverConnectionState(id: string): "connected" | "connecting" | 
   const status = vpn().status;
   if (!id || (vpn().server ?? "") !== id) return "disconnected";
   if (status === "connected") return "connected";
-  if (status === "connecting") return "connecting";
+  if (status === "connecting" || status === "authorizing") return "connecting";
   if (status === "disconnecting") return "disconnecting";
   return "disconnected";
 }
@@ -697,6 +709,7 @@ export const waitPhase = computed(() => {
 export const vpnStatusText = computed(() => {
   const status = vpn().status;
   if (status === "connected") return tr("已连接", "Connected");
+  if (status === "authorizing") return tr("等待授权", "Authorization required");
   if (status === "connecting") return tr("正在连接", "Connecting");
   if (status === "disconnected") return tr("未连接", "Not connected");
   return status;
@@ -804,11 +817,8 @@ export function connectionProgressMessage(payload: VPN, fallbackId = ""): string
           : `已连接到 ${id}（${payload.mode ?? hostMode()}）`)
       : tr("已连接，网络已就绪", "Connected. Your network is ready.");
   }
-  if (payload.status === "error") {
-    const detail = (payload.detail ?? "").trim();
-    if (detail) return tr(`VPN 连接失败：${detail}`, `VPN connection failed: ${detail}`);
-    return tr("VPN 连接失败，请检查 VPN 权限或网络后重试。", "VPN connection failed. Check VPN permission or network and try again.");
-  }
+  if (payload.status === "error") return vpnFailureNotice(payload.detail ?? "");
+  if (payload.status === "authorizing") return tr("等待系统 VPN 授权…", "Waiting for system VPN permission…");
   if (payload.status === "disconnecting") return tr("正在断开 VPN…", "Disconnecting VPN…");
   return tr("正在启动 VPN 隧道…", "Starting the VPN tunnel…");
 }

@@ -936,7 +936,7 @@ function App() {
                         tone={serverConnectionState(profile.id) === "connected" ? "danger" : "primary"}
                         onPress={() => (serverConnectionState(profile.id) === "connected" ? disconnectProfile() : connectProfile(profile.id))}
                         disabled={currentBusy() || vpnTransitioning()}
-                        busy={profileBusy(profile.id, "profile-connect") || profileBusy(profile.id, "profile-disconnect")}
+                        busy={profileBusy(profile.id, "profile-connect") || profileBusy(profile.id, "profile-disconnect") || (vpnConnecting() && (vpn().server ?? "") === profile.id)}
                       />
                       <View style={{ flexDirection: "row", gap: 8, width: "100%" }}>
                         <View style={{ flex: 1, minWidth: 0 }}>

@@ -660,6 +660,12 @@ impl SingBox {
                 }),
             );
         }
+        let route_object = object
+            .entry("route".to_string())
+            .or_insert_with(|| serde_json::json!({}));
+        if let Some(route_object) = route_object.as_object_mut() {
+            ensure_tun_dns_hijack(route_object, "tun-in");
+        }
         object.insert(
             "dns".into(),
             serde_json::json!({
@@ -702,7 +708,7 @@ impl SingBox {
             "stack": "gvisor",
             "mtu": 1500
         }));
-        tun_tags.push(tag);
+        tun_tags.push(tag.clone());
         let proxy_tags: Vec<String> = inbounds
             .iter()
             .filter(|inbound| {
@@ -883,8 +889,47 @@ impl SingBox {
             route.insert("rules".into(), rules);
             object.insert("route".into(), serde_json::Value::Object(route));
         }
+        if let Some(route) = object
+            .get_mut("route")
+            .and_then(|value| value.as_object_mut())
+        {
+            ensure_tun_dns_hijack(route, tag.as_str());
+        }
 
         serde_json::to_vec_pretty(&config).map_err(|error| EngineError::new(error.to_string()))
+    }
+}
+
+/// Ensures the platform TUN inbound hijacks DNS packets to port 53 so the
+/// engine's own DNS resolver (rather than the proxy outbound) answers queries.
+fn ensure_tun_dns_hijack(route: &mut serde_json::Map<String, serde_json::Value>, inbound: &str) {
+    let rules = route
+        .entry("rules".to_string())
+        .or_insert_with(|| serde_json::Value::Array(Vec::new()));
+    if !rules.is_array() {
+        *rules = serde_json::Value::Array(Vec::new());
+    }
+    let Some(rules) = rules.as_array_mut() else {
+        return;
+    };
+    let already = rules.iter().any(|rule| {
+        if rule.get("action").and_then(serde_json::Value::as_str) != Some("hijack-dns") {
+            return false;
+        }
+        match rule.get("inbound") {
+            None => true,
+            Some(serde_json::Value::String(tag)) => tag == inbound,
+            Some(serde_json::Value::Array(tags)) => {
+                tags.iter().any(|tag| tag.as_str() == Some(inbound))
+            }
+            _ => false,
+        }
+    });
+    if !already {
+        rules.insert(
+            0,
+            serde_json::json!({"inbound": inbound, "port": 53, "action": "hijack-dns"}),
+        );
     }
 }
 
@@ -1107,6 +1152,10 @@ mod tests {
         assert_eq!(config["route"]["auto_detect_interface"], true);
         assert_eq!(config["route"]["default_domain_resolver"], "local");
         assert_eq!(config["dns"]["final"], "remote");
+        let rules = config["route"]["rules"].as_array().unwrap();
+        assert!(rules.iter().any(|rule| {
+            rule["inbound"] == "tun-in" && rule["port"] == 53 && rule["action"] == "hijack-dns"
+        }));
     }
 
     #[test]
@@ -1122,9 +1171,15 @@ mod tests {
             )
             .unwrap();
         let config: serde_json::Value = serde_json::from_slice(&out).unwrap();
-        let rule = &config["route"]["rules"][0];
+        let rules = config["route"]["rules"].as_array().unwrap();
+        assert_eq!(rules[0]["inbound"], "tun-in");
+        assert_eq!(rules[0]["port"], 53);
+        assert_eq!(rules[0]["action"], "hijack-dns");
+        let rule = rules
+            .iter()
+            .find(|rule| rule.get("outbound").and_then(serde_json::Value::as_str) == Some("DIRECT"))
+            .unwrap();
         assert_eq!(rule["inbound"], "tun-in");
-        assert_eq!(rule["outbound"], "DIRECT");
         assert_eq!(rule["domain"], serde_json::json!(["edge.example.com"]));
         assert_eq!(rule["ip_cidr"], serde_json::json!(["203.0.113.7/32"]));
     }
@@ -1201,12 +1256,16 @@ mod tests {
         assert_eq!(inbounds[0]["tag"], "mixed-in");
         assert_eq!(inbounds[0]["listen"], "127.0.0.1");
         assert_eq!(inbounds[1]["type"], "tun");
-        assert_eq!(config["route"]["rules"][0]["outbound"], "DIRECT");
+        let rules = config["route"]["rules"].as_array().unwrap();
+        assert_eq!(rules[0]["inbound"], "easynet-tun-in");
+        assert_eq!(rules[0]["port"], 53);
+        assert_eq!(rules[0]["action"], "hijack-dns");
+        assert_eq!(rules[1]["outbound"], "DIRECT");
         assert_eq!(
-            config["route"]["rules"][1]["inbound"],
+            rules[2]["inbound"],
             serde_json::json!(["mixed-in", "easynet-tun-in"])
         );
-        assert_eq!(config["route"]["rules"][2]["outbound"], "node");
+        assert_eq!(rules[3]["outbound"], "node");
         assert_eq!(config["route"]["final"], "Proxy");
         if SingBox::is_available() {
             let engine = get("sing-box").unwrap();
@@ -1241,7 +1300,10 @@ mod tests {
         assert!(config.get("services").is_none());
         assert!(config.get("experimental").is_none());
         assert!(config["route"].get("rule_set").is_none());
-        assert_eq!(config["route"]["rules"].as_array().unwrap().len(), 2);
+        let rules = config["route"]["rules"].as_array().unwrap();
+        assert_eq!(rules.len(), 3);
+        assert_eq!(rules[0]["action"], "hijack-dns");
+        assert_eq!(rules[0]["inbound"], "easynet-tun-in");
         let inbounds = config["inbounds"].as_array().unwrap();
         assert_eq!(inbounds.len(), 3);
         assert!(inbounds[0..2].iter().all(|i| i["listen"] == "127.0.0.1"));

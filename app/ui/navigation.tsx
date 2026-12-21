@@ -113,7 +113,7 @@ export function AppHeader(props: { layout: "desktop" | "embedded" }) {
             testID="vpn-status-badge"
             dot
             label={vpnBadgeLabel(vpn().status)}
-            tone={vpn().status === "connected" ? "success" : vpn().status === "error" ? "danger" : vpn().status === "connecting" ? "info" : "muted"}
+            tone={vpn().status === "connected" ? "success" : vpn().status === "error" ? "danger" : (vpn().status === "connecting" || vpn().status === "authorizing") ? "info" : "muted"}
           />
         </View>
         <View class="rounded-xl border border-border bg-muted" style={{ flexDirection: "row", gap: 4, padding: 3 }}>
@@ -130,7 +130,7 @@ export function AppHeader(props: { layout: "desktop" | "embedded" }) {
           testID="vpn-status-badge"
           dot
           label={vpnBadgeLabel(vpn().status)}
-          tone={vpn().status === "connected" ? "success" : vpn().status === "error" ? "danger" : vpn().status === "connecting" ? "info" : "muted"}
+          tone={vpn().status === "connected" ? "success" : vpn().status === "error" ? "danger" : (vpn().status === "connecting" || vpn().status === "authorizing") ? "info" : "muted"}
         />
       </View>
     </View>
@@ -173,7 +173,7 @@ export function LandscapeBar() {
             testID="vpn-status-badge"
             dot
             label={vpnBadgeLabel(vpn().status)}
-            tone={vpn().status === "connected" ? "success" : vpn().status === "error" ? "danger" : vpn().status === "connecting" ? "info" : "muted"}
+            tone={vpn().status === "connected" ? "success" : vpn().status === "error" ? "danger" : (vpn().status === "connecting" || vpn().status === "authorizing") ? "info" : "muted"}
           />
           <View style={{ flexDirection: "row", gap: 2, flexGrow: 1, flexShrink: 1, flexBasis: 0, maxWidth: 440, marginLeft: "auto" }}>
             <Tabs variant="landscape" />

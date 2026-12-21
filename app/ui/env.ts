@@ -339,7 +339,8 @@ export function compactMiddle(value: string, max = 44): string {
 }
 export function vpnBadgeLabel(status: string): string {
   if (status === "connected") return tr("已连接", "Connected");
-  if (status === "connecting") return tr("连接中", "Connecting");
+  if (status === "authorizing") return tr("等待授权", "Authorize VPN");
+  if (status === "connecting" || status === "disconnecting") return tr("连接中", "Connecting");
   if (status === "error") return tr("连接失败", "Connection failed");
   return tr("未连接", "Not connected");
 }
