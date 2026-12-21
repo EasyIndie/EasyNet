@@ -1,0 +1,45 @@
+name: Apple store metadata
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Inspect or sync App Store Connect metadata"
+        type: choice
+        default: inspect
+        options: [inspect, sync]
+      version:
+        description: "App Store version string"
+        type: string
+        default: "0.9.1"
+
+permissions:
+  contents: read
+
+jobs:
+  metadata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run metadata action
+        env:
+          APPLE_ASC_API_KEY: ${{ secrets.APPLE_ASC_API_KEY }}
+          APPLE_ASC_API_KEY_ID: ${{ secrets.APPLE_ASC_API_KEY_ID }}
+          APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+          ACTION: ${{ inputs.action }}
+          VERSION_NAME: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          umask 077
+          KEY="$RUNNER_TEMP/AuthKey.p8"
+          if [[ "$APPLE_ASC_API_KEY" == *"BEGIN PRIVATE KEY"* ]]; then
+            printf '%s\n' "$APPLE_ASC_API_KEY" > "$KEY"
+          else
+            printf '%s' "$APPLE_ASC_API_KEY" | base64 -D > "$KEY"
+          fi
+          chmod 600 "$KEY"
+          ASC_KEY_PATH="$KEY" ASC_KEY_ID="$APPLE_ASC_API_KEY_ID" ASC_ISSUER_ID="$APPLE_ASC_ISSUER_ID" \
+            python3 tools/apple_store_metadata.py "$ACTION" --version "$VERSION_NAME"
