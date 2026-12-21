@@ -298,9 +298,8 @@ def attach_build(client: Client, app_id: str, platform: str, version: str, build
 def availability_v2(client: Client, app_id: str):
     payload = client.request(
         "GET",
-        "/v2/appAvailabilities",
+        f"/v2/appAvailabilities/{app_id}",
         {
-            "filter[app]": app_id,
             "include": "territoryAvailabilities",
             "limit[territoryAvailabilities]": 200,
         },
