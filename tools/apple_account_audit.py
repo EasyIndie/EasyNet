@@ -134,7 +134,7 @@ def main():
         identifier = attrs.get("identifier", "")
         if not identifier.startswith("com.easynet."):
             continue
-        caps, _ = client.get_all(f"/bundleIds/{item['id']}/bundleIdCapabilities", {"limit": 200})
+        caps, _ = client.get_all(f"/bundleIds/{item['id']}/bundleIdCapabilities")
         names = sorted(c["attributes"]["capabilityType"] for c in caps)
         print(f"    capabilities: {', '.join(names) if names else '(none)'}")
 
