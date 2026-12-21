@@ -223,23 +223,28 @@ final class EmbedViewController: UIViewController {
                 }
             }
             let begun = try await self.core.callAsync("dns.oauth_begin", beginArgs)
-            guard let authURLString = begun["auth_url"] as? String,
-                  let redirectString = begun["redirect_uri"] as? String,
-                  let authURL = URL(string: authURLString),
-                  let redirectURL = URL(string: redirectString)
-            else {
-                throw NSError(domain: "EasyNetOAuth", code: 2, userInfo: [
-                    NSLocalizedDescriptionKey: "无法生成 Cloudflare 登录地址",
+            do {
+                guard let authURLString = begun["auth_url"] as? String,
+                      let redirectString = begun["redirect_uri"] as? String,
+                      let authURL = URL(string: authURLString),
+                      let redirectURL = URL(string: redirectString)
+                else {
+                    throw NSError(domain: "EasyNetOAuth", code: 2, userInfo: [
+                        NSLocalizedDescriptionKey: "无法生成 Cloudflare 登录地址",
+                    ])
+                }
+                let callbackURL = try await self.cloudflareOAuth.authorize(
+                    authURL: authURL,
+                    redirectURI: redirectURL
+                )
+                let result = try await self.core.callAsync("dns.oauth_complete", [
+                    "callback_url": callbackURL.absoluteString,
                 ])
+                return self.mapResult(result)
+            } catch {
+                _ = try? await self.core.callAsync("dns.oauth_cancel", [:])
+                throw error
             }
-            let callbackURL = try await self.cloudflareOAuth.authorize(
-                authURL: authURL,
-                redirectURI: redirectURL
-            )
-            let result = try await self.core.callAsync("dns.oauth_complete", [
-                "callback_url": callbackURL.absoluteString,
-            ])
-            return self.mapResult(result)
         }
         appView.handle("vpn.status") { [weak self] _ in
             self?.vpnPayload() ?? [VPNTunnelContract.statusKey: "error"]

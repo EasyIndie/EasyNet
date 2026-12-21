@@ -110,6 +110,10 @@ struct MenuRuntime {
 static MENU_RUNTIME: OnceLock<MenuRuntime> = OnceLock::new();
 static MENU_SELECTED_SERVER: Mutex<Option<String>> = Mutex::new(None);
 
+fn cancel_pending_oauth(state_dir: &str) {
+    let _ = easynet_mobile_bridge::call_json("dns.oauth_cancel", "{}", state_dir);
+}
+
 fn last_server_path(state: &CoreState) -> PathBuf {
     state.dirs.root.join("macos-last-server")
 }
@@ -960,6 +964,7 @@ fn main() -> ExitCode {
                     .and_then(Value::as_str)
                     .unwrap_or_default();
                 if auth_url.is_empty() || redirect_uri.is_empty() {
+                    cancel_pending_oauth(&state.state_dir());
                     call.reject("无法生成 Cloudflare 登录地址".to_string());
                     return;
                 }
@@ -967,6 +972,7 @@ fn main() -> ExitCode {
                     match (CString::new(auth_url), CString::new(redirect_uri)) {
                         (Ok(auth_c), Ok(redirect_c)) => (auth_c, redirect_c),
                         _ => {
+                            cancel_pending_oauth(&state.state_dir());
                             call.reject("Cloudflare 登录参数无效".to_string());
                             return;
                         }
@@ -975,6 +981,7 @@ fn main() -> ExitCode {
                     easynet_oauth_present(auth_c.as_ptr(), redirect_c.as_ptr())
                 });
                 if login.get("ok").and_then(Value::as_bool) != Some(true) {
+                    cancel_pending_oauth(&state.state_dir());
                     call.reject(
                         login
                             .get("error")
@@ -990,6 +997,7 @@ fn main() -> ExitCode {
                     .unwrap_or_default()
                     .to_string();
                 if callback_url.is_empty() {
+                    cancel_pending_oauth(&state.state_dir());
                     call.reject("Cloudflare 登录未返回回调地址".to_string());
                     return;
                 }

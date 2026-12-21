@@ -5,6 +5,11 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，
 本项目遵循 [语义化版本](https://semver.org/spec/v2.0.0.html)。
 
+## [Unreleased]
+
+### 修复
+- **取消 Cloudflare OAuth 后无法立即重试**：新增共享 bridge 方法 `dns.oauth_cancel`，Android / iOS / macOS 在用户取消或无法打开登录页时清理进行中的 PKCE 流程；此前取消后 pending state 会保留 10 分钟，再次点击会被“Cloudflare 登录已在进行中”拦截。UI 同时区分“已取消”“进行中”“已超时/失效”提示。
+
 ## [0.9.1] - 2026-12-21
 
 ### 新增

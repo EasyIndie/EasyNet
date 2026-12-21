@@ -186,6 +186,7 @@ fn handle_call(
         "dns.records" => dns_records(&dirs, &data),
         "dns.set" => dns_set(&dirs, &data),
         "dns.oauth_begin" => dns_oauth_begin(&data),
+        "dns.oauth_cancel" => dns_oauth_cancel(),
         "dns.oauth_complete" => dns_oauth_complete(&dirs, &data),
         "dns.oauth_exchange" => dns_oauth_exchange(&dirs, &data),
         _ => Err(format!("unknown method: {method}")),
@@ -2522,6 +2523,21 @@ fn dns_oauth_begin(data: &Value) -> Result<Value, String> {
     }))
 }
 
+fn dns_oauth_cancel() -> Result<Value, String> {
+    let mut pending = PENDING_OAUTH
+        .lock()
+        .map_err(|_| "Cloudflare 登录状态不可用".to_string())?;
+    let cancelled = pending.take().is_some();
+    Ok(json!({
+        "cancelled": cancelled,
+        "message": if cancelled {
+            "Cloudflare login cancelled"
+        } else {
+            "No Cloudflare login in progress"
+        },
+    }))
+}
+
 fn dns_oauth_complete(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let callback_url = string_field(data, "callback_url")?;
     let pending = PENDING_OAUTH
@@ -3191,5 +3207,17 @@ mod tests {
         let missing: Value = serde_json::from_str(&missing).unwrap();
         assert_eq!(missing["ok"], false);
         assert!(missing["error"].as_str().unwrap().contains("没有进行中"));
+        let restarted = call_json("dns.oauth_begin", "{}", "/tmp/easynet-oauth-test");
+        let restarted: Value = serde_json::from_str(&restarted).unwrap();
+        assert_eq!(restarted["ok"], true, "{restarted}");
+        let cancelled = call_json("dns.oauth_cancel", "{}", "/tmp/easynet-oauth-test");
+        let cancelled: Value = serde_json::from_str(&cancelled).unwrap();
+        assert_eq!(cancelled["ok"], true, "{cancelled}");
+        assert_eq!(cancelled["result"]["cancelled"], true);
+        let after_cancel = call_json("dns.oauth_begin", "{}", "/tmp/easynet-oauth-test");
+        let after_cancel: Value = serde_json::from_str(&after_cancel).unwrap();
+        assert_eq!(after_cancel["ok"], true, "{after_cancel}");
+        let cleanup = call_json("dns.oauth_cancel", "{}", "/tmp/easynet-oauth-test");
+        assert_eq!(serde_json::from_str::<Value>(&cleanup).unwrap()["ok"], true);
     }
 }

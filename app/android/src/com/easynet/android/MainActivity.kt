@@ -205,6 +205,12 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun cancelPendingOAuth() {
+        coreExecutor.execute {
+            runCatching { CoreBridge.call("dns.oauth_cancel", emptyMap<String, Any>(), stateDir) }
+        }
+    }
+
     private fun connectVpn(data: Any?, reply: NshHostReply) {
         val args = data as? Map<*, *> ?: emptyMap<String, Any?>()
         val id = args["id"]?.toString()
@@ -295,6 +301,7 @@ class MainActivity : Activity() {
                     val authUrl = begun.optString("auth_url")
                     val redirectUri = begun.optString("redirect_uri")
                     if (authUrl.isEmpty() || redirectUri.isEmpty()) {
+                        cancelPendingOAuth()
                         resolveError(reply, IllegalStateException("无法生成 Cloudflare 登录地址"))
                         return@execute
                     }
@@ -313,6 +320,7 @@ class MainActivity : Activity() {
                             )
                         } catch (error: Throwable) {
                             oauthReply = null
+                            cancelPendingOAuth()
                             reply.reject("无法打开 Cloudflare 登录页：${error.message ?: error.toString()}")
                         }
                     }
@@ -407,6 +415,7 @@ class MainActivity : Activity() {
                     }
                 }
             } else {
+                cancelPendingOAuth()
                 val error = data?.getStringExtra(CloudflareOAuthActivity.EXTRA_ERROR)?.trim().orEmpty()
                 reply.reject(error.ifEmpty { "已取消 Cloudflare 登录" })
             }
