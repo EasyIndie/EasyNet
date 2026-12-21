@@ -7,6 +7,10 @@ on:
         description: "Revoke duplicate API-created Apple Development certs and delete old com.easynet.ios bundle IDs"
         type: boolean
         default: false
+      prune_developer_id:
+        description: "Revoke unused duplicate Developer ID Application certificates"
+        type: boolean
+        default: false
       csr_b64:
         description: "Base64 CSR for creating Mac Installer Distribution certificate (optional)"
         type: string
@@ -31,6 +35,7 @@ jobs:
           APPLE_ASC_API_KEY_ID: ${{ secrets.APPLE_ASC_API_KEY_ID }}
           APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
           APPLY_CLEANUP: ${{ inputs.apply_cleanup }}
+          PRUNE_DEVELOPER_ID: ${{ inputs.prune_developer_id }}
           CSR_B64: ${{ inputs.csr_b64 }}
         run: |
           set -euo pipefail
@@ -48,6 +53,9 @@ jobs:
           ARGS=()
           if [[ "${APPLY_CLEANUP:-false}" == "true" ]]; then
             ARGS+=(--apply-cleanup)
+          fi
+          if [[ "${PRUNE_DEVELOPER_ID:-false}" == "true" ]]; then
+            ARGS+=(--prune-developer-id)
           fi
           if [[ -n "${CSR_B64:-}" ]]; then
             printf '%s' "$CSR_B64" | base64 -D > "$RUNNER_TEMP/mac-installer.csr"

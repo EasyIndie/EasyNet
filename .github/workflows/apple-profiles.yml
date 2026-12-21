@@ -24,7 +24,7 @@ permissions:
 jobs:
   profiles:
     name: Register unified Bundle IDs and generate profiles
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - name: Checkout repository

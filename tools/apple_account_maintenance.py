@@ -98,7 +98,10 @@ class Client:
         return items
 
 
-def cleanup(client: Client, apply: bool):
+KEEP_DEVELOPER_ID_SHA1 = {"DD270ADBF235D08BCB175AAC27485FC3642B5095"}
+
+
+def cleanup(client: Client, apply: bool, prune_developer_id: bool = False):
     certs = client.get_all("/certificates", {"limit": 200})
     duplicate_dev = [
         cert
@@ -115,6 +118,27 @@ def cleanup(client: Client, apply: bool):
                 client.request("DELETE", f"/certificates/{cert['id']}")
             except SystemExit as error:
                 print(f"  warning: {error}")
+
+    if prune_developer_id:
+        certs = client.get_all("/certificates", {"limit": 200})
+        extra_dev_id = []
+        for cert in certs:
+            attrs = cert.get("attributes", {})
+            kind = attrs.get("certificateType", "")
+            if kind not in {"DEVELOPER_ID_APPLICATION", "DEVELOPER_ID_APPLICATION_G2"}:
+                continue
+            content = base64.b64decode(attrs.get("certificateContent", ""))
+            sha1 = __import__("hashlib").sha1(content).hexdigest().upper()
+            if sha1 not in KEEP_DEVELOPER_ID_SHA1:
+                extra_dev_id.append((cert, sha1))
+        print(f"extra Developer ID Application certificates: {len(extra_dev_id)}")
+        for cert, sha1 in extra_dev_id:
+            print(f"  revoke Developer ID Application sha1 {sha1[:12]}")
+            if apply:
+                try:
+                    client.request("DELETE", f"/certificates/{cert['id']}")
+                except SystemExit as error:
+                    print(f"  warning: {error}")
 
     bundles = client.get_all("/bundleIds", {"limit": 200})
     old_bundles = [
@@ -178,6 +202,7 @@ def create_certificate(client: Client, crs_path: str, out_dir: str):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--apply-cleanup", action="store_true")
+    parser.add_argument("--prune-developer-id", action="store_true")
     parser.add_argument("--create-mac-installer-csr")
     parser.add_argument("--out-dir", default="dist/apple-maintenance")
     args = parser.parse_args()
@@ -194,7 +219,7 @@ def main():
     client = Client(
         asc_token(os.environ["ASC_ISSUER_ID"], os.environ["ASC_KEY_ID"], key_path)
     )
-    cleanup(client, args.apply_cleanup)
+    cleanup(client, args.apply_cleanup, args.prune_developer_id)
     if args.create_mac_installer_csr:
         create_certificate(client, args.create_mac_installer_csr, args.out_dir)
 
