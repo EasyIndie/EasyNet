@@ -158,6 +158,20 @@ def cleanup(client: Client, apply: bool, prune_developer_id: bool = False):
 
 
 
+
+def inspect_app(client: Client, bundle: str = "com.easynet.app"):
+    apps = [
+        app
+        for app in client.get_all("/apps", {"limit": 200})
+        if app.get("attributes", {}).get("bundleId") == bundle
+    ]
+    for app in apps:
+        print(json.dumps(app, indent=2, sort_keys=True))
+        app_id = app["id"]
+        print("versions:", json.dumps(client.request("GET", f"/apps/{app_id}/appStoreVersions", {"limit": 50}), indent=2, sort_keys=True))
+        print("infos:", json.dumps(client.request("GET", f"/apps/{app_id}/appInfos", {"limit": 50}), indent=2, sort_keys=True))
+
+
 def ensure_versions(client: Client, version: str, bundle: str = "com.easynet.app"):
     apps = [
         app
@@ -248,6 +262,7 @@ def main():
     parser.add_argument("--prune-developer-id", action="store_true")
     parser.add_argument("--create-mac-installer-csr")
     parser.add_argument("--create-versions", metavar="VERSION")
+    parser.add_argument("--inspect-app", action="store_true")
     parser.add_argument("--out-dir", default="dist/apple-maintenance")
     args = parser.parse_args()
 
@@ -264,6 +279,8 @@ def main():
         asc_token(os.environ["ASC_ISSUER_ID"], os.environ["ASC_KEY_ID"], key_path)
     )
     cleanup(client, args.apply_cleanup, args.prune_developer_id)
+    if args.inspect_app:
+        inspect_app(client)
     if args.create_versions:
         ensure_versions(client, args.create_versions)
     if args.create_mac_installer_csr:

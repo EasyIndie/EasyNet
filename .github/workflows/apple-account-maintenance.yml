@@ -11,6 +11,10 @@ on:
         description: "Revoke unused duplicate Developer ID Application certificates"
         type: boolean
         default: false
+      inspect_app:
+        description: "Print unified App Store Connect app state and versions"
+        type: boolean
+        default: false
       create_versions:
         description: "Ensure iOS and macOS App Store versions exist for this version string (optional)"
         type: string
@@ -40,6 +44,7 @@ jobs:
           APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
           APPLY_CLEANUP: ${{ inputs.apply_cleanup }}
           PRUNE_DEVELOPER_ID: ${{ inputs.prune_developer_id }}
+          INSPECT_APP: ${{ inputs.inspect_app }}
           CREATE_VERSIONS: ${{ inputs.create_versions }}
           CSR_B64: ${{ inputs.csr_b64 }}
         run: |
@@ -61,6 +66,9 @@ jobs:
           fi
           if [[ "${PRUNE_DEVELOPER_ID:-false}" == "true" ]]; then
             ARGS+=(--prune-developer-id)
+          fi
+          if [[ "${INSPECT_APP:-false}" == "true" ]]; then
+            ARGS+=(--inspect-app)
           fi
           if [[ -n "${CREATE_VERSIONS:-}" ]]; then
             ARGS+=(--create-versions "$CREATE_VERSIONS")
