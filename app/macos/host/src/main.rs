@@ -442,27 +442,40 @@ extern "C" fn menu_action_callback(
             let _ = events.send("vpn.status", payload.clone());
             menu_refresh(&state, &payload);
         }
-        "select_node" => {
+        "toggle_node" | "select_node" => {
             if arg1.is_empty() || arg2.is_empty() {
+                return;
+            }
+            let current = state.vpn_payload();
+            let status = current
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("disconnected");
+            let active_status = matches!(status, "connected" | "connecting" | "disconnecting");
+            let profiles = load_menu_profiles(&state);
+            let selected_node_id = profiles
+                .iter()
+                .find(|profile| profile.get("id").and_then(Value::as_str) == Some(arg1.as_str()))
+                .and_then(|profile| profile.get("selected_node_id").and_then(Value::as_str))
+                .unwrap_or("");
+            // Clicking the currently connected node toggles the connection off.
+            if active_status
+                && current.get("server").and_then(Value::as_str) == Some(arg1.as_str())
+                && selected_node_id == arg2
+            {
+                let payload = state.disconnect();
+                let _ = events.send("vpn.status", payload.clone());
+                menu_refresh(&state, &payload);
                 return;
             }
             let args = json!({"id": arg1, "node_id": arg2}).to_string();
             let response =
                 easynet_mobile_bridge::call_json("profiles.select_node", &args, &state.state_dir());
-            let current = state.vpn_payload();
             if bridge_result(&response).is_some() {
                 let _ = events.send("profiles.updated", json!({}));
-                let active = current
-                    .get("status")
-                    .and_then(Value::as_str)
-                    .map(|status| matches!(status, "connected" | "connecting" | "disconnecting"))
-                    .unwrap_or(false)
-                    && current.get("server").and_then(Value::as_str) == Some(arg1.as_str());
-                if active {
-                    connect_menu_target(&state, &events, &arg1);
-                } else {
-                    menu_refresh(&state, &current);
-                }
+                // Directly switch node/target in both connected and disconnected
+                // states; `connect` stops any old tunnel first.
+                connect_menu_target(&state, &events, &arg1);
             } else {
                 menu_refresh(&state, &current);
             }
