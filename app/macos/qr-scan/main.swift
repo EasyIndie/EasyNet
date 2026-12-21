@@ -1,6 +1,7 @@
 import AVFoundation
 import AppKit
 import CoreImage
+import CoreMedia
 import Foundation
 
 private func writeStderr(_ message: String) {
@@ -27,12 +28,18 @@ final class PreviewView: NSView {
     }
 }
 
-final class ScannerDelegate: NSObject, NSApplicationDelegate, AVCaptureMetadataOutputObjectsDelegate, NSWindowDelegate {
+final class ScannerDelegate: NSObject, NSApplicationDelegate, AVCaptureVideoDataOutputSampleBufferDelegate, NSWindowDelegate {
     private let session = AVCaptureSession()
     private var previewLayer: AVCaptureVideoPreviewLayer?
     private var window: ScannerWindow?
     private var finished = false
     private let imagePath: String?
+    private let frameQueue = DispatchQueue(label: "com.easynet.macos.qrscan.frames", qos: .userInitiated)
+    private let detector = CIDetector(
+        ofType: CIDetectorTypeQRCode,
+        context: nil,
+        options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]
+    )
 
     init(imagePath: String?) {
         self.imagePath = imagePath
@@ -157,34 +164,45 @@ final class ScannerDelegate: NSObject, NSApplicationDelegate, AVCaptureMetadataO
             return
         }
         session.addInput(input)
-        let output = AVCaptureMetadataOutput()
+        if session.canSetSessionPreset(.high) {
+            session.sessionPreset = .high
+        }
+        let output = AVCaptureVideoDataOutput()
+        output.alwaysDiscardsLateVideoFrames = true
+        output.setSampleBufferDelegate(self, queue: frameQueue)
         guard session.canAddOutput(output) else {
             fail("无法初始化二维码扫描")
             return
         }
         session.addOutput(output)
-        output.setMetadataObjectsDelegate(self, queue: .main)
-        if output.availableMetadataObjectTypes.contains(.qr) {
-            output.metadataObjectTypes = [.qr]
-        } else {
-            fail("当前摄像头不支持二维码扫描")
-            return
-        }
         previewLayer?.session = session
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             self?.session.startRunning()
         }
     }
 
-    func metadataOutput(
-        _ output: AVCaptureMetadataOutput,
-        didOutput metadataObjects: [AVMetadataObject],
+    func captureOutput(
+        _ output: AVCaptureOutput,
+        didOutput sampleBuffer: CMSampleBuffer,
         from connection: AVCaptureConnection
     ) {
-        guard let code = (metadataObjects.first as? AVMetadataMachineReadableCodeObject)?.stringValue,
-              !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else { return }
-        succeed(code.trimmingCharacters(in: .whitespacesAndNewlines))
+        if finished {
+            return
+        }
+        guard let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        let image = CIImage(cvPixelBuffer: imageBuffer)
+        let features = detector?.features(in: image) ?? []
+        for feature in features {
+            if let code = feature as? CIQRCodeFeature,
+               let message = code.messageString?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !message.isEmpty
+            {
+                DispatchQueue.main.async { [weak self] in
+                    self?.succeed(message)
+                }
+                return
+            }
+        }
     }
 
     private func succeed(_ text: String) {

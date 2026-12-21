@@ -54,6 +54,14 @@ hardened runtime and embedded `MAC_APP_DIRECT` provisioning profiles.
 
 ## Run
 
+Fast local dev iteration (debug UI/host/QR helper, reuse installed notarized
+Network Extension, no notarization/PKG):
+
+```sh
+app/macos/dev.sh
+# dev app: /Applications/EasyNetDev.app, state shared with the installed app
+```
+
 ```sh
 # UI app (state defaults to ~/Library/Application Support/EasyNet)
 app/target/debug/easynet-macos

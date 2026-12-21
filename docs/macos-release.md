@@ -135,3 +135,20 @@ ls /Library/LaunchDaemons/com.easynet.tunnelhelper.plist 2>/dev/null || true
 
 首次连接后在“系统设置 > 隐私与安全性”允许 EasyNet 网络扩展；检查连接时系统 DNS
 由 Network Extension 自动接管，不再需要手工设置 `networksetup`。
+
+## 本地开发迭代（不走公证）
+
+日常 UI / 宿主 / 扫码迭代使用 `app/macos/dev.sh`，避免每次等待 PKG 签名与公证：
+
+```sh
+app/macos/dev.sh            # 构建 debug UI + debug host + 扫码 helper，复用已安装扩展，签名后启动
+app/macos/dev.sh --no-run   # 只构建 dev app
+app/macos/dev.sh --release  # 使用 release host binary
+```
+
+- dev app 位于 `/Applications/EasyNetDev.app`，与正式 app 使用相同 bundle id
+  `com.easynet.macos`、host profile 与 Network Extension，但不公证；
+- 复用 `/Applications/EasyNet.app` 中已公证的 System Extension 与 embedded profiles；
+- 通过 LaunchServices（`open -n`）启动，保证 TCC 相机权限归属于 EasyNet；
+- 共享正式 app 的 `~/Library/Application Support/EasyNet` 状态；
+- 仅当准备发布/交付安装包时再运行 `macos-release.yml` 或 `build-pkg.sh`。

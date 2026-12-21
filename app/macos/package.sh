@@ -139,13 +139,13 @@ plutil -lint "$HOST_ENTITLEMENTS" >/dev/null
 if [[ -z "$IDENTITY" || "$IDENTITY" == "none" ]]; then
   :
 elif [[ "$IDENTITY" == "-" ]]; then
-  codesign --force --options runtime --sign - "$RESOURCES/easynet-qr-scan" >/dev/null
+  codesign --force --options runtime --entitlements "$ROOT/qr-scan/QRScanner.entitlements" --sign - "$RESOURCES/easynet-qr-scan" >/dev/null
   codesign --force --options runtime --entitlements "$HOST_ENTITLEMENTS" --sign - "$APP" >/dev/null
 else
   [[ -f "$PROFILE" ]] || { echo "missing host provisioning profile: $PROFILE" >&2; exit 1; }
   cp "$PROFILE" "$CONTENTS/embedded.provisionprofile"
   chmod 0644 "$CONTENTS/embedded.provisionprofile"
-  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$RESOURCES/easynet-qr-scan" >/dev/null
+  codesign --force --options runtime --timestamp --entitlements "$ROOT/qr-scan/QRScanner.entitlements" --sign "$IDENTITY" "$RESOURCES/easynet-qr-scan" >/dev/null
   codesign --force --options runtime --timestamp --entitlements "$HOST_ENTITLEMENTS" --sign "$IDENTITY" "$APP" >/dev/null
 fi
 if [[ -n "$IDENTITY" && "$IDENTITY" != "none" ]]; then
