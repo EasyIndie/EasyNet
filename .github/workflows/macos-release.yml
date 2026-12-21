@@ -179,7 +179,7 @@ jobs:
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
 
           cd app/macos
-          ./package.sh --identity "$APP_IDENTITY"
+          ./package.sh --identity "$APP_IDENTITY" --version "$VERSION_NAME" --build-number "$EASYNET_BUILD_NUMBER"
           cd ../..
           APP="$GITHUB_WORKSPACE/app/dist/EasyNet.app"
           codesign --verify --deep --strict --verbose=2 "$APP"

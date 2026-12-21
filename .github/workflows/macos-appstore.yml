@@ -1,0 +1,255 @@
+name: macOS App Store release
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch or commit to build"
+        type: string
+        default: main
+      version:
+        description: "Version name for non-tag builds"
+        type: string
+        default: "0.9.0"
+      build_number:
+        description: "Build number (defaults to workflow run number)"
+        type: string
+        default: ""
+      upload_appstore:
+        description: "Validate and upload the App Store PKG to App Store Connect"
+        type: boolean
+        default: false
+  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  appstore:
+    name: Build signed Mac App Store PKG
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+
+      - name: Set up Go for libbox
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.10'
+
+      - name: Restore macOS Libbox.xcframework cache
+        id: cache-libbox-mac
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/easynet/LibboxMac.xcframework
+          key: libbox-macos-singbox-v1.14.2-gomobile-v0.1.12-minimal-v1
+
+      - name: Prepare macOS Libbox.xcframework
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          if [[ ! -d "$HOME/.cache/easynet/LibboxMac.xcframework" ]]; then
+            mkdir -p "$HOME/.cache/easynet"
+            SING_BOX_SRC="$RUNNER_TEMP/sing-box" \
+              LIBBOX_XCFRAMEWORK="$HOME/.cache/easynet/LibboxMac.xcframework" \
+              bash tools/spikes/nsh-embed/macos/build-libbox-macos.sh
+          fi
+          rm -rf tools/spikes/nsh-embed/.vendor/macos/Libbox.xcframework
+          mkdir -p tools/spikes/nsh-embed/.vendor/macos
+          cp -R "$HOME/.cache/easynet/LibboxMac.xcframework" \
+            tools/spikes/nsh-embed/.vendor/macos/Libbox.xcframework
+          test -d tools/spikes/nsh-embed/.vendor/macos/Libbox.xcframework
+
+      - name: Save macOS Libbox.xcframework cache
+        if: steps.cache-libbox-mac.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/easynet/LibboxMac.xcframework
+          key: libbox-macos-singbox-v1.14.2-gomobile-v0.1.12-minimal-v1
+
+      - name: Import App Store signing identities
+        env:
+          APPLE_DISTRIBUTION_P12_BASE64: ${{ secrets.APPLE_DISTRIBUTION_P12_BASE64 }}
+          APPLE_DISTRIBUTION_P12_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_P12_PASSWORD }}
+          APPLE_MAC_INSTALLER_P12_BASE64: ${{ secrets.APPLE_MAC_INSTALLER_P12_BASE64 }}
+          APPLE_MAC_INSTALLER_P12_PASSWORD: ${{ secrets.APPLE_MAC_INSTALLER_P12_PASSWORD }}
+        run: |
+          set -euo pipefail
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin:$PATH"
+          if ! command -v nsh >/dev/null 2>&1; then
+            brew install longbridge/tap/nsh
+          fi
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          if [[ -z "${APPLE_DISTRIBUTION_P12_BASE64:-}" || -z "${APPLE_DISTRIBUTION_P12_PASSWORD:-}" ]]; then
+            echo "missing APPLE_DISTRIBUTION_P12_BASE64 / APPLE_DISTRIBUTION_P12_PASSWORD" >&2
+            exit 1
+          fi
+          if [[ -z "${APPLE_MAC_INSTALLER_P12_BASE64:-}" || -z "${APPLE_MAC_INSTALLER_P12_PASSWORD:-}" ]]; then
+            echo "missing APPLE_MAC_INSTALLER_P12_BASE64 / APPLE_MAC_INSTALLER_P12_PASSWORD (Mac Installer Distribution certificate)" >&2
+            exit 1
+          fi
+
+          KEYCHAIN="$RUNNER_TEMP/easynet-appstore.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security default-keychain -d user -s "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+
+          umask 077
+          printf '%s' "$APPLE_DISTRIBUTION_P12_BASE64" | base64 -D > "$RUNNER_TEMP/appstore-app.p12"
+          security import "$RUNNER_TEMP/appstore-app.p12" -k "$KEYCHAIN" \
+            -P "$APPLE_DISTRIBUTION_P12_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security -T /usr/bin/productsign
+          rm -f "$RUNNER_TEMP/appstore-app.p12"
+          printf '%s' "$APPLE_MAC_INSTALLER_P12_BASE64" | base64 -D > "$RUNNER_TEMP/appstore-installer.p12"
+          security import "$RUNNER_TEMP/appstore-installer.p12" -k "$KEYCHAIN" \
+            -P "$APPLE_MAC_INSTALLER_P12_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security -T /usr/bin/productsign
+          rm -f "$RUNNER_TEMP/appstore-installer.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s \
+            -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+
+          APP_IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" \
+            | awk -F '"' '/Apple Distribution/ { print $2; exit }')"
+          if [[ -z "$APP_IDENTITY" ]]; then
+            echo "Apple Distribution identity not found" >&2
+            security find-identity -v -p codesigning "$KEYCHAIN" >&2 || true
+            exit 1
+          fi
+          INSTALLER_IDENTITY="$(security find-identity -v "$KEYCHAIN" \
+            | awk -F '"' '/Mac Installer Distribution|3rd Party Mac Developer Installer/ { print $2; exit }')"
+          if [[ -z "$INSTALLER_IDENTITY" ]]; then
+            echo "Mac Installer Distribution identity not found" >&2
+            security find-identity -v "$KEYCHAIN" >&2 || true
+            exit 1
+          fi
+          echo "app signing identity: $APP_IDENTITY"
+          echo "pkg signing identity: $INSTALLER_IDENTITY"
+          echo "APP_IDENTITY=$APP_IDENTITY" >> "$GITHUB_ENV"
+          echo "INSTALLER_IDENTITY=$INSTALLER_IDENTITY" >> "$GITHUB_ENV"
+
+      - name: Build and sign App Store app and PKG
+        id: build
+        env:
+          APPLE_PROFILE_MACOS_APPSTORE_APP_BASE64: ${{ secrets.APPLE_PROFILE_MACOS_APPSTORE_APP_BASE64 }}
+          APPLE_PROFILE_MACOS_APPSTORE_TUNNEL_BASE64: ${{ secrets.APPLE_PROFILE_MACOS_APPSTORE_TUNNEL_BASE64 }}
+          INPUTS_BUILD_NUMBER: ${{ inputs.build_number }}
+          GITHUB_REF_TYPE: ${{ github.ref_type }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          INPUTS_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin:$PATH"
+          if [[ -z "${APPLE_PROFILE_MACOS_APPSTORE_APP_BASE64:-}" || -z "${APPLE_PROFILE_MACOS_APPSTORE_TUNNEL_BASE64:-}" ]]; then
+            echo "missing APPLE_PROFILE_MACOS_APPSTORE_APP_BASE64 / APPLE_PROFILE_MACOS_APPSTORE_TUNNEL_BASE64" >&2
+            exit 1
+          fi
+          umask 077
+          MAC_PROFILE_DIR="$RUNNER_TEMP/macos-appstore-profiles"
+          mkdir -p "$MAC_PROFILE_DIR"
+          printf '%s' "$APPLE_PROFILE_MACOS_APPSTORE_APP_BASE64" | base64 -D > "$MAC_PROFILE_DIR/app.provisionprofile"
+          printf '%s' "$APPLE_PROFILE_MACOS_APPSTORE_TUNNEL_BASE64" | base64 -D > "$MAC_PROFILE_DIR/tunnel.provisionprofile"
+          chmod 600 "$MAC_PROFILE_DIR"/*.provisionprofile
+          export EASYNET_MACOS_PROFILE="$MAC_PROFILE_DIR/app.provisionprofile"
+          export EASYNET_MACOS_TUNNEL_PROFILE="$MAC_PROFILE_DIR/tunnel.provisionprofile"
+          export EASYNET_BUILD_NUMBER="${INPUTS_BUILD_NUMBER:-${GITHUB_RUN_NUMBER:-1}}"
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
+            VERSION_NAME="${GITHUB_REF_NAME#v}"
+          else
+            VERSION_NAME="${INPUTS_VERSION:-0.9.0}"
+          fi
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "build_number=$EASYNET_BUILD_NUMBER" >> "$GITHUB_OUTPUT"
+
+          cd app/macos
+          ./package.sh \
+            --distribution appstore \
+            --identity "$APP_IDENTITY" \
+            --version "$VERSION_NAME" \
+            --profile "$EASYNET_MACOS_PROFILE" \
+            --tunnel-profile "$EASYNET_MACOS_TUNNEL_PROFILE" \
+            --build-number "$EASYNET_BUILD_NUMBER"
+          cd ../..
+
+          APP="$GITHUB_WORKSPACE/app/dist/EasyNet.app"
+          EXT="$APP/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          test -d "$EXT"
+          test -f "$APP/Contents/embedded.provisionprofile"
+          test -f "$EXT/Contents/embedded.provisionprofile"
+          test -f "$APP/Contents/Resources/PrivacyInfo.xcprivacy"
+          test -f "$EXT/Contents/Resources/PrivacyInfo.xcprivacy"
+          test ! -e "$APP/Contents/Resources/easynet-qr-scan"
+          test ! -e "$APP/Contents/Resources/easynet-cloudflare-oauth"
+          codesign -d --entitlements :- "$APP" 2>/dev/null | grep -q 'com.apple.security.app-sandbox'
+          codesign -d --entitlements :- "$APP" 2>/dev/null | grep -q 'com.apple.developer.system-extension.install'
+          codesign -d --entitlements :- "$APP" 2>/dev/null | grep -q 'com.apple.developer.networking.networkextension'
+          codesign -d --entitlements :- "$EXT" 2>/dev/null | grep -q 'com.apple.security.app-sandbox'
+          codesign -d --entitlements :- "$EXT" 2>/dev/null | grep -q 'packet-tunnel-provider-systemextension'
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist" | grep -qx "$VERSION_NAME"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist" | grep -qx "$EASYNET_BUILD_NUMBER"
+
+          app/macos/build-appstore-pkg.sh \
+            --app "$APP" \
+            --identity "$INSTALLER_IDENTITY" \
+            --version "$VERSION_NAME" \
+            --out "$GITHUB_WORKSPACE/dist"
+          PKG="$GITHUB_WORKSPACE/dist/EasyNet-${VERSION_NAME}-appstore.pkg"
+          test -f "$PKG"
+          pkgutil --check-signature "$PKG"
+          test -f "$PKG.sha256"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: easynet-macos-appstore
+          path: |
+            dist/EasyNet-${{ steps.build.outputs.version_name }}-appstore.pkg
+            dist/EasyNet-${{ steps.build.outputs.version_name }}-appstore.pkg.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload to App Store Connect (optional)
+        if: ${{ inputs.upload_appstore == true }}
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+          APPLE_ASC_API_KEY: ${{ secrets.APPLE_ASC_API_KEY }}
+          APPLE_ASC_API_KEY_ID: ${{ secrets.APPLE_ASC_API_KEY_ID }}
+          APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+          VERSION_NAME: ${{ steps.build.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          umask 077
+          KEY_DIR="$RUNNER_TEMP/asc"
+          mkdir -p "$KEY_DIR"
+          if [[ "$APPLE_ASC_API_KEY" == *"BEGIN PRIVATE KEY"* ]]; then
+            printf '%s\n' "$APPLE_ASC_API_KEY" > "$KEY_DIR/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"
+          else
+            printf '%s' "$APPLE_ASC_API_KEY" | base64 -D > "$KEY_DIR/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"
+          fi
+          chmod 600 "$KEY_DIR/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"
+          KEY_PATH="$KEY_DIR/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"
+          PKG="$GITHUB_WORKSPACE/dist/EasyNet-${VERSION_NAME}-appstore.pkg"
+          xcrun altool --validate-app -f "$PKG" \
+            --api-key "$APPLE_ASC_API_KEY_ID" \
+            --api-issuer "$APPLE_ASC_ISSUER_ID" \
+            --p8-file-path "$KEY_PATH"
+          xcrun altool --upload-app -f "$PKG" \
+            --api-key "$APPLE_ASC_API_KEY_ID" \
+            --api-issuer "$APPLE_ASC_ISSUER_ID" \
+            --p8-file-path "$KEY_PATH"

@@ -5,6 +5,8 @@ use std::process::Command;
 fn main() {
     println!("cargo:rerun-if-changed=ne_bridge.m");
     println!("cargo:rerun-if-changed=menubar.m");
+    println!("cargo:rerun-if-changed=oauth_ui.m");
+    println!("cargo:rerun-if-changed=qr_ui.m");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
         return;
     }
@@ -16,7 +18,7 @@ fn main() {
     };
     let archive = out_dir.join("libeasynet_ne_bridge.a");
     let _ = std::fs::remove_file(&archive);
-    for source in ["ne_bridge.m", "menubar.m"] {
+    for source in ["ne_bridge.m", "menubar.m", "oauth_ui.m", "qr_ui.m"] {
         let object = out_dir.join(source.replace(".m", ".o"));
         let status = Command::new("/usr/bin/xcrun")
             .args([
@@ -54,4 +56,8 @@ fn main() {
     println!("cargo:rustc-link-lib=framework=NetworkExtension");
     println!("cargo:rustc-link-lib=framework=SystemExtensions");
     println!("cargo:rustc-link-lib=framework=AppKit");
+    println!("cargo:rustc-link-lib=framework=WebKit");
+    println!("cargo:rustc-link-lib=framework=AVFoundation");
+    println!("cargo:rustc-link-lib=framework=CoreImage");
+    println!("cargo:rustc-link-lib=framework=CoreMedia");
 }

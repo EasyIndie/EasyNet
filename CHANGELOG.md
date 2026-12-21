@@ -8,6 +8,11 @@
 ## [Unreleased]
 
 ### 新增
+- **macOS 双渠道发布（GitHub Release + Mac App Store）**：
+  - 新增 App Store 分发链路：`package.sh --distribution appstore`、App Sandbox entitlements、`MAC_APP_STORE` profiles（`tools/apple_macos_profiles.py --distribution appstore`）、`build-appstore-pkg.sh`（`productbuild --component`，无 postinstall）以及 `.github/workflows/macos-appstore.yml`（支持校验/上传 App Store Connect）；
+  - 将 macOS 二维码扫描与 Cloudflare OAuth 迁移到 host 进程内实现（`host/qr_ui.m`、`host/oauth_ui.m`），移除 `qr-scan`/`oauth-login` 外部 helper 可执行文件，满足 App Sandbox/App Review 要求；
+  - app 与 System Extension 均打包 `PrivacyInfo.xcprivacy`；Info.plist 增加 `ITSAppUsesNonExemptEncryption=false`；
+  - 现有 Developer ID + 公证 PKG 流程保持不变，继续通过 `macos-release.yml` 发布到 GitHub Release。
 - **macOS 菜单栏状态与快捷控制**：状态栏改为自绘模板盾牌图标（已连接填充对勾、正在连接三个渐进圆点、正在断开填充盾牌加镂空短横、失败感叹号、未连接短横，随系统明暗自动适配）与状态文字；菜单随应用状态实时同步，状态头部用两行以内展示当前目标与具体节点；移除独立“断开连接”项，改为直接对服务器/节点条目做 toggle（勾选表示当前连接，点击已连接条目断开，点击其他条目在连接/断开状态都能直接切换并连接）；订阅节点直接平铺在主菜单并用缩进分组，避免多层嵌套和冗长文案；“打开 EasyNet”移到状态头部下方、“退出 EasyNet”独立放在菜单底部并用分隔线隔离，避免两项相邻误触；删除订阅或切换服务器后菜单自动清理/更新，不再残留失效条目。部署日志在 host 和 UI 两层按 60ms 合并并截断上限，避免高频日志造成 UI 抖动；剪贴板写入改为进程内 `NSPasteboard`（不再启动 `pbcopy`）。
 - **Cloudflare OAuth 逻辑下沉与多端对齐**：PKCE 生成、授权 URL、state/回调校验与交换统一放入 `easynet-mobile-bridge`（`dns.oauth_begin` / `dns.oauth_complete`，配置常量集中在 `core/src/dns.rs`）；iOS/macOS 共用 `app/shared/apple/CloudflareOAuthPolicy.swift`；Android 新增 `CloudflareOAuthActivity` 与 OAuth 入口，三端统一使用系统浏览器/内嵌 WebView 返回回调地址，不再在平台重复实现 PKCE 与 token 解析。
 - **部署日志流式事件三端对齐**：`core/ios-ffi` / `core/android-jni` 暴露带事件回调的桥接入口（`easynet_call_with_events` / `nativeCallWithEvents`），iOS/Android 与 macOS 一样在 `deploy.start` / `deploy.quick` 期间实时发送 `deploy.log`，并按目标批次合并；UI 自动识别已流式输出的日志，避免最终结果重复追加。

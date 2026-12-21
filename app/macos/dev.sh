@@ -7,7 +7,7 @@ set -euo pipefail
 #   - reuse the notarized Network Extension + embedded profiles from the
 #     installed /Applications/EasyNet.app
 #   - Developer ID sign a dev app (same bundle id/profile, no notarization)
-#   - launch it directly.
+#   - launch it directly. QR scanning and Cloudflare OAuth run in-process.
 # The installed app is closed first; state is shared with
 # ~/Library/Application Support/EasyNet.
 #
@@ -56,17 +56,6 @@ if [[ ! -f "$DEV_APP/Contents/Info.plist" ]]; then
   ditto "$INSTALLED/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension" \
     "$DEV_APP/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension"
 fi
-ARCH="$(uname -m)"
-swiftc -O -swift-version 5 -target "$ARCH-apple-macosx14.0" \
-  -framework AVFoundation -framework AppKit -framework CoreImage \
-  -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$ROOT/qr-scan/Info.plist" \
-  "$ROOT/qr-scan/main.swift" -o "$DEV_APP/Contents/Resources/easynet-qr-scan"
-chmod 0755 "$DEV_APP/Contents/Resources/easynet-qr-scan"
-swiftc -O -swift-version 5 -target "$ARCH-apple-macosx14.0" \
-  -framework AppKit -framework WebKit \
-  -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$ROOT/oauth-login/Info.plist" \
-  "$APP_ROOT/shared/apple/CloudflareOAuthPolicy.swift" "$ROOT/oauth-login/main.swift" -o "$DEV_APP/Contents/Resources/easynet-cloudflare-oauth"
-chmod 0755 "$DEV_APP/Contents/Resources/easynet-cloudflare-oauth"
 # Always refresh the Network Extension/profile if the installed app changed.
 if [[ "$INSTALLED/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension/Contents/Info.plist" -nt "$DEV_APP/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension/Contents/Info.plist" ]]; then
   rm -rf "$DEV_APP/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension"
@@ -81,6 +70,7 @@ mkdir -p "$DEV_APP/Contents/Resources/ui/bundle"
 cp "$APP_ROOT/ui/bundle/bundle.js" "$APP_ROOT/ui/bundle/bundle.nshc" \
   "$APP_ROOT/ui/bundle/app.json" "$APP_ROOT/ui/bundle/capabilities.json" \
   "$DEV_APP/Contents/Resources/ui/bundle/"
+rm -f "$DEV_APP/Contents/Resources/easynet-qr-scan" "$DEV_APP/Contents/Resources/easynet-cloudflare-oauth"
 rm -rf "$DEV_APP/Contents/Resources/server"
 mkdir -p "$DEV_APP/Contents/Resources/server"
 cp -R "$REPO_ROOT/server/." "$DEV_APP/Contents/Resources/server/"
@@ -89,11 +79,8 @@ chmod -R a+rX "$DEV_APP"
 TMP_ENT="$(mktemp "${TMPDIR:-/tmp}/easynet-dev-ent.XXXXXX")"
 trap 'rm -f "$TMP_ENT"' EXIT
 sed -e "s/@TEAM_ID@/$TEAM_ID/g" "$ROOT/ne/Host.entitlements.in" > "$TMP_ENT"
-codesign --force --options runtime --timestamp=none \
-  --entitlements "$ROOT/qr-scan/QRScanner.entitlements" --sign "$IDENTITY" \
-  "$DEV_APP/Contents/Resources/easynet-qr-scan" >/dev/null
-codesign --force --options runtime --timestamp=none --sign "$IDENTITY" \
-  "$DEV_APP/Contents/Resources/easynet-cloudflare-oauth" >/dev/null
+cp "$APP_ROOT/shared/apple/PrivacyInfo.xcprivacy" "$DEV_APP/Contents/Resources/PrivacyInfo.xcprivacy"
+chmod 0644 "$DEV_APP/Contents/Resources/PrivacyInfo.xcprivacy"
 codesign --force --options runtime --timestamp=none \
   --entitlements "$TMP_ENT" --sign "$IDENTITY" "$DEV_APP" >/dev/null
 codesign --verify --deep --strict --verbose=2 "$DEV_APP"

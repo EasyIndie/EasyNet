@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create/reuse the macOS Developer ID bundle IDs, capabilities and profiles.
+"""Create/reuse macOS Developer ID or Mac App Store bundle capabilities and profiles.
 
 Requires APPLE_ASC_API_KEY(_ISSUER_ID/_KEY_ID) or ASC_* env vars and the
 signing identity SHA-1 in SIGN_SHA1. Profiles are written outside git and
@@ -24,13 +24,25 @@ API = "https://api.appstoreconnect.apple.com/v1"
 BUNDLES = {
     "com.easynet.macos": {
         "stem": "EasyNet-macos-app",
-        "name": "EasyNet macOS App Developer ID",
+        "name": "EasyNet macOS App",
         "capabilities": ["SYSTEM_EXTENSION_INSTALL", "NETWORK_EXTENSIONS"],
     },
     "com.easynet.macos.tunnel": {
         "stem": "EasyNet-macos-tunnel",
-        "name": "EasyNet macOS Tunnel Developer ID",
+        "name": "EasyNet macOS Tunnel",
         "capabilities": ["NETWORK_EXTENSIONS"],
+    },
+}
+DISTRIBUTIONS = {
+    "developer-id": {
+        "profile_type": "MAC_APP_DIRECT",
+        "label": "Developer ID",
+        "stem_suffix": "",
+    },
+    "appstore": {
+        "profile_type": "MAC_APP_STORE",
+        "label": "App Store",
+        "stem_suffix": "-appstore",
     },
 }
 
@@ -93,6 +105,12 @@ class Client:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", required=True)
+    parser.add_argument(
+        "--distribution",
+        choices=["developer-id", "appstore"],
+        default="developer-id",
+        help="Which macOS distribution profile type to create/reuse",
+    )
     args = parser.parse_args()
     out = os.path.abspath(os.path.expanduser(args.out))
     os.makedirs(out, mode=0o700, exist_ok=True)
@@ -126,137 +144,140 @@ def main() -> None:
     cert_id = cert["id"]
     print(f"signing certificate: {cert_id} {cert['attributes']['name']}")
 
-    for identifier, spec in BUNDLES.items():
-        found = client.call(
-            "GET", f"/bundleIds?limit=200&filter%5Bidentifier%5D={identifier}"
-        )["data"]
-        found = [item for item in found if item["attributes"]["identifier"] == identifier]
-        if found:
-            bundle_id = found[0]["id"]
-            print(f"{identifier}: existing bundle id {bundle_id}")
-        else:
-            created = client.call(
-                "POST",
-                "/bundleIds",
-                {
-                    "data": {
-                        "type": "bundleIds",
-                        "attributes": {
-                            "identifier": identifier,
-                            "name": spec["name"].removesuffix(" Developer ID"),
-                            "platform": "MAC_OS",
-                        },
-                    }
-                },
-            )
-            bundle_id = created["data"]["id"]
-            print(f"{identifier}: created bundle id {bundle_id}")
-
-        capabilities = {
-            item["attributes"]["capabilityType"]
-            for item in client.call(
-                "GET", f"/bundleIds/{bundle_id}/bundleIdCapabilities"
+    selected = [args.distribution]
+    for dist_name in selected:
+        dist = DISTRIBUTIONS[dist_name]
+        for identifier, spec in BUNDLES.items():
+            profile_name = f"{spec['name']} {dist['label']}"
+            found = client.call(
+                "GET", f"/bundleIds?limit=200&filter%5Bidentifier%5D={identifier}"
             )["data"]
-        }
-        for capability in spec["capabilities"]:
-            if capability in capabilities:
-                print(f"  capability {capability}: already enabled")
-                continue
-            client.call(
-                "POST",
-                "/bundleIdCapabilities",
-                {
-                    "data": {
-                        "type": "bundleIdCapabilities",
-                        "attributes": {"capabilityType": capability},
-                        "relationships": {
-                            "bundleId": {
-                                "data": {"type": "bundleIds", "id": bundle_id}
-                            }
-                        },
-                    }
-                },
-            )
-            print(f"  capability {capability}: enabled")
-
-        profiles = client.call("GET", f"/bundleIds/{bundle_id}/profiles")["data"]
-        profile = next(
-            (
-                item
-                for item in profiles
-                if item["attributes"]["name"] == spec["name"]
-                and item["attributes"]["profileState"] == "ACTIVE"
-                and item["attributes"]["profileType"] == "MAC_APP_DIRECT"
-            ),
-            None,
-        )
-        if profile:
-            certs = client.call(
-                "GET", f"/profiles/{profile['id']}/certificates"
-            )["data"]
-            if cert_id not in [item["id"] for item in certs]:
-                raise SystemExit(
-                    f"profile {profile['id']} exists without signing certificate; delete it first"
-                )
-            profile = client.call("GET", f"/profiles/{profile['id']}")["data"]
-            print(f"  profile {profile['id']}: reused")
-        else:
-            created = client.call(
-                "POST",
-                "/profiles",
-                {
-                    "data": {
-                        "type": "profiles",
-                        "attributes": {
-                            "name": spec["name"],
-                            "profileType": "MAC_APP_DIRECT",
-                        },
-                        "relationships": {
-                            "bundleId": {
-                                "data": {"type": "bundleIds", "id": bundle_id}
-                            },
-                            "certificates": {
-                                "data": [{"type": "certificates", "id": cert_id}]
-                            },
-                        },
-                    }
-                },
-            )
-            profile = created["data"]
-            print(f"  profile {profile['id']}: created")
-
-        content = base64.b64decode(profile["attributes"]["profileContent"])
-        with tempfile.NamedTemporaryFile(delete=False) as handle:
-            handle.write(content)
-            profile_tmp = handle.name
-        try:
-            if shutil.which("security"):
-                decoded = subprocess.run(
-                    ["security", "cms", "-D", "-i", profile_tmp],
-                    capture_output=True,
-                )
+            found = [item for item in found if item["attributes"]["identifier"] == identifier]
+            if found:
+                bundle_id = found[0]["id"]
+                print(f"{identifier}: existing bundle id {bundle_id}")
             else:
-                decoded = subprocess.run(
-                    ["openssl", "cms", "-verify", "-noverify", "-inform", "DER", "-in", profile_tmp],
-                    capture_output=True,
+                created = client.call(
+                    "POST",
+                    "/bundleIds",
+                    {
+                        "data": {
+                            "type": "bundleIds",
+                            "attributes": {
+                                "identifier": identifier,
+                                "name": spec["name"],
+                                "platform": "MAC_OS",
+                            },
+                        }
+                    },
                 )
-            if decoded.returncode == 0:
-                try:
-                    plist = plistlib.loads(decoded.stdout)
-                    print(
-                        "  entitlements:",
-                        json.dumps(plist.get("Entitlements", {}), sort_keys=True),
-                    )
-                except Exception as error:
-                    print(f"  could not parse profile: {error}")
-        finally:
-            os.unlink(profile_tmp)
-        path = os.path.join(out, f"{spec['stem']}.provisionprofile")
-        with open(path, "wb") as handle:
-            handle.write(content)
-        os.chmod(path, 0o600)
-        print(f"  wrote {path}")
+                bundle_id = created["data"]["id"]
+                print(f"{identifier}: created bundle id {bundle_id}")
 
+            capabilities = {
+                item["attributes"]["capabilityType"]
+                for item in client.call(
+                    "GET", f"/bundleIds/{bundle_id}/bundleIdCapabilities"
+                )["data"]
+            }
+            for capability in spec["capabilities"]:
+                if capability in capabilities:
+                    print(f"  capability {capability}: already enabled")
+                    continue
+                client.call(
+                    "POST",
+                    "/bundleIdCapabilities",
+                    {
+                        "data": {
+                            "type": "bundleIdCapabilities",
+                            "attributes": {"capabilityType": capability},
+                            "relationships": {
+                                "bundleId": {
+                                    "data": {"type": "bundleIds", "id": bundle_id}
+                                }
+                            },
+                        }
+                    },
+                )
+                print(f"  capability {capability}: enabled")
+
+            profiles = client.call("GET", f"/bundleIds/{bundle_id}/profiles")["data"]
+            profile = next(
+                (
+                    item
+                    for item in profiles
+                    if item["attributes"]["name"] == profile_name
+                    and item["attributes"]["profileState"] == "ACTIVE"
+                    and item["attributes"]["profileType"] == dist["profile_type"]
+                ),
+                None,
+            )
+            if profile:
+                certs = client.call(
+                    "GET", f"/profiles/{profile['id']}/certificates"
+                )["data"]
+                if cert_id not in [item["id"] for item in certs]:
+                    raise SystemExit(
+                        f"profile {profile['id']} exists without signing certificate; delete it first"
+                    )
+                profile = client.call("GET", f"/profiles/{profile['id']}")["data"]
+                print(f"  profile {profile['id']} ({profile_name}): reused")
+            else:
+                created = client.call(
+                    "POST",
+                    "/profiles",
+                    {
+                        "data": {
+                            "type": "profiles",
+                            "attributes": {
+                                "name": profile_name,
+                                "profileType": dist["profile_type"],
+                            },
+                            "relationships": {
+                                "bundleId": {
+                                    "data": {"type": "bundleIds", "id": bundle_id}
+                                },
+                                "certificates": {
+                                    "data": [{"type": "certificates", "id": cert_id}]
+                                },
+                            },
+                        }
+                    },
+                )
+                profile = created["data"]
+                print(f"  profile {profile['id']} ({profile_name}): created")
+
+            content = base64.b64decode(profile["attributes"]["profileContent"])
+            with tempfile.NamedTemporaryFile(delete=False) as handle:
+                handle.write(content)
+                profile_tmp = handle.name
+            try:
+                if shutil.which("security"):
+                    decoded = subprocess.run(
+                        ["security", "cms", "-D", "-i", profile_tmp],
+                        capture_output=True,
+                    )
+                else:
+                    decoded = subprocess.run(
+                        ["openssl", "cms", "-verify", "-noverify", "-inform", "DER", "-in", profile_tmp],
+                        capture_output=True,
+                    )
+                if decoded.returncode == 0:
+                    try:
+                        plist = plistlib.loads(decoded.stdout)
+                        print(
+                            "  entitlements:",
+                            json.dumps(plist.get("Entitlements", {}), sort_keys=True),
+                        )
+                    except Exception as error:
+                        print(f"  could not parse profile: {error}")
+            finally:
+                os.unlink(profile_tmp)
+            path = os.path.join(out, f"{spec['stem']}{dist['stem_suffix']}.provisionprofile")
+            with open(path, "wb") as handle:
+                handle.write(content)
+            os.chmod(path, 0o600)
+            print(f"  wrote {path}")
 
 if __name__ == "__main__":
     main()

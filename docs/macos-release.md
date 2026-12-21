@@ -1,4 +1,4 @@
-# macOS Network Extension 与 PKG 发布
+# macOS Network Extension 与双渠道发布（GitHub Release / Mac App Store）
 
 EasyNet 的 Apple 平台（iOS / macOS）共用同一套 Network Extension 实现：
 `app/shared/apple/PacketTunnelProvider.swift` + libbox（sing-box），由系统
@@ -17,24 +17,39 @@ EasyNet 的 Apple 平台（iOS / macOS）共用同一套 Network Extension 实�
 - `app/macos/host/ne_bridge.m` + `build.rs`：Rust host 通过 Objective-C bridge
   调用 `NETunnelProviderManager`，并通过 `OSSystemExtensionManager` 激活/更新
   System Extension；
-- `app/macos/package.sh`：打包 app（含 extension、UI bundle、服务器脚本、二维码
-  扫码组件）、写入并签名 embedded provisioning profile；
-- `app/macos/pkg/postinstall`：仅用于升级时清理旧版（<= 0.9.0）的
-  `/Library/PrivilegedHelperTools/com.easynet.tunnelhelper` 与 LaunchDaemon，
-  不安装任何 root helper。
+- `app/macos/package.sh`：按 `--distribution developer-id|appstore` 打包 app
+  （含 extension、UI bundle、服务器脚本、隐私清单）、写入并签名 embedded provisioning profile；
+- `app/macos/host/oauth_ui.m`、`qr_ui.m`：Cloudflare OAuth 与二维码扫描均在 host
+  进程内用 AppKit/WebKit/AVFoundation 实现，不再启动外部 helper 可执行文件，兼容
+  App Sandbox 与 App Review；
+- `app/macos/ne/Host.entitlements.in` / `Extension.entitlements.in`：Developer ID
+  分发 entitlements；
+- `app/macos/ne/Host.entitlements.appstore.in` / `Extension.entitlements.appstore.in`：
+  Mac App Store 沙盒 entitlements（App Sandbox、network client、camera、
+  Network Extension、System Extension Install 等）；
+- `app/macos/build-pkg.sh`：GitHub Release 用的 Developer ID Installer PKG（含清理
+  旧版 helper 的 postinstall）；
+- `app/macos/build-appstore-pkg.sh`：Mac App Store 用的 `productbuild --component`
+  产品归档（无 postinstall 脚本）；
+- `app/shared/apple/PrivacyInfo.xcprivacy`：app 与 extension 共用的隐私清单。
 
 Bundle ID：
 
 - host：`com.easynet.macos`
 - System Extension：`com.easynet.macos.tunnel`
 - 两个 bundle ID 均启用 Network Extensions capability；host 额外启用
-  System Extension Install capability。macOS profile 类型为 `MAC_APP_DIRECT`
-  （Developer ID 直接分发）。
+  System Extension Install capability。
+- Developer ID 渠道使用 `MAC_APP_DIRECT` profile、Developer ID Application/Installer
+  证书、公证 + PKG；
+- Mac App Store 渠道使用 `MAC_APP_STORE` profile、Apple Distribution +
+  Mac Installer Distribution 证书、App Sandbox + `productbuild --component` PKG。
 
 System Extension 首次连接时，macOS 会要求用户在“系统设置 > 隐私与安全性”中允许
 EasyNet 的网络扩展；授权后后续连接无需重复操作。升级扩展版本时系统会提示替换。
 
 ## 产物
+
+GitHub Release（Developer ID）渠道：
 
 - `app/dist/EasyNet.app`：Developer ID Application + hardened runtime 签名；
 - `dist/EasyNet-<VERSION>.pkg`：Developer ID Installer 签名，包含
@@ -42,11 +57,21 @@ EasyNet 的网络扩展；授权后后续连接无需重复操作。升级扩展
 - `dist/EasyNet-<VERSION>.pkg.sha256`；
 - 可选：`dist/EasyNet-<VERSION>-notarized.zip`（公证并 staple 的 app 备份）。
 
+Mac App Store 渠道：
+
+- `app/dist/EasyNet.app`：Apple Distribution 签名 + App Sandbox，app 与 extension 分别写入
+  `embedded.provisionprofile` 与 `PrivacyInfo.xcprivacy`；
+- `dist/EasyNet-<VERSION>-appstore.pkg`：Mac Installer Distribution 签名的 App Store
+  产品归档（component 模式，无 postinstall）；
+- `dist/EasyNet-<VERSION>-appstore.pkg.sha256`。
+
 ## 本地构建
 
 要求：macOS + Xcode、Rust、NSH 0.10.0、Go 1.26.10、macOS 版
-Libbox（`tools/spikes/nsh-embed/.vendor/macos/Libbox.xcframework`）、
-Developer ID Application 证书以及两个 Developer ID provisioning profile。
+Libbox（`tools/spikes/nsh-embed/.vendor/macos/Libbox.xcframework`）。
+Developer ID 渠道需要 Developer ID Application/Installer 证书与两个 `MAC_APP_DIRECT`
+profile；App Store 渠道需要 Apple Distribution + Mac Installer Distribution 证书与
+两个 `MAC_APP_STORE` profile。
 
 ```sh
 # 构建 macOS Libbox（首次或升级 sing-box 时）
@@ -56,7 +81,9 @@ export EASYNET_MACOS_PROFILE=/path/to/EasyNet-macos-app.provisionprofile
 export EASYNET_MACOS_TUNNEL_PROFILE=/path/to/EasyNet-macos-tunnel.provisionprofile
 
 cd app/macos
+# GitHub Release 渠道
 ./package.sh \
+  --distribution developer-id \
   --identity "Developer ID Application: ... (2N62934Y28)" \
   --profile "$EASYNET_MACOS_PROFILE" \
   --tunnel-profile "$EASYNET_MACOS_TUNNEL_PROFILE"
@@ -69,38 +96,88 @@ app/macos/build-pkg.sh \
   --out dist
 ```
 
-不带 `--identity` 会生成 ad-hoc/未签名包，仅供本地检查结构；System Extension
-激活需要正式 Developer ID 签名和匹配的 profile。
+App Store 渠道（使用 App Store 证书和 `MAC_APP_STORE` profile）：
 
-## Provisioning profiles
+```sh
+export EASYNET_MACOS_PROFILE=/path/to/EasyNet-macos-app-appstore.provisionprofile
+export EASYNET_MACOS_TUNNEL_PROFILE=/path/to/EasyNet-macos-tunnel-appstore.provisionprofile
+
+cd app/macos
+./package.sh \
+  --distribution appstore \
+  --identity "Apple Distribution: ... (2N62934Y28)" \
+  --profile "$EASYNET_MACOS_PROFILE" \
+  --tunnel-profile "$EASYNET_MACOS_TUNNEL_PROFILE"
+
+cd ../..
+app/macos/build-appstore-pkg.sh \
+  --app app/dist/EasyNet.app \
+  --identity "Mac Installer Distribution: ... (2N62934Y28)" \
+  --version "$(cat VERSION)" \
+  --out dist
+```
+
+不带 `--identity` / `--identity none` 会生成 ad-hoc/未签名包，仅供本地检查结构；
+System Extension 激活与上架需要对应渠道的正式签名和匹配 profile。
+
+## Provisioning profiles（双渠道）
 
 仓库提供 `tools/apple_macos_profiles.py`，使用 App Store Connect API 幂等创建/复用到：
 
 - `com.easynet.macos`（capability：`SYSTEM_EXTENSION_INSTALL`、`NETWORK_EXTENSIONS`）
 - `com.easynet.macos.tunnel`（capability：`NETWORK_EXTENSIONS`）
 
-以及使用 Developer ID Application 证书的 `MAC_APP_DIRECT` profiles。所需环境变量：
+用 `--distribution developer-id|appstore` 选择 profile 类型（两种渠道使用不同证书，需分别运行）：
 
-- `ASC_KEY` / `ASC_KEY_ID` / `ASC_ISSUER_ID`（或 `ASC_KEY_PATH`）
-- `SIGN_SHA1`：签名证书 SHA-1 指纹
+```sh
+# Developer ID（使用 Developer ID Application 证书的 SHA-1）
+SIGN_SHA1=<Developer-ID-Application-SHA1> \
+  python3 tools/apple_macos_profiles.py --distribution developer-id --out /tmp/macos-profiles
 
-生成的 `.provisionprofile` 不进入 git；应保存为仓库 Secrets：
+# Mac App Store（使用 Apple Distribution 证书的 SHA-1）
+SIGN_SHA1=<Apple-Distribution-SHA1> \
+  python3 tools/apple_macos_profiles.py --distribution appstore --out /tmp/macos-profiles
+```
+
+输出文件：
+
+- `EasyNet-macos-app.provisionprofile` / `EasyNet-macos-tunnel.provisionprofile`（`MAC_APP_DIRECT`）
+- `EasyNet-macos-app-appstore.provisionprofile` /
+  `EasyNet-macos-tunnel-appstore.provisionprofile`（`MAC_APP_STORE`）
+
+所需环境变量：`ASC_KEY` / `ASC_KEY_ID` / `ASC_ISSUER_ID`（或 `ASC_KEY_PATH`）、
+`SIGN_SHA1`。生成的 `.provisionprofile` 不进入 git；保存为仓库 Secrets：
 
 - `APPLE_PROFILE_MACOS_APP_BASE64`
 - `APPLE_PROFILE_MACOS_TUNNEL_BASE64`
+- `APPLE_PROFILE_MACOS_APPSTORE_APP_BASE64`
+- `APPLE_PROFILE_MACOS_APPSTORE_TUNNEL_BASE64`
 
-## CI：`macos-release.yml`
+## CI：双渠道工作流
 
-- 支持 `workflow_dispatch`（`ref`、`version`、`release_tag`）和版本 tag 触发。
+### `macos-release.yml`（GitHub Release / Developer ID）
+
+- 支持 `workflow_dispatch`（`ref`、`version`、`build_number`、`release_tag`）和版本 tag 触发。
 - 准备/缓存 `LibboxMac.xcframework`。
-- 导入 Developer ID Application、Developer ID Installer 证书与两个 macOS profile；
-- 构建并签名 app（含 System Extension）与 pkg；
+- 导入 Developer ID Application、Developer ID Installer 证书与两个 `MAC_APP_DIRECT` profile；
+- 构建并签名 app（含 System Extension）与 Developer ID pkg；
 - 校验 host/extension entitlements 与 embedded profiles；
 - 先对 app 公证并 staple，再对 pkg 公证并 staple，校验 `spctl`、
   `pkgutil --check-signature`；
 - 上传 pkg、sha256、公证结果及公证后的 app zip；
 - tag 触发或指定 `release_tag` 时，把 `EasyNet-<VERSION>.pkg` 与 `.pkg.sha256`
   附加到 GitHub Release。
+
+### `macos-appstore.yml`（Mac App Store）
+
+- 支持 `workflow_dispatch`（`ref`、`version`、`build_number`、`upload_appstore`）和版本 tag 触发。
+- 导入 Apple Distribution 与 Mac Installer Distribution 证书；
+- 使用两个 `MAC_APP_STORE` profile 执行 `package.sh --distribution appstore`；
+- 校验 App Sandbox / Network Extension / System Extension / camera entitlements、
+  embedded profiles、隐私清单，以及不存在外部 helper 可执行文件；
+- 使用 `build-appstore-pkg.sh` 生成无脚本的 App Store PKG 并上传 artifact；
+- 勾选 `upload_appstore` 时先 `altool --validate-app` 再 `altool --upload-app` 上传到
+  App Store Connect（不会自动提交审核，需在 App Store Connect 中手动选择构建并提交）。
 
 需要的仓库 Secrets：
 
@@ -110,10 +187,25 @@ app/macos/build-pkg.sh \
 | `APPLE_INSTALLER_CERTIFICATE_P12_BASE64` / `APPLE_INSTALLER_CERTIFICATE_P12_PASSWORD` | Developer ID Installer 证书及私钥 |
 | `APPLE_PROFILE_MACOS_APP_BASE64` | host `MAC_APP_DIRECT` profile |
 | `APPLE_PROFILE_MACOS_TUNNEL_BASE64` | System Extension `MAC_APP_DIRECT` profile |
-| `APPLE_ASC_API_KEY` / `APPLE_ASC_API_KEY_ID` / `APPLE_ASC_ISSUER_ID` | notarytool 公证凭据 |
+| `APPLE_DISTRIBUTION_P12_BASE64` / `APPLE_DISTRIBUTION_P12_PASSWORD` | Apple Distribution 证书及私钥（App Store app/extension 签名） |
+| `APPLE_MAC_INSTALLER_P12_BASE64` / `APPLE_MAC_INSTALLER_P12_PASSWORD` | Mac Installer Distribution 证书及私钥（App Store pkg 签名） |
+| `APPLE_PROFILE_MACOS_APPSTORE_APP_BASE64` | host `MAC_APP_STORE` profile |
+| `APPLE_PROFILE_MACOS_APPSTORE_TUNNEL_BASE64` | System Extension `MAC_APP_STORE` profile |
+| `APPLE_ASC_API_KEY` / `APPLE_ASC_API_KEY_ID` / `APPLE_ASC_ISSUER_ID` | notarytool 公证、Altool 上传/验证凭据 |
 
 `notarize-preview.yml` 只构建/公证 app zip 预览，不发布安装包；同样需要上述
 macOS profiles 和 Libbox 缓存。
+
+## App Store 上架前检查
+
+1. App Store Connect 创建 macOS App 记录（bundle id `com.easynet.macos`），并配置
+   App Store 元数据、截图、隐私政策、App Privacy（不收集数据）、出口合规；
+2. 用 `tools/apple_macos_profiles.py --distribution appstore` 生成 `MAC_APP_STORE` profile；
+3. 更新仓库 Secrets（见上表）；
+4. 运行 `macos-appstore.yml`，先不勾选上传，确认签名/PKG artifact；再勾选
+   `upload_appstore` 上传到 App Store Connect；
+5. 在 App Store Connect 选取构建进行 TestFlight / 提交审核；首次连接仍需用户在
+   “系统设置 > 隐私与安全性”允许 EasyNet Network Extension。
 
 ## 安装包验证
 
@@ -141,7 +233,7 @@ ls /Library/LaunchDaemons/com.easynet.tunnelhelper.plist 2>/dev/null || true
 日常 UI / 宿主 / 扫码迭代使用 `app/macos/dev.sh`，避免每次等待 PKG 签名与公证：
 
 ```sh
-app/macos/dev.sh            # 构建 debug UI + debug host + 扫码 helper，复用已安装扩展，签名后启动
+app/macos/dev.sh            # 构建 debug UI + debug host，复用已安装扩展，签名后启动
 app/macos/dev.sh --no-run   # 只构建 dev app
 app/macos/dev.sh --release  # 使用 release host binary
 ```
@@ -154,17 +246,15 @@ app/macos/dev.sh --release  # 使用 release host binary
 - 会把 `server/` 一并复制进 dev app 的 `Contents/Resources/server`，部署时使用内置脚本，不再回退访问仓库目录或触发 macOS Documents/TCC 权限弹窗；
 - 仅当准备发布/交付安装包时再运行 `macos-release.yml` 或 `build-pkg.sh`。
 
-## Cloudflare OAuth（macOS）
+## Cloudflare OAuth 与二维码扫描（macOS 进程内）
 
 Cloudflare OAuth 的 PKCE、配置常量（client id、loopback redirect、
 `zone.read dns.read dns.write offline_access`）、state/回调校验与 token 交换都在
-共享 Rust 移动桥中：`dns.oauth_begin` 返回授权 URL/redirect，平台浏览器只负责展示
-登录页并回传 `http://127.0.0.1:52731/oauth/cloudflare` 回调，`dns.oauth_complete`
-完成校验与连接。Apple 端导航策略共用 `app/shared/apple/CloudflareOAuthPolicy.swift`。
-
-macOS 的 `app/macos/oauth-login` 只是薄登录窗口组件（接收 auth_url/redirect_uri，
-使用临时 non-persistent `WKWebView`，支持 Cloudflare 登录后落地首页恢复），由
-`package.sh` 与 `dev.sh` 编译到 `Contents/Resources/easynet-cloudflare-oauth`。
+共享 Rust 移动桥中：`dns.oauth_begin` 返回授权 URL/redirect，
+`dns.oauth_complete` 完成校验与连接。macOS host 通过 `host/oauth_ui.m` 在进程内弹出
+临时 non-persistent `WKWebView` 登录窗口并返回回调 URL。二维码扫描通过
+`host/qr_ui.m` 使用 AVFoundation + CIDetector 在进程内完成。两者都不再启动外部
+helper 可执行文件，因此无需额外 helper entitlement，符合 App Sandbox 要求。
 
 ## 菜单栏与高频日志
 
@@ -187,9 +277,13 @@ macOS host 通过 `app/macos/host/menubar.m` 创建 `NSStatusItem`：
   侧按 60ms/16KB 合并，UI 侧继续按 50ms 合并并把终端渲染结果缓存，避免高频日志导致卡顿。
 - 剪贴板通过主机进程内 `NSPasteboard` 写入，不再启动外部 `pbcopy`。
 
-### App Store 分发准备（待完成）
+### 双渠道差异摘要
 
-当前版本仍是 Developer ID + PKG 分发。App Store 版本还需要独立的 App Sandbox
-entitlements/profiles、去掉外部可执行 helper（扫码/OAuth 迁移到进程内或 XPC）、移除
-App Store 包的 postinstall、补充隐私清单，以及新的 App Store 构建工作流；详见
-后续 `macos-appstore` 计划。
+| 项目 | GitHub Release | Mac App Store |
+|---|---|---|
+| 签名 | Developer ID Application + Installer | Apple Distribution + Mac Installer Distribution |
+| Profile | `MAC_APP_DIRECT` | `MAC_APP_STORE` |
+| Sandbox | 否 | 是（App Sandbox + network/camera/NE） |
+| 打包 | `build-pkg.sh`（postinstall 清理旧 helper） | `build-appstore-pkg.sh`（`productbuild --component`，无脚本） |
+| 校验 | notarytool 公证 + staple + `spctl` | App Store Connect 审核/处理 |
+| 工作流 | `macos-release.yml` | `macos-appstore.yml` |

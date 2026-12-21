@@ -52,8 +52,60 @@ PLIST
   grep -q 'menu.target' "$ROOT/app/ui/state.ts"
   grep -q 'NSPasteboard' "$ROOT/app/macos/host/menubar.m"
   grep -q 'menubar.m' "$ROOT/app/macos/host/build.rs"
-  grep -q 'CloudflareOAuthPolicy.swift' "$ROOT/app/macos/package.sh"
+  grep -q 'oauth_ui.m' "$ROOT/app/macos/host/build.rs"
+  grep -q 'qr_ui.m' "$ROOT/app/macos/host/build.rs"
   grep -q 'dns.oauth_begin' "$ROOT/app/macos/host/src/main.rs"
+  [ ! -e "$ROOT/app/macos/qr-scan" ]
+  [ ! -e "$ROOT/app/macos/oauth-login" ]
+  grep -q 'PrivacyInfo.xcprivacy' "$ROOT/app/macos/build-extension.sh"
+  grep -q 'appstore' "$ROOT/app/macos/package.sh"
+  grep -q 'Host.entitlements.appstore.in' "$ROOT/app/macos/package.sh"
+  grep -q 'Extension.entitlements.appstore.in' "$ROOT/app/macos/package.sh"
+  grep -q 'com.apple.security.app-sandbox' "$ROOT/app/macos/ne/Host.entitlements.appstore.in"
+  grep -q 'com.apple.security.app-sandbox' "$ROOT/app/macos/ne/Extension.entitlements.appstore.in"
+  grep -q 'NSPrivacyTracking' "$ROOT/app/shared/apple/PrivacyInfo.xcprivacy"
+  grep -q 'MAC_APP_STORE' "$ROOT/tools/apple_macos_profiles.py"
+  [ -f "$ROOT/.github/workflows/macos-appstore.yml" ]
+  grep -q 'upload_appstore' "$ROOT/.github/workflows/macos-appstore.yml"
   grep -q 'easynet_call_with_events' "$ROOT/core/ios-ffi/include/easynet_core_ios.h"
   grep -q 'nativeCallWithEvents' "$ROOT/app/android/src/com/easynet/android/CoreBridge.kt"
+}
+
+
+@test "macOS App Store pkg builder uses productbuild component mode without scripts" {
+  if [[ "$(uname -s)" != "Darwin" ]]; then
+    skip "macOS productbuild is only available on macOS"
+  fi
+  ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
+  TMP="$(mktemp -d "${TMPDIR:-/tmp}/easynet-appstore-pkg-test.XXXXXX")"
+  trap 'rm -rf "$TMP"' EXIT
+  APP="$TMP/Fake.app"
+  EXT="$APP/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension"
+  mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$EXT/Contents/MacOS" "$EXT/Contents/Resources"
+  cat > "$APP/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>com.easynet.macos</string>
+  <key>CFBundleExecutable</key><string>EasyNet</string>
+  <key>CFBundleShortVersionString</key><string>9.9.9</string>
+  <key>CFBundleVersion</key><string>1</string>
+</dict></plist>
+PLIST
+  printf '#!/bin/sh\nexit 0\n' > "$APP/Contents/MacOS/EasyNet"
+  chmod 0755 "$APP/Contents/MacOS/EasyNet"
+  printf 'profile' > "$APP/Contents/embedded.provisionprofile"
+  printf '<plist/>' > "$APP/Contents/Resources/PrivacyInfo.xcprivacy"
+  printf '#!/bin/sh\nexit 0\n' > "$EXT/Contents/MacOS/MacTunnel"
+  chmod 0755 "$EXT/Contents/MacOS/MacTunnel"
+  printf 'profile' > "$EXT/Contents/embedded.provisionprofile"
+  printf '<plist/>' > "$EXT/Contents/Resources/PrivacyInfo.xcprivacy"
+
+  run "$ROOT/app/macos/build-appstore-pkg.sh" --app "$APP" --identity none --version 9.9.9 --out "$TMP/out"
+  [ "$status" -eq 0 ]
+  [ -f "$TMP/out/EasyNet-9.9.9-appstore.pkg" ]
+  [ -f "$TMP/out/EasyNet-9.9.9-appstore.pkg.sha256" ]
+  pkgutil --expand "$TMP/out/EasyNet-9.9.9-appstore.pkg" "$TMP/expanded"
+  [ ! -d "$TMP/expanded/Scripts" ]
+  ! grep -q 'postinstall' "$TMP/expanded/PackageInfo"
 }

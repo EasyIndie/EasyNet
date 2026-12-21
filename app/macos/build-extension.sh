@@ -10,7 +10,7 @@ set -euo pipefail
 #   ./build-extension.sh --out DIR [--libbox PATH] [--version VERSION]
 #                        [--build BUILD] [--arch arm64|x86_64]
 #                        [--identity ID] [--profile PROVISIONPROFILE]
-#                        [--team TEAM_ID]
+#                        [--entitlements-in PATH] [--team TEAM_ID]
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 APP_ROOT="$(cd "$ROOT/.." && pwd)"
@@ -22,6 +22,7 @@ BUILD="1"
 ARCH="$(uname -m)"
 IDENTITY=""
 PROFILE=""
+ENTITLEMENTS_IN="$ROOT/ne/Extension.entitlements.in"
 TEAM_ID="${TEAM_ID:-2N62934Y28}"
 
 while [[ $# -gt 0 ]]; do
@@ -33,6 +34,7 @@ while [[ $# -gt 0 ]]; do
     --arch) ARCH="${2:?}"; shift 2 ;;
     --identity) IDENTITY="${2:?}"; shift 2 ;;
     --profile) PROFILE="${2:?}"; shift 2 ;;
+    --entitlements-in) ENTITLEMENTS_IN="${2:?}"; shift 2 ;;
     --team) TEAM_ID="${2:?}"; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -44,6 +46,7 @@ done
 }
 SHARED_PROVIDER="$APP_ROOT/shared/apple/PacketTunnelProvider.swift"
 [[ -f "$SHARED_PROVIDER" ]] || { echo "missing $SHARED_PROVIDER" >&2; exit 1; }
+[[ -f "$ENTITLEMENTS_IN" ]] || { echo "missing extension entitlements template: $ENTITLEMENTS_IN" >&2; exit 1; }
 command -v xcrun >/dev/null || { echo "xcrun is required" >&2; exit 1; }
 
 FRAMEWORK=""
@@ -79,6 +82,11 @@ xcrun --sdk macosx swiftc -O -swift-version 5 \
   -emit-executable "${SWIFT_SOURCES[@]}" \
   -o "$CONTENTS/MacOS/MacTunnel"
 chmod 0755 "$CONTENTS/MacOS/MacTunnel"
+PRIVACY_MANIFEST="$APP_ROOT/shared/apple/PrivacyInfo.xcprivacy"
+if [[ -f "$PRIVACY_MANIFEST" ]]; then
+  cp "$PRIVACY_MANIFEST" "$CONTENTS/Resources/PrivacyInfo.xcprivacy"
+  chmod 0644 "$CONTENTS/Resources/PrivacyInfo.xcprivacy"
+fi
 
 if [[ -n "$IDENTITY" && "$IDENTITY" != "-" && "$IDENTITY" != "none" ]]; then
   [[ -f "$PROFILE" ]] || { echo "missing tunnel provisioning profile: $PROFILE" >&2; exit 1; }
@@ -89,7 +97,7 @@ chmod -R a+rX "$BUNDLE"
 
 TMP_ENTITLEMENTS="$(mktemp "${TMPDIR:-/tmp}/easynet-ext-ent.XXXXXX")"
 trap 'rm -f "$TMP_ENTITLEMENTS"' EXIT
-sed -e "s/@TEAM_ID@/$TEAM_ID/g" "$ROOT/ne/Extension.entitlements.in" > "$TMP_ENTITLEMENTS"
+sed -e "s/@TEAM_ID@/$TEAM_ID/g" "$ENTITLEMENTS_IN" > "$TMP_ENTITLEMENTS"
 plutil -lint "$TMP_ENTITLEMENTS" >/dev/null
 if [[ -z "$IDENTITY" || "$IDENTITY" == "none" || "$IDENTITY" == "-" ]]; then
   codesign --force --options runtime --entitlements "$TMP_ENTITLEMENTS" --sign - "$BUNDLE" >/dev/null

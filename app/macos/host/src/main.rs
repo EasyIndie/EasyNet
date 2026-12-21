@@ -10,7 +10,7 @@ use std::{
     io::{Read, Write},
     net::TcpStream,
     path::PathBuf,
-    process::{Command, ExitCode},
+    process::ExitCode,
     sync::{
         Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
@@ -29,6 +29,8 @@ unsafe extern "C" {
     fn easynet_menu_update(model_json: *const c_char);
     fn easynet_app_show_window();
     fn easynet_clipboard_set(text: *const c_char) -> c_int;
+    fn easynet_oauth_present(auth_url: *const c_char, redirect_uri: *const c_char) -> *mut c_char;
+    fn easynet_qr_scan() -> *mut c_char;
     fn easynet_ne_initialize();
     fn easynet_ne_payload() -> *mut c_char;
     fn easynet_ne_start(config: *const c_char, server: *const c_char) -> *mut c_char;
@@ -57,6 +59,19 @@ fn ne_value(pointer: *mut c_char) -> Value {
             "server": null,
         })
     })
+}
+
+fn take_json(pointer: *mut c_char) -> Value {
+    if pointer.is_null() {
+        return json!({"ok": false, "error": "UI bridge returned no response"});
+    }
+    let text = unsafe { CStr::from_ptr(pointer) }
+        .to_string_lossy()
+        .to_string();
+    unsafe { easynet_ne_free(pointer) };
+    serde_json::from_str(&text).unwrap_or_else(
+        |error| json!({"ok": false, "error": format!("invalid UI response: {error}")}),
+    )
 }
 
 fn ne_payload() -> Value {
@@ -741,43 +756,6 @@ fn resolve_bridge_response(response: &str, call: nsh_engine::HostCall) {
     }
 }
 
-fn qr_helper() -> PathBuf {
-    if let Some(path) = env::var_os("EASYNET_QR_HELPER").map(PathBuf::from) {
-        return path;
-    }
-    if let Some(dir) = resource_dir() {
-        let bundled = dir.join("easynet-qr-scan");
-        if bundled.is_file() {
-            return bundled;
-        }
-    }
-    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../qr-scan/easynet-qr-scan");
-    if dev.is_file() {
-        dev
-    } else {
-        PathBuf::from("easynet-qr-scan")
-    }
-}
-
-fn oauth_helper() -> PathBuf {
-    if let Some(path) = env::var_os("EASYNET_OAUTH_HELPER").map(PathBuf::from) {
-        return path;
-    }
-    if let Some(dir) = resource_dir() {
-        let bundled = dir.join("easynet-cloudflare-oauth");
-        if bundled.is_file() {
-            return bundled;
-        }
-    }
-    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../oauth-login/easynet-cloudflare-oauth");
-    if dev.is_file() {
-        dev
-    } else {
-        PathBuf::from("easynet-cloudflare-oauth")
-    }
-}
-
 fn probe_direct_http(target: &str) -> Result<String, String> {
     let mut stream =
         TcpStream::connect((target, 80)).map_err(|e| format!("connect {target}:80: {e}"))?;
@@ -913,30 +891,27 @@ fn main() -> ExitCode {
     {
         host.handle("qr.scan", move |call| {
             thread::spawn(move || {
-                let helper = qr_helper();
-                match Command::new(&helper).output() {
-                    Ok(output) if output.status.success() => {
-                        let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                        if text.is_empty() {
-                            call.reject("二维码内容为空".to_string());
-                        } else {
-                            call.resolve(json!({"text": text}));
-                        }
+                let result = take_json(unsafe { easynet_qr_scan() });
+                if result.get("ok").and_then(Value::as_bool) == Some(true) {
+                    let text = result
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+                    if text.is_empty() {
+                        call.reject("二维码内容为空".to_string());
+                    } else {
+                        call.resolve(json!({"text": text}));
                     }
-                    Ok(output) => {
-                        let error = String::from_utf8_lossy(&output.stderr).trim().to_string();
-                        call.reject(if error.is_empty() {
-                            "已取消扫描二维码".to_string()
-                        } else {
-                            error
-                        });
-                    }
-                    Err(error) => {
-                        call.reject(format!(
-                            "无法启动 macOS 扫码组件 {}: {error}",
-                            helper.display()
-                        ));
-                    }
+                } else {
+                    call.reject(
+                        result
+                            .get("error")
+                            .and_then(Value::as_str)
+                            .unwrap_or("无法扫描二维码")
+                            .to_string(),
+                    );
                 }
             });
         });
@@ -988,42 +963,32 @@ fn main() -> ExitCode {
                     call.reject("无法生成 Cloudflare 登录地址".to_string());
                     return;
                 }
-                let helper = oauth_helper();
-                let output = match Command::new(&helper)
-                    .arg(auth_url)
-                    .arg(redirect_uri)
-                    .output()
-                {
-                    Ok(output) => output,
-                    Err(error) => {
-                        call.reject(format!(
-                            "无法启动 macOS Cloudflare 登录组件 {}: {error}",
-                            helper.display()
-                        ));
-                        return;
-                    }
-                };
-                if !output.status.success() {
-                    let error = String::from_utf8_lossy(&output.stderr).trim().to_string();
-                    call.reject(if error.is_empty() {
-                        "Cloudflare 登录失败".to_string()
-                    } else {
-                        error
-                    });
+                let (auth_c, redirect_c) =
+                    match (CString::new(auth_url), CString::new(redirect_uri)) {
+                        (Ok(auth_c), Ok(redirect_c)) => (auth_c, redirect_c),
+                        _ => {
+                            call.reject("Cloudflare 登录参数无效".to_string());
+                            return;
+                        }
+                    };
+                let login = take_json(unsafe {
+                    easynet_oauth_present(auth_c.as_ptr(), redirect_c.as_ptr())
+                });
+                if login.get("ok").and_then(Value::as_bool) != Some(true) {
+                    call.reject(
+                        login
+                            .get("error")
+                            .and_then(Value::as_str)
+                            .unwrap_or("Cloudflare 登录失败")
+                            .to_string(),
+                    );
                     return;
                 }
-                let stdout = String::from_utf8_lossy(&output.stdout);
-                let login: Value = match serde_json::from_str(stdout.trim()) {
-                    Ok(value) => value,
-                    Err(error) => {
-                        call.reject(format!("Cloudflare 登录结果无效: {error}"));
-                        return;
-                    }
-                };
                 let callback_url = login
                     .get("callback_url")
                     .and_then(Value::as_str)
-                    .unwrap_or_default();
+                    .unwrap_or_default()
+                    .to_string();
                 if callback_url.is_empty() {
                     call.reject("Cloudflare 登录未返回回调地址".to_string());
                     return;

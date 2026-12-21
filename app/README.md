@@ -11,10 +11,11 @@ app/
 ├── shared/apple/       PacketTunnelProvider.swift shared by iOS and macOS NE
 ├── macos/host/         Rust host: AppView + shared bridge + NE ObjC bridge
 ├── macos/ne/           macOS System Extension entry/Info.plist/entitlements
-├── macos/qr-scan/      Swift AVFoundation QR scanner helper
+├── macos/host/         Rust host + ObjC NE/menu/OAuth/QR UI bridges
 ├── macos/build-extension.sh
-├── macos/package.sh
-└── macos/build-pkg.sh
+├── macos/package.sh    Developer ID / App Store app packaging
+├── macos/build-pkg.sh  GitHub Release Developer ID PKG
+└── macos/build-appstore-pkg.sh  Mac App Store product archive
 ```
 
 ## Build and test
@@ -48,13 +49,22 @@ export EASYNET_MACOS_TUNNEL_PROFILE=/path/to/EasyNet-macos-tunnel.provisionprofi
   --tunnel-profile "$EASYNET_MACOS_TUNNEL_PROFILE"
 ```
 
-Signing/notarization/PKG details are in `docs/macos-release.md`. The host app,
-System Extension and embedded Libbox framework are Developer ID signed with
-hardened runtime and embedded `MAC_APP_DIRECT` provisioning profiles.
+Signing/notarization/PKG and Mac App Store details are in
+`docs/macos-release.md`. The same source supports two channels:
+
+- **GitHub Release**: Developer ID Application/Installer signing,
+  `MAC_APP_DIRECT` profiles, notarized PKG (`build-pkg.sh`);
+- **Mac App Store**: Apple Distribution + Mac Installer Distribution signing,
+  `MAC_APP_STORE` profiles, App Sandbox entitlements, privacy manifest, and
+  `productbuild --component` PKG (`--distribution appstore` +
+  `build-appstore-pkg.sh`).
+
+QR scanning and Cloudflare OAuth are implemented in-process in the Rust host's
+Objective-C UI bridges, so no helper executables are bundled.
 
 ## Run
 
-Fast local dev iteration (debug UI/host/QR helper, reuse installed notarized
+Fast local dev iteration (debug UI/host, reuse installed notarized
 Network Extension, no notarization/PKG):
 
 ```sh
