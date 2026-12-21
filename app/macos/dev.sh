@@ -61,6 +61,11 @@ swiftc -O -swift-version 5 -target "$ARCH-apple-macosx14.0" \
   -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$ROOT/qr-scan/Info.plist" \
   "$ROOT/qr-scan/main.swift" -o "$DEV_APP/Contents/Resources/easynet-qr-scan"
 chmod 0755 "$DEV_APP/Contents/Resources/easynet-qr-scan"
+swiftc -O -swift-version 5 -target "$ARCH-apple-macosx14.0" \
+  -framework AppKit -framework WebKit -framework CryptoKit \
+  -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$ROOT/oauth-login/Info.plist" \
+  "$ROOT/oauth-login/main.swift" -o "$DEV_APP/Contents/Resources/easynet-cloudflare-oauth"
+chmod 0755 "$DEV_APP/Contents/Resources/easynet-cloudflare-oauth"
 # Always refresh the Network Extension/profile if the installed app changed.
 if [[ "$INSTALLED/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension/Contents/Info.plist" -nt "$DEV_APP/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension/Contents/Info.plist" ]]; then
   rm -rf "$DEV_APP/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension"
@@ -83,6 +88,8 @@ sed -e "s/@TEAM_ID@/$TEAM_ID/g" "$ROOT/ne/Host.entitlements.in" > "$TMP_ENT"
 codesign --force --options runtime --timestamp=none \
   --entitlements "$ROOT/qr-scan/QRScanner.entitlements" --sign "$IDENTITY" \
   "$DEV_APP/Contents/Resources/easynet-qr-scan" >/dev/null
+codesign --force --options runtime --timestamp=none --sign "$IDENTITY" \
+  "$DEV_APP/Contents/Resources/easynet-cloudflare-oauth" >/dev/null
 codesign --force --options runtime --timestamp=none \
   --entitlements "$TMP_ENT" --sign "$IDENTITY" "$DEV_APP" >/dev/null
 codesign --verify --deep --strict --verbose=2 "$DEV_APP"

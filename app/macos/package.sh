@@ -51,10 +51,16 @@ HOST="$APP_ROOT/target/release/easynet-macos"
 UI_BUNDLE="$APP_ROOT/ui/bundle"
 QR_SOURCE="$ROOT/qr-scan/main.swift"
 QR_PLIST="$ROOT/qr-scan/Info.plist"
+OAUTH_SOURCE="$ROOT/oauth-login/main.swift"
+OAUTH_PLIST="$ROOT/oauth-login/Info.plist"
 
 [[ -x "$HOST" ]] || { echo "host binary missing: $HOST" >&2; exit 1; }
 if [[ ! -f "$QR_SOURCE" || ! -f "$QR_PLIST" ]]; then
   echo "QR scanner source missing under $ROOT/qr-scan" >&2
+  exit 1
+fi
+if [[ ! -f "$OAUTH_SOURCE" || ! -f "$OAUTH_PLIST" ]]; then
+  echo "Cloudflare OAuth helper source missing under $ROOT/oauth-login" >&2
   exit 1
 fi
 command -v swiftc >/dev/null || { echo "swiftc is required to build the macOS QR scanner helper" >&2; exit 1; }
@@ -80,6 +86,11 @@ swiftc -O -swift-version 5 -target "$HOST_ARCH-apple-macosx14.0" \
   -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$QR_PLIST" \
   "$QR_SOURCE" -o "$RESOURCES/easynet-qr-scan"
 chmod 0755 "$RESOURCES/easynet-qr-scan"
+swiftc -O -swift-version 5 -target "$HOST_ARCH-apple-macosx14.0" \
+  -framework AppKit -framework WebKit -framework CryptoKit \
+  -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$OAUTH_PLIST" \
+  "$OAUTH_SOURCE" -o "$RESOURCES/easynet-cloudflare-oauth"
+chmod 0755 "$RESOURCES/easynet-cloudflare-oauth"
 cp "$ROOT/AppIcon.icns" "$RESOURCES/AppIcon.icns"
 cp "$APP_ROOT/THIRD_PARTY_NOTICES.md" "$RESOURCES/THIRD_PARTY_NOTICES.md"
 cp "$ROOT/third_party/sing-box-LICENSE" "$RESOURCES/sing-box-LICENSE"
@@ -94,7 +105,7 @@ fi
 EXT_BUNDLE="$CONTENTS/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension"
 EXT_EXEC="$EXT_BUNDLE/Contents/MacOS/MacTunnel"
 
-for bin in "$CONTENTS/MacOS/EasyNet" "$RESOURCES/easynet-qr-scan" "$EXT_EXEC"; do
+for bin in "$CONTENTS/MacOS/EasyNet" "$RESOURCES/easynet-qr-scan" "$RESOURCES/easynet-cloudflare-oauth" "$EXT_EXEC"; do
   if otool -L "$bin" | awk 'NR > 1 { print $1 }' | grep -vE '^(/System/|/usr/lib/|@rpath/|@loader_path/)' | grep -q .; then
     echo "non-system library dependency in $bin:" >&2
     otool -L "$bin" | awk 'NR > 1 { print "  " $1 }' >&2
@@ -140,12 +151,14 @@ if [[ -z "$IDENTITY" || "$IDENTITY" == "none" ]]; then
   :
 elif [[ "$IDENTITY" == "-" ]]; then
   codesign --force --options runtime --entitlements "$ROOT/qr-scan/QRScanner.entitlements" --sign - "$RESOURCES/easynet-qr-scan" >/dev/null
+  codesign --force --options runtime --sign - "$RESOURCES/easynet-cloudflare-oauth" >/dev/null
   codesign --force --options runtime --entitlements "$HOST_ENTITLEMENTS" --sign - "$APP" >/dev/null
 else
   [[ -f "$PROFILE" ]] || { echo "missing host provisioning profile: $PROFILE" >&2; exit 1; }
   cp "$PROFILE" "$CONTENTS/embedded.provisionprofile"
   chmod 0644 "$CONTENTS/embedded.provisionprofile"
   codesign --force --options runtime --timestamp --entitlements "$ROOT/qr-scan/QRScanner.entitlements" --sign "$IDENTITY" "$RESOURCES/easynet-qr-scan" >/dev/null
+  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$RESOURCES/easynet-cloudflare-oauth" >/dev/null
   codesign --force --options runtime --timestamp --entitlements "$HOST_ENTITLEMENTS" --sign "$IDENTITY" "$APP" >/dev/null
 fi
 if [[ -n "$IDENTITY" && "$IDENTITY" != "none" ]]; then

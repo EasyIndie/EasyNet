@@ -252,6 +252,25 @@ fn qr_helper() -> PathBuf {
     }
 }
 
+fn oauth_helper() -> PathBuf {
+    if let Some(path) = env::var_os("EASYNET_OAUTH_HELPER").map(PathBuf::from) {
+        return path;
+    }
+    if let Some(dir) = resource_dir() {
+        let bundled = dir.join("easynet-cloudflare-oauth");
+        if bundled.is_file() {
+            return bundled;
+        }
+    }
+    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../oauth-login/easynet-cloudflare-oauth");
+    if dev.is_file() {
+        dev
+    } else {
+        PathBuf::from("easynet-cloudflare-oauth")
+    }
+}
+
 fn probe_direct_http(target: &str) -> Result<String, String> {
     let mut stream =
         TcpStream::connect((target, 80)).map_err(|e| format!("connect {target}:80: {e}"))?;
@@ -333,6 +352,7 @@ fn main() -> ExitCode {
             "source_dir".to_string(),
             json!(state.source_dir.display().to_string()),
         ),
+        ("cloudflare_oauth".to_string(), json!("1")),
         (
             "locale".to_string(),
             json!(
@@ -422,6 +442,77 @@ fn main() -> ExitCode {
                         ));
                     }
                 }
+            });
+        });
+    }
+    {
+        let state = Arc::clone(&state);
+        host.handle("dns.oauth_login", move |call| {
+            let state = Arc::clone(&state);
+            let data = call.data().clone();
+            thread::spawn(move || {
+                let helper = oauth_helper();
+                let output = match Command::new(&helper).output() {
+                    Ok(output) => output,
+                    Err(error) => {
+                        call.reject(format!(
+                            "无法启动 macOS Cloudflare 登录组件 {}: {error}",
+                            helper.display()
+                        ));
+                        return;
+                    }
+                };
+                if !output.status.success() {
+                    let error = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                    call.reject(if error.is_empty() {
+                        "Cloudflare 登录失败".to_string()
+                    } else {
+                        error
+                    });
+                    return;
+                }
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                let login: Value = match serde_json::from_str(stdout.trim()) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        call.reject(format!("Cloudflare 登录结果无效: {error}"));
+                        return;
+                    }
+                };
+                let code = login
+                    .get("code")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let verifier = login
+                    .get("code_verifier")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                if code.is_empty() || verifier.is_empty() {
+                    call.reject("Cloudflare 登录未返回授权码".to_string());
+                    return;
+                }
+                let mut args = json!({
+                    "code": code,
+                    "code_verifier": verifier,
+                    "redirect_uri": "http://127.0.0.1:52731/oauth/cloudflare",
+                    "client_id": "b01f9c9d743547bf7c6385ca45fa8af2",
+                });
+                if let Some(account) = data.get("account").and_then(Value::as_str)
+                    && !account.is_empty()
+                {
+                    args["account"] = json!(account);
+                }
+                if let Some(label) = data.get("label").and_then(Value::as_str)
+                    && !label.is_empty()
+                {
+                    args["label"] = json!(label);
+                }
+                let response = easynet_mobile_bridge::call_json(
+                    "dns.oauth_exchange",
+                    &args.to_string(),
+                    &state.state_dir(),
+                );
+                resolve_bridge_response(&response, call);
             });
         });
     }

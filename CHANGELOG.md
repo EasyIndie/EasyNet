@@ -8,6 +8,7 @@
 ## [Unreleased]
 
 ### 新增
+- **macOS 支持 Cloudflare OAuth 登录**：新增 `app/macos/oauth-login`（PKCE + 临时 WebKit 会话，拦截 loopback 回调并处理 Cloudflare 登录后跳转首页的恢复），host 新增 `dns.oauth_login` 并设置 `cloudflare_oauth=1`；设置页与向导现在显示“通过 Cloudflare 登录（免费 DNS）”，不再只有需要手动输入 Token 的“连接 Cloudflare”按钮。
 - **修复 macOS 扫码相机权限与识别**：为 hardened runtime 应用和扫码组件补充 `com.apple.security.device.camera` entitlement，首次扫描时系统可正常弹出相机授权提示，不再直接落入“需要相机权限”的失败分支；扫码改用 `AVCaptureVideoDataOutput` + `CIDetector` 逐帧识别二维码，避免部分 macOS 摄像头 `AVCaptureMetadataOutput` 不声明 `.qr` 能力导致“当前摄像头不支持二维码扫描”。
 - **修复 macOS 关闭窗口后无法重新打开**：应用窗口改为受控的 `Window` 场景并监听 macOS 的 `reopen` 事件；关闭窗口后应用保留在 Dock，点击 Dock/重新打开应用会恢复窗口（已通过 ad-hoc 构建手动验证关闭 → 重开），同时补充 `application`/`windows` 能力声明。
 - **修复导入订阅异步连接后的状态提示**：macOS Network Extension 在后台完成连接时，订阅卡片的内联提示现在会同步从“正在启动 VPN 隧道…”更新为“已连接到 …（tun）”（失败/断开时同样更新），不再停留在启动中状态。

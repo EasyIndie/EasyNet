@@ -152,3 +152,12 @@ app/macos/dev.sh --release  # 使用 release host binary
 - 通过 LaunchServices（`open -n`）启动，保证 TCC 相机权限归属于 EasyNet；
 - 共享正式 app 的 `~/Library/Application Support/EasyNet` 状态；
 - 仅当准备发布/交付安装包时再运行 `macos-release.yml` 或 `build-pkg.sh`。
+
+## Cloudflare OAuth（macOS）
+
+`app/macos/oauth-login` 是 macOS 的 Cloudflare OAuth 登录组件：使用与 iOS 相同的
+PKCE 参数（client id、loopback redirect、`zone.read dns.read dns.write offline_access`），
+在临时 `WKWebView`（non-persistent data store）中完成登录，拦截
+`http://127.0.0.1:52731/oauth/cloudflare` 回调并把授权码交给 host 的
+`dns.oauth_exchange`。该组件由 `package.sh` 与 `dev.sh` 编译到
+`Contents/Resources/easynet-cloudflare-oauth`。
