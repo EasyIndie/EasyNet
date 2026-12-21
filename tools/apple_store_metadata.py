@@ -230,14 +230,29 @@ def sync(client: Client, app_id: str, version: str):
 
 
 
+def build_summary(client: Client, build):
+    attrs = build.get("attributes", {})
+    try:
+        pre = client.request("GET", f"/builds/{build['id']}/preReleaseVersion").get("data") or {}
+        marketing = pre.get("attributes", {}).get("version", "")
+    except SystemExit:
+        marketing = ""
+    return {
+        "id": build["id"],
+        "marketing": marketing,
+        "build": attrs.get("version", ""),
+        "state": attrs.get("processingState", ""),
+        "uploaded": attrs.get("uploadedDate", ""),
+        "expired": attrs.get("expired", False),
+    }
+
+
 def list_builds(client: Client, app_id: str):
     builds = client.get_all(f"/apps/{app_id}/builds", {"limit": 50})
-    for item in builds:
-        attrs = item.get("attributes", {})
-        rel = item.get("relationships", {})
-        pre = rel.get("preReleaseVersion", {}).get("data", {}).get("id", "")
+    for build in builds:
+        info = build_summary(client, build)
         print(
-            f"build {item['id']} | version {attrs.get('version', '')} | build {attrs.get('buildNumber', '')} | state {attrs.get('processingState', '')} | uploaded {attrs.get('uploadedDate', '')} | preRelease {pre}"
+            f"build {info['id']} | marketing {info['marketing']} | build {info['build']} | state {info['state']} | uploaded {info['uploaded']}"
         )
 
 
@@ -245,19 +260,19 @@ def attach_build(client: Client, app_id: str, platform: str, version: str, build
     item = version_for(client, app_id, platform, version)
     version_id = item["id"]
     builds = client.get_all(f"/apps/{app_id}/builds", {"limit": 50})
-    candidates = [
-        b
-        for b in builds
-        if b.get("attributes", {}).get("version") == version
-        and b.get("attributes", {}).get("processingState") == "VALID"
-        and (not build_number or b.get("attributes", {}).get("buildNumber") == build_number)
-    ]
+    candidates = []
+    for build in builds:
+        info = build_summary(client, build)
+        if info["marketing"] != version or info["state"] != "VALID":
+            continue
+        if build_number and info["build"] != build_number:
+            continue
+        candidates.append((info, build))
     if not candidates:
         raise SystemExit(
             f"no VALID build for version {version} build {build_number or '*'} (platform {platform})"
         )
-    # Newest uploaded first when sorted by API; fall back to string sort.
-    build = candidates[0]
+    info, build = candidates[0]
     client.request(
         "PATCH",
         f"/appStoreVersions/{version_id}",
@@ -269,9 +284,7 @@ def attach_build(client: Client, app_id: str, platform: str, version: str, build
             }
         },
     )
-    print(
-        f"attached build {build['id']} ({build['attributes'].get('version')} / {build['attributes'].get('buildNumber')}) to {platform} {version}"
-    )
+    print(f"attached build {build['id']} ({version} / {info['build']}) to {platform} {version}")
 
 
 def main():
