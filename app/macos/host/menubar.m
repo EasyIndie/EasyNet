@@ -69,24 +69,32 @@ static NSImage *status_icon(NSString *status) {
     [shield closePath];
 
     BOOL connected = [status isEqualToString:@"connected"];
-    BOOL busy = [status isEqualToString:@"connecting"] || [status isEqualToString:@"disconnecting"];
+    BOOL disconnecting = [status isEqualToString:@"disconnecting"];
+    BOOL busy = [status isEqualToString:@"connecting"];
     BOOL failed = [status isEqualToString:@"error"];
 
-    if (connected) {
+    if (connected || disconnecting) {
         [[NSColor blackColor] setFill];
         [shield fill];
         CGContextRef cg = context.CGContext;
         CGContextSaveGState(cg);
         CGContextSetBlendMode(cg, kCGBlendModeClear);
         [[NSColor whiteColor] setStroke];
-        NSBezierPath *check = [NSBezierPath bezierPath];
-        [check moveToPoint:NSMakePoint(5.3, 9.2)];
-        [check lineToPoint:NSMakePoint(7.9, 11.7)];
-        [check lineToPoint:NSMakePoint(12.8, 6.5)];
-        check.lineWidth = 2.05;
-        check.lineCapStyle = NSLineCapStyleRound;
-        check.lineJoinStyle = NSLineJoinStyleRound;
-        [check stroke];
+        NSBezierPath *cutout = [NSBezierPath bezierPath];
+        if (connected) {
+            [cutout moveToPoint:NSMakePoint(5.3, 9.2)];
+            [cutout lineToPoint:NSMakePoint(7.9, 11.7)];
+            [cutout lineToPoint:NSMakePoint(12.8, 6.5)];
+        } else {
+            // Filled shield with a clear dash: the connected form is draining.
+            [cutout moveToPoint:NSMakePoint(7.1, 9.0)];
+            [cutout lineToPoint:NSMakePoint(10.9, 9.0)];
+            cutout.lineWidth = 2.0;
+        }
+        cutout.lineWidth = connected ? 2.05 : 2.0;
+        cutout.lineCapStyle = NSLineCapStyleRound;
+        cutout.lineJoinStyle = NSLineJoinStyleRound;
+        [cutout stroke];
         CGContextRestoreGState(cg);
     } else {
         [[NSColor blackColor] setStroke];
@@ -192,12 +200,14 @@ static void update_menu_on_main(NSDictionary *model) {
     NSArray *profiles = [model[@"profiles"] isKindOfClass:[NSArray class]] ? model[@"profiles"] : @[];
 
     BOOL connected = [status isEqualToString:@"connected"];
-    BOOL connecting = [status isEqualToString:@"connecting"] || [status isEqualToString:@"disconnecting"];
+    BOOL connecting = [status isEqualToString:@"connecting"];
+    BOOL disconnecting = [status isEqualToString:@"disconnecting"];
     BOOL failed = [status isEqualToString:@"error"];
-    BOOL active_state = connected || connecting;
+    BOOL active_state = connected || connecting || disconnecting;
 
     NSString *status_headline;
     if (connected) status_headline = localized(@"已连接", @"Connected");
+    else if (disconnecting) status_headline = localized(@"正在断开…", @"Disconnecting…");
     else if (connecting) status_headline = localized(@"正在连接…", @"Connecting…");
     else if (failed) status_headline = localized(@"连接失败", @"Connection failed");
     else status_headline = localized(@"未连接", @"Not connected");
@@ -221,6 +231,7 @@ static void update_menu_on_main(NSDictionary *model) {
     }
     button.font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
     if (connected) button.title = localized(@" 已连接", @" On");
+    else if (disconnecting) button.title = localized(@" 断开中", @" Off");
     else if (connecting) button.title = localized(@" 连接中", @" …");
     else if (failed) button.title = localized(@" 失败", @" Error");
     else button.title = @"";

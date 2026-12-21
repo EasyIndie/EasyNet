@@ -8,7 +8,7 @@
 ## [Unreleased]
 
 ### 新增
-- **macOS 菜单栏状态与快捷控制**：状态栏改为自绘模板盾牌图标（已连接填充对勾、连接中三个渐进圆点、失败感叹号、未连接短横，随系统明暗自动适配）与状态文字；菜单随应用状态实时同步，状态头部用两行以内展示当前目标与具体节点；移除独立“断开连接”项，改为直接对服务器/节点条目做 toggle（勾选表示当前连接，点击已连接条目断开，点击其他条目在连接/断开状态都能直接切换并连接）；订阅节点直接平铺在主菜单并用缩进分组，避免多层嵌套和冗长文案；保留打开主应用与退出；删除订阅或切换服务器后菜单自动清理/更新，不再残留失效条目。部署日志在 host 和 UI 两层按 60ms 合并并截断上限，避免高频日志造成 UI 抖动；剪贴板写入改为进程内 `NSPasteboard`（不再启动 `pbcopy`）。
+- **macOS 菜单栏状态与快捷控制**：状态栏改为自绘模板盾牌图标（已连接填充对勾、正在连接三个渐进圆点、正在断开填充盾牌加镂空短横、失败感叹号、未连接短横，随系统明暗自动适配）与状态文字；菜单随应用状态实时同步，状态头部用两行以内展示当前目标与具体节点；移除独立“断开连接”项，改为直接对服务器/节点条目做 toggle（勾选表示当前连接，点击已连接条目断开，点击其他条目在连接/断开状态都能直接切换并连接）；订阅节点直接平铺在主菜单并用缩进分组，避免多层嵌套和冗长文案；保留打开主应用与退出；删除订阅或切换服务器后菜单自动清理/更新，不再残留失效条目。部署日志在 host 和 UI 两层按 60ms 合并并截断上限，避免高频日志造成 UI 抖动；剪贴板写入改为进程内 `NSPasteboard`（不再启动 `pbcopy`）。
 - **Cloudflare OAuth 逻辑下沉与多端对齐**：PKCE 生成、授权 URL、state/回调校验与交换统一放入 `easynet-mobile-bridge`（`dns.oauth_begin` / `dns.oauth_complete`，配置常量集中在 `core/src/dns.rs`）；iOS/macOS 共用 `app/shared/apple/CloudflareOAuthPolicy.swift`；Android 新增 `CloudflareOAuthActivity` 与 OAuth 入口，三端统一使用系统浏览器/内嵌 WebView 返回回调地址，不再在平台重复实现 PKCE 与 token 解析。
 - **部署日志流式事件三端对齐**：`core/ios-ffi` / `core/android-jni` 暴露带事件回调的桥接入口（`easynet_call_with_events` / `nativeCallWithEvents`），iOS/Android 与 macOS 一样在 `deploy.start` / `deploy.quick` 期间实时发送 `deploy.log`，并按目标批次合并；UI 自动识别已流式输出的日志，避免最终结果重复追加。
 - **Android VPN 状态与功能对齐**：新增周期状态同步（仅变化时发送 `vpn.status`）、`connecting`/`error` 状态与错误详情透传；`app.info` 补齐 `locale`/`cloudflare_oauth`；登出 Cloudflare 时清理 WebView Cookie/存储；Android host 补齐 Cloudflare OAuth。
