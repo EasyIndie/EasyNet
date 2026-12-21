@@ -7,7 +7,7 @@ on:
         description: "Inspect or sync App Store Connect metadata"
         type: choice
         default: inspect
-        options: [inspect, sync, builds, attach-build, availability]
+        options: [inspect, sync, builds, attach-build, availability, exclude-china]
       version:
         description: "App Store version string"
         type: string

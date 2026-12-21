@@ -295,13 +295,33 @@ def attach_build(client: Client, app_id: str, platform: str, version: str, build
 
 
 
+
+def exclude_china(client: Client, app_id: str, territory: str = "CHN"):
+    import base64
+
+    raw = json.dumps({"s": app_id, "t": territory}, separators=(",", ":")).encode()
+    territory_availability_id = base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+    response = client.request(
+        "PATCH",
+        f"/v2/territoryAvailabilities/{territory_availability_id}",
+        body={
+            "data": {
+                "type": "territoryAvailabilities",
+                "id": territory_availability_id,
+                "attributes": {"available": False},
+            }
+        },
+    )
+    print(json.dumps(response, indent=2, sort_keys=True))
+
+
 def availability_v2(client: Client, app_id: str):
     payload = client.request(
         "GET",
         f"/v2/appAvailabilities/{app_id}",
         {
             "include": "territoryAvailabilities",
-            "limit[territoryAvailabilities]": 200,
+            "limit[territoryAvailabilities]": 50,
         },
     )
     print(json.dumps(payload, indent=2, sort_keys=True)[:12000])
@@ -309,7 +329,7 @@ def availability_v2(client: Client, app_id: str):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["inspect", "sync", "builds", "attach-build", "availability"])
+    parser.add_argument("action", choices=["inspect", "sync", "builds", "attach-build", "availability", "exclude-china"])
     parser.add_argument("--version", default=os.environ.get("VERSION_NAME", "0.9.1"))
     parser.add_argument("--build-number", default="")
     args = parser.parse_args()
@@ -319,6 +339,8 @@ def main():
         inspect(client, app["id"], args.version)
     elif args.action == "builds":
         list_builds(client, app["id"])
+    elif args.action == "exclude-china":
+        exclude_china(client, app["id"])
     elif args.action == "availability":
         availability_v2(client, app["id"])
     elif args.action == "attach-build":
