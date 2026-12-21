@@ -100,6 +100,9 @@
 - Mac App Store 构建：`EasyNet-0.9.1-appstore.pkg` 已通过 `altool --validate-app` 并上传成功
   （Delivery UUID `b8b9a38f-9833-4ba6-8191-ef95ff9b73b5`，App Sandbox + `packet-tunnel-provider` entitlement，
   无 postinstall 脚本，app/extension 均含 profiles 与 PrivacyInfo.xcprivacy）。
+- 截图已上传并放置：iOS `IPHONE_DYNAMIC_ISLAND_MEDIUM_PROFILE`（1 张）、macOS `MAC_PROFILE`（1 张）；
+  `asc versions check-readiness` 对 iOS/macOS 0.9.1 均返回 `isReadyToSubmit: true`（构建已关联且 VALID，
+  年龄分级、定价、元数据与截图检查通过；仅审查联系信息仍为空）。
 - 仍待人工/外部完成：
   - App Review 联系人电话/邮箱（ASC App Review Information）；
   - App Privacy 问卷（Data Not Collected；需在 App Store Connect 网页填写，公开 API 不提供）；
