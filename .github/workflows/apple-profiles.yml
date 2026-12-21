@@ -1,0 +1,87 @@
+name: Apple profiles setup
+
+on:
+  workflow_dispatch:
+    inputs:
+      public_key:
+        description: "Base64 RSA public key (PEM) used to encrypt the generated profiles artifact"
+        required: true
+        type: string
+      distribution_sha1:
+        description: "SHA-1 of Apple Distribution certificate"
+        required: true
+        default: "01018C546B32A3F07A43344A0A3B0A53D3916D02"
+        type: string
+      developer_id_sha1:
+        description: "SHA-1 of Developer ID Application certificate"
+        required: true
+        default: "DD270ADBF235D08BCB175AAC27485FC3642B5095"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  profiles:
+    name: Register unified Bundle IDs and generate profiles
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Generate profiles
+        env:
+          APPLE_ASC_API_KEY: ${{ secrets.APPLE_ASC_API_KEY }}
+          APPLE_ASC_API_KEY_ID: ${{ secrets.APPLE_ASC_API_KEY_ID }}
+          APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+          DISTRIBUTION_SHA1: ${{ inputs.distribution_sha1 }}
+          DEVELOPER_ID_SHA1: ${{ inputs.developer_id_sha1 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          KEY="$RUNNER_TEMP/AuthKey.p8"
+          if [[ "$APPLE_ASC_API_KEY" == *"BEGIN PRIVATE KEY"* ]]; then
+            printf '%s\n' "$APPLE_ASC_API_KEY" > "$KEY"
+          else
+            printf '%s' "$APPLE_ASC_API_KEY" | base64 -D > "$KEY"
+          fi
+          chmod 600 "$KEY"
+          export ASC_KEY_PATH="$KEY"
+          export ASC_KEY_ID="$APPLE_ASC_API_KEY_ID"
+          export ASC_ISSUER_ID="$APPLE_ASC_ISSUER_ID"
+          rm -rf profiles
+          mkdir -p profiles
+          SIGN_SHA1="$DEVELOPER_ID_SHA1" \
+            python3 tools/apple_macos_profiles.py --distribution developer-id --out profiles
+          SIGN_SHA1="$DISTRIBUTION_SHA1" \
+            python3 tools/apple_macos_profiles.py --distribution appstore --out profiles
+          SIGN_SHA1="$DISTRIBUTION_SHA1" \
+            python3 tools/apple_macos_profiles.py --distribution ios --out profiles
+          ls -l profiles
+
+      - name: Encrypt profiles artifact
+        env:
+          PUBLIC_KEY_B64: ${{ inputs.public_key }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$PUBLIC_KEY_B64" | base64 -D > "$RUNNER_TEMP/public.pem"
+          head -n 1 "$RUNNER_TEMP/public.pem" | grep -q 'BEGIN PUBLIC KEY'
+          tar -czf "$RUNNER_TEMP/profiles.tar.gz" -C profiles .
+          openssl rand 32 > "$RUNNER_TEMP/aes.key"
+          openssl enc -aes-256-cbc -salt -pbkdf2 -in "$RUNNER_TEMP/profiles.tar.gz" -out "$RUNNER_TEMP/profiles.tar.gz.enc" -pass file:"$RUNNER_TEMP/aes.key"
+          openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/public.pem" -in "$RUNNER_TEMP/aes.key" -out "$RUNNER_TEMP/aes.key.enc"
+          mkdir -p dist/apple-profiles
+          cp "$RUNNER_TEMP/profiles.tar.gz.enc" "$RUNNER_TEMP/aes.key.enc" dist/apple-profiles/
+          shasum -a 256 dist/apple-profiles/* > dist/apple-profiles/SHA256SUMS
+
+      - name: Upload encrypted profiles artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apple-profiles-encrypted
+          path: dist/apple-profiles/
+          if-no-files-found: error
+          retention-days: 1
