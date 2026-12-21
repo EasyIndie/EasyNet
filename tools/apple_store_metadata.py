@@ -301,18 +301,26 @@ def exclude_china(client: Client, app_id: str, territory: str = "CHN"):
 
     raw = json.dumps({"s": app_id, "t": territory}, separators=(",", ":")).encode()
     territory_availability_id = base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
-    response = client.request(
-        "PATCH",
+    body = {
+        "data": {
+            "type": "territoryAvailabilities",
+            "id": territory_availability_id,
+            "attributes": {"available": False},
+        }
+    }
+    errors = []
+    for path in (
+        f"/territoryAvailabilities/{territory_availability_id}",
         f"/v2/territoryAvailabilities/{territory_availability_id}",
-        body={
-            "data": {
-                "type": "territoryAvailabilities",
-                "id": territory_availability_id,
-                "attributes": {"available": False},
-            }
-        },
-    )
-    print(json.dumps(response, indent=2, sort_keys=True))
+    ):
+        try:
+            response = client.request("PATCH", path, body=body)
+            print(json.dumps(response, indent=2, sort_keys=True))
+            return
+        except SystemExit as error:
+            errors.append(str(error))
+            print(f"warning: {error}")
+    raise SystemExit("; ".join(errors))
 
 
 def availability_v2(client: Client, app_id: str):
