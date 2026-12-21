@@ -26,11 +26,11 @@ import chevronDownIcon from "./icons/chevron-down.svg";
 import linkIcon from "./icons/link.svg";
 import alertTriangleIcon from "./icons/alert-triangle.svg";
 import type { VPN, ServerInfo, ServersResult, ProbeResult, Finding, CheckResult, TextResult, SshStatus, SshResult, DeployLog, CloudStatus, CloudAccount, CloudAccountsResult, CloudPlan, CloudPlansResult, CloudManaged, CloudManagedResult, CloudResult, BillingItem, BillingHistoryEntry, BillingData, BackupItem, BackupListResult, DnsAccount, DnsStatus, DnsResult, QrMatrix, SubscriptionLink, SubscriptionLinksResult, ProfileNode, ImportedProfile, ProfilesResult, ProfileExportResult } from "./types";
-import { params, localeTag, english, tr, isAndroid, cardRadius, controlRadius, androidCard, compactForm, contentMaxWidth, responsiveGrid, formRowStyle, formatUsd, formatSyncedTime, formatBillingUnit, formatBillingNumber, billingTypeLabel, billingItemDetail, localizeMessage, errorText, friendlyError, busyText, LONG_BUSY_KEYS, compactMiddle, countryLabel, withCountryFlag, compactWithFlag, language, setLanguage, vpnBadgeLabel, accountOptionTitle, nextAccountLabel, providerLabel, dnsCleanupSuffix } from "./env";
+import { params, localeTag, english, tr, isAndroid, cardRadius, controlRadius, androidCard, compactForm, contentMaxWidth, wideShell, wideLayout, formRowStyle, formatUsd, formatSyncedTime, formatBillingUnit, formatBillingNumber, billingTypeLabel, billingItemDetail, localizeMessage, errorText, friendlyError, busyText, LONG_BUSY_KEYS, compactMiddle, countryLabel, withCountryFlag, compactWithFlag, language, setLanguage, vpnBadgeLabel, accountOptionTitle, nextAccountLabel, providerLabel, dnsCleanupSuffix } from "./env";
 import { hostName, hostMode, servers, selected, vpn, busy, log, probe, findings, sourcePath, newName, newHost, newPort, newUser, logService, sshConfigured, sshDetail, sshPublicKey, connectNotice, connectNoticeError, serverNotice, serverNoticeError, deployNotice, deployNoticeError, backupNotice, backupNoticeError, logsNotice, logsNoticeError, sshNotice, sshNoticeError, cloudConfigured, cloudProvider, cloudAccounts, cloudAccountId, cloudAccountsEnabled, cloudAddOpen, dnsProvider, dnsAccounts, dnsAccountId, dnsAccountsEnabled, dnsAddOpen, cloudNotice, cloudNoticeError, cloudManagedNotice, cloudManagedNoticeError, cloudDestroyNotice, cloudDestroyNoticeError, cloudDestroyTarget, cloudAccountNotice, cloudAccountNoticeError, cloudKey, cloudPlans, cloudManaged, cloudName, cloudPlan, cloudRegion, cloudOs, cloudLabel, cloudPublicKey, cloudPending, cloudDestroyConfirm, cloudLogoutConfirm, dnsLogoutConfirm, dnsConfigured, dnsZones, dnsDomain, dnsToken, dnsHost, dnsIp, dnsPending, dnsNotice, dnsNoticeError, dnsAccountNotice, dnsAccountNoticeError, dnsTokenFallback, dnsManualOpen, billing, billingError, billingLoading, billingSyncedAt, backups, backupPending, backupRestoreNotice, backupRestoreNoticeError, tab, wizardAdd, removeConfirm, addServerOpen, manualAddOpen, manualAdvancedOpen, sshOpen, sshRemoveConfirm, dnsFallbackConfirm, diagnosticsOpen, serverDnsOpen, deployOpen, removeOpen, diagnosticsNotice, diagnosticsNoticeError, logsOpen, backupsOpen, subscriptionLinksOpen, subscriptionLinks, subscriptionQr, subscriptionNotice, subscriptionNoticeError, subscriptionCopied, importedProfiles, profileUrl, profilesNotice, profilesNoticeError, profileNoticeTarget, profileExport, profileExportId, profileExportCopied, profileDeleteConfirm, LOG_MIN_FONT_SIZE, LOG_MAX_FONT_SIZE, logFontSize, logManualSize, cloudOpen, dnsOpen, costOpen, byocAdvancedOpen, serversExpanded, plansExpanded, pendingExpanded, historyExpanded, backupsExpanded, managedExpanded, wizardStep, wizardPlan, wizardRegion, wizardServerId, wizardHost, wizardDomain, wizardZone, wizardDnsToken, wizardOwnDomain, wizardCustomDomain, wizardRebuildConfirm, wizardTokenFallback, oauthAvailable, qrCameraAvailable, progressStart, progressNow, LOG_SERVICE_OPTIONS, tabOrder, clearContextStatus, switchTab, startProgressTimer, stopProgressTimer, applyServers, LOG_MAX_CHARS, LOG_FLUSH_DELAY_MS, pendingDeployLog, pendingDeployLogTimer, boundLog, appendLog, queueDeployLog, flushDeployLog, refreshSsh, refreshCloud, refreshDns, refreshBilling, refreshBackups, refreshProfiles, refresh, actionErrorNotice, run, selectedServer, current, probeValue, vpnConnecting, vpnTransitioning, currentBusy, isBusyAction, waitElapsed, waitPhase, vpnStatusText, simpleResumable, simpleReadyServer, tempDomainPreview, wizardManagedName, normalizeWizardDomain, deriveWizardSubdomain, normalizeWizardSubdomain, validWizardSubdomain, wizardSubdomain, wizardSubdomainError, wizardDnsReady, connectionProgressMessage, applyConnectSnapshot, selectServer, visibleServers, dnsTargetServer, isTemporaryDomain, tempDomainForTarget, dnsHostOptions, activeDnsDomain, isActiveHostOption, isSelectedHostOption, resetDnsNotice, selectDnsZone, selectDnsTarget, cloudAccountPayload, dnsAccountPayload, selectedCloudAccountLabel, selectedDnsAccountLabel, cloudLogoutKey, cloudLogoutButtonLabel, dnsLogoutKey, dnsLogoutButtonLabel, phoneLandscape, topTabBar, floatingTabs, logServiceLabel, serverHealthLabel, serverHealthTone, readyServerHealth, readyServerHealthDetail, selectedServerHealth, verifyServerHealth, scrollResetTick, serverConnectionState, otherConnectedServer, selectedConnection, selectedOtherServer, readyConnection, readyOtherServer } from "./state";
-import { badgeBorder, badgeText, badgeDot, Badge, PermissionHint, Row, sectionIconTint, Section, buttonBackground, buttonText, DisclosureSection, ListToggle, buttonSpinner, Spinner, PrimaryButton, ConfirmPanel, Field, SelectChevron, InlineNotice, ProgressCard } from "./components";
+import { badgeBorder, badgeText, badgeDot, Badge, PermissionHint, Row, sectionIconTint, Section, buttonBackground, buttonText, DisclosureSection, ListToggle, buttonSpinner, Spinner, PrimaryButton, ConfirmPanel, Field, SelectChevron, InlineNotice, ProgressCard, SplitLayout } from "./components";
 import { subscriptionFormatLabel, subscriptionFormatHint, qrRows, qrDarkRuns, qrRunCache, QR_RUN_CACHE_LIMIT, qrRowRuns, QrMatrixView, profileRiskLabel, profileRiskTone, profileRiskReason, profileFormatLabel } from "./profiles";
-import { Tabs, AppHeader, LandscapeBar, FloatingTabBar } from "./navigation";
+import { Tabs, AppHeader, LandscapeBar, FloatingTabBar, Sidebar } from "./navigation";
 import { addServer, removeServer, setDiagnosticsNotice, diagnosticError, probeServer, trustServer, checkServer, fetchProfile, loadSubscriptionLinks, copySubscriptionLink, deployServer, statusServer, logsServer, connect, disconnect, toggleVpn, setProfileError, importProfileRequest, importProfile, scanProfile, connectProfile, disconnectProfile, refreshProfile, selectProfileNode, deleteProfile, toggleProfileExport, copyProfileExport, generateSshKey, removeSshKey, saveCloudKey, logoutCloud, logoutDns, selectCloudPlan, selectCloudAccount, selectDnsAccount, loadCloudPlans, createCloud, destroyCloud, saveDnsConfig, prepareDns, applyDns, fallbackToTempDomain, loadBackups, createBackup, restoreBackup, prepareWizard, createWizard, deployWizardAction, deployWizard, useTempDomainAndDeploy, loginCloudflare, handleWizardZone, handleWizardSubdomain, autoDnsAndDeploy, startAddWizard, startServerSetup, rebuildWizardServer, connectWizard } from "./actions";
 
 function profileBusy(id: string, action: string): boolean {
@@ -72,6 +72,7 @@ function App() {
       class="flex-1 bg-background"
       style={{
         flex: 1,
+        flexDirection: wideShell() ? "row" : "column",
         width: "100%",
         maxWidth: "100%",
         paddingTop: platform.desktop ? "env(safe-area-inset-top)" : 0,
@@ -80,40 +81,42 @@ function App() {
         paddingRight: platform.desktop ? "env(safe-area-inset-right)" : 0,
       }}
     >
-      {platform.desktop ? <AppHeader layout="desktop" /> : topTabBar() ? <LandscapeBar /> : null}
+      {wideShell() ? <Sidebar /> : topTabBar() ? <LandscapeBar /> : null}
 
       <Scroll
         ref={(node) => { mainScroll = node; }}
         testID="main-scroll"
         class="flex-1"
-        style={{ flex: 1, width: "100%", maxWidth: "100%" }}
+        style={{ flex: 1, minWidth: 0, width: "100%", maxWidth: "100%" }}
         contentStyle={{ width: "100%", maxWidth: "100%" }}
-        contentClass={platform.desktop ? "px-7 py-4" : ""}
+        contentClass=""
       >
         <View
           style={{
             width: "100%",
             maxWidth: contentMaxWidth(),
             alignSelf: "center",
-            paddingLeft: platform.desktop ? 0 : "env(safe-area-inset-left)",
-            paddingRight: platform.desktop ? 0 : "env(safe-area-inset-right)",
+            paddingLeft: wideShell() ? 24 : (platform.desktop ? 0 : "env(safe-area-inset-left)"),
+            paddingRight: wideShell() ? 24 : (platform.desktop ? 0 : "env(safe-area-inset-right)"),
+            paddingTop: wideShell() ? 20 : 0,
+            paddingBottom: wideShell() ? 32 : 0,
           }}
         >
           <View
             testID="main-content"
             style={{
-              gap: 12,
+              gap: 14,
               width: "100%",
               maxWidth: "100%",
-              paddingLeft: platform.desktop ? 0 : (isAndroid ? 16 : 18),
-              paddingRight: platform.desktop ? 0 : (isAndroid ? 16 : 18),
-              paddingTop: platform.desktop ? 0 : topTabBar() ? 12 : "calc(env(safe-area-inset-top) + 8px)",
-              paddingBottom: platform.desktop ? 0 : 24,
+              paddingLeft: wideShell() ? 0 : (isAndroid ? 16 : 18),
+              paddingRight: wideShell() ? 0 : (isAndroid ? 16 : 18),
+              paddingTop: wideShell() ? 0 : topTabBar() ? 12 : "calc(env(safe-area-inset-top) + 8px)",
+              paddingBottom: wideShell() ? 0 : 24,
             }}
           >
             {floatingTabs() ? <AppHeader layout="embedded" /> : null}
           {tab() === "connect" ? (
-            <View style={responsiveGrid()}>
+            <SplitLayout sideWidth={360} main={<>
               {servers().length > 1 ? (
                 <Section icon={serversIcon} title={tr("当前服务器", "Current server")}>
                   <Scroll horizontal scrollbar={false} style={{ width: "100%", maxWidth: "100%", height: 82 }}>
@@ -785,6 +788,8 @@ function App() {
                   <PrimaryButton testID="open-advanced-manage" label={tr("打开服务器", "Open Servers")} onPress={() => switchTab("servers")} disabled={currentBusy()} />
                 </Section>
               ) : null}
+              </>}
+              side={
               <Section
                 icon={linkIcon}
                 title={tr("导入的配置 / 订阅", "Imported profiles & subscriptions")}
@@ -1009,10 +1014,11 @@ function App() {
                   );
                 })}
               </Section>
-            </View>
+              }
+            />
           ) : null}
           {tab() === "servers" ? (
-            <View style={responsiveGrid()}>
+            <View style={{ gap: 12, width: "100%" }}>
               <DisclosureSection
                 icon={plusIcon}
                 title={tr("添加服务器", "Add server")}
@@ -1067,7 +1073,25 @@ function App() {
               </DisclosureSection>
               </DisclosureSection>
 
-              <Section icon={serversIcon} title={tr("服务器", "Servers")} style={{ gridColumn: "1 / -1" }}>
+              <View
+                style={{
+                  flexDirection: wideLayout() && current() ? "row" : "column",
+                  alignItems: wideLayout() && current() ? "flex-start" : "stretch",
+                  gap: wideLayout() && current() ? 16 : 12,
+                  width: "100%",
+                  maxWidth: "100%",
+                }}
+              >
+                <View
+                  style={{
+                    width: wideLayout() && current() ? 340 : "100%",
+                    maxWidth: wideLayout() && !current() ? 560 : undefined,
+                    alignSelf: wideLayout() && !current() ? "center" : "auto",
+                    flexShrink: 0,
+                    gap: 12,
+                  }}
+                >
+              <Section icon={serversIcon} title={tr("服务器", "Servers")}>
                 <InlineNotice testID="server-feedback" text={serverNotice()} error={serverNoticeError()} />
                 {servers().length === 0 ? (
                   <View class="rounded-lg border border-border bg-muted" style={{ padding: 14, gap: 6 }}>
@@ -1130,9 +1154,10 @@ function App() {
                   />
                 ) : null}
               </Section>
-
-              {current() ? (
-                <View testID="server-detail-group" style={{ ...responsiveGrid(), gridColumn: "1 / -1" }}>
+                </View>
+                {current() ? (
+                <View style={{ flexGrow: wideLayout() ? 1 : 0, flexShrink: 1, flexBasis: wideLayout() ? 0 : "auto", minWidth: 0, width: wideLayout() ? "auto" : "100%", gap: 12 }}>
+                <View testID="server-detail-group" style={{ gap: 12, width: "100%" }}>
                   <Section
                     prominent
                     icon={serversIcon}
@@ -1836,12 +1861,14 @@ function App() {
                   )}
               </DisclosureSection>
                 </View>
-              ) : null}
+                </View>
+                ) : null}
+              </View>
             </View>
           ) : null}
           {tab() === "settings" ? (
-            <View style={responsiveGrid()}>
-          <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600", paddingLeft: 4, gridColumn: "1 / -1" }}>
+            <SplitLayout sideWidth={360} main={<>
+          <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600", paddingLeft: 4 }}>
             {tr("服务账户", "Service accounts")}
           </Text>
           <DisclosureSection
@@ -2564,6 +2591,13 @@ function App() {
               </>
             )}
           </DisclosureSection>
+          </>
+          }
+          side={
+            <>
+          <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600", paddingLeft: 4 }}>
+            {tr("本机与安全", "Device & security")}
+          </Text>
           <DisclosureSection
             icon={keyIcon}
             title={tr("SSH 密钥", "SSH key")}
@@ -2675,7 +2709,9 @@ function App() {
                 <Row label={tr("隐私", "Privacy")} value={tr("密钥与配置只保存在本机", "Keys and configs stay on this device")} />
                 <Row label={tr("版本", "Version")} value="0.9.1" />
               </Section>
-            </View>
+            </>
+          }
+        />
           ) : null}
 
             </View>

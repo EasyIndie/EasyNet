@@ -4,7 +4,7 @@ import chevronDownIcon from "./icons/chevron-down.svg";
 import alertTriangleIcon from "./icons/alert-triangle.svg";
 import clockIcon from "./icons/clock.svg";
 import * as _env from "./env";
-const { params, localeTag, english, tr, isAndroid, isAppleMobile, cardRadius, controlRadius, androidCard, compactForm, formRowStyle, formatUsd, formatSyncedTime, formatBillingUnit, formatBillingNumber, billingTypeLabel, billingItemDetail, localizeMessage, errorText, friendlyError, busyText, LONG_BUSY_KEYS, compactMiddle, vpnBadgeLabel, accountOptionTitle, nextAccountLabel, providerLabel, dnsCleanupSuffix } = _env;
+const { params, localeTag, english, tr, isAndroid, isAppleMobile, cardRadius, controlRadius, androidCard, compactForm, formRowStyle, formatUsd, formatSyncedTime, formatBillingUnit, formatBillingNumber, billingTypeLabel, billingItemDetail, localizeMessage, errorText, friendlyError, busyText, LONG_BUSY_KEYS, compactMiddle, vpnBadgeLabel, accountOptionTitle, nextAccountLabel, providerLabel, dnsCleanupSuffix, wideLayout } = _env;
 
 export type BadgeTone = "success" | "muted" | "danger" | "info";
 
@@ -183,6 +183,30 @@ export function DisclosureSection(props: {
           <View class="border-t border-border" style={{ height: 1, marginLeft: 16, marginRight: 16 }} />
           <View style={{ paddingLeft: 16, paddingRight: 16, paddingTop: 12, paddingBottom: 16, gap: 10 }}>{props.children}</View>
         </>
+      ) : null}
+    </View>
+  );
+}
+
+export function SplitLayout(props: { main: any; side?: any; sideWidth?: number }) {
+  const row = () => wideLayout() && props.side;
+  return (
+    <View
+      style={{
+        flexDirection: row() ? "row" : "column",
+        alignItems: row() ? "flex-start" : "stretch",
+        gap: row() ? 16 : 12,
+        width: "100%",
+        maxWidth: "100%",
+      }}
+    >
+      <View style={{ flexGrow: row() ? 1 : 0, flexShrink: 1, flexBasis: row() ? 0 : "auto", minWidth: 0, width: row() ? "auto" : "100%", gap: 12 }}>
+        {props.main}
+      </View>
+      {props.side ? (
+        <View style={{ width: row() ? (props.sideWidth ?? 360) : "100%", flexShrink: 0, gap: 12 }}>
+          {props.side}
+        </View>
       ) : null}
     </View>
   );

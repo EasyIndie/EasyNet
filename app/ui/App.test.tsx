@@ -2491,7 +2491,11 @@ test("imported profile busy animation is scoped to the targeted profile", async 
 
 test("wide screens use a responsive multi-column layout and phone stays single column", async () => {
   const handlers = {
-    "servers.list": () => ({ servers: [], vpn: { status: "disconnected", mode: "tun", server: null } }),
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
+    "servers.list": () => ({
+      servers: [{ id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true, domain: "edge.example.com" }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
@@ -2501,22 +2505,36 @@ test("wide screens use a responsive multi-column layout and phone stays single c
   const app = await open("./App.tsx", {
     host: { params: { host: "android-kotlin", mode: "tun", source_dir: "/repo" }, handlers },
   });
-  await app.waitFor("开始使用");
+  await app.waitFor("服务器已就绪");
   await app.press("id:tab-settings");
   await app.waitFor("云服务商账户");
+  expect(app.layout("id:sidebar")).toBeNull();
   const narrowCloud = app.layout("id:cloud-toggle");
-  const narrowDns = app.layout("id:dns-toggle");
-  expect(Math.abs((narrowCloud?.x ?? 0) - (narrowDns?.x ?? 1))).toBeLessThan(2);
-  expect(narrowDns?.y ?? 0).toBeGreaterThan(narrowCloud?.y ?? 0);
+  const narrowSsh = app.layout("id:ssh-toggle");
+  expect(Math.abs((narrowCloud?.x ?? 0) - (narrowSsh?.x ?? 1))).toBeLessThan(2);
+  expect(narrowSsh?.y ?? 0).toBeGreaterThan(narrowCloud?.y ?? 0);
 
   await app.setViewport(1280, 720);
   await app.waitFor("EasyNet");
+  expect(app.layout("id:sidebar")).not.toBeNull();
+  expect(app.layout("id:landscape-bar")).toBeNull();
   const wideCloud = app.layout("id:cloud-toggle");
-  const wideDns = app.layout("id:dns-toggle");
-  expect((wideCloud?.width ?? 0)).toBeGreaterThan(450);
-  expect(Math.abs((wideCloud?.y ?? 0) - (wideDns?.y ?? 1))).toBeLessThan(2);
-  expect((wideDns?.x ?? 0)).toBeGreaterThan(wideCloud?.x ?? 0);
-  expect(app.layout("id:main-content")?.width ?? 0).toBeGreaterThan(1150);
+  const wideSsh = app.layout("id:ssh-toggle");
+  expect((wideCloud?.width ?? 0)).toBeGreaterThan(500);
+  expect((wideSsh?.width ?? 0)).toBeLessThan(wideCloud?.width ?? 0);
+  expect(Math.abs((wideCloud?.y ?? 0) - (wideSsh?.y ?? 1))).toBeLessThan(40);
+  expect((wideSsh?.x ?? 0)).toBeGreaterThan((wideCloud?.x ?? 0) + 400);
+  expect(app.layout("id:main-content")?.width ?? 0).toBeGreaterThan(950);
+
+  await app.press("id:tab-servers");
+  await app.waitFor("服务器 alpha");
+  const wideAdd = app.layout("id:add-server-toggle");
+  const wideList = app.layout("id:server-alpha");
+  const wideDetail = app.layout("id:server-detail-group");
+  expect(wideAdd?.width ?? 0).toBeGreaterThan(900);
+  expect(Math.abs((wideAdd?.x ?? 0) - (wideList?.x ?? 1))).toBeLessThan(20);
+  expect((wideDetail?.x ?? 0)).toBeGreaterThan((wideList?.x ?? 0) + 250);
+  expect((wideDetail?.y ?? 0)).toBeGreaterThan((wideAdd?.y ?? 0) + 40);
 });
 
 test("in-app language setting switches between Chinese and English and persists", async () => {

@@ -220,3 +220,71 @@ export function FloatingTabBar() {
   );
 }
 
+
+
+export function Sidebar() {
+  const items = [
+    ["connect", "连接", "Connect", connectIcon],
+    ["servers", "服务器", "Servers", serversIcon],
+    ["settings", "设置", "Settings", settingsIcon],
+  ] as const;
+  return (
+    <View
+      testID="sidebar"
+      class="border-r border-border bg-card"
+      style={{ width: 208, flexShrink: 0, alignSelf: "stretch", paddingLeft: 12, paddingRight: 12, paddingTop: 20, paddingBottom: 16, gap: 10 }}
+    >
+      <View style={{ paddingLeft: 8, paddingRight: 8, gap: 8 }}>
+        <Text class="text-foreground" style={{ fontSize: 22, fontWeight: "700", lineHeight: 26 }}>EasyNet</Text>
+        <Badge
+          testID="vpn-status-badge"
+          dot
+          label={vpnBadgeLabel(vpn().status)}
+          tone={vpn().status === "connected" ? "success" : vpn().status === "error" ? "danger" : (vpn().status === "connecting" || vpn().status === "authorizing") ? "info" : "muted"}
+        />
+      </View>
+      <View style={{ gap: 4, marginTop: 8 }}>
+        {items.map(([id, zhLabel, enLabel, icon]) => (
+          <View
+            testID={`tab-${id}`}
+            role="tab"
+            accessibilityState={{ selected: tab() === id }}
+            android={{ ripple: { color: "rgba(0,0,0,0.12)" } }}
+            onPress={() => switchTab(id)}
+            class={tab() === id ? "rounded-xl bg-primary/10" : "rounded-xl"}
+            style={{
+              minHeight: 46,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 10,
+              paddingLeft: 12,
+              paddingRight: 12,
+              paddingTop: 10,
+              paddingBottom: 10,
+            }}
+          >
+            <Image
+              testID={`tab-icon-${id}`}
+              src={icon}
+              accessible={false}
+              style={{ width: 19, height: 19, flexShrink: 0, tintColor: tab() === id ? token("primary") : token("muted-foreground") }}
+            />
+            <Text
+              class={tab() === id ? "text-primary" : "text-muted-foreground"}
+              style={{ fontSize: 15, fontWeight: tab() === id ? "700" : "500", lineHeight: 20 }}
+            >
+              {tr(zhLabel, enLabel)}
+            </Text>
+          </View>
+        ))}
+      </View>
+      <View style={{ flex: 1 }} />
+      <View style={{ paddingLeft: 8, paddingRight: 8, gap: 4 }}>
+        <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
+          {tr("本地优先 · 无需账号", "Local-first · no account")}
+        </Text>
+        <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>v0.9.1</Text>
+      </View>
+    </View>
+  );
+}

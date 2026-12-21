@@ -9,7 +9,11 @@
 
 ### 修复
 - **PICO 4 内嵌 Cloudflare 登录页按桌面宽度渲染、显示过小且裁切**：`CloudflareOAuthActivity` 启用 `useWideViewPort` / `loadWithOverviewMode` 与页面缩放，让 WebView 按实际窗口尺寸自适应渲染，不再固定缩放尺寸。
-- **多设备屏幕自适应布局**：内容区不再固定 `maxWidth: 760`，改为按窗口宽度自适应（手机/平板全宽、桌面限制最大阅读宽度）；主内容区使用响应式 CSS Grid（`repeat(auto-fit, minmax(420px, 1fr))`），宽屏/PICO 2D 桌面面板自动两列排布、手机保持单列，服务详情嵌套区域同样自适应，日志与备份保持全宽。
+- **多设备屏幕自适应布局重做**：宽屏（PICO 2D 桌面面板、iPad 横屏、macOS 桌面）改用左侧固定导航栏（品牌、VPN 状态、连接/服务器/设置、本地优先说明），不再把手机顶栏/底栏硬拉宽；各页面按内容角色分组而非等宽卡片均分：
+  - 连接页：主连接状态/向导列 + 右侧 360dp 导入订阅副栏；
+  - 服务器页：顶部全宽添加服务器，下面是 340dp 服务器列表 + 右侧服务器详情的主从布局；
+  - 设置页：左列「服务账户」（云服务商、DNS、账单），右列「本机与安全」（SSH、语言、关于）；
+  - 手机和小窗口仍保持单列、悬浮底栏/紧凑横屏顶栏；桌面内容最大宽度限制在 1120dp。
 - **PICO 4 按钮 loading 动画不生效**：PICO 开发者设置将 `animator_duration_scale` / `transition_animation_scale` / `window_animation_scale` 设为 0，且按钮 spinner 依赖 CSS `animate-spin` 类；现改为显式 `animationName: "spin"` 原生动画并恢复 PICO 动画缩放为 1.0。订阅链接与日志加载 spinner 同步改为显式动画样式。
 - **Android Cloudflare 登录页缺少应用内返回/刷新**：`CloudflareOAuthActivity` 增加顶部工具栏（取消/←返回、刷新、标题），有浏览历史时可返回上一页，在首屏时取消登录并回到 EasyNet；不再依赖物理回退键。
 - **所有输入框支持快速清空，并避免键盘自动更正干扰 Key**：`Field` 默认在内容非空时显示右侧 × 清空按钮（此前仅订阅链接输入框有）；输入框统一关闭自动大写、自动更正和自动填充（`autoComplete="off"`）。Vultr API Key 校验错误提示补充区分大小写与核对 Key 的说明。
