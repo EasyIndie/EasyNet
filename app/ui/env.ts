@@ -207,7 +207,7 @@ export function friendlyError(error: unknown): string {
     return tr("Cloudflare 授权或域名配置失败：请确认已登录并授权免费 DNS 权限（Zone:Read / DNS:Read / DNS:Write），域名已托管在 Cloudflare 免费版。", "Cloudflare authorization or DNS setup failed. Make sure you signed in and granted free DNS permissions (Zone:Read / DNS:Read / DNS:Write), and that the domain is on Cloudflare’s free plan.");
   }
   if (/\b(401|403)\b|unauthorized|forbidden|invalid api|invalid key|api key.*invalid/i.test(raw)) {
-    return tr("Vultr API Key 无效或权限不足，请检查 Key 后重试。", "The Vultr API key is invalid or lacks permissions. Check it and try again.");
+    return tr("Vultr API Key 无效或权限不足（创建 API Key 时请选择 All APIs 读写权限），请检查或到设置页更新 Key 后重试。", "The Vultr API key is invalid or lacks permissions (choose All APIs when creating the key). Check it or update it in Settings and try again.");
   }
   if (/timed out waiting for instance|is not active|not ready/i.test(raw)) {
     return tr("服务器仍在启动或暂时无法连接，请等待 1–2 分钟后重试；如果已创建成功，可在“高级”中查看实例。", "The server is still starting or temporarily unreachable. Wait 1–2 minutes and try again; if it was created, you can inspect it in Servers.");

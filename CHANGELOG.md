@@ -8,6 +8,7 @@
 ## [Unreleased]
 
 ### 修复
+- **Vultr API Key 无效时仍能查询套餐、创建时才报 401**：Vultr 的 `/plans`、`/regions`、`/os` 是公开目录接口，即使 API Key 无效也会返回 200，导致保存 Key 和查询套餐看似成功，直到 `cloud.create` 访问需要鉴权的 `/instances` 才返回 `401 Invalid authentication`。现在新增凭据校验：保存 Key 和查询套餐时调用需要鉴权的 `/instances?per_page=1`，无效 Key 立即拒绝并清掉已保存的无效 Key、重新显示输入框；错误提示补充需选择 All APIs 读写权限。
 - **首次连接权限弹窗后按钮状态不同步且实际无法上网**：Android 首次连接在等待系统 VPN 授权时 `authorizing` 状态未被 UI 当作连接中，按钮会提前恢复为可点击的“连接 VPN”；同时 core 在生成系统 TUN 配置时缺少 `hijack-dns` 路由规则，导入订阅后 VPN 接口虽显示已连接，但 DNS 查询被发往代理出站导致全部域名解析失败。现已将 `authorizing` 映射为连接中并保持按钮禁用/忙碌，修正授权结果状态，并在 `prepare_tun` / `prepare_imported` 中为 TUN inbound 注入 `port 53 → hijack-dns` 规则及回归测试。
 - **取消 Cloudflare OAuth 后无法立即重试**：新增共享 bridge 方法 `dns.oauth_cancel`，Android / iOS / macOS 在用户取消或无法打开登录页时清理进行中的 PKCE 流程；此前取消后 pending state 会保留 10 分钟，再次点击会被“Cloudflare 登录已在进行中”拦截。UI 同时区分“已取消”“进行中”“已超时/失效”提示。
 - **PICO 4 等设备无法调用相机扫码**：PICO OS 通过 `persist.vendor.camera.picoapp.packagelist` 限制第三方应用连接 CameraService（`CameraManagerGlobal: Do not allow connecting to camera service ...`，Camera1/Camera2 均返回 0 个相机）。Android host 现在检测不到摄像头时自动改用应用内图片选择页（顶部固定“取消/刷新”，列出 MediaStore 与 Download/Pictures/DCIM/Documents 中的图片，避免 PICO 系统文件选择页在 VR 里无法返回的问题）并用 ZXing 解码；共享 UI 显示“选择二维码图片”及说明，无法用相机时仍可通过订阅链接导入。二维码扫描活动也补充无相机/打开失败时的明确错误，不再出现空指针或黑屏。

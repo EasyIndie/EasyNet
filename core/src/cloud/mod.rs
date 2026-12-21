@@ -160,6 +160,11 @@ pub trait Provider {
     fn create_instance(&self, request: &CreateRequest) -> Result<CloudInstance, CloudError>;
     fn get_instance(&self, id: &str) -> Result<Option<CloudInstance>, CloudError>;
     fn delete_instance(&self, id: &str) -> Result<(), CloudError>;
+    /// Validates that the configured credentials are accepted by the
+    /// provider. Defaults to an authenticated instance-list request.
+    fn validate(&self) -> Result<(), CloudError> {
+        self.instances().map(|_| ())
+    }
     /// Live account billing and usage from the provider.
     fn billing(&self) -> Result<ProviderBilling, CloudError>;
 }

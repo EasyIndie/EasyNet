@@ -1542,17 +1542,33 @@ fn cloud_status(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     Ok(json!({"provider": name, "configured": configured}))
 }
 
+fn cloud_auth_required(provider_name: &str, key: &str) -> Result<(), String> {
+    let provider = cloud::provider_with_key(provider_name, key).map_err(|e| e.to_string())?;
+    provider.validate().map_err(|error| {
+        let text = error.to_string();
+        if text.contains("HTTP 401") || text.contains("HTTP 403") {
+            format!("{text}; Vultr API Key must be valid and have All APIs permissions")
+        } else {
+            text
+        }
+    })
+}
+
 fn cloud_auth(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let provider_name = optional_string(data, "provider").unwrap_or_else(|| "vultr".into());
     if !cloud::PROVIDERS.contains(&provider_name.as_str()) {
         return Err(format!("unknown cloud provider {provider_name:?}"));
     }
     let key = string_field(data, "key")?;
+    let validate = bool_field(data, "validate", false);
     if let Some(account) = optional_string(data, "account")
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
     {
         if account == "vultr" {
+            if validate {
+                cloud_auth_required(&provider_name, key.trim())?;
+            }
             let path = cloud::store_key(dirs, &provider_name, &key).map_err(|e| e.to_string())?;
             return Ok(json!({
                 "provider": provider_name,
@@ -1574,6 +1590,9 @@ fn cloud_auth(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         if !cloud::PROVIDERS.contains(&provider.as_str()) {
             return Err(format!("unknown cloud provider {provider:?}"));
         }
+        if validate {
+            cloud_auth_required(&provider, key.trim())?;
+        }
         let acct_dirs = Dirs {
             root: account_dir(dirs, "cloud", &account),
         };
@@ -1589,6 +1608,9 @@ fn cloud_auth(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
     {
+        if validate {
+            cloud_auth_required(&provider_name, key.trim())?;
+        }
         let id = next_account_id(dirs, "cloud", &provider_name, &["vultr"]);
         let acct_dirs = Dirs {
             root: account_dir(dirs, "cloud", &id),
@@ -1601,6 +1623,9 @@ fn cloud_auth(dirs: &Dirs, data: &Value) -> Result<Value, String> {
             "configured": true,
             "message": format!("API key saved ({} mode 600)", path.display())
         }));
+    }
+    if validate {
+        cloud_auth_required(&provider_name, key.trim())?;
     }
     let path = cloud::store_key(dirs, &provider_name, &key).map_err(|e| e.to_string())?;
     Ok(
@@ -1668,6 +1693,14 @@ fn cloud_plans(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let ipv4 = bool_field(data, "ipv4", false);
     let min_memory = data.get("min_memory").and_then(Value::as_u64).unwrap_or(0);
     let limit = data.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
+    provider.validate().map_err(|error| {
+        let text = error.to_string();
+        if text.contains("HTTP 401") || text.contains("HTTP 403") {
+            format!("{text}; Vultr API Key must be valid and have All APIs permissions")
+        } else {
+            text
+        }
+    })?;
     let mut plans = provider.plans().map_err(|e| e.to_string())?;
     plans.retain(|plan| {
         (!ipv4 || plan.supports_ipv4)

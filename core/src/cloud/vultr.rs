@@ -253,6 +253,15 @@ impl Provider for Vultr {
         "vultr"
     }
 
+    fn validate(&self) -> Result<(), CloudError> {
+        // Vultr's /plans, /regions and /os endpoints are public catalog APIs;
+        // an invalid key can still list them. /instances is authenticated and
+        // matches the entitlement needed for provisioning, so use it to reject
+        // bad keys before saving them locally.
+        self.request_data("GET", "/instances?per_page=1", None)
+            .map(|_| ())
+    }
+
     fn plans(&self) -> Result<Vec<Plan>, CloudError> {
         self.list_pages("/plans?type=all&per_page=500")?
             .iter()
@@ -448,6 +457,20 @@ mod tests {
             }
             Ok(responses.remove(0))
         }
+    }
+
+    #[test]
+    fn validate_checks_authenticated_instances_endpoint() {
+        let http = Arc::new(FakeHttp::new(vec![json!({
+            "instances": [],
+            "meta": {"links": {"next": null}}
+        })]));
+        let vultr = Vultr::with_http(http.clone());
+        vultr.validate().unwrap();
+        let requests = http.requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].0, "GET");
+        assert!(requests[0].1.starts_with("/instances"));
     }
 
     #[test]

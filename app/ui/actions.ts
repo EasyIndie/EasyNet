@@ -2,10 +2,26 @@ import { host } from "nsh";
 import type { VPN, ServersResult, ProbeResult, CheckResult, TextResult, SshStatus, SshResult, CloudPlan, CloudPlansResult, CloudResult, DnsStatus, DnsResult, SubscriptionLink, SubscriptionLinksResult, ImportedProfile, ProfilesResult, ProfileExportResult } from "./types";
 import * as _env from "./env";
 import * as _state from "./state";
-const { english, tr, delay, localizeMessage, friendlyError, nextAccountLabel, dnsCleanupSuffix } = _env;
+const { english, tr, delay, localizeMessage, friendlyError, errorText, nextAccountLabel, dnsCleanupSuffix } = _env;
 const { servers, selected, vpn, log, probe, findings, sourcePath, newName, newHost, newPort, newUser, logService, sshConfigured, sshPublicKey, connectNotice, connectNoticeError, serverNotice, serverNoticeError, deployNotice, deployNoticeError, backupNotice, backupNoticeError, logsNotice, logsNoticeError, sshNotice, sshNoticeError, cloudConfigured, cloudProvider, cloudAccounts, cloudAccountId, cloudAccountsEnabled, cloudAddOpen, dnsProvider, dnsAccounts, dnsAccountId, dnsAccountsEnabled, dnsAddOpen, cloudNotice, cloudNoticeError, cloudManagedNotice, cloudManagedNoticeError, cloudDestroyNotice, cloudDestroyNoticeError, cloudDestroyTarget, cloudAccountNotice, cloudAccountNoticeError, cloudKey, cloudPlans, cloudManaged, cloudName, cloudPlan, cloudRegion, cloudOs, cloudLabel, cloudPublicKey, cloudPending, cloudDestroyConfirm, cloudLogoutConfirm, dnsLogoutConfirm, dnsConfigured, dnsZones, dnsDomain, dnsToken, dnsHost, dnsIp, dnsPending, dnsNotice, dnsNoticeError, dnsAccountNotice, dnsAccountNoticeError, dnsTokenFallback, billing, billingError, billingSyncedAt, backups, backupPending, backupRestoreNotice, backupRestoreNoticeError, tab, wizardAdd, diagnosticsNotice, diagnosticsNoticeError, logsOpen, subscriptionLinks, subscriptionQr, subscriptionNotice, subscriptionNoticeError, subscriptionCopied, importedProfiles, profileUrl, profilesNotice, profilesNoticeError, profileNoticeTarget, profileExport, profileExportId, profileExportCopied, profileDeleteConfirm, wizardStep, wizardPlan, wizardRegion, wizardServerId, wizardHost, wizardDomain, wizardZone, wizardDnsToken, wizardOwnDomain, wizardCustomDomain, wizardRebuildConfirm, wizardTokenFallback, oauthAvailable, clearContextStatus, switchTab, applyServers, appendLog, flushDeployLog, resetDeployLogStream, deployLogWasStreamed, refreshSsh, refreshCloud, refreshDns, refreshBilling, refreshBackups, refresh, run, current, connected, vpnTransitioning, simpleResumable, simpleReadyServer, wizardManagedName, normalizeWizardDomain, deriveWizardSubdomain, normalizeWizardSubdomain, validWizardSubdomain, wizardSubdomainError, connectionProgressMessage, applyConnectSnapshot, dnsTargetServer, isTemporaryDomain, tempDomainForTarget, resetDnsNotice, cloudAccountPayload, dnsAccountPayload, selectedCloudAccountLabel, selectedDnsAccountLabel, verifyServerHealth, resetWizardState, selectServer } = _state;
 let subscriptionCopiedTimer: number | undefined;
 let profileExportCopiedTimer: number | undefined;
+
+function isCloudAuthError(err: unknown): boolean {
+  return /\b(401|403)\b|invalid authentication|invalid api token|unauthorized|forbidden/i.test(errorText(err));
+}
+
+async function clearRejectedCloudKey() {
+  try {
+    await host.call("cloud.logout", { provider: cloudProvider(), ...cloudAccountPayload() }, { timeout: 15000 });
+  } catch {
+    // Still clear UI state below; the original authentication error is shown.
+  }
+  cloudPlans.set([]);
+  cloudPending.set(null);
+  wizardPlan.set(null);
+  await refreshCloud();
+}
 
 export const addServer = () =>
   run("add", async () => {
@@ -416,7 +432,7 @@ export const saveCloudKey = () =>
   run("cloud-key", async () => {
     if (!cloudKey().trim()) throw new Error(tr("请输入 Vultr API Key", "Enter your Vultr API Key"));
     const adding = cloudAccountsEnabled() && cloudAddOpen();
-    const payload: Record<string, unknown> = { provider: cloudProvider(), key: cloudKey() };
+    const payload: Record<string, unknown> = { provider: cloudProvider(), key: cloudKey(), validate: true };
     if (adding) {
       payload.label = nextAccountLabel(cloudProvider(), cloudAccounts());
     } else if (cloudAccountsEnabled() && cloudAccountId()) {
@@ -804,7 +820,7 @@ export const prepareWizard = () =>
       if (!cloudKey().trim()) throw new Error(tr("请输入 Vultr API Key", "Enter your Vultr API Key"));
       await host.call<SshResult>(
         "cloud.auth",
-        { provider: "vultr", key: cloudKey().trim() },
+        { provider: "vultr", key: cloudKey().trim(), validate: true },
         { timeout: 15000 },
       );
       cloudKey.set("");
@@ -812,11 +828,17 @@ export const prepareWizard = () =>
     }
     let list = cloudPlans();
     if (list.length === 0) {
-      const result = await host.call<CloudPlansResult>(
-        "cloud.plans",
-        { provider: cloudProvider(), ipv4: true, limit: 100, ...cloudAccountPayload() },
-        { timeout: 30000 },
-      );
+      let result: CloudPlansResult;
+      try {
+        result = await host.call<CloudPlansResult>(
+          "cloud.plans",
+          { provider: cloudProvider(), ipv4: true, limit: 100, ...cloudAccountPayload() },
+          { timeout: 30000 },
+        );
+      } catch (err) {
+        if (isCloudAuthError(err)) await clearRejectedCloudKey();
+        throw err;
+      }
       list = result.plans ?? [];
       cloudPlans.set(list);
     }
@@ -840,7 +862,7 @@ export const createWizard = () =>
       if (!cloudKey().trim()) throw new Error(tr("请输入 Vultr API Key", "Enter your Vultr API Key"));
       await host.call<SshResult>(
         "cloud.auth",
-        { provider: "vultr", key: cloudKey().trim() },
+        { provider: "vultr", key: cloudKey().trim(), validate: true },
         { timeout: 15000 },
       );
       cloudKey.set("");
@@ -871,6 +893,10 @@ export const createWizard = () =>
         { timeout: 0 },
       );
     } catch (err) {
+      if (isCloudAuthError(err)) {
+        await clearRejectedCloudKey();
+        throw err;
+      }
       await refreshCloud();
       const listed = await host.call<ServersResult>("servers.list", null, { timeout: 15000 }).catch(() => null);
       if (listed) applyServers(listed);
