@@ -1,0 +1,64 @@
+name: Apple account maintenance
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply_cleanup:
+        description: "Revoke duplicate API-created Apple Development certs and delete old com.easynet.ios bundle IDs"
+        type: boolean
+        default: false
+      csr_b64:
+        description: "Base64 CSR for creating Mac Installer Distribution certificate (optional)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  maintain:
+    name: Apple account cleanup and certificate creation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run maintenance
+        env:
+          APPLE_ASC_API_KEY: ${{ secrets.APPLE_ASC_API_KEY }}
+          APPLE_ASC_API_KEY_ID: ${{ secrets.APPLE_ASC_API_KEY_ID }}
+          APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+          APPLY_CLEANUP: ${{ inputs.apply_cleanup }}
+          CSR_B64: ${{ inputs.csr_b64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          KEY="$RUNNER_TEMP/AuthKey.p8"
+          if [[ "$APPLE_ASC_API_KEY" == *"BEGIN PRIVATE KEY"* ]]; then
+            printf '%s\n' "$APPLE_ASC_API_KEY" > "$KEY"
+          else
+            printf '%s' "$APPLE_ASC_API_KEY" | base64 -D > "$KEY"
+          fi
+          chmod 600 "$KEY"
+          export ASC_KEY_PATH="$KEY"
+          export ASC_KEY_ID="$APPLE_ASC_API_KEY_ID"
+          export ASC_ISSUER_ID="$APPLE_ASC_ISSUER_ID"
+          ARGS=()
+          if [[ "${APPLY_CLEANUP:-false}" == "true" ]]; then
+            ARGS+=(--apply-cleanup)
+          fi
+          if [[ -n "${CSR_B64:-}" ]]; then
+            printf '%s' "$CSR_B64" | base64 -D > "$RUNNER_TEMP/mac-installer.csr"
+            ARGS+=(--create-mac-installer-csr "$RUNNER_TEMP/mac-installer.csr")
+          fi
+          python3 tools/apple_account_maintenance.py "${ARGS[@]}"
+      - name: Upload Mac Installer certificate
+        if: ${{ inputs.csr_b64 != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-installer-certificate
+          path: dist/apple-maintenance/
+          if-no-files-found: error
+          retention-days: 1

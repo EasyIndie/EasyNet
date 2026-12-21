@@ -113,15 +113,28 @@ if [[ "$ARCHIVE" == 1 ]]; then
   VERSION_ARGS=()
   [[ -n "$VERSION_NAME" ]] && VERSION_ARGS+=(MARKETING_VERSION="$VERSION_NAME")
   [[ -n "$BUILD_NUMBER" ]] && VERSION_ARGS+=(CURRENT_PROJECT_VERSION="$BUILD_NUMBER")
+  SIGN_ARGS=()
+  if [[ -n "${EASYNET_APP_PROFILE_SPECIFIER:-}" && -n "${EASYNET_TUNNEL_PROFILE_SPECIFIER:-}" ]]; then
+    # Release/CI signing uses the pre-generated Apple Distribution provisioning
+    # profiles; never let Xcode automatic signing create extra certificates.
+    SIGN_ARGS=(
+      CODE_SIGN_STYLE=Manual
+      CODE_SIGN_IDENTITY="Apple Distribution"
+      EASYNET_APP_PROFILE_SPECIFIER="$EASYNET_APP_PROFILE_SPECIFIER"
+      EASYNET_TUNNEL_PROFILE_SPECIFIER="$EASYNET_TUNNEL_PROFILE_SPECIFIER"
+    )
+  else
+    SIGN_ARGS=(CODE_SIGN_STYLE=Automatic -allowProvisioningUpdates ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"})
+  fi
   xcodebuild -project "$ROOT/EasyNet.xcodeproj" -scheme EasyNet \
     -configuration Release -sdk iphoneos \
     -destination "generic/platform=iOS" \
     -archivePath "$ARCHIVE_PATH" \
     -derivedDataPath "$DERIVED" \
-    DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
+    DEVELOPMENT_TEAM="$TEAM_ID" \
     SWIFT_ACTIVE_COMPILATION_CONDITIONS="$SWIFT_CONDITIONS" \
     ${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"} \
-    -allowProvisioningUpdates ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"} archive
+    "${SIGN_ARGS[@]}" archive
   HOST_BIN="$ARCHIVE_PATH/Products/Applications/EasyNet.app/EasyNet"
   if [[ -f "$HOST_BIN" ]] && strings "$HOST_BIN" | grep -Eq 'easynet-autotest|easynet-dev-server|easynet-subscription-url|EASYNET_AUTOTEST|EASYNET_WIZARD|EASYNET_SUB_AUTOTEST'; then
     echo "release archive contains debug automation/dev-server hooks" >&2

@@ -185,11 +185,14 @@ jobs:
             for dir in "${PROFILE_DIRS[@]}"; do
               cp "$tmp" "$dir/$uuid.mobileprovision"
             done
-            rm -f "$tmp"
           }
           install_profile "$APPLE_PROFILE_APP_BASE64" app
           install_profile "$APPLE_PROFILE_TUNNEL_BASE64" tunnel
 
+          export EASYNET_APP_PROFILE_SPECIFIER="$(security cms -D -i "$RUNNER_TEMP/app.mobileprovision" 2>/dev/null | plutil -extract UUID raw -)"
+          export EASYNET_TUNNEL_PROFILE_SPECIFIER="$(security cms -D -i "$RUNNER_TEMP/tunnel.mobileprovision" 2>/dev/null | plutil -extract UUID raw -)"
+          test -n "$EASYNET_APP_PROFILE_SPECIFIER"
+          test -n "$EASYNET_TUNNEL_PROFILE_SPECIFIER"
           export VERSION_NAME BUILD_NUMBER
           export TEAM_ID="${APPLE_TEAM_ID:-2N62934Y28}"
           export ASC_API_KEY_PATH="$KEY_DIR/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"

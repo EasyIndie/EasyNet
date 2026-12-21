@@ -56,7 +56,40 @@ if [[ $DO_EXPORT -eq 1 ]]; then
   mkdir -p "$BUILD_DIR" "$EXPORT_DIR"
   rm -rf "$EXPORT_DIR"
   mkdir -p "$EXPORT_DIR"
-  cat > "$EXPORT_OPTIONS" <<PLIST
+  export_manual=0
+  if [[ -n "${EASYNET_APP_PROFILE_SPECIFIER:-}" && -n "${EASYNET_TUNNEL_PROFILE_SPECIFIER:-}" ]]; then
+    export_manual=1
+  fi
+  if [[ "$export_manual" -eq 1 ]]; then
+    cat > "$EXPORT_OPTIONS" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>method</key>
+  <string>app-store-connect</string>
+  <key>destination</key>
+  <string>export</string>
+  <key>signingStyle</key>
+  <string>manual</string>
+  <key>teamID</key>
+  <string>$TEAM_ID</string>
+  <key>provisioningProfiles</key>
+  <dict>
+    <key>com.easynet.app</key>
+    <string>$EASYNET_APP_PROFILE_SPECIFIER</string>
+    <key>com.easynet.app.tunnel</key>
+    <string>$EASYNET_TUNNEL_PROFILE_SPECIFIER</string>
+  </dict>
+  <key>uploadSymbols</key>
+  <true/>
+  <key>manageAppVersionAndBuildNumber</key>
+  <false/>
+</dict>
+</plist>
+PLIST
+  else
+    cat > "$EXPORT_OPTIONS" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -76,9 +109,10 @@ if [[ $DO_EXPORT -eq 1 ]]; then
 </dict>
 </plist>
 PLIST
+  fi
   plutil -lint "$EXPORT_OPTIONS" >/dev/null
   AUTH_ARGS=()
-  if [[ -n "${ASC_API_KEY_PATH:-}" && -n "${ASC_API_KEY_ID:-}" && -n "${ASC_ISSUER_ID:-}" ]]; then
+  if [[ "$export_manual" -eq 0 && -n "${ASC_API_KEY_PATH:-}" && -n "${ASC_API_KEY_ID:-}" && -n "${ASC_ISSUER_ID:-}" ]]; then
     AUTH_ARGS=(
       -authenticationKeyPath "$ASC_API_KEY_PATH"
       -authenticationKeyID "$ASC_API_KEY_ID"
@@ -88,11 +122,18 @@ PLIST
   # Xcode 27's export packaging uses /usr/bin/rsync (openrsync). If Homebrew
   # rsync 3.x is earlier on PATH the IPA staging copy fails with "Copy failed"
   # / "--extended-attributes: unknown option", so keep PATH to system tools.
-  PATH="/usr/bin:/bin:/usr/sbin:/sbin" xcodebuild -exportArchive \
-    -archivePath "$ARCHIVE_PATH" \
-    -exportPath "$EXPORT_DIR" \
-    -exportOptionsPlist "$EXPORT_OPTIONS" \
-    -allowProvisioningUpdates ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"}
+  if [[ "$export_manual" -eq 1 ]]; then
+    PATH="/usr/bin:/bin:/usr/sbin:/sbin" xcodebuild -exportArchive \
+      -archivePath "$ARCHIVE_PATH" \
+      -exportPath "$EXPORT_DIR" \
+      -exportOptionsPlist "$EXPORT_OPTIONS"
+  else
+    PATH="/usr/bin:/bin:/usr/sbin:/sbin" xcodebuild -exportArchive \
+      -archivePath "$ARCHIVE_PATH" \
+      -exportPath "$EXPORT_DIR" \
+      -exportOptionsPlist "$EXPORT_OPTIONS" \
+      -allowProvisioningUpdates ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"}
+  fi
   [[ -f "$IPA_PATH" ]] || { echo "IPA not found at $IPA_PATH" >&2; exit 1; }
   echo "exported $IPA_PATH"
 fi
