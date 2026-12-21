@@ -26,6 +26,17 @@ case "$TASK" in
     echo "=== price points help ==="
     asc apps price-points list --help
     ;;
+  discover2)
+    echo "=== territories ==="
+    asc territories list --output json | head -c 4000
+    echo
+    echo "=== categories ==="
+    asc app-categories list --output json | head -c 8000
+    echo
+    echo "=== price points ==="
+    asc apps price-points list --app-id "$APP_ID" --territory USA --output json | head -c 4000
+    echo
+    ;;
   inspect)
     echo "=== apps ==="
     asc apps list --pretty
