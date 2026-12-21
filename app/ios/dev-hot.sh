@@ -43,6 +43,6 @@ for _ in $(seq 1 30); do
 done
 cat "$LOG"
 xcrun devicectl device process launch --device "$DEVICE_ID" --terminate-existing \
-  com.easynet.ios -- --easynet-dev-server "$URL" >/dev/null
+  com.easynet.app -- --easynet-dev-server "$URL" >/dev/null
 echo "已启动热重载：修改 app/ui/*.tsx 会自动更新手机界面；Ctrl-C 结束"
 tail -f "$LOG"

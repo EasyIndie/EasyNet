@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Packages EasyNet.app for the current macOS architecture:
 #   Contents/MacOS/EasyNet
-#   Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension
+#   Contents/Library/SystemExtensions/com.easynet.app.tunnel.systemextension
 #   Contents/Resources/ui/bundle/             NSH bundle
 #   Contents/Resources/server/               server-side Bash tool (for deploy)
 #   Contents/Resources/PrivacyInfo.xcprivacy privacy manifest
@@ -102,7 +102,7 @@ if [[ -n "$TUNNEL_PROFILE" ]]; then
   EXT_ARGS+=(--profile "$TUNNEL_PROFILE")
 fi
 "$ROOT/build-extension.sh" "${EXT_ARGS[@]}"
-EXT_BUNDLE="$CONTENTS/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension"
+EXT_BUNDLE="$CONTENTS/Library/SystemExtensions/com.easynet.app.tunnel.systemextension"
 EXT_EXEC="$EXT_BUNDLE/Contents/MacOS/MacTunnel"
 
 for bin in "$CONTENTS/MacOS/EasyNet" "$EXT_EXEC"; do
@@ -119,7 +119,7 @@ cat > "$CONTENTS/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
   <key>CFBundleExecutable</key><string>EasyNet</string>
-  <key>CFBundleIdentifier</key><string>com.easynet.macos</string>
+  <key>CFBundleIdentifier</key><string>com.easynet.app</string>
   <key>CFBundleName</key><string>EasyNet</string>
   <key>CFBundleDisplayName</key><string>EasyNet</string>
   <key>CFBundlePackageType</key><string>APPL</string>

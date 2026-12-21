@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Builds the macOS Network Extension system extension bundle:
-#   com.easynet.macos.tunnel.systemextension
+#   com.easynet.app.tunnel.systemextension
 # It shares PacketTunnelProvider.swift with the iOS Packet Tunnel extension and
 # embeds LibboxMac.xcframework (sing-box libbox).
 #
@@ -63,7 +63,7 @@ done
   exit 1
 }
 
-BUNDLE="$OUT/com.easynet.macos.tunnel.systemextension"
+BUNDLE="$OUT/com.easynet.app.tunnel.systemextension"
 CONTENTS="$BUNDLE/Contents"
 rm -rf "$BUNDLE"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"

@@ -5,7 +5,7 @@
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleDisplayName</key><string>EasyNet Tunnel</string>
   <key>CFBundleExecutable</key><string>MacTunnel</string>
-  <key>CFBundleIdentifier</key><string>com.easynet.macos.tunnel</string>
+  <key>CFBundleIdentifier</key><string>com.easynet.app.tunnel</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>MacTunnel</string>
   <key>CFBundlePackageType</key><string>SYSX</string>
@@ -21,7 +21,7 @@
       <string>MacTunnel.PacketTunnelProvider</string>
     </dict>
     <key>NEMachServiceName</key>
-    <string>@TEAM_ID@.com.easynet.macos.tunnel</string>
+    <string>@TEAM_ID@.com.easynet.app.tunnel</string>
   </dict>
   <key>NSSystemExtensionUsageDescription</key>
   <string>EasyNet uses a Network Extension to connect to your own VPN server.</string>

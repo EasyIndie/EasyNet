@@ -2,7 +2,7 @@ import Foundation
 
 /// Shared contract between the host app and its Packet Tunnel extension.
 enum VPNTunnelContract {
-    static let providerBundleID = "com.easynet.ios.tunnel"
+    static let providerBundleID = "com.easynet.app.tunnel"
     static let statusKey = "status"
     static let hostKey = "host"
     static let detailKey = "detail"

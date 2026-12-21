@@ -183,7 +183,7 @@ jobs:
           cd ../..
           APP="$GITHUB_WORKSPACE/app/dist/EasyNet.app"
           codesign --verify --deep --strict --verbose=2 "$APP"
-          EXT="$APP/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension"
+          EXT="$APP/Contents/Library/SystemExtensions/com.easynet.app.tunnel.systemextension"
           test -d "$EXT"
           codesign -d --entitlements :- "$EXT" 2>/dev/null | grep -q 'packet-tunnel-provider-systemextension'
           codesign -d --entitlements :- "$APP" 2>/dev/null | grep -q 'com.apple.developer.system-extension.install'

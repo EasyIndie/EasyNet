@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 #import <WebKit/WebKit.h>
 #import <Foundation/Foundation.h>
+#import "cloudflare_oauth_policy.h"
 
 static char *copy_json(NSDictionary *payload) {
     NSData *data = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
@@ -60,30 +61,19 @@ static char *oauth_error(NSString *message) {
 }
 
 - (BOOL)isAllowedPage:(NSURL *)url {
-    NSString *scheme = url.scheme.lowercaseString;
-    if ([scheme isEqualToString:@"about"]) return YES;
-    return [scheme isEqualToString:@"https"];
+    return url && easynet_cloudflare_oauth_policy_is_allowed_url(url.absoluteString.UTF8String) != 0;
 }
 
 - (BOOL)isCallbackURL:(NSURL *)url {
-    NSURLComponents *actual = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
-    NSURLComponents *expected = [NSURLComponents componentsWithURL:self.redirectURL resolvingAgainstBaseURL:NO];
-    if (!actual || !expected) return NO;
-    return [actual.scheme.lowercaseString isEqualToString:expected.scheme.lowercaseString]
-        && [actual.host.lowercaseString isEqualToString:expected.host.lowercaseString]
-        && (actual.port == expected.port || [actual.port isEqualToNumber:expected.port])
-        && [actual.path isEqualToString:expected.path];
+    if (!url) return NO;
+    return easynet_cloudflare_oauth_policy_is_callback_url(
+        url.absoluteString.UTF8String,
+        self.redirectURL.absoluteString.UTF8String
+    ) != 0;
 }
 
 - (BOOL)isDashboardLanding:(NSURL *)url {
-    NSString *path = url.path ?: @"";
-    if (path.length == 0 || [path isEqualToString:@"/"] || [path isEqualToString:@"/home"]) return YES;
-    NSString *first = [path stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"/"]];
-    NSRange slash = [first rangeOfString:@"/"];
-    if (slash.location != NSNotFound) first = [first substringToIndex:slash.location];
-    if (first.length != 32) return NO;
-    NSCharacterSet *hex = [NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdefABCDEF"];
-    return [first rangeOfCharacterFromSet:[hex invertedSet]].location == NSNotFound;
+    return url && easynet_cloudflare_oauth_policy_is_dashboard_landing(url.absoluteString.UTF8String) != 0;
 }
 
 - (void)stopModal {

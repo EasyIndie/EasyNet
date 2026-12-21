@@ -26,7 +26,7 @@ setup_file() {
     grep -q "\"$method\"" "$REPO_ROOT/app/ui/nsh.json"
   done
   grep -q 'pub const CLOUDFLARE_OAUTH_SCOPE: &str = "zone.read dns.read dns.write offline_access"' "$REPO_ROOT/core/src/dns.rs"
-  grep -q 'return scheme == "https"' "$REPO_ROOT/app/shared/apple/CloudflareOAuthPolicy.swift"
+  grep -q 'isEqualToString:@"https"' "$REPO_ROOT/app/shared/apple/cloudflare_oauth_policy.m"
   grep -q 'dns.oauth_begin' "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
   grep -q 'dns.oauth_complete' "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
   grep -q 'CloudflareOAuthActivity' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
@@ -61,6 +61,11 @@ setup_file() {
   grep -q 'Mac Installer Distribution' "$REPO_ROOT/.github/workflows/macos-appstore.yml"
   grep -q 'build-appstore-pkg.sh' "$REPO_ROOT/.github/workflows/macos-appstore.yml"
   grep -q 'MAC_APP_STORE' "$REPO_ROOT/tools/apple_macos_profiles.py"
+  grep -q 'IOS_APP_STORE' "$REPO_ROOT/tools/apple_macos_profiles.py"
+  grep -q '"UNIVERSAL"' "$REPO_ROOT/tools/apple_macos_profiles.py"
+  grep -q 'cloudflare_oauth_policy.m' "$REPO_ROOT/app/shared/apple/cloudflare_oauth_policy.h" 2>/dev/null || true
+  grep -q 'easynet_cloudflare_oauth_policy_is_allowed_url' "$REPO_ROOT/app/shared/apple/cloudflare_oauth_policy.h"
+  grep -q 'cloudflare_oauth_policy.m' "$REPO_ROOT/app/macos/host/build.rs"
   grep -q 'com.apple.security.app-sandbox' "$REPO_ROOT/app/macos/ne/Host.entitlements.appstore.in"
   grep -q '\"dns.oauth_login\"' "$REPO_ROOT/app/macos/host/src/main.rs"
   grep -q 'dns.oauth_begin' "$REPO_ROOT/app/macos/host/src/main.rs"
@@ -144,17 +149,27 @@ setup_file() {
 }
 
 @test "app identifiers stay unified across platforms" {
-  grep -q 'PRODUCT_BUNDLE_IDENTIFIER: com.easynet.ios$' "$REPO_ROOT/app/ios/project.yml"
-  grep -q 'PRODUCT_BUNDLE_IDENTIFIER: com.easynet.ios.tunnel$' "$REPO_ROOT/app/ios/project.yml"
-  grep -q 'providerBundleID = "com.easynet.ios.tunnel"' "$REPO_ROOT/app/ios/Shared/VPNTunnelContract.swift"
-  grep -q 'com.easynet.ios.tunnel' "$REPO_ROOT/app/shared/apple/PacketTunnelProvider.swift"
+  grep -q 'PRODUCT_BUNDLE_IDENTIFIER: com.easynet.app$' "$REPO_ROOT/app/ios/project.yml"
+  grep -q 'PRODUCT_BUNDLE_IDENTIFIER: com.easynet.app.tunnel$' "$REPO_ROOT/app/ios/project.yml"
+  grep -q 'providerBundleID = "com.easynet.app.tunnel"' "$REPO_ROOT/app/shared/apple/VPNTunnelContract.swift"
+  grep -q 'com.easynet.app.tunnel' "$REPO_ROOT/app/shared/apple/PacketTunnelProvider.swift"
+  grep -q 'com.easynet.app' "$REPO_ROOT/app/macos/ne/Host.entitlements.in"
+  grep -q 'com.easynet.app.tunnel' "$REPO_ROOT/app/macos/ne/Info.plist.in"
+  grep -q 'com.easynet.app' "$REPO_ROOT/app/ios/EasyNetHost/CoreBridge.swift"
+  grep -q 'com.easynet.app' "$REPO_ROOT/core/src/state.rs"
+  [ -f "$REPO_ROOT/app/shared/apple/VPNTunnelContract.swift" ]
+  [ -f "$REPO_ROOT/app/shared/apple/cloudflare_oauth_policy.m" ]
+  [ -f "$REPO_ROOT/app/shared/apple/CloudflareOAuthPolicy.swift" ]
+  ! grep -rq 'com.easynet.macos' "$REPO_ROOT/app" "$REPO_ROOT/.github/workflows" --exclude-dir=build-device --exclude-dir=.cache
+  ! grep -rq 'com.easynet.ios' "$REPO_ROOT/app" "$REPO_ROOT/.github/workflows" --exclude-dir=build-device --exclude-dir=.cache
+  grep -q 'LEGACY_SERVICES' "$REPO_ROOT/core/src/state.rs"
   grep -q 'package="com.easynet.android"' "$REPO_ROOT/app/android/AndroidManifest.xml"
-  grep -q '<string>com.easynet.macos</string>' "$REPO_ROOT/app/macos/package.sh"
+  grep -q '<string>com.easynet.app</string>' "$REPO_ROOT/app/macos/package.sh"
   grep -q '"id": "com.easynet.app"' "$REPO_ROOT/app/ui/nsh.json"
   local file
   for file in \
     app/ios/project.yml \
-    app/ios/Shared/VPNTunnelContract.swift \
+    app/shared/apple/VPNTunnelContract.swift \
     app/shared/apple/PacketTunnelProvider.swift \
     app/README.md \
     docs/mobile-release.md \

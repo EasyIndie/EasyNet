@@ -187,7 +187,7 @@ jobs:
           cd ../..
 
           APP="$GITHUB_WORKSPACE/app/dist/EasyNet.app"
-          EXT="$APP/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension"
+          EXT="$APP/Contents/Library/SystemExtensions/com.easynet.app.tunnel.systemextension"
           codesign --verify --deep --strict --verbose=2 "$APP"
           test -d "$EXT"
           test -f "$APP/Contents/embedded.provisionprofile"

@@ -3,14 +3,14 @@
 #import <SystemExtensions/SystemExtensions.h>
 #import <os/log.h>
 
-static NSString *const kProviderBundleID = @"com.easynet.macos.tunnel";
+static NSString *const kProviderBundleID = @"com.easynet.app.tunnel";
 static NSString *const kHostName = @"macos-ne";
 
 static dispatch_queue_t ne_queue(void) {
     static dispatch_queue_t queue;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        queue = dispatch_queue_create("com.easynet.macos.ne", DISPATCH_QUEUE_SERIAL);
+        queue = dispatch_queue_create("com.easynet.app.ne", DISPATCH_QUEUE_SERIAL);
     });
     return queue;
 }

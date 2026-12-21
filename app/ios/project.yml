@@ -25,6 +25,9 @@ targets:
     sources:
       - EasyNetHost
       - Shared
+      - ../shared/apple/VPNTunnelContract.swift
+      - ../shared/apple/CloudflareOAuthPolicy.swift
+      - ../shared/apple/cloudflare_oauth_policy.m
       - path: nsh
         type: folder
         buildPhase: resources
@@ -43,14 +46,14 @@ targets:
         embed: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.easynet.ios
+        PRODUCT_BUNDLE_IDENTIFIER: com.easynet.app
         INFOPLIST_FILE: EasyNetHost/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: EasyNetHost/EasyNetHost.entitlements
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_OBJC_BRIDGING_HEADER: EasyNetHost/EasyNetHost-Bridging-Header.h
-        HEADER_SEARCH_PATHS: "$(SRCROOT)/../../core/ios-ffi/include"
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/../../core/ios-ffi/include $(SRCROOT)/../shared/apple"
         OTHER_LDFLAGS: "-lz"
   VPNExtension:
     type: app-extension
@@ -67,7 +70,7 @@ targets:
       - sdk: UIKit.framework
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.easynet.ios.tunnel
+        PRODUCT_BUNDLE_IDENTIFIER: com.easynet.app.tunnel
         INFOPLIST_FILE: VPNExtension/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: VPNExtension/VPNExtension.entitlements

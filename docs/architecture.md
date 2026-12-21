@@ -42,8 +42,12 @@ app/ui (shared NSH TSX)  -> host.call bridge -> app/macos | app/ios | app/androi
      adapters and forwards every other bridge call to this shared service.
      Deploy calls on all three hosts use `call_json_with_events` (iOS FFI and
      Android JNI expose the same event callback) for coalesced live log
-     streaming. OAuth browser policy is shared between Apple hosts in
-     `app/shared/apple/CloudflareOAuthPolicy.swift`.
+     streaming. Apple hosts additionally share `app/shared/apple/VPNTunnelContract.swift`,
+     `app/shared/apple/PacketTunnelProvider.swift`, and the C OAuth navigation policy
+     `app/shared/apple/cloudflare_oauth_policy.m` (Swift wrapper
+     `CloudflareOAuthPolicy.swift` for iOS, direct C calls for macOS). Bundle IDs
+     are unified as `com.easynet.app` / `com.easynet.app.tunnel` across iOS and
+     macOS for one App Store Connect record.
      `scripts/check_version_consistency.sh` and `tests/test_bridge_contract.bats`
      guard capability/host drift.
    - `core/src/store.rs` — transactional SQLite metadata store `state.db`
@@ -55,8 +59,9 @@ app/ui (shared NSH TSX)  -> host.call bridge -> app/macos | app/ios | app/androi
      `mobile-bridge`; both expose the shared event-streaming entry point.
 3. **app/** — thin clients: shared `app/ui` TSX + platform hosts.
    - `app/macos` — Rust NSH `AppView` host + Network Extension System Extension
-     (`com.easynet.macos.tunnel`) using the shared `app/shared/apple` provider
-     and libbox; no root helper. The host also owns the macOS status bar item
+     (`com.easynet.app.tunnel`) using the shared `app/shared/apple` provider
+     and libbox; no root helper. Bundle ID is shared with iOS
+     (`com.easynet.app`) for one App Store Connect record. The host also owns the macOS status bar item
      (connection state, connect/disconnect, reopen main window) and in-process
      pasteboard bridge.
    - `app/ios` — Swift `NshAppView` host + Packet Tunnel/libbox extension using

@@ -171,8 +171,10 @@ Rust mobile bridge (`core/mobile-bridge` + `core/ios-ffi`):
   copied to `<Application Support>/EasyNet/source/scripts` for remote deploy.
 - `EasyNetHost/SystemVPNController.swift` drives the Packet Tunnel extension
   via `NETunnelProviderManager`; the simulator uses a mock controller.
-- `VPNExtension/PacketTunnelProvider.swift`: Network Extension + libbox
-  (arm64 device/simulator XCFramework already built in the spike vendor dir).
+- `VPNExtension/` is the thin app-extension wrapper; the shared provider lives at
+  `app/shared/apple/PacketTunnelProvider.swift`, with shared `VPNTunnelContract.swift`
+  and C `cloudflare_oauth_policy.m` also under `app/shared/apple/` (arm64
+  device/simulator XCFramework already built in the spike vendor dir).
 - `build-ios.sh` builds the NSH bundle, the Rust iOS `staticlib` + XCFramework,
   gives the app its bundled scripts, generates `EasyNet.xcodeproj` with
   `xcodegen`, and builds `EasyNet.app` (or installs on a paired device).
@@ -181,7 +183,7 @@ Requirements: macOS + Xcode, `xcodegen`, NSH 0.10.0, Rust targets
 `aarch64-apple-ios` / `aarch64-apple-ios-sim`, and the vendor artifacts under
 `tools/spikes/nsh-embed/.vendor/ios` (`NativeShell.xcframework`,
 `Libbox.xcframework`). Signing uses team `2N62934Y28` and bundle IDs
-`com.easynet.ios` / `com.easynet.ios.tunnel` (same IDs as the
+`com.easynet.app` / `com.easynet.app.tunnel` (same IDs as the
 verified device spike).
 
 ```sh
@@ -208,7 +210,7 @@ Verified so far:
   `disconnected`. This was driven by launch arguments:
   ```sh
   xcrun devicectl device process launch --device <UDID> --console \
-    --terminate-existing com.easynet.ios -- \
+    --terminate-existing com.easynet.app -- \
     --easynet-autotest --easynet-server test --easynet-host <host> \
     --easynet-key-base64 <base64-of-unencrypted-ssh-key>
   ```

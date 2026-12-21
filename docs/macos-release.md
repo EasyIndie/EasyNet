@@ -12,7 +12,7 @@ EasyNet 的 Apple 平台（iOS / macOS）共用同一套 Network Extension 实�
 - `app/macos/ne/`：macOS System Extension 的 `main.swift`、`Info.plist` 与
   entitlements 模板；
 - `app/macos/build-extension.sh`：编译
-  `Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension`，
+  `Contents/Library/SystemExtensions/com.easynet.app.tunnel.systemextension`，
   嵌入 macOS 版 `Libbox.framework`；
 - `app/macos/host/ne_bridge.m` + `build.rs`：Rust host 通过 Objective-C bridge
   调用 `NETunnelProviderManager`，并通过 `OSSystemExtensionManager` 激活/更新
@@ -33,16 +33,18 @@ EasyNet 的 Apple 平台（iOS / macOS）共用同一套 Network Extension 实�
   产品归档（无 postinstall 脚本）；
 - `app/shared/apple/PrivacyInfo.xcprivacy`：app 与 extension 共用的隐私清单。
 
-Bundle ID：
+Bundle ID（iOS 与 macOS 统一，使用同一个 App Store Connect App 记录）：
 
-- host：`com.easynet.macos`
-- System Extension：`com.easynet.macos.tunnel`
+- host：`com.easynet.app`
+- Tunnel 扩展（iOS App Extension / macOS System Extension）：`com.easynet.app.tunnel`
 - 两个 bundle ID 均启用 Network Extensions capability；host 额外启用
   System Extension Install capability。
 - Developer ID 渠道使用 `MAC_APP_DIRECT` profile、Developer ID Application/Installer
   证书、公证 + PKG；
 - Mac App Store 渠道使用 `MAC_APP_STORE` profile、Apple Distribution +
-  Mac Installer Distribution 证书、App Sandbox + `productbuild --component` PKG。
+  Mac Installer Distribution 证书、App Sandbox + `productbuild --component` PKG；
+- iOS 渠道使用 `IOS_APP_STORE` profile、Apple Distribution 证书，上传同一个双平台
+  App Store Connect App 记录的 iOS 平台。
 
 System Extension 首次连接时，macOS 会要求用户在“系统设置 > 隐私与安全性”中允许
 EasyNet 的网络扩展；授权后后续连接无需重复操作。升级扩展版本时系统会提示替换。
@@ -124,19 +126,22 @@ System Extension 激活与上架需要对应渠道的正式签名和匹配 profi
 
 仓库提供 `tools/apple_macos_profiles.py`，使用 App Store Connect API 幂等创建/复用到：
 
-- `com.easynet.macos`（capability：`SYSTEM_EXTENSION_INSTALL`、`NETWORK_EXTENSIONS`）
-- `com.easynet.macos.tunnel`（capability：`NETWORK_EXTENSIONS`）
+- `com.easynet.app`（capability：`SYSTEM_EXTENSION_INSTALL`、`NETWORK_EXTENSIONS`）
+- `com.easynet.app.tunnel`（capability：`NETWORK_EXTENSIONS`）
 
-用 `--distribution developer-id|appstore` 选择 profile 类型（两种渠道使用不同证书，需分别运行）：
+统一 Bundle ID 以 `UNIVERSAL` 平台注册，同时服务于 iOS 和 macOS。用
+`--distribution developer-id|appstore|ios` 选择 profile 类型（不同渠道使用不同证书，需分别运行）：
 
 ```sh
 # Developer ID（使用 Developer ID Application 证书的 SHA-1）
 SIGN_SHA1=<Developer-ID-Application-SHA1> \
   python3 tools/apple_macos_profiles.py --distribution developer-id --out /tmp/macos-profiles
 
-# Mac App Store（使用 Apple Distribution 证书的 SHA-1）
+# Mac App Store + iOS App Store（使用 Apple Distribution 证书的 SHA-1）
 SIGN_SHA1=<Apple-Distribution-SHA1> \
   python3 tools/apple_macos_profiles.py --distribution appstore --out /tmp/macos-profiles
+SIGN_SHA1=<Apple-Distribution-SHA1> \
+  python3 tools/apple_macos_profiles.py --distribution ios --out /tmp/ios-profiles
 ```
 
 输出文件：
@@ -144,6 +149,7 @@ SIGN_SHA1=<Apple-Distribution-SHA1> \
 - `EasyNet-macos-app.provisionprofile` / `EasyNet-macos-tunnel.provisionprofile`（`MAC_APP_DIRECT`）
 - `EasyNet-macos-app-appstore.provisionprofile` /
   `EasyNet-macos-tunnel-appstore.provisionprofile`（`MAC_APP_STORE`）
+- `EasyNet-ios-app.provisionprofile` / `EasyNet-ios-tunnel.provisionprofile`（`IOS_APP_STORE`）
 
 所需环境变量：`ASC_KEY` / `ASC_KEY_ID` / `ASC_ISSUER_ID`（或 `ASC_KEY_PATH`）、
 `SIGN_SHA1`。生成的 `.provisionprofile` 不进入 git；保存为仓库 Secrets：
@@ -191,6 +197,8 @@ SIGN_SHA1=<Apple-Distribution-SHA1> \
 | `APPLE_MAC_INSTALLER_P12_BASE64` / `APPLE_MAC_INSTALLER_P12_PASSWORD` | Mac Installer Distribution 证书及私钥（App Store pkg 签名） |
 | `APPLE_PROFILE_MACOS_APPSTORE_APP_BASE64` | host `MAC_APP_STORE` profile |
 | `APPLE_PROFILE_MACOS_APPSTORE_TUNNEL_BASE64` | System Extension `MAC_APP_STORE` profile |
+| `APPLE_PROFILE_APP_BASE64` | iOS host `IOS_APP_STORE` profile |
+| `APPLE_PROFILE_TUNNEL_BASE64` | iOS VPN Extension `IOS_APP_STORE` profile |
 | `APPLE_ASC_API_KEY` / `APPLE_ASC_API_KEY_ID` / `APPLE_ASC_ISSUER_ID` | notarytool 公证、Altool 上传/验证凭据 |
 
 `notarize-preview.yml` 只构建/公证 app zip 预览，不发布安装包；同样需要上述
@@ -198,10 +206,12 @@ macOS profiles 和 Libbox 缓存。
 
 ## App Store 上架前检查
 
-1. App Store Connect 创建 macOS App 记录（bundle id `com.easynet.macos`），并配置
-   App Store 元数据、截图、隐私政策、App Privacy（不收集数据）、出口合规；
-2. 用 `tools/apple_macos_profiles.py --distribution appstore` 生成 `MAC_APP_STORE` profile；
-3. 更新仓库 Secrets（见上表）；
+1. 在 App Store Connect 创建一个统一的 EasyNet App 记录（Bundle ID 为 `com.easynet.app`，
+   同时启用 iOS 和 macOS 平台；旧 `com.easynet.ios`/`com.easynet.macos` 记录不再保留），
+   并配置两平台截图、元数据、隐私政策、App Privacy（不收集数据）、出口合规；
+2. 用 `tools/apple_macos_profiles.py --distribution appstore` 和
+   `--distribution ios` 生成 `MAC_APP_STORE` 与 `IOS_APP_STORE` profiles；
+3. 更新仓库 Secrets（见上表），既包括 macOS profiles，也包括 iOS profiles；
 4. 运行 `macos-appstore.yml`，先不勾选上传，确认签名/PKG artifact；再勾选
    `upload_appstore` 上传到 App Store Connect；
 5. 在 App Store Connect 选取构建进行 TestFlight / 提交审核；首次连接仍需用户在
@@ -215,7 +225,7 @@ pkgutil --check-signature EasyNet-<VERSION>.pkg
 spctl -a -vv --type install EasyNet-<VERSION>.pkg
 sudo installer -pkg EasyNet-<VERSION>.pkg -target /
 codesign --verify --deep --strict /Applications/EasyNet.app
-plutil -p /Applications/EasyNet.app/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension/Contents/Info.plist
+plutil -p /Applications/EasyNet.app/Contents/Library/SystemExtensions/com.easynet.app.tunnel.systemextension/Contents/Info.plist
 ```
 
 确认旧 helper 已被清理（应不存在）：
@@ -239,7 +249,7 @@ app/macos/dev.sh --release  # 使用 release host binary
 ```
 
 - dev app 位于 `/Applications/EasyNetDev.app`，与正式 app 使用相同 bundle id
-  `com.easynet.macos`、host profile 与 Network Extension，但不公证；
+  `com.easynet.app`、host profile 与 Network Extension，但不公证；
 - 复用 `/Applications/EasyNet.app` 中已公证的 System Extension 与 embedded profiles；
 - 通过 LaunchServices（`open -n`）启动，保证 TCC 相机权限归属于 EasyNet；
 - 共享正式 app 的 `~/Library/Application Support/EasyNet` 状态；

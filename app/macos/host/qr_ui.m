@@ -58,7 +58,7 @@ static char *qr_json(BOOL ok, NSString *text, NSString *error) {
         _detector = [CIDetector detectorOfType:CIDetectorTypeQRCode
                                        context:nil
                                        options:@{CIDetectorAccuracy: CIDetectorAccuracyHigh}];
-        _frameQueue = dispatch_queue_create("com.easynet.macos.qr.frames", DISPATCH_QUEUE_SERIAL);
+        _frameQueue = dispatch_queue_create("com.easynet.app.qr.frames", DISPATCH_QUEUE_SERIAL);
     }
     return self;
 }

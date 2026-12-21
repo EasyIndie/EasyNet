@@ -8,6 +8,13 @@
 ## [Unreleased]
 
 ### 新增
+- **Apple 双平台 Bundle ID 与 App Store Connect 记录统一**：iOS 与 macOS 统一使用
+  `com.easynet.app` / `com.easynet.app.tunnel`，方案 A 下使用同一个双平台 ASC App 记录；
+  profiles 生成脚本新增 `--distribution ios`（`IOS_APP_STORE`）并统一以 `UNIVERSAL` 平台注册 Bundle ID；
+  macOS Keychain 主密钥服务迁移到 `com.easynet.app` 并保留旧服务读取迁移兼容。
+- **Apple 共享代码继续收敛**：`VPNTunnelContract.swift` 移到 `app/shared/apple/` 由 iOS 等 Apple host 共用；
+  Cloudflare OAuth 导航策略下沉为共享 C 实现 `cloudflare_oauth_policy.m`（iOS Swift 包装、macOS ObjC 直接调用），
+  与共享 `PacketTunnelProvider.swift`、共享 Rust 核心/移动桥、共享 UI 一起形成 Apple 一套共享代码 + 薄平台壳结构。
 - **macOS 双渠道发布（GitHub Release + Mac App Store）**：
   - 新增 App Store 分发链路：`package.sh --distribution appstore`、App Sandbox entitlements、`MAC_APP_STORE` profiles（`tools/apple_macos_profiles.py --distribution appstore`）、`build-appstore-pkg.sh`（`productbuild --component`，无 postinstall）以及 `.github/workflows/macos-appstore.yml`（支持校验/上传 App Store Connect）；
   - 将 macOS 二维码扫描与 Cloudflare OAuth 迁移到 host 进程内实现（`host/qr_ui.m`、`host/oauth_ui.m`），移除 `qr-scan`/`oauth-login` 外部 helper 可执行文件，满足 App Sandbox/App Review 要求；
@@ -28,7 +35,7 @@
   文案均响应语言变化。
 - **macOS 迁移到 Network Extension（与 iOS 统一）**：Apple 平台共用
   `app/shared/apple/PacketTunnelProvider.swift` + libbox；macOS 新增
-  `com.easynet.macos.tunnel` System Extension，host 通过 ObjC bridge 调用
+  `com.easynet.app.tunnel` System Extension，host 通过 ObjC bridge 调用
   `NETunnelProviderManager` / `OSSystemExtensionManager`，TUN、路由和 DNS 全部由系统管理。
   移除 root helper、root LaunchDaemon、独立 sing-box 命令行与手动系统 DNS 逻辑；升级 PKG
   的 postinstall 会清理旧版 helper。macOS 正式 PKG 继续使用 Developer ID Application +
@@ -530,7 +537,7 @@
 ## [0.8.0] - 2026-12-18
 
 ### 新增
-- **统一应用标识**：各端使用 `com.easynet.<platform>` 命名：macOS `com.easynet.macos`、iOS `com.easynet.ios`（VPN Extension `com.easynet.ios.tunnel`）、Android `com.easynet.android`；共享 NSH UI id 统一为 `com.easynet.app`。iOS 原 bundle id 已停止使用（尚未在 App Store 发布），App Store Connect 需使用新 bundle id `com.easynet.ios` 创建记录。
+- **统一应用标识**：各端使用 `com.easynet.<platform>` 命名：macOS `com.easynet.app`、iOS `com.easynet.app`（VPN Extension `com.easynet.app.tunnel`）、Android `com.easynet.android`；共享 NSH UI id 统一为 `com.easynet.app`。iOS 原 bundle id 已停止使用（尚未在 App Store 发布），App Store Connect 需使用新 bundle id `com.easynet.app` 创建记录。
 - **移动端正式发布准备（v0.8）**：
   - 修复 iOS/Android 宿主未注册 `cloud.*`/`cost.*`/`backup.*`/`dns.*` bridge 方法的问题，
     共享 UI 的运维入口现在可在手机端真实调用核心。
@@ -604,7 +611,7 @@
   （Packet Tunnel + libbox，沿用已验证的 spike 实现）；应用沙箱复制 bundled `scripts`，
   状态目录 0700。`app/ios/build-ios.sh` 可构建 NSH bundle、Rust iOS 静态库 XCFramework、
   `EasyNet.app` 与 `VPNExtension`；Release 构建已通过自动签名、安装到 iPhone SE3
-  （`com.easynet.ios`），模拟器产物也构建成功。真机验收：iPhone SE3 上生产 app 加载 NSH UI（`bridge.ready from ios-swift`），导入
+  （`com.easynet.app`），模拟器产物也构建成功。真机验收：iPhone SE3 上生产 app 加载 NSH UI（`bridge.ready from ios-swift`），导入
 SSH 私钥、信任主机密钥、拉取 profile，通过 `NETunnelProviderManager` + Packet Tunnel +
 libbox 建立连接，HTTPS 出口切换为测试 VPS 地址，断开后恢复 `disconnected`；本地
 `--easynet-autotest` 驱动完整流程。

@@ -17,7 +17,7 @@ VERSION="$(cat "$REPO_ROOT/VERSION" 2>/dev/null || echo 0.9.0)"
 APP="$APP_ROOT/dist/EasyNet.app"
 OUT="$APP_ROOT/dist"
 IDENTITY=""
-PKG_ID="com.easynet.macos.pkg"
+PKG_ID="com.easynet.app.pkg"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -34,7 +34,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -d "$APP" ]] || { echo "app bundle missing: $APP" >&2; exit 1; }
-EXT="$APP/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension"
+EXT="$APP/Contents/Library/SystemExtensions/com.easynet.app.tunnel.systemextension"
 [[ -d "$EXT" ]] || { echo "app is missing the Network Extension system extension: $APP" >&2; exit 1; }
 [[ -f "$APP/Contents/embedded.provisionprofile" ]] || {
   echo "app is missing its Mac App Store provisioning profile: $APP" >&2; exit 1

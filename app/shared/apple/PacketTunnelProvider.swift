@@ -18,7 +18,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider,
     private var lastNetworkPath: String = ""
 
     private static let maxLogBytes = 256 * 1024
-    private static let logQueue = DispatchQueue(label: "com.easynet.ios.tunnel.log", qos: .utility)
+    private static let logQueue = DispatchQueue(label: "com.easynet.app.tunnel.log", qos: .utility)
 
     private func extLog(_ message: String) {
         NSLog("EasyNetTunnel %@", message)

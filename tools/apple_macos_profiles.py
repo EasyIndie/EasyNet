@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create/reuse macOS Developer ID or Mac App Store bundle capabilities and profiles.
+"""Create/reuse unified EasyNet Apple bundle capabilities and profiles (Developer ID / App Store / iOS).
 
 Requires APPLE_ASC_API_KEY(_ISSUER_ID/_KEY_ID) or ASC_* env vars and the
 signing identity SHA-1 in SIGN_SHA1. Profiles are written outside git and
@@ -22,14 +22,22 @@ import urllib.request
 
 API = "https://api.appstoreconnect.apple.com/v1"
 BUNDLES = {
-    "com.easynet.macos": {
-        "stem": "EasyNet-macos-app",
-        "name": "EasyNet macOS App",
+    "com.easynet.app": {
+        "stems": {
+            "developer-id": "EasyNet-macos-app",
+            "appstore": "EasyNet-macos-app-appstore",
+            "ios": "EasyNet-ios-app",
+        },
+        "name": "EasyNet App",
         "capabilities": ["SYSTEM_EXTENSION_INSTALL", "NETWORK_EXTENSIONS"],
     },
-    "com.easynet.macos.tunnel": {
-        "stem": "EasyNet-macos-tunnel",
-        "name": "EasyNet macOS Tunnel",
+    "com.easynet.app.tunnel": {
+        "stems": {
+            "developer-id": "EasyNet-macos-tunnel",
+            "appstore": "EasyNet-macos-tunnel-appstore",
+            "ios": "EasyNet-ios-tunnel",
+        },
+        "name": "EasyNet Tunnel",
         "capabilities": ["NETWORK_EXTENSIONS"],
     },
 }
@@ -37,12 +45,14 @@ DISTRIBUTIONS = {
     "developer-id": {
         "profile_type": "MAC_APP_DIRECT",
         "label": "Developer ID",
-        "stem_suffix": "",
     },
     "appstore": {
         "profile_type": "MAC_APP_STORE",
         "label": "App Store",
-        "stem_suffix": "-appstore",
+    },
+    "ios": {
+        "profile_type": "IOS_APP_STORE",
+        "label": "iOS App Store",
     },
 }
 
@@ -107,7 +117,7 @@ def main() -> None:
     parser.add_argument("--out", required=True)
     parser.add_argument(
         "--distribution",
-        choices=["developer-id", "appstore"],
+        choices=["developer-id", "appstore", "ios"],
         default="developer-id",
         help="Which macOS distribution profile type to create/reuse",
     )
@@ -166,7 +176,7 @@ def main() -> None:
                             "attributes": {
                                 "identifier": identifier,
                                 "name": spec["name"],
-                                "platform": "MAC_OS",
+                                "platform": "UNIVERSAL",
                             },
                         }
                     },
@@ -273,7 +283,7 @@ def main() -> None:
                         print(f"  could not parse profile: {error}")
             finally:
                 os.unlink(profile_tmp)
-            path = os.path.join(out, f"{spec['stem']}{dist['stem_suffix']}.provisionprofile")
+            path = os.path.join(out, f"{spec['stems'][dist_name]}.provisionprofile")
             with open(path, "wb") as handle:
                 handle.write(content)
             os.chmod(path, 0o600)

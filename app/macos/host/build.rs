@@ -7,6 +7,8 @@ fn main() {
     println!("cargo:rerun-if-changed=menubar.m");
     println!("cargo:rerun-if-changed=oauth_ui.m");
     println!("cargo:rerun-if-changed=qr_ui.m");
+    println!("cargo:rerun-if-changed=../../shared/apple/cloudflare_oauth_policy.h");
+    println!("cargo:rerun-if-changed=../../shared/apple/cloudflare_oauth_policy.m");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
         return;
     }
@@ -18,8 +20,18 @@ fn main() {
     };
     let archive = out_dir.join("libeasynet_ne_bridge.a");
     let _ = std::fs::remove_file(&archive);
-    for source in ["ne_bridge.m", "menubar.m", "oauth_ui.m", "qr_ui.m"] {
-        let object = out_dir.join(source.replace(".m", ".o"));
+    let sources: [(&str, &str); 5] = [
+        ("ne_bridge.m", "ne_bridge.o"),
+        ("menubar.m", "menubar.o"),
+        ("oauth_ui.m", "oauth_ui.o"),
+        ("qr_ui.m", "qr_ui.o"),
+        (
+            "../../shared/apple/cloudflare_oauth_policy.m",
+            "cloudflare_oauth_policy.o",
+        ),
+    ];
+    for (source, object_name) in sources {
+        let object = out_dir.join(object_name);
         let status = Command::new("/usr/bin/xcrun")
             .args([
                 "--sdk",
@@ -31,6 +43,8 @@ fn main() {
                 "-arch",
                 arch,
                 "-mmacosx-version-min=14.0",
+                "-I",
+                "../../shared/apple",
                 "-c",
                 source,
                 "-o",

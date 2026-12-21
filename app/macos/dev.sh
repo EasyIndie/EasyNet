@@ -34,7 +34,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -d "$INSTALLED" ]] || { echo "missing installed app: $INSTALLED" >&2; exit 1; }
-[[ -d "$INSTALLED/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension" ]] || {
+[[ -d "$INSTALLED/Contents/Library/SystemExtensions/com.easynet.app.tunnel.systemextension" ]] || {
   echo "missing installed Network Extension in $INSTALLED" >&2; exit 1
 }
 [[ -x "$NSH" ]] || { echo "missing nsh at $NSH" >&2; exit 1; }
@@ -53,14 +53,14 @@ if [[ ! -f "$DEV_APP/Contents/Info.plist" ]]; then
   cp "$INSTALLED/Contents/Info.plist" "$DEV_APP/Contents/Info.plist"
   cp "$INSTALLED/Contents/embedded.provisionprofile" "$DEV_APP/Contents/embedded.provisionprofile"
   cp "$INSTALLED/Contents/Resources/AppIcon.icns" "$DEV_APP/Contents/Resources/AppIcon.icns"
-  ditto "$INSTALLED/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension" \
-    "$DEV_APP/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension"
+  ditto "$INSTALLED/Contents/Library/SystemExtensions/com.easynet.app.tunnel.systemextension" \
+    "$DEV_APP/Contents/Library/SystemExtensions/com.easynet.app.tunnel.systemextension"
 fi
 # Always refresh the Network Extension/profile if the installed app changed.
-if [[ "$INSTALLED/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension/Contents/Info.plist" -nt "$DEV_APP/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension/Contents/Info.plist" ]]; then
-  rm -rf "$DEV_APP/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension"
-  ditto "$INSTALLED/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension" \
-    "$DEV_APP/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension"
+if [[ "$INSTALLED/Contents/Library/SystemExtensions/com.easynet.app.tunnel.systemextension/Contents/Info.plist" -nt "$DEV_APP/Contents/Library/SystemExtensions/com.easynet.app.tunnel.systemextension/Contents/Info.plist" ]]; then
+  rm -rf "$DEV_APP/Contents/Library/SystemExtensions/com.easynet.app.tunnel.systemextension"
+  ditto "$INSTALLED/Contents/Library/SystemExtensions/com.easynet.app.tunnel.systemextension" \
+    "$DEV_APP/Contents/Library/SystemExtensions/com.easynet.app.tunnel.systemextension"
   cp "$INSTALLED/Contents/embedded.provisionprofile" "$DEV_APP/Contents/embedded.provisionprofile"
 fi
 cp "$HOST_BIN" "$DEV_APP/Contents/MacOS/EasyNet"

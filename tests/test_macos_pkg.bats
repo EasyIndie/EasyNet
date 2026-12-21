@@ -8,13 +8,13 @@
   TMP="$(mktemp -d "${TMPDIR:-/tmp}/easynet-pkg-test.XXXXXX")"
   trap 'rm -rf "$TMP"' EXIT
   APP="$TMP/Fake.app"
-  EXT="$APP/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension"
+  EXT="$APP/Contents/Library/SystemExtensions/com.easynet.app.tunnel.systemextension"
   mkdir -p "$APP/Contents/Resources" "$EXT/Contents/MacOS"
   cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleIdentifier</key><string>com.easynet.macos</string>
+  <key>CFBundleIdentifier</key><string>com.easynet.app</string>
   <key>CFBundleExecutable</key><string>EasyNet</string>
   <key>CFBundleShortVersionString</key><string>9.9.9</string>
   <key>CFBundleVersion</key><string>1</string>
@@ -28,7 +28,7 @@ PLIST
   [ "$status" -eq 0 ]
   [ -f "$TMP/out/EasyNet-9.9.9.pkg" ]
   [ -f "$TMP/out/EasyNet-9.9.9.pkg.sha256" ]
-  pkgutil --payload-files "$TMP/out/EasyNet-9.9.9.pkg" | grep -q 'Applications/EasyNet.app/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension/Contents/MacOS/MacTunnel'
+  pkgutil --payload-files "$TMP/out/EasyNet-9.9.9.pkg" | grep -q 'Applications/EasyNet.app/Contents/Library/SystemExtensions/com.easynet.app.tunnel.systemextension/Contents/MacOS/MacTunnel'
   pkgutil --expand "$TMP/out/EasyNet-9.9.9.pkg" "$TMP/expanded"
   [ -x "$TMP/expanded/Scripts/postinstall" ]
   grep -q 'com.easynet.tunnelhelper' "$TMP/expanded/Scripts/postinstall"
@@ -43,7 +43,7 @@ PLIST
   grep -q 'NEProvider.startSystemExtensionMode' "$ROOT/app/macos/ne/main.swift"
   grep -q 'NetworkExtension' "$ROOT/app/macos/ne/Info.plist.in"
   grep -q 'packet-tunnel-provider-systemextension' "$ROOT/app/macos/ne/Extension.entitlements.in"
-  grep -q 'com.easynet.macos.tunnel' "$ROOT/app/macos/ne/Info.plist.in"
+  grep -q 'com.easynet.app.tunnel' "$ROOT/app/macos/ne/Info.plist.in"
   ! grep -q 'easynet-tunnel-helper' "$ROOT/app/macos/package.sh"
   grep -q 'easynet_menu_init' "$ROOT/app/macos/host/src/main.rs"
   grep -q 'NSStatusBar' "$ROOT/app/macos/host/menubar.m"
@@ -80,13 +80,13 @@ PLIST
   TMP="$(mktemp -d "${TMPDIR:-/tmp}/easynet-appstore-pkg-test.XXXXXX")"
   trap 'rm -rf "$TMP"' EXIT
   APP="$TMP/Fake.app"
-  EXT="$APP/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension"
+  EXT="$APP/Contents/Library/SystemExtensions/com.easynet.app.tunnel.systemextension"
   mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$EXT/Contents/MacOS" "$EXT/Contents/Resources"
   cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleIdentifier</key><string>com.easynet.macos</string>
+  <key>CFBundleIdentifier</key><string>com.easynet.app</string>
   <key>CFBundleExecutable</key><string>EasyNet</string>
   <key>CFBundleShortVersionString</key><string>9.9.9</string>
   <key>CFBundleVersion</key><string>1</string>

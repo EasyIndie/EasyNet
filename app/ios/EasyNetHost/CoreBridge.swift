@@ -43,7 +43,7 @@ final class CoreBridge: @unchecked Sendable {
     private static func loadOrCreateSecretKey() -> Data? {
         let baseQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "com.easynet.ios",
+            kSecAttrService as String: "com.easynet.app",
             kSecAttrAccount as String: "state-secret-key-v1",
         ]
         var query = baseQuery

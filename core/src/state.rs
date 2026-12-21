@@ -241,8 +241,9 @@ pub fn secret_key_configured() -> bool {
 pub fn init_platform_secret_key() -> Result<(), StateError> {
     #[cfg(target_os = "macos")]
     {
-        const SERVICE: &str = "com.easynet.macos";
+        const SERVICE: &str = "com.easynet.app";
         const ACCOUNT: &str = "state-secret-key-v1";
+        const LEGACY_SERVICES: [&str; 2] = ["com.easynet.macos", "com.easynet.ios"];
         let existing = security_framework::passwords::get_generic_password(SERVICE, ACCOUNT);
         let key = match existing {
             Ok(bytes) if bytes.len() == 32 => bytes,
@@ -252,15 +253,33 @@ pub fn init_platform_secret_key() -> Result<(), StateError> {
                 ));
             }
             Err(error) if error.code() == -25300 => {
-                let mut key = vec![0u8; 32];
-                getrandom::getrandom(&mut key).map_err(|e| {
-                    StateError::Secret(format!("random key generation failed: {e}"))
-                })?;
-                security_framework::passwords::set_generic_password(SERVICE, ACCOUNT, &key)
-                    .map_err(|e| {
-                        StateError::Secret(format!("cannot store keychain master key: {e}"))
-                    })?;
-                key
+                let mut migrated: Option<Vec<u8>> = None;
+                for legacy in LEGACY_SERVICES {
+                    if let Ok(bytes) =
+                        security_framework::passwords::get_generic_password(legacy, ACCOUNT)
+                        && bytes.len() == 32
+                    {
+                        let _ = security_framework::passwords::set_generic_password(
+                            SERVICE, ACCOUNT, &bytes,
+                        );
+                        migrated = Some(bytes);
+                        break;
+                    }
+                }
+                match migrated {
+                    Some(bytes) => bytes,
+                    None => {
+                        let mut key = vec![0u8; 32];
+                        getrandom::getrandom(&mut key).map_err(|e| {
+                            StateError::Secret(format!("random key generation failed: {e}"))
+                        })?;
+                        security_framework::passwords::set_generic_password(SERVICE, ACCOUNT, &key)
+                            .map_err(|e| {
+                                StateError::Secret(format!("cannot store keychain master key: {e}"))
+                            })?;
+                        key
+                    }
+                }
             }
             Err(error) => {
                 if let Some(env_key) = parse_env_secret_key() {

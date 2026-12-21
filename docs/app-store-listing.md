@@ -31,8 +31,8 @@
 
 ## 应用标识与名称
 - App Store 名称：`EasyNet Connect`
-- Bundle ID：`com.easynet.ios`
-- VPN Extension：`com.easynet.ios.tunnel`
+- Bundle ID：`com.easynet.app`
+- VPN Extension：`com.easynet.app.tunnel`
 - 桌面显示名：`EasyNet`（保持 `CFBundleDisplayName` 不变）
 - 主分类：Utilities
 - 副分类：Productivity（可选）

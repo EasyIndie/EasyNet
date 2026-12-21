@@ -151,7 +151,7 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 core/（已迁移；现有 Go v0.
 - 共享 `app/ui` bundle 和内嵌 `server/` 随 app 打包；状态/源码目录在应用沙箱
   `Application Support/EasyNet/`，保持 0700。
 - `build-ios.sh` 生成 Rust iOS XCFramework、Xcode 工程并构建/安装；已在 iPhone SE3 完成
-  Release 自动签名安装（`com.easynet.ios`，`VPNExtension.appex` 已嵌入），
+  Release 自动签名安装（`com.easynet.app`，`VPNExtension.appex` 已嵌入），
   模拟器产物构建成功。
 - iPhone SE3 真机验收通过：生产 app 加载共享 NSH UI（`bridge.ready from ios-swift`），
   导入 SSH 私钥、信任主机密钥、拉取 `singbox`/`clash`/`sub` profile，经
@@ -214,7 +214,7 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 core/（已迁移；现有 Go v0.
 
 ## v0.8 移动端发布（验收通过）
 
-- 应用标识统一：macOS `com.easynet.macos`、iOS `com.easynet.ios` / `com.easynet.ios.tunnel`、
+- 应用标识统一：macOS `com.easynet.app`、iOS `com.easynet.app` / `com.easynet.app.tunnel`、
   Android `com.easynet.android`、共享 NSH UI `com.easynet.app`。
 - 修复移动端云端/DNS 操作：iOS/Android 宿主注册共享 `cloud.*`/`cost.*`/`backup.*`/`dns.*`
   bridge 方法；核心 HTTP 从外部 curl 改为原生 Rust HTTP（ureq + native-tls）。
