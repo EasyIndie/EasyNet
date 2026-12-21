@@ -15,6 +15,7 @@ on:
           - attach-build-13
           - sync
           - discover
+          - discover2
 
 permissions:
   contents: read
