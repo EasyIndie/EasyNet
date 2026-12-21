@@ -16,6 +16,7 @@ on:
           - sync
           - discover
           - discover2
+          - setup-store
 
 permissions:
   contents: read

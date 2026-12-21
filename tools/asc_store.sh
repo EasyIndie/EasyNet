@@ -26,6 +26,56 @@ case "$TASK" in
     echo "=== price points help ==="
     asc apps price-points list --help
     ;;
+  setup-store)
+    echo "=== age rating ==="
+    asc age-rating update --declaration-id "$APP_INFO_ID" \
+      --advertising false --gambling false --health-or-wellness-topics false \
+      --loot-box false --messaging-and-chat false --parental-controls false \
+      --age-assurance false --unrestricted-web-access false \
+      --user-generated-content false --social-media false \
+      --social-media-age-restricted false --shared-location false \
+      --dating-and-relationships false \
+      --alcohol-tobacco-drugs NONE --contests NONE --gambling-simulated NONE \
+      --guns-weapons NONE --medical-treatment NONE --profanity NONE \
+      --sexual-content-graphic NONE --sexual-content NONE --horror-fear NONE \
+      --mature-suggestive NONE --violence-cartoon NONE \
+      --violence-realistic-prolonged NONE --violence-realistic NONE \
+      --age-rating-override NONE --korea-age-rating-override NONE --pretty
+
+    echo "=== categories ==="
+    asc app-infos update --app-info-id "$APP_INFO_ID" \
+      --primary-category UTILITIES --secondary-category PRODUCTIVITY --pretty
+
+    echo "=== availability ==="
+    if ! asc app-availability get --app-id "$APP_ID" --output json | jq -e '.data | length > 0' >/dev/null 2>&1; then
+      TERR_ARGS=()
+      while IFS= read -r territory; do
+        [[ -z "$territory" || "$territory" == "CHN" ]] && continue
+        TERR_ARGS+=(--territory "$territory")
+      done < <(asc territories list --output json | jq -r '.data[].id')
+      asc app-availability create --app-id "$APP_ID" \
+        --available-in-new-territories "${TERR_ARGS[@]}" --pretty
+    else
+      echo "availability already configured"
+    fi
+    asc app-availability get --app-id "$APP_ID" --output json | jq '{count:(.data|length), china:[.data[]|select(.territory=="CHN")], sample:(.data|length)}' || true
+
+    echo "=== free price ==="
+    PRICE_POINT_ID=$(asc apps price-points list --app-id "$APP_ID" --territory USA --output json \
+      | jq -r '.data[] | select(.customerPrice=="0.0") | .id' | head -n1)
+    test -n "$PRICE_POINT_ID"
+    asc apps prices set --app-id "$APP_ID" --base-territory USA --price-point-id "$PRICE_POINT_ID" --pretty
+
+    echo "=== iOS screenshot ==="
+    OUT=$(asc asset-images upload --library-id "$APP_ID" --file docs/assets/store/ios/01-connect.png --reference-name "connect-home" --wait --output json)
+    echo "$OUT"
+    IMAGE_ID=$(printf '%s' "$OUT" | jq -r '.data[0].id // .id // empty' 2>/dev/null || true)
+    if [[ -z "$IMAGE_ID" || "$IMAGE_ID" == "$APP_ID" ]]; then
+      IMAGE_ID=$(printf '%s' "$OUT" | grep -o '"id" *: *"[^"]*"' | sed 's/.*"id" *: *"//;s/"$//' | grep -v "^$APP_ID$" | head -n1)
+    fi
+    test -n "$IMAGE_ID"
+    asc asset-placements create --localization-id "$IOS_LOC_ID" --image-id "$IMAGE_ID" --placement-type APP_SCREENSHOT --placement-group IPHONE_DYNAMIC_ISLAND_MEDIUM_PROFILE --pretty
+    ;;
   discover2)
     echo "=== territories ==="
     asc territories list --output json | head -c 4000
