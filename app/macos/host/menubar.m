@@ -104,18 +104,15 @@ static NSImage *status_icon(NSString *status) {
             [[NSColor blackColor] setFill];
             [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(8.05, 10.8, 1.9, 1.9)] fill];
         } else if (busy) {
-            [[NSColor blackColor] setStroke];
-            NSBezierPath *arc = [NSBezierPath bezierPath];
-            [arc appendBezierPathWithArcWithCenter:NSMakePoint(9.0, 9.2)
-                                            radius:3.2
-                                        startAngle:-50.0
-                                          endAngle:225.0
-                                         clockwise:NO];
-            arc.lineWidth = 1.75;
-            arc.lineCapStyle = NSLineCapStyleRound;
-            [arc stroke];
-            [[NSColor blackColor] setFill];
-            [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(11.7, 11.5, 1.8, 1.8)] fill];
+            // Three progressive dots inside the shield: a calm, compact
+            // "connecting" mark that matches the outline dash/check language.
+            const CGFloat dotXs[3] = {6.1, 9.0, 11.9};
+            const CGFloat dotAlphas[3] = {0.38, 0.68, 1.0};
+            for (NSUInteger index = 0; index < 3; index++) {
+                [[NSColor colorWithWhite:0.0 alpha:dotAlphas[index]] setFill];
+                NSRect dotRect = NSMakeRect(dotXs[index] - 1.15, 7.85, 2.3, 2.3);
+                [[NSBezierPath bezierPathWithOvalInRect:dotRect] fill];
+            }
         } else {
             [[NSColor blackColor] setStroke];
             NSBezierPath *dash = [NSBezierPath bezierPath];
