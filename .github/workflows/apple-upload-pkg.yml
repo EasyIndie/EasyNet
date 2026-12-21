@@ -28,14 +28,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ inputs.run_id }}
+          VERSION_NAME: ${{ inputs.version }}
         run: |
           set -euo pipefail
           mkdir -p dist
           gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" -n easynet-macos-appstore -D dist
           ls -l dist
           test -f "dist/EasyNet-${VERSION_NAME}-appstore.pkg"
-        env:
-          VERSION_NAME: ${{ inputs.version }}
       - name: Validate and upload to App Store Connect
         env:
           VERSION_NAME: ${{ inputs.version }}
