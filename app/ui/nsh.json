@@ -4,6 +4,8 @@
   "version": "0.9.0",
   "build": 1,
   "capabilities": {
+    "application": true,
+    "windows": true,
     "host": [
       "app.info",
       "servers.list",

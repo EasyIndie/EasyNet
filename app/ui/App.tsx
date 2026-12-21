@@ -1,4 +1,5 @@
-import { effect, host, Image, mount, platform, Scroll, Text, token, View } from "nsh";
+import { effect, host, Image, mount, platform, Scroll, signal, Text, token, View } from "nsh";
+import { Application, Window } from "nsh/desktop";
 import type { ScrollRef } from "nsh";
 import { Select } from "nsh/base";
 import { LogOutput } from "./terminal";
@@ -36,6 +37,16 @@ function profileBusy(id: string, action: string): boolean {
   return profileNoticeTarget() === id && busy() === action;
 }
 
+const mainWindowOpen = signal(true);
+
+Application.on("reopen", () => {
+  if (!mainWindowOpen()) {
+    mainWindowOpen.set(true);
+  } else {
+    Window.get("main")?.focus();
+  }
+});
+
 function App() {
   let mainScroll: ScrollRef | null = null;
   effect(() => {
@@ -43,7 +54,14 @@ function App() {
     setTimeout(() => mainScroll?.scrollTo({ y: 0, animated: false }), 0);
   });
   return (
-    <View
+    <Window
+      id="main"
+      title="EasyNet"
+      defaultSize={{ width: 820, height: 880 }}
+      open={mainWindowOpen()}
+      onOpenChange={(event) => mainWindowOpen.set(event.open)}
+    >
+      <View
       class="flex-1 bg-background"
       style={{
         flex: 1,
@@ -2647,7 +2665,8 @@ function App() {
           </View>
         </Scroll>
         {floatingTabs() ? <FloatingTabBar /> : null}
-    </View>
+      </View>
+    </Window>
   );
 }
 

@@ -8,6 +8,7 @@
 ## [Unreleased]
 
 ### 新增
+- **修复 macOS 关闭窗口后无法重新打开**：应用窗口改为受控的 `Window` 场景并监听 macOS 的 `reopen` 事件；关闭窗口后应用保留在 Dock，点击 Dock/重新打开应用会恢复窗口（已通过 ad-hoc 构建手动验证关闭 → 重开），同时补充 `application`/`windows` 能力声明。
 - **修复导入订阅异步连接后的状态提示**：macOS Network Extension 在后台完成连接时，订阅卡片的内联提示现在会同步从“正在启动 VPN 隧道…”更新为“已连接到 …（tun）”（失败/断开时同样更新），不再停留在启动中状态。
 - **修复 macOS PKG 安装后的应用权限**：构建流程的严格 umask 曾使安装到 `/Applications` 的 `EasyNet.app` 目录/文件为 root-only（普通用户无法启动）；打包前统一规范化为可读/可执行权限，并在 `postinstall` 中一并清理旧版 `/Applications/EasyNet-old.app`。
 - **VPN 失败提示内联显示具体原因**：连接失败时直接展示系统/扩展返回的错误详情（例如需要在“系统设置”中允许 Network Extension），而不是只有通用失败提示。
