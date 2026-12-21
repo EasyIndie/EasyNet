@@ -229,15 +229,69 @@ def sync(client: Client, app_id: str, version: str):
             print(f"created {platform} version localization {created['id']}")
 
 
+
+def list_builds(client: Client, app_id: str):
+    builds = client.get_all(f"/apps/{app_id}/builds", {"limit": 50})
+    for item in builds:
+        attrs = item.get("attributes", {})
+        rel = item.get("relationships", {})
+        pre = rel.get("preReleaseVersion", {}).get("data", {}).get("id", "")
+        print(
+            f"build {item['id']} | version {attrs.get('version', '')} | build {attrs.get('buildNumber', '')} | state {attrs.get('processingState', '')} | uploaded {attrs.get('uploadedDate', '')} | preRelease {pre}"
+        )
+
+
+def attach_build(client: Client, app_id: str, platform: str, version: str, build_number: str = ""):
+    item = version_for(client, app_id, platform, version)
+    version_id = item["id"]
+    builds = client.get_all(f"/apps/{app_id}/builds", {"limit": 50})
+    candidates = [
+        b
+        for b in builds
+        if b.get("attributes", {}).get("version") == version
+        and b.get("attributes", {}).get("processingState") == "VALID"
+        and (not build_number or b.get("attributes", {}).get("buildNumber") == build_number)
+    ]
+    if not candidates:
+        raise SystemExit(
+            f"no VALID build for version {version} build {build_number or '*'} (platform {platform})"
+        )
+    # Newest uploaded first when sorted by API; fall back to string sort.
+    build = candidates[0]
+    client.request(
+        "PATCH",
+        f"/appStoreVersions/{version_id}",
+        body={
+            "data": {
+                "type": "appStoreVersions",
+                "id": version_id,
+                "relationships": {"build": {"data": {"type": "builds", "id": build["id"]}}},
+            }
+        },
+    )
+    print(
+        f"attached build {build['id']} ({build['attributes'].get('version')} / {build['attributes'].get('buildNumber')}) to {platform} {version}"
+    )
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["inspect", "sync"])
+    parser.add_argument("action", choices=["inspect", "sync", "builds", "attach-build"])
     parser.add_argument("--version", default=os.environ.get("VERSION_NAME", "0.9.1"))
+    parser.add_argument("--build-number", default="")
     args = parser.parse_args()
     client = get_client()
     app = app_for_bundle(client)
     if args.action == "inspect":
         inspect(client, app["id"], args.version)
+    elif args.action == "builds":
+        list_builds(client, app["id"])
+    elif args.action == "attach-build":
+        for platform in ("IOS", "MAC_OS"):
+            try:
+                attach_build(client, app["id"], platform, args.version, args.build_number)
+            except SystemExit as error:
+                print(f"skip {platform}: {error}")
     else:
         sync(client, app["id"], args.version)
 

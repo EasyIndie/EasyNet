@@ -7,11 +7,15 @@ on:
         description: "Inspect or sync App Store Connect metadata"
         type: choice
         default: inspect
-        options: [inspect, sync]
+        options: [inspect, sync, builds, attach-build]
       version:
         description: "App Store version string"
         type: string
         default: "0.9.1"
+      build_number:
+        description: "Optional build number for attach-build"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -31,6 +35,7 @@ jobs:
           APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
           ACTION: ${{ inputs.action }}
           VERSION_NAME: ${{ inputs.version }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
         run: |
           set -euo pipefail
           umask 077
@@ -42,4 +47,4 @@ jobs:
           fi
           chmod 600 "$KEY"
           ASC_KEY_PATH="$KEY" ASC_KEY_ID="$APPLE_ASC_API_KEY_ID" ASC_ISSUER_ID="$APPLE_ASC_ISSUER_ID" \
-            python3 tools/apple_store_metadata.py "$ACTION" --version "$VERSION_NAME"
+            python3 tools/apple_store_metadata.py "$ACTION" --version "$VERSION_NAME" --build-number "${BUILD_NUMBER:-}"
