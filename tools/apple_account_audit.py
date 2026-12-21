@@ -2,6 +2,7 @@
 """Read-only audit of Apple Developer / App Store Connect resources via the official API."""
 
 import base64
+import hashlib
 import json
 import os
 import subprocess
@@ -98,6 +99,10 @@ def main():
         certs, key=lambda x: (x["attributes"].get("certificateType", ""), x["attributes"].get("name", ""))
     ):
         attrs = item["attributes"]
+        try:
+            sha1 = hashlib.sha1(base64.b64decode(attrs.get("certificateContent", ""))).hexdigest().upper()
+        except Exception:
+            sha1 = ""
         print(
             "  "
             + " | ".join(
@@ -106,6 +111,7 @@ def main():
                     str(attrs.get("name", "")),
                     "expires " + str(attrs.get("expirationDate", "")),
                     "platform " + str(attrs.get("platform", "")),
+                    "sha1 " + sha1[:12],
                 ]
             )
         )
@@ -128,12 +134,6 @@ def main():
         print(
             f"  {identifier} | platform {attrs.get('platform', '')} | name {attrs.get('name', '')}"
         )
-    # capability list via direct fetch per bundle for compatibility
-    for item in bundles:
-        attrs = item["attributes"]
-        identifier = attrs.get("identifier", "")
-        if not identifier.startswith("com.easynet."):
-            continue
         caps, _ = client.get_all(f"/bundleIds/{item['id']}/bundleIdCapabilities")
         names = sorted(c["attributes"]["capabilityType"] for c in caps)
         print(f"    capabilities: {', '.join(names) if names else '(none)'}")
