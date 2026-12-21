@@ -121,8 +121,11 @@ def inspect(client: Client, app_id: str, version: str):
             print("  review detail:", json.dumps(detail.get("data", {}), sort_keys=True))
         except SystemExit as error:
             print("  review detail error:", error)
-        builds = client.get_all(f"/appStoreVersions/{item['id']}/build", {"limit": 5})
-        print("  build:", [b["id"] for b in builds])
+        try:
+            build = client.request("GET", f"/appStoreVersions/{item['id']}/build")
+            print("  build:", (build.get("data") or {}).get("id"))
+        except SystemExit as error:
+            print("  build error:", error)
 
 
 def update_or_create(client, collection_path, existing, locale, attrs, relationship_name, parent_id, parent_type):
