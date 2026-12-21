@@ -150,6 +150,7 @@ export const wizardCustomDomain = signal(false);
 export const wizardRebuildConfirm = signal(false);
 export const wizardTokenFallback = signal(false);
 export const oauthAvailable = signal(String(params.cloudflare_oauth ?? "") === "1");
+export const qrCameraAvailable = signal(String(params.qr_camera ?? "1") !== "0");
 export const progressStart = signal(0);
 export const progressNow = signal(0);
 export const LOG_SERVICE_OPTIONS = computed(() => [

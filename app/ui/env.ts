@@ -182,6 +182,15 @@ export function friendlyError(error: unknown): string {
   if (/Cloudflare 登录页加载超时|Cloudflare 登录超时|无法打开 Cloudflare 登录页|dash\.cloudflare\.com/i.test(raw)) {
     return tr("当前网络无法打开 Cloudflare 登录页（常见于中国大陆网络）。已切换到 API Token 方式；请在有代理/海外网络创建 Token 后粘贴，或改用手动解析 / 免费临时域名。", "This network cannot open the Cloudflare sign-in page (common on mainland China networks). Switched to the API Token option; create a token on a network where dash.cloudflare.com is reachable and paste it, or use manual DNS / a free temporary domain.");
   }
+  if (/未向应用开放摄像头|没有可用摄像头|未开放摄像头/i.test(raw)) {
+    return tr("当前设备系统未向应用开放摄像头（如 PICO 4），请改用订阅链接导入，或选择包含订阅二维码的图片。", "This device does not expose its camera to third-party apps (for example PICO 4). Import a subscription URL instead, or choose an image containing the subscription QR code.");
+  }
+  if (/图片中未识别到订阅二维码/i.test(raw)) {
+    return tr("图片中未识别到订阅二维码。请换一张清晰图片，或改用订阅链接导入。", "No subscription QR code was found in the image. Choose a clearer image, or import a subscription URL instead.");
+  }
+  if (/已取消选择二维码图片/i.test(raw)) {
+    return tr("已取消选择二维码图片；也可以改用订阅链接导入。", "QR image selection was cancelled. You can also import a subscription URL instead.");
+  }
   if (/已取消 Cloudflare 登录|canceledLogin/i.test(raw)) {
     return tr("已取消 Cloudflare 登录，请重试；也可以改用 API Token。", "Cloudflare sign-in was cancelled. Try again, or use an API Token instead.");
   }

@@ -9,6 +9,7 @@
 
 ### 修复
 - **取消 Cloudflare OAuth 后无法立即重试**：新增共享 bridge 方法 `dns.oauth_cancel`，Android / iOS / macOS 在用户取消或无法打开登录页时清理进行中的 PKCE 流程；此前取消后 pending state 会保留 10 分钟，再次点击会被“Cloudflare 登录已在进行中”拦截。UI 同时区分“已取消”“进行中”“已超时/失效”提示。
+- **PICO 4 等设备无法调用相机扫码**：PICO OS 通过 `persist.vendor.camera.picoapp.packagelist` 限制第三方应用连接 CameraService（`CameraManagerGlobal: Do not allow connecting to camera service ...`，Camera1/Camera2 均返回 0 个相机）。Android host 现在检测不到摄像头时自动改用系统文件选择器选择包含订阅二维码的图片并用 ZXing 解码；共享 UI 显示“选择二维码图片”及说明，无法用相机时仍可通过订阅链接导入。二维码扫描活动也补充无相机/打开失败时的明确错误，不再出现空指针或黑屏。
 
 ## [0.9.1] - 2026-12-21
 

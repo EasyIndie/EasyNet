@@ -5,6 +5,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.hardware.Camera
+import android.hardware.camera2.CameraManager
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -25,6 +28,7 @@ class MainActivity : Activity() {
     internal var activeServer: String? = null
     private var qrReply: NshHostReply? = null
     private var oauthReply: NshHostReply? = null
+    private val qrCameraAvailable: Boolean by lazy { hasCamera() }
     private var lastVpnPayload: Map<String, Any?>? = null
     private val statusPoll = object : Runnable {
         override fun run() {
@@ -59,6 +63,7 @@ class MainActivity : Activity() {
                     "state_dir" to stateDir,
                     "source_dir" to filesDir.absolutePath,
                     "cloudflare_oauth" to "1",
+                    "qr_camera" to if (qrCameraAvailable) "1" else "0",
                     "locale" to java.util.Locale.getDefault().toLanguageTag(),
                 ),
             )
@@ -237,6 +242,55 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun hasCamera(): Boolean {
+        return try {
+            if (Camera.getNumberOfCameras() > 0) return true
+            val manager = getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+            manager?.cameraIdList?.isNotEmpty() == true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun openQrImagePicker() {
+        val select = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+        }
+        try {
+            startActivityForResult(select, QR_IMAGE_REQUEST)
+        } catch (_: Throwable) {
+            val getContent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+            }
+            try {
+                startActivityForResult(getContent, QR_IMAGE_REQUEST)
+            } catch (error: Throwable) {
+                qrReply?.reject("当前设备未向应用开放摄像头，且无法打开图片选择器；请改用订阅链接导入")
+                qrReply = null
+            }
+        }
+    }
+
+    private fun readUriBytes(uri: Uri): ByteArray {
+        val stream = contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("无法读取所选图片")
+        stream.use { input ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                total += read
+                if (total > 20 * 1024 * 1024) throw IllegalArgumentException("图片过大（超过 20MB）")
+                output.write(buffer, 0, read)
+            }
+            return output.toByteArray()
+        }
+    }
+
     private fun scheduleRefresh(rounds: Int = 3) {
         if (rounds <= 0) return
         mainHandler.postDelayed({
@@ -275,6 +329,11 @@ class MainActivity : Activity() {
             }
             qrReply = reply
             mainHandler.post {
+                if (!qrCameraAvailable) {
+                    Log.i(TAG, "camera unavailable; using QR image picker fallback")
+                    openQrImagePicker()
+                    return@post
+                }
                 try {
                     startActivityForResult(
                         Intent(this, QRScannerActivity::class.java),
@@ -350,6 +409,7 @@ class MainActivity : Activity() {
                     "source_dir" to filesDir.absolutePath,
                     "locale" to java.util.Locale.getDefault().toLanguageTag(),
                     "cloudflare_oauth" to "1",
+                    "qr_camera" to if (qrCameraAvailable) "1" else "0",
                     "vpn" to vpnPayload(),
                 ),
             )
@@ -393,6 +453,30 @@ class MainActivity : Activity() {
             } else {
                 val error = data?.getStringExtra(QRScannerActivity.EXTRA_ERROR)?.trim().orEmpty()
                 reply.reject(error.ifEmpty { "已取消扫描二维码" })
+            }
+            return
+        }
+        if (requestCode == QR_IMAGE_REQUEST) {
+            val reply = qrReply
+            qrReply = null
+            if (reply == null) return
+            val uri = data?.data
+            if (resultCode != RESULT_OK || uri == null) {
+                reply.reject("已取消选择二维码图片；也可以改用订阅链接导入")
+                return
+            }
+            coreExecutor.execute {
+                try {
+                    val bytes = readUriBytes(uri)
+                    val text = QrDecoder.decodeImage(bytes)?.trim().orEmpty()
+                    if (text.isNotEmpty()) {
+                        mainHandler.post { reply.resolve(mapOf("text" to text)) }
+                    } else {
+                        mainHandler.post { reply.reject("图片中未识别到订阅二维码；请换一张清晰图片，或改用订阅链接导入") }
+                    }
+                } catch (error: Throwable) {
+                    mainHandler.post { reply.reject("无法读取二维码图片：${error.message ?: "未知错误"}") }
+                }
             }
             return
         }
@@ -448,5 +532,6 @@ class MainActivity : Activity() {
         private const val TAG = "EasyNetAndroid"
         private const val QR_REQUEST = 4216
         private const val OAUTH_REQUEST = 4217
+        private const val QR_IMAGE_REQUEST = 4218
     }
 }

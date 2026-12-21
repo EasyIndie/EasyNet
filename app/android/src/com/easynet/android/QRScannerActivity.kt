@@ -9,6 +9,7 @@ import android.hardware.Camera
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.SurfaceHolder
@@ -27,6 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class QRScannerActivity : Activity(), SurfaceHolder.Callback, Camera.PreviewCallback {
     companion object {
+        private const val TAG = "QRScanner"
         const val EXTRA_TEXT = "text"
         const val EXTRA_ERROR = "error"
         private const val REQUEST_CAMERA = 4217
@@ -45,6 +47,10 @@ class QRScannerActivity : Activity(), SurfaceHolder.Callback, Camera.PreviewCall
         super.onCreate(savedInstanceState)
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST_CAMERA)
+            return
+        }
+        if (runCatching { Camera.getNumberOfCameras() }.getOrDefault(0) == 0) {
+            finishError("当前设备未向应用开放摄像头，请改用订阅链接导入，或选择包含二维码的图片")
             return
         }
         setupViews()
@@ -129,10 +135,34 @@ class QRScannerActivity : Activity(), SurfaceHolder.Callback, Camera.PreviewCall
     }
 
     private fun openCamera(holder: SurfaceHolder) {
-        val opened = try {
-            Camera.open()
+        val count = try {
+            Camera.getNumberOfCameras()
+        } catch (_: Throwable) {
+            0
+        }
+        var opened: Camera? = null
+        var lastError: Throwable? = null
+        try {
+            opened = Camera.open()
         } catch (error: Throwable) {
-            finishError("无法打开摄像头：${error.message ?: "未知错误"}")
+            lastError = error
+        }
+        if (opened == null) {
+            for (id in 0 until count) {
+                try {
+                    val candidate = Camera.open(id)
+                    if (candidate != null) {
+                        opened = candidate
+                        break
+                    }
+                } catch (error: Throwable) {
+                    lastError = error
+                }
+            }
+        }
+        if (opened == null) {
+            Log.w(TAG, "no camera available: count=$count error=${lastError?.message}")
+            finishError("当前设备未向应用开放摄像头，请改用订阅链接导入，或选择包含二维码的图片")
             return
         }
         camera = opened

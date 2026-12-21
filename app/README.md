@@ -143,6 +143,14 @@ also falls back to ssh-agent / `~/.ssh` default keys. For emulator/Pico
 autotest, pass `easynet_autotest`, `easynet_server`, `easynet_host`, optional
 `easynet_env` extras.
 
+PICO 4 (Pico OS 5.13.7 / Android 10) blocks third-party apps from the Android
+camera service (`persist.vendor.camera.picoapp.packagelist` allowlist; both
+Camera1 and Camera2 report zero cameras even with CAMERA permission granted).
+On devices without camera access the Android host falls back from `qr.scan` to
+the system document picker and decodes a QR image with ZXing; the shared UI
+shows “选择二维码图片 / Choose QR image” with an explanation, and subscription
+URL import remains available.
+
 Verified on the arm64 Android 15 emulator: shared UI loads (`bridge.ready`),
 CoreBridge JNI added the server, fetched/trusted the host key, deployed and
 fetched configs, prepared the libbox tun config, brought up `tun0`, egress
