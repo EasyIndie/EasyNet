@@ -152,7 +152,9 @@ SIGN_SHA1=<Apple-Distribution-SHA1> \
 - `EasyNet-ios-app.provisionprofile` / `EasyNet-ios-tunnel.provisionprofile`（`IOS_APP_STORE`）
 
 所需环境变量：`ASC_KEY` / `ASC_KEY_ID` / `ASC_ISSUER_ID`（或 `ASC_KEY_PATH`）、
-`SIGN_SHA1`。生成的 `.provisionprofile` 不进入 git；保存为仓库 Secrets：
+`SIGN_SHA1`。也可以通过 `.github/workflows/apple-profiles.yml` 在 CI 中使用仓库的 App Store Connect API secrets 自动注册/复用 Bundle ID、能力并生成全部 profiles（工作流用传入的 RSA 公钥加密产物，下载解密后再更新仓库 Secrets）。
+
+生成的 `.provisionprofile` 不进入 git；保存为仓库 Secrets：
 
 - `APPLE_PROFILE_MACOS_APP_BASE64`
 - `APPLE_PROFILE_MACOS_TUNNEL_BASE64`
