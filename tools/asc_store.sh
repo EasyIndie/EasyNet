@@ -48,13 +48,8 @@ case "$TASK" in
 
     echo "=== availability ==="
     if ! asc app-availability get --app-id "$APP_ID" --output json | jq -e '.data | length > 0' >/dev/null 2>&1; then
-      TERR_ARGS=()
-      while IFS= read -r territory; do
-        [[ -z "$territory" || "$territory" == "CHN" ]] && continue
-        TERR_ARGS+=(--territory "$territory")
-      done < <(asc territories list --output json | jq -r '.data[].id')
       asc app-availability create --app-id "$APP_ID" \
-        --available-in-new-territories "${TERR_ARGS[@]}" --pretty
+        --all-territories --available-in-new-territories --pretty
     else
       echo "availability already configured"
     fi
