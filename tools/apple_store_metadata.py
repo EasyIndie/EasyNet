@@ -235,11 +235,14 @@ def build_summary(client: Client, build):
     try:
         pre = client.request("GET", f"/builds/{build['id']}/preReleaseVersion").get("data") or {}
         marketing = pre.get("attributes", {}).get("version", "")
+        platform = pre.get("attributes", {}).get("platform", "")
     except SystemExit:
         marketing = ""
+        platform = ""
     return {
         "id": build["id"],
         "marketing": marketing,
+        "platform": platform,
         "build": attrs.get("version", ""),
         "state": attrs.get("processingState", ""),
         "uploaded": attrs.get("uploadedDate", ""),
@@ -252,7 +255,7 @@ def list_builds(client: Client, app_id: str):
     for build in builds:
         info = build_summary(client, build)
         print(
-            f"build {info['id']} | marketing {info['marketing']} | build {info['build']} | state {info['state']} | uploaded {info['uploaded']}"
+            f"build {info['id']} | platform {info['platform']} | marketing {info['marketing']} | build {info['build']} | state {info['state']} | uploaded {info['uploaded']}"
         )
 
 
@@ -263,7 +266,11 @@ def attach_build(client: Client, app_id: str, platform: str, version: str, build
     candidates = []
     for build in builds:
         info = build_summary(client, build)
-        if info["marketing"] != version or info["state"] != "VALID":
+        if (
+            info["platform"] != platform
+            or info["marketing"] != version
+            or info["state"] != "VALID"
+        ):
             continue
         if build_number and info["build"] != build_number:
             continue
