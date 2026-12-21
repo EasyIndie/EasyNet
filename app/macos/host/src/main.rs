@@ -159,7 +159,70 @@ fn profile_title(profile: &Value) -> String {
     trimmed.trim().to_string()
 }
 
+fn has_flag_emoji(text: &str) -> bool {
+    let chars: Vec<char> = text.chars().collect();
+    chars.windows(2).any(|pair| {
+        (0x1F1E6..=0x1F1FF).contains(&(pair[0] as u32))
+            && (0x1F1E6..=0x1F1FF).contains(&(pair[1] as u32))
+    })
+}
+
+fn flag_from_country_code(code: &str) -> Option<String> {
+    let code = code.trim();
+    if code.len() != 2 || !code.chars().all(|ch| ch.is_ascii_alphabetic()) {
+        return None;
+    }
+    let upper = code.to_ascii_uppercase();
+    let mut chars = upper.chars();
+    let first = chars.next()?;
+    let second = chars.next()?;
+    let flag: String = [
+        0x1F1E6u32 + (first as u32 - 'A' as u32),
+        0x1F1E6u32 + (second as u32 - 'A' as u32),
+    ]
+    .into_iter()
+    .filter_map(char::from_u32)
+    .collect();
+    Some(flag)
+}
+
+fn node_display_name(node: &Value) -> String {
+    let raw = node
+        .get("name")
+        .and_then(Value::as_str)
+        .or_else(|| node.get("id").and_then(Value::as_str))
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if raw.is_empty() || has_flag_emoji(&raw) {
+        return raw;
+    }
+    let flag = node
+        .get("country_code")
+        .and_then(Value::as_str)
+        .and_then(flag_from_country_code);
+    match flag {
+        Some(flag) => format!("{flag} {raw}"),
+        None => raw,
+    }
+}
+
 fn profile_node(profile: &Value) -> String {
+    let selected_id = profile
+        .get("selected_node_id")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if let Some(node) = profile
+        .get("nodes")
+        .and_then(Value::as_array)
+        .and_then(|nodes| {
+            nodes
+                .iter()
+                .find(|node| node.get("id").and_then(Value::as_str) == Some(selected_id))
+        })
+    {
+        return node_display_name(node);
+    }
     profile
         .get("selected_node_name")
         .and_then(Value::as_str)
@@ -320,7 +383,7 @@ fn build_menu_model(state: &CoreState, payload: &Value) -> Value {
                             let node_id = node.get("id").and_then(Value::as_str).unwrap_or("");
                             json!({
                                 "id": node_id,
-                                "name": node.get("name").and_then(Value::as_str).unwrap_or(node_id),
+                                "name": node_display_name(node),
                                 "selected": node_id == selected_node_id,
                             })
                         })

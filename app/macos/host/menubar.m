@@ -163,7 +163,8 @@ static NSString *target_text(NSDictionary *target) {
 
 static NSString *truncate_text(NSString *text, NSUInteger max_chars) {
     if (![text isKindOfClass:[NSString class]] || text.length <= max_chars) return text ?: @"";
-    return [[text substringToIndex:max_chars - 1] stringByAppendingString:@"…"];
+    NSRange range = [text rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, max_chars - 1)];
+    return [[text substringToIndex:range.length] stringByAppendingString:@"…"];
 }
 
 static NSString *target_line(NSDictionary *target) {
