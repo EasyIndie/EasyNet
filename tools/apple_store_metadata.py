@@ -206,7 +206,6 @@ def sync(client: Client, app_id: str, version: str):
             "promotionalText": PROMO,
             "supportUrl": SUPPORT_URL,
             "marketingUrl": MARKETING_URL,
-            "whatsNew": WHATS_NEW,
         }
         if existing:
             client.request(
