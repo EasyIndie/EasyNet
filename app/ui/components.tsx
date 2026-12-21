@@ -75,12 +75,12 @@ export function sectionIconTint(tone?: "primary" | "muted" | "danger"): string {
   return token("primary");
 }
 
-export function Section(props: { title: string; accessory?: any; children?: any; prominent?: boolean; icon?: any; iconTone?: "primary" | "muted" | "danger" }) {
+export function Section(props: { title: string; accessory?: any; children?: any; prominent?: boolean; icon?: any; iconTone?: "primary" | "muted" | "danger"; style?: any }) {
   return (
     <View
       class="rounded-2xl border border-border bg-card"
       android={androidCard}
-      style={{ padding: props.prominent ? (platform.desktop ? 16 : 18) : (platform.desktop ? 14 : 16), gap: 12, width: "100%", maxWidth: "100%", borderRadius: cardRadius }}
+      style={{ padding: props.prominent ? (platform.desktop ? 16 : 18) : (platform.desktop ? 14 : 16), gap: 12, width: "100%", maxWidth: "100%", borderRadius: cardRadius, ...(props.style ?? {}) }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
@@ -132,12 +132,13 @@ export function DisclosureSection(props: {
   icon?: any;
   iconTone?: "primary" | "muted" | "danger";
   children?: any;
+  style?: any;
 }) {
   return (
     <View
       class="rounded-2xl border border-border bg-card"
       android={androidCard}
-      style={{ width: "100%", maxWidth: "100%", overflow: "hidden", borderRadius: cardRadius }}
+      style={{ width: "100%", maxWidth: "100%", overflow: "hidden", borderRadius: cardRadius, ...(props.style ?? {}) }}
     >
       <View
         testID={props.testID}

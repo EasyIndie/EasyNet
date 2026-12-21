@@ -26,7 +26,7 @@ import chevronDownIcon from "./icons/chevron-down.svg";
 import linkIcon from "./icons/link.svg";
 import alertTriangleIcon from "./icons/alert-triangle.svg";
 import type { VPN, ServerInfo, ServersResult, ProbeResult, Finding, CheckResult, TextResult, SshStatus, SshResult, DeployLog, CloudStatus, CloudAccount, CloudAccountsResult, CloudPlan, CloudPlansResult, CloudManaged, CloudManagedResult, CloudResult, BillingItem, BillingHistoryEntry, BillingData, BackupItem, BackupListResult, DnsAccount, DnsStatus, DnsResult, QrMatrix, SubscriptionLink, SubscriptionLinksResult, ProfileNode, ImportedProfile, ProfilesResult, ProfileExportResult } from "./types";
-import { params, localeTag, english, tr, isAndroid, cardRadius, controlRadius, androidCard, compactForm, formRowStyle, formatUsd, formatSyncedTime, formatBillingUnit, formatBillingNumber, billingTypeLabel, billingItemDetail, localizeMessage, errorText, friendlyError, busyText, LONG_BUSY_KEYS, compactMiddle, countryLabel, withCountryFlag, compactWithFlag, language, setLanguage, vpnBadgeLabel, accountOptionTitle, nextAccountLabel, providerLabel, dnsCleanupSuffix } from "./env";
+import { params, localeTag, english, tr, isAndroid, cardRadius, controlRadius, androidCard, compactForm, contentMaxWidth, responsiveGrid, formRowStyle, formatUsd, formatSyncedTime, formatBillingUnit, formatBillingNumber, billingTypeLabel, billingItemDetail, localizeMessage, errorText, friendlyError, busyText, LONG_BUSY_KEYS, compactMiddle, countryLabel, withCountryFlag, compactWithFlag, language, setLanguage, vpnBadgeLabel, accountOptionTitle, nextAccountLabel, providerLabel, dnsCleanupSuffix } from "./env";
 import { hostName, hostMode, servers, selected, vpn, busy, log, probe, findings, sourcePath, newName, newHost, newPort, newUser, logService, sshConfigured, sshDetail, sshPublicKey, connectNotice, connectNoticeError, serverNotice, serverNoticeError, deployNotice, deployNoticeError, backupNotice, backupNoticeError, logsNotice, logsNoticeError, sshNotice, sshNoticeError, cloudConfigured, cloudProvider, cloudAccounts, cloudAccountId, cloudAccountsEnabled, cloudAddOpen, dnsProvider, dnsAccounts, dnsAccountId, dnsAccountsEnabled, dnsAddOpen, cloudNotice, cloudNoticeError, cloudManagedNotice, cloudManagedNoticeError, cloudDestroyNotice, cloudDestroyNoticeError, cloudDestroyTarget, cloudAccountNotice, cloudAccountNoticeError, cloudKey, cloudPlans, cloudManaged, cloudName, cloudPlan, cloudRegion, cloudOs, cloudLabel, cloudPublicKey, cloudPending, cloudDestroyConfirm, cloudLogoutConfirm, dnsLogoutConfirm, dnsConfigured, dnsZones, dnsDomain, dnsToken, dnsHost, dnsIp, dnsPending, dnsNotice, dnsNoticeError, dnsAccountNotice, dnsAccountNoticeError, dnsTokenFallback, dnsManualOpen, billing, billingError, billingLoading, billingSyncedAt, backups, backupPending, backupRestoreNotice, backupRestoreNoticeError, tab, wizardAdd, removeConfirm, addServerOpen, manualAddOpen, manualAdvancedOpen, sshOpen, sshRemoveConfirm, dnsFallbackConfirm, diagnosticsOpen, serverDnsOpen, deployOpen, removeOpen, diagnosticsNotice, diagnosticsNoticeError, logsOpen, backupsOpen, subscriptionLinksOpen, subscriptionLinks, subscriptionQr, subscriptionNotice, subscriptionNoticeError, subscriptionCopied, importedProfiles, profileUrl, profilesNotice, profilesNoticeError, profileNoticeTarget, profileExport, profileExportId, profileExportCopied, profileDeleteConfirm, LOG_MIN_FONT_SIZE, LOG_MAX_FONT_SIZE, logFontSize, logManualSize, cloudOpen, dnsOpen, costOpen, byocAdvancedOpen, serversExpanded, plansExpanded, pendingExpanded, historyExpanded, backupsExpanded, managedExpanded, wizardStep, wizardPlan, wizardRegion, wizardServerId, wizardHost, wizardDomain, wizardZone, wizardDnsToken, wizardOwnDomain, wizardCustomDomain, wizardRebuildConfirm, wizardTokenFallback, oauthAvailable, qrCameraAvailable, progressStart, progressNow, LOG_SERVICE_OPTIONS, tabOrder, clearContextStatus, switchTab, startProgressTimer, stopProgressTimer, applyServers, LOG_MAX_CHARS, LOG_FLUSH_DELAY_MS, pendingDeployLog, pendingDeployLogTimer, boundLog, appendLog, queueDeployLog, flushDeployLog, refreshSsh, refreshCloud, refreshDns, refreshBilling, refreshBackups, refreshProfiles, refresh, actionErrorNotice, run, selectedServer, current, probeValue, vpnConnecting, vpnTransitioning, currentBusy, isBusyAction, waitElapsed, waitPhase, vpnStatusText, simpleResumable, simpleReadyServer, tempDomainPreview, wizardManagedName, normalizeWizardDomain, deriveWizardSubdomain, normalizeWizardSubdomain, validWizardSubdomain, wizardSubdomain, wizardSubdomainError, wizardDnsReady, connectionProgressMessage, applyConnectSnapshot, selectServer, visibleServers, dnsTargetServer, isTemporaryDomain, tempDomainForTarget, dnsHostOptions, activeDnsDomain, isActiveHostOption, isSelectedHostOption, resetDnsNotice, selectDnsZone, selectDnsTarget, cloudAccountPayload, dnsAccountPayload, selectedCloudAccountLabel, selectedDnsAccountLabel, cloudLogoutKey, cloudLogoutButtonLabel, dnsLogoutKey, dnsLogoutButtonLabel, phoneLandscape, topTabBar, floatingTabs, logServiceLabel, serverHealthLabel, serverHealthTone, readyServerHealth, readyServerHealthDetail, selectedServerHealth, verifyServerHealth, scrollResetTick, serverConnectionState, otherConnectedServer, selectedConnection, selectedOtherServer, readyConnection, readyOtherServer } from "./state";
 import { badgeBorder, badgeText, badgeDot, Badge, PermissionHint, Row, sectionIconTint, Section, buttonBackground, buttonText, DisclosureSection, ListToggle, buttonSpinner, Spinner, PrimaryButton, ConfirmPanel, Field, SelectChevron, InlineNotice, ProgressCard } from "./components";
 import { subscriptionFormatLabel, subscriptionFormatHint, qrRows, qrDarkRuns, qrRunCache, QR_RUN_CACHE_LIMIT, qrRowRuns, QrMatrixView, profileRiskLabel, profileRiskTone, profileRiskReason, profileFormatLabel } from "./profiles";
@@ -93,7 +93,7 @@ function App() {
         <View
           style={{
             width: "100%",
-            maxWidth: 760,
+            maxWidth: contentMaxWidth(),
             alignSelf: "center",
             paddingLeft: platform.desktop ? 0 : "env(safe-area-inset-left)",
             paddingRight: platform.desktop ? 0 : "env(safe-area-inset-right)",
@@ -113,7 +113,7 @@ function App() {
           >
             {floatingTabs() ? <AppHeader layout="embedded" /> : null}
           {tab() === "connect" ? (
-            <View style={{ gap: 12 }}>
+            <View style={responsiveGrid()}>
               {servers().length > 1 ? (
                 <Section icon={serversIcon} title={tr("当前服务器", "Current server")}>
                   <Scroll horizontal scrollbar={false} style={{ width: "100%", maxWidth: "100%", height: 82 }}>
@@ -1012,7 +1012,7 @@ function App() {
             </View>
           ) : null}
           {tab() === "servers" ? (
-            <View style={{ gap: 12 }}>
+            <View style={responsiveGrid()}>
               <DisclosureSection
                 icon={plusIcon}
                 title={tr("添加服务器", "Add server")}
@@ -1067,7 +1067,7 @@ function App() {
               </DisclosureSection>
               </DisclosureSection>
 
-              <Section icon={serversIcon} title={tr("服务器", "Servers")}>
+              <Section icon={serversIcon} title={tr("服务器", "Servers")} style={{ gridColumn: "1 / -1" }}>
                 <InlineNotice testID="server-feedback" text={serverNotice()} error={serverNoticeError()} />
                 {servers().length === 0 ? (
                   <View class="rounded-lg border border-border bg-muted" style={{ padding: 14, gap: 6 }}>
@@ -1132,7 +1132,7 @@ function App() {
               </Section>
 
               {current() ? (
-                <View testID="server-detail-group" style={{ gap: 12 }}>
+                <View testID="server-detail-group" style={{ ...responsiveGrid(), gridColumn: "1 / -1" }}>
                   <Section
                     prominent
                     icon={serversIcon}
@@ -1667,6 +1667,7 @@ function App() {
               <DisclosureSection
                 icon={terminalIcon}
                 title={tr("日志", "Logs")}
+                style={{ gridColumn: "1 / -1" }}
                 subtitle={tr(`服务器 ${current()!.id} · 查看部署日志或服务状态日志。`, `Server ${current()!.id} · view deploy or service logs.`)}
                 open={logsOpen()}
                 onToggle={() => {
@@ -1727,6 +1728,7 @@ function App() {
               <DisclosureSection
                 icon={archiveIcon}
                 title={tr("备份 / 恢复", "Backup / Restore")}
+                style={{ gridColumn: "1 / -1" }}
                 subtitle={tr(`服务器 ${current()!.id} · 创建、查看与恢复备份。`, `Server ${current()!.id} · create, view and restore backups.`)}
                 open={backupsOpen()}
                 onToggle={() => {
@@ -1838,8 +1840,8 @@ function App() {
             </View>
           ) : null}
           {tab() === "settings" ? (
-            <View style={{ gap: 12 }}>
-          <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600", paddingLeft: 4 }}>
+            <View style={responsiveGrid()}>
+          <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600", paddingLeft: 4, gridColumn: "1 / -1" }}>
             {tr("服务账户", "Service accounts")}
           </Text>
           <DisclosureSection

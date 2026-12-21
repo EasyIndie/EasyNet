@@ -1920,7 +1920,7 @@ test("immersive shell uses the full viewport and compact top tabs in landscape",
   expect(app.layout("id:main-scroll")?.height ?? 0).toBeGreaterThanOrEqual(960);
   expect(app.layout("id:landscape-bar")).not.toBeNull();
   expect(app.layout("id:floating-tab-bar")).toBeNull();
-  expect(app.layout("id:main-content")?.width ?? 0).toBeLessThanOrEqual(761);
+  expect(app.layout("id:main-content")?.width ?? 0).toBeLessThanOrEqual(769);
   await app.press("id:tab-settings");
   await app.waitFor("云服务商账户");
 });
@@ -2487,6 +2487,36 @@ test("imported profile busy animation is scoped to the targeted profile", async 
   await app.waitFor("订阅已刷新");
   expect(app.accessibility("id:profile-refresh-sub-a")?.busy).not.toBe(true);
   expect(app.accessibility("id:profile-refresh-sub-b")?.busy).not.toBe(true);
+});
+
+test("wide screens use a responsive multi-column layout and phone stays single column", async () => {
+  const handlers = {
+    "servers.list": () => ({ servers: [], vpn: { status: "disconnected", mode: "tun", server: null } }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "android-kotlin", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("开始使用");
+  await app.press("id:tab-settings");
+  await app.waitFor("云服务商账户");
+  const narrowCloud = app.layout("id:cloud-toggle");
+  const narrowDns = app.layout("id:dns-toggle");
+  expect(Math.abs((narrowCloud?.x ?? 0) - (narrowDns?.x ?? 1))).toBeLessThan(2);
+  expect(narrowDns?.y ?? 0).toBeGreaterThan(narrowCloud?.y ?? 0);
+
+  await app.setViewport(1280, 720);
+  await app.waitFor("EasyNet");
+  const wideCloud = app.layout("id:cloud-toggle");
+  const wideDns = app.layout("id:dns-toggle");
+  expect((wideCloud?.width ?? 0)).toBeGreaterThan(450);
+  expect(Math.abs((wideCloud?.y ?? 0) - (wideDns?.y ?? 1))).toBeLessThan(2);
+  expect((wideDns?.x ?? 0)).toBeGreaterThan(wideCloud?.x ?? 0);
+  expect(app.layout("id:main-content")?.width ?? 0).toBeGreaterThan(1150);
 });
 
 test("in-app language setting switches between Chinese and English and persists", async () => {

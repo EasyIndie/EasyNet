@@ -38,6 +38,31 @@ export function compactForm(): boolean {
   return windowSize().width < 480;
 }
 
+export function contentMaxWidth(): number {
+  if (platform.desktop) return 1180;
+  return Math.min(windowSize().width, 1360);
+}
+
+export function responsiveGrid(): Record<string, any> {
+  const size = windowSize();
+  if (size.width < 700) {
+    return {
+      display: "grid",
+      gridTemplateColumns: "minmax(0, 1fr)",
+      gap: 12,
+      alignItems: "start",
+      width: "100%",
+    };
+  }
+  return {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(420px, 1fr))",
+    gap: 12,
+    alignItems: "start",
+    width: "100%",
+  };
+}
+
 export function formRowStyle() {
   const compact = compactForm();
   return {

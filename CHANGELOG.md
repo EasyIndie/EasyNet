@@ -8,7 +8,8 @@
 ## [Unreleased]
 
 ### 修复
-- **PICO 4 内嵌 Cloudflare 登录页按桌面宽度渲染、显示过小且裁切**：PICO 2D 面板上报约 1280dp 的 CSS 宽度，Cloudflare 登录页按桌面布局挤在左上角。Android `CloudflareOAuthActivity` 现在固定 WebView 为 600 CSS px 手机视口并等比缩放到面板大小，同时启用 `useWideViewPort` / `loadWithOverviewMode`，移动端登录表单铺满面板并保持可读。
+- **PICO 4 内嵌 Cloudflare 登录页按桌面宽度渲染、显示过小且裁切**：`CloudflareOAuthActivity` 启用 `useWideViewPort` / `loadWithOverviewMode` 与页面缩放，让 WebView 按实际窗口尺寸自适应渲染，不再固定缩放尺寸。
+- **多设备屏幕自适应布局**：内容区不再固定 `maxWidth: 760`，改为按窗口宽度自适应（手机/平板全宽、桌面限制最大阅读宽度）；主内容区使用响应式 CSS Grid（`repeat(auto-fit, minmax(420px, 1fr))`），宽屏/PICO 2D 桌面面板自动两列排布、手机保持单列，服务详情嵌套区域同样自适应，日志与备份保持全宽。
 - **PICO 4 按钮 loading 动画不生效**：PICO 开发者设置将 `animator_duration_scale` / `transition_animation_scale` / `window_animation_scale` 设为 0，且按钮 spinner 依赖 CSS `animate-spin` 类；现改为显式 `animationName: "spin"` 原生动画并恢复 PICO 动画缩放为 1.0。订阅链接与日志加载 spinner 同步改为显式动画样式。
 - **Android Cloudflare 登录页缺少应用内返回/刷新**：`CloudflareOAuthActivity` 增加顶部工具栏（取消/←返回、刷新、标题），有浏览历史时可返回上一页，在首屏时取消登录并回到 EasyNet；不再依赖物理回退键。
 - **所有输入框支持快速清空，并避免键盘自动更正干扰 Key**：`Field` 默认在内容非空时显示右侧 × 清空按钮（此前仅订阅链接输入框有）；输入框统一关闭自动大写、自动更正和自动填充（`autoComplete="off"`）。Vultr API Key 校验错误提示补充区分大小写与核对 Key 的说明。
