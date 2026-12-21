@@ -245,11 +245,26 @@ jobs:
           chmod 600 "$KEY_DIR/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"
           KEY_PATH="$KEY_DIR/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"
           PKG="$GITHUB_WORKSPACE/dist/EasyNet-${VERSION_NAME}-appstore.pkg"
-          xcrun altool --validate-app -f "$PKG" \
-            --api-key "$APPLE_ASC_API_KEY_ID" \
-            --api-issuer "$APPLE_ASC_ISSUER_ID" \
-            --p8-file-path "$KEY_PATH"
-          xcrun altool --upload-app -f "$PKG" \
-            --api-key "$APPLE_ASC_API_KEY_ID" \
-            --api-issuer "$APPLE_ASC_ISSUER_ID" \
-            --p8-file-path "$KEY_PATH"
+          # Xcode 27 altool accepts --api-key/--api-issuer/--p8-file-path without
+          # -t; Xcode 16 altool on macos-15 requires -t osx and camelCase auth
+          # flags with the key under ~/.appstoreconnect/private_keys.
+          if xcrun altool --help 2>&1 | grep -q -- '--api-key'; then
+            xcrun altool --validate-app -f "$PKG" \
+              --api-key "$APPLE_ASC_API_KEY_ID" \
+              --api-issuer "$APPLE_ASC_ISSUER_ID" \
+              --p8-file-path "$KEY_PATH"
+            xcrun altool --upload-app -f "$PKG" \
+              --api-key "$APPLE_ASC_API_KEY_ID" \
+              --api-issuer "$APPLE_ASC_ISSUER_ID" \
+              --p8-file-path "$KEY_PATH"
+          else
+            mkdir -p "$HOME/.appstoreconnect/private_keys"
+            cp "$KEY_PATH" "$HOME/.appstoreconnect/private_keys/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"
+            chmod 600 "$HOME/.appstoreconnect/private_keys/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"
+            xcrun altool --validate-app -f "$PKG" -t osx \
+              --apiKey "$APPLE_ASC_API_KEY_ID" \
+              --apiIssuer "$APPLE_ASC_ISSUER_ID"
+            xcrun altool --upload-app -f "$PKG" -t osx \
+              --apiKey "$APPLE_ASC_API_KEY_ID" \
+              --apiIssuer "$APPLE_ASC_ISSUER_ID"
+          fi
