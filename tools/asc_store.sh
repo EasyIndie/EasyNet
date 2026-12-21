@@ -26,6 +26,16 @@ case "$TASK" in
     echo "=== price points help ==="
     asc apps price-points list --help
     ;;
+  check-store)
+    echo "=== availability CHN ==="
+    asc app-availability get --app-id "$APP_ID" --output json | jq '.. | objects | select(.territoryId? == "CHN")'
+    echo "=== availability summary ==="
+    asc app-availability get --app-id "$APP_ID" --output json | jq '{keys: keys, data: [.data[] | {keys: keys, id: .id, availableInNewTerritories: .availableInNewTerritories, territories: (.territoryAvailabilities // .territories // []) | length}]}' 2>/dev/null || true
+    echo "=== ios readiness ==="
+    asc versions check-readiness --version-id "$IOS_VERSION_ID" --pretty || true
+    echo "=== macos readiness ==="
+    asc versions check-readiness --version-id "$MACOS_VERSION_ID" --pretty || true
+    ;;
   setup-store)
     echo "=== age rating ==="
     asc age-rating update --declaration-id "$APP_INFO_ID" \

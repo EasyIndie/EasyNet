@@ -17,6 +17,7 @@ on:
           - discover
           - discover2
           - setup-store
+          - check-store
 
 permissions:
   contents: read
