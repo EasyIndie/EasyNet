@@ -128,8 +128,6 @@ def main():
         print(
             f"  {identifier} | platform {attrs.get('platform', '')} | name {attrs.get('name', '')}"
         )
-        for cap in sorted(item.get("relationships", {}).get("bundleIdCapabilities", {}).get("data", [])):
-            pass
     # capability list via direct fetch per bundle for compatibility
     for item in bundles:
         attrs = item["attributes"]
