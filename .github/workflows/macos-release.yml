@@ -10,7 +10,7 @@ on:
       version:
         description: "Version name for non-tag builds"
         type: string
-        default: "0.9.0"
+        default: "0.9.1"
       build_number:
         description: "Build number (defaults to workflow run number)"
         type: string
@@ -173,7 +173,7 @@ jobs:
           else
             VERSION_NAME="${{ inputs.version }}"
             if [[ -z "$VERSION_NAME" ]]; then
-              VERSION_NAME="$(cat VERSION 2>/dev/null || echo 0.9.0)"
+              VERSION_NAME="$(cat VERSION 2>/dev/null || echo 0.9.1)"
             fi
           fi
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"

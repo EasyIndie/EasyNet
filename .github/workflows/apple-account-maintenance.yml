@@ -11,6 +11,10 @@ on:
         description: "Revoke unused duplicate Developer ID Application certificates"
         type: boolean
         default: false
+      create_versions:
+        description: "Ensure iOS and macOS App Store versions exist for this version string (optional)"
+        type: string
+        default: ""
       csr_b64:
         description: "Base64 CSR for creating Mac Installer Distribution certificate (optional)"
         type: string
@@ -36,6 +40,7 @@ jobs:
           APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
           APPLY_CLEANUP: ${{ inputs.apply_cleanup }}
           PRUNE_DEVELOPER_ID: ${{ inputs.prune_developer_id }}
+          CREATE_VERSIONS: ${{ inputs.create_versions }}
           CSR_B64: ${{ inputs.csr_b64 }}
         run: |
           set -euo pipefail
@@ -56,6 +61,9 @@ jobs:
           fi
           if [[ "${PRUNE_DEVELOPER_ID:-false}" == "true" ]]; then
             ARGS+=(--prune-developer-id)
+          fi
+          if [[ -n "${CREATE_VERSIONS:-}" ]]; then
+            ARGS+=(--create-versions "$CREATE_VERSIONS")
           fi
           if [[ -n "${CSR_B64:-}" ]]; then
             printf '%s' "$CSR_B64" | base64 -D > "$RUNNER_TEMP/mac-installer.csr"

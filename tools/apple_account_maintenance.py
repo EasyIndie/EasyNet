@@ -157,6 +157,49 @@ def cleanup(client: Client, apply: bool, prune_developer_id: bool = False):
                 print(f"  warning: {error}")
 
 
+
+def ensure_versions(client: Client, version: str, bundle: str = "com.easynet.app"):
+    apps = [
+        app
+        for app in client.get_all("/apps", {"limit": 200})
+        if app.get("attributes", {}).get("bundleId") == bundle
+    ]
+    if len(apps) != 1:
+        raise SystemExit(f"expected exactly one app with bundle id {bundle}, found {len(apps)}")
+    app = apps[0]
+    app_id = app["id"]
+    print(f"app id: {app_id} | name: {app['attributes'].get('name', '')} | bundle: {bundle}")
+    existing = client.get_all(f"/apps/{app_id}/appStoreVersions", {"limit": 50})
+    by_platform = {}
+    for version_item in existing:
+        attrs = version_item.get("attributes", {})
+        by_platform[(attrs.get("platform", ""), attrs.get("versionString", ""))] = version_item
+    for platform in ("IOS", "MAC_OS"):
+        current = by_platform.get((platform, version))
+        if current:
+            print(
+                f"version already exists: {platform} {version} | id {current['id']} | state {current['attributes'].get('appStoreState', '')}"
+            )
+            continue
+        body = {
+            "data": {
+                "type": "appStoreVersions",
+                "attributes": {
+                    "platform": platform,
+                    "versionString": version,
+                    "copyright": "2026 EasyIndie",
+                },
+                "relationships": {
+                    "app": {"data": {"type": "apps", "id": app_id}}
+                },
+            }
+        }
+        created = client.request("POST", "/appStoreVersions", body=body)["data"]
+        print(
+            f"created version: {platform} {version} | id {created['id']} | state {created['attributes'].get('appStoreState', '')}"
+        )
+
+
 def create_certificate(client: Client, crs_path: str, out_dir: str):
     existing = [
         cert
@@ -204,6 +247,7 @@ def main():
     parser.add_argument("--apply-cleanup", action="store_true")
     parser.add_argument("--prune-developer-id", action="store_true")
     parser.add_argument("--create-mac-installer-csr")
+    parser.add_argument("--create-versions", metavar="VERSION")
     parser.add_argument("--out-dir", default="dist/apple-maintenance")
     args = parser.parse_args()
 
@@ -220,6 +264,8 @@ def main():
         asc_token(os.environ["ASC_ISSUER_ID"], os.environ["ASC_KEY_ID"], key_path)
     )
     cleanup(client, args.apply_cleanup, args.prune_developer_id)
+    if args.create_versions:
+        ensure_versions(client, args.create_versions)
     if args.create_mac_installer_csr:
         create_certificate(client, args.create_mac_installer_csr, args.out_dir)
 
