@@ -16,7 +16,9 @@ import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.TextView
 
 /**
  * Embedded Cloudflare OAuth browser. PKCE, state validation and token exchange
@@ -25,6 +27,7 @@ import android.widget.ProgressBar
  */
 class CloudflareOAuthActivity : Activity() {
     private lateinit var webView: WebView
+    private lateinit var backButton: TextView
     private lateinit var authUrl: String
     private lateinit var redirectUri: String
     private var recoveryAttempts = 0
@@ -60,21 +63,59 @@ class CloudflareOAuthActivity : Activity() {
                 override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                     super.onPageStarted(view, url, favicon)
                     progress.visibility = View.VISIBLE
+                    updateNavigation()
                 }
 
                 override fun onPageFinished(view: WebView, url: String) {
                     super.onPageFinished(view, url)
                     progress.visibility = View.GONE
                     evaluateUrl(view.url)
+                    updateNavigation()
                 }
 
                 override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                     super.doUpdateVisitedHistory(view, url, isReload)
                     if (url != null) evaluateUrl(url)
+                    updateNavigation()
                 }
             }
             webChromeClient = WebChromeClient()
         }
+        val density = resources.displayMetrics.density
+        fun dp(value: Int): Int = (value * density).toInt()
+        val toolbar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.WHITE)
+            setPadding(dp(8), 0, dp(8), 0)
+        }
+        backButton = TextView(this).apply {
+            text = "取消"
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(0, 102, 204))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setOnClickListener {
+                if (webView.canGoBack()) webView.goBack() else finishError("已取消 Cloudflare 登录")
+            }
+        }
+        val title = TextView(this).apply {
+            text = "Cloudflare 登录"
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(30, 41, 59))
+        }
+        val refresh = TextView(this).apply {
+            text = "刷新"
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(0, 102, 204))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setOnClickListener { webView.reload() }
+        }
+        toolbar.addView(backButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(52)))
+        toolbar.addView(title, LinearLayout.LayoutParams(0, dp(52), 1f).apply { gravity = Gravity.CENTER })
+        toolbar.addView(refresh, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(52)))
         val container = FrameLayout(this)
         container.addView(
             webView,
@@ -88,8 +129,20 @@ class CloudflareOAuthActivity : Activity() {
                 Gravity.CENTER,
             ),
         )
-        setContentView(container)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.WHITE)
+        }
+        root.addView(toolbar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)))
+        root.addView(container, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        setContentView(root)
+        updateNavigation()
         webView.loadUrl(authUrl)
+    }
+
+    private fun updateNavigation() {
+        if (!::webView.isInitialized || !::backButton.isInitialized) return
+        backButton.text = if (webView.canGoBack()) "← 返回" else "取消"
     }
 
     private fun handleNavigation(uri: Uri): Boolean {

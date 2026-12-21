@@ -203,6 +203,26 @@ export function buttonSpinner(tone: ButtonTone): string {
   return "border-primary/30 border-t-primary";
 }
 
+export function Spinner(props: { tone?: ButtonTone; size?: number; testID?: string }) {
+  const size = props.size ?? 14;
+  return (
+    <View
+      testID={props.testID}
+      class={`rounded-full border-2 ${buttonSpinner(props.tone ?? "secondary")}`}
+      style={{
+        width: size,
+        height: size,
+        flexShrink: 0,
+        animationName: "spin",
+        animationDuration: 700,
+        animationTimingFunction: "linear",
+        animationIterationCount: "infinite",
+        animationFrameRate: 30,
+      }}
+    />
+  );
+}
+
 export function PrimaryButton(props: { label: string; onPress: () => void; disabled?: boolean; tone?: ButtonTone; testID?: string; large?: boolean; busy?: boolean; compact?: boolean }) {
   return (
     <Button
@@ -227,12 +247,7 @@ export function PrimaryButton(props: { label: string; onPress: () => void; disab
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, maxWidth: "100%" }}>
-        {props.busy ? (
-          <View
-            class={`animate-spin rounded-full border-2 ${buttonSpinner(props.tone ?? "secondary")}`}
-            style={{ width: 14, height: 14, flexShrink: 0 }}
-          />
-        ) : null}
+        {props.busy ? <Spinner tone={props.tone ?? "secondary"} /> : null}
         <Text class={buttonText(props.tone ?? "secondary")} style={{ fontSize: platform.desktop ? (props.large ? 15 : 14) : (props.large ? 16 : 15), fontWeight: props.tone === "primary" || props.tone === "danger" ? "600" : "500", flexShrink: 1, textAlign: "center", lineHeight: platform.desktop ? 19 : 21 }}>{props.label}</Text>
       </View>
     </Button>

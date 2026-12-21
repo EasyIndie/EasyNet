@@ -8,6 +8,8 @@
 ## [Unreleased]
 
 ### 修复
+- **PICO 4 按钮 loading 动画不生效**：PICO 开发者设置将 `animator_duration_scale` / `transition_animation_scale` / `window_animation_scale` 设为 0，且按钮 spinner 依赖 CSS `animate-spin` 类；现改为显式 `animationName: "spin"` 原生动画并恢复 PICO 动画缩放为 1.0。订阅链接与日志加载 spinner 同步改为显式动画样式。
+- **Android Cloudflare 登录页缺少应用内返回/刷新**：`CloudflareOAuthActivity` 增加顶部工具栏（取消/←返回、刷新、标题），有浏览历史时可返回上一页，在首屏时取消登录并回到 EasyNet；不再依赖物理回退键。
 - **所有输入框支持快速清空，并避免键盘自动更正干扰 Key**：`Field` 默认在内容非空时显示右侧 × 清空按钮（此前仅订阅链接输入框有）；输入框统一关闭自动大写、自动更正和自动填充（`autoComplete="off"`）。Vultr API Key 校验错误提示补充区分大小写与核对 Key 的说明。
 - **Vultr API Key 无效时仍能查询套餐、创建时才报 401**：Vultr 的 `/plans`、`/regions`、`/os` 是公开目录接口，即使 API Key 无效也会返回 200，导致保存 Key 和查询套餐看似成功，直到 `cloud.create` 访问需要鉴权的 `/instances` 才返回 `401 Invalid authentication`。现在新增凭据校验：保存 Key 和查询套餐时调用需要鉴权的 `/instances?per_page=1`，无效 Key 立即拒绝并清掉已保存的无效 Key、重新显示输入框；错误提示补充需选择 All APIs 读写权限。
 - **首次连接权限弹窗后按钮状态不同步且实际无法上网**：Android 首次连接在等待系统 VPN 授权时 `authorizing` 状态未被 UI 当作连接中，按钮会提前恢复为可点击的“连接 VPN”；同时 core 在生成系统 TUN 配置时缺少 `hijack-dns` 路由规则，导入订阅后 VPN 接口虽显示已连接，但 DNS 查询被发往代理出站导致全部域名解析失败。现已将 `authorizing` 映射为连接中并保持按钮禁用/忙碌，修正授权结果状态，并在 `prepare_tun` / `prepare_imported` 中为 TUN inbound 注入 `port 53 → hijack-dns` 规则及回归测试。
