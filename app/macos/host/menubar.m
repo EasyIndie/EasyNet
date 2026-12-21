@@ -43,6 +43,12 @@ static NSImage *status_icon(NSString *status) {
     [image lockFocus];
     NSGraphicsContext *context = [NSGraphicsContext currentContext];
     [NSGraphicsContext saveGraphicsState];
+    // AppKit's drawing origin is bottom-left; design coordinates below are
+    // top-left based, so flip Y once for the whole icon.
+    NSAffineTransform *flip = [NSAffineTransform transform];
+    [flip translateXBy:0.0 yBy:size.height];
+    [flip scaleXBy:1.0 yBy:-1.0];
+    [flip concat];
 
     NSBezierPath *shield = [NSBezierPath bezierPath];
     [shield moveToPoint:NSMakePoint(9.0, 1.5)];
@@ -158,6 +164,23 @@ static NSString *target_text(NSDictionary *target) {
     return [title isKindOfClass:[NSString class]] ? title : @"";
 }
 
+static NSString *truncate_text(NSString *text, NSUInteger max_chars) {
+    if (![text isKindOfClass:[NSString class]] || text.length <= max_chars) return text ?: @"";
+    return [[text substringToIndex:max_chars - 1] stringByAppendingString:@"…"];
+}
+
+static NSString *target_line(NSDictionary *target) {
+    if (![target isKindOfClass:[NSDictionary class]]) return @"";
+    NSString *title = target_text(target);
+    if (!title.length) return @"";
+    NSString *subtitle = [target[@"subtitle"] isKindOfClass:[NSString class]] ? target[@"subtitle"] : @"";
+    NSString *node = [target[@"node"] isKindOfClass:[NSString class]] ? target[@"node"] : @"";
+    NSMutableArray<NSString *> *parts = [NSMutableArray arrayWithObject:title];
+    if (node.length) [parts addObject:node];
+    else if (subtitle.length) [parts addObject:subtitle];
+    return truncate_text([parts componentsJoinedByString:@" · "], 42);
+}
+
 static void update_menu_on_main(NSDictionary *model) {
     if (!g_status_item || !g_menu) return;
     g_model = model;
@@ -181,22 +204,14 @@ static void update_menu_on_main(NSDictionary *model) {
     else if (failed) status_headline = localized(@"连接失败", @"Connection failed");
     else status_headline = localized(@"未连接", @"Not connected");
 
-    NSString *active_title = target_text(active);
-    NSString *active_subtitle = [active[@"subtitle"] isKindOfClass:[NSString class]] ? active[@"subtitle"] : @"";
-    NSString *active_node = [active[@"node"] isKindOfClass:[NSString class]] ? active[@"node"] : @"";
-    NSString *selected_title = target_text(selected);
-    NSString *selected_subtitle = [selected[@"subtitle"] isKindOfClass:[NSString class]] ? selected[@"subtitle"] : @"";
-    NSString *selected_node = [selected[@"node"] isKindOfClass:[NSString class]] ? selected[@"node"] : @"";
+    NSString *active_line = target_line(active);
+    NSString *selected_line = target_line(selected);
 
-    NSString *tooltip = status_headline;
-    if ((connected || connecting) && active_title.length) {
-        tooltip = active_node.length
-            ? [NSString stringWithFormat:@"%@%@ · %@ · %@", @"EasyNet · ", status_headline, active_title, active_node]
-            : [NSString stringWithFormat:@"%@%@ · %@", @"EasyNet · ", status_headline, active_title];
+    NSString *tooltip = [NSString stringWithFormat:@"EasyNet · %@", status_headline];
+    if ((connected || connecting) && active_line.length) {
+        tooltip = [NSString stringWithFormat:@"EasyNet · %@ · %@", status_headline, active_line];
     } else if (failed && detail.length) {
-        tooltip = [NSString stringWithFormat:@"EasyNet · %@ · %@", status_headline, detail];
-    } else {
-        tooltip = [NSString stringWithFormat:@"EasyNet · %@", status_headline];
+        tooltip = [NSString stringWithFormat:@"EasyNet · %@ · %@", status_headline, truncate_text(detail, 80)];
     }
 
     NSStatusBarButton *button = g_status_item.button;
@@ -217,27 +232,13 @@ static void update_menu_on_main(NSDictionary *model) {
     [g_menu removeAllItems];
 
     header_item(g_menu, status_headline, YES, NSColor.labelColor);
-    if ((connected || connecting) && active_title.length) {
-        NSString *active_line = active_subtitle.length
-            ? [NSString stringWithFormat:@"%@ · %@", active_title, active_subtitle]
-            : active_title;
-        header_item(g_menu, localized([NSString stringWithFormat:@"目标：%@", active_line],
-                                      [NSString stringWithFormat:@"Target: %@", active_line]), NO, NSColor.secondaryLabelColor);
-        if (active_node.length) {
-            header_item(g_menu, localized([NSString stringWithFormat:@"节点：%@", active_node],
-                                          [NSString stringWithFormat:@"Node: %@", active_node]), NO, NSColor.secondaryLabelColor);
-        }
+    if ((connected || connecting) && active_line.length) {
+        header_item(g_menu, active_line, NO, NSColor.secondaryLabelColor);
     } else if (failed) {
         NSString *reason = detail.length ? detail : localized(@"请重试或打开 EasyNet 查看", @"Try again or open EasyNet");
-        if (reason.length > 84) reason = [[reason substringToIndex:84] stringByAppendingString:@"…"];
-        header_item(g_menu, reason, NO, NSColor.secondaryLabelColor);
-    } else if (selected_title.length) {
-        NSString *line = selected_node.length
-            ? localized([NSString stringWithFormat:@"当前：%@ · %@", selected_title, selected_node],
-                        [NSString stringWithFormat:@"Current: %@ · %@", selected_title, selected_node])
-            : localized([NSString stringWithFormat:@"当前：%@", selected_title],
-                        [NSString stringWithFormat:@"Current: %@", selected_title]);
-        header_item(g_menu, line, NO, NSColor.secondaryLabelColor);
+        header_item(g_menu, truncate_text(reason, 46), NO, NSColor.secondaryLabelColor);
+    } else if (selected_line.length) {
+        header_item(g_menu, selected_line, NO, NSColor.secondaryLabelColor);
     }
 
     NSDictionary *toggle_action;
@@ -246,13 +247,9 @@ static void update_menu_on_main(NSDictionary *model) {
     if (connected || connecting) {
         toggle_action = @{@"action": @"disconnect"};
         toggle_title = localized(@"断开连接", @"Disconnect");
-    } else if (selected_title.length) {
-        toggle_action = @{@"action": @"connect", @"arg1": selected[@"id"] ?: @""};
-        NSString *selected_line = selected_node.length
-            ? [NSString stringWithFormat:@"%@ · %@", selected_title, selected_node]
-            : (selected_subtitle.length ? [NSString stringWithFormat:@"%@ · %@", selected_title, selected_subtitle] : selected_title);
-        toggle_title = localized([NSString stringWithFormat:@"连接到 %@", selected_line],
-                                 [NSString stringWithFormat:@"Connect to %@", selected_line]);
+    } else if (selected_line.length && selected[@"id"]) {
+        toggle_action = @{@"action": @"connect", @"arg1": selected[@"id"]};
+        toggle_title = localized(@"连接", @"Connect");
     } else {
         toggle_action = nil;
         toggle_title = localized(@"没有可用的服务器或订阅", @"No server or subscription available");
@@ -264,90 +261,67 @@ static void update_menu_on_main(NSDictionary *model) {
              0,
              symbol(connected || connecting ? @"bolt.slash" : @"bolt"));
 
-    [g_menu addItem:[NSMenuItem separatorItem]];
+    if (servers.count > 0 || profiles.count > 0) {
+        [g_menu addItem:[NSMenuItem separatorItem]];
+    }
 
-    // Servers submenu
-    NSMenuItem *servers_root = add_item(g_menu, localized([NSString stringWithFormat:@"服务器（%lu）", (unsigned long)servers.count],
-                                                          [NSString stringWithFormat:@"Servers (%lu)", (unsigned long)servers.count]),
-                                        nil, YES, 0, symbol(@"server.rack"));
-    NSMenu *servers_menu = [[NSMenu alloc] initWithTitle:@""];
-    servers_menu.autoenablesItems = NO;
-    if (servers.count == 0) {
-        add_item(servers_menu, localized(@"暂无服务器", @"No servers"), nil, NO, 0, nil);
-    } else {
+    if (servers.count > 0) {
+        NSMenuItem *servers_root = add_item(g_menu, localized(@"服务器", @"Servers"),
+                                            nil, YES, 0, symbol(@"server.rack"));
+        NSMenu *servers_menu = [[NSMenu alloc] initWithTitle:@""];
+        servers_menu.autoenablesItems = NO;
         for (NSDictionary *server in servers) {
-            NSString *title = server[@"title"] ?: @"";
-            NSString *subtitle = server[@"subtitle"] ?: @"";
-            NSString *line = subtitle.length ? [NSString stringWithFormat:@"%@ · %@", title, subtitle] : title;
+            NSString *title = [server[@"title"] isKindOfClass:[NSString class]] ? server[@"title"] : @"";
+            NSString *subtitle = [server[@"subtitle"] isKindOfClass:[NSString class]] ? server[@"subtitle"] : @"";
             BOOL active = [server[@"active"] boolValue];
             BOOL ready = [server[@"ready"] boolValue];
             BOOL selected = [server[@"selected"] boolValue];
-            NSInteger state = active ? NSControlStateValueOn : 0;
-            NSString *suffix = !ready ? localized(@"（未部署）", @" (not deployed)") : (selected && !active ? localized(@"（当前）", @" (current)") : @"");
-            add_item(servers_menu, [line stringByAppendingString:suffix],
+            NSString *line = subtitle.length ? [NSString stringWithFormat:@"%@ · %@", title, subtitle] : title;
+            if (!ready) line = [line stringByAppendingString:localized(@" · 未部署", @" · not deployed")];
+            else if (selected && !active) line = [line stringByAppendingString:localized(@" · 当前", @" · current")];
+            add_item(servers_menu, truncate_text(line, 34),
                      @{@"action": @"connect", @"arg1": server[@"id"] ?: @""},
-                     YES, state, nil);
+                     YES, active ? NSControlStateValueOn : 0, nil);
         }
+        servers_root.submenu = servers_menu;
     }
-    servers_root.submenu = servers_menu;
 
-    // Subscriptions submenu with per-profile node submenus
-    NSMenuItem *profiles_root = add_item(g_menu, localized([NSString stringWithFormat:@"订阅（%lu）", (unsigned long)profiles.count],
-                                                           [NSString stringWithFormat:@"Subscriptions (%lu)", (unsigned long)profiles.count]),
-                                         nil, YES, 0, symbol(@"dot.radiowaves.left.and.right"));
-    NSMenu *profiles_menu = [[NSMenu alloc] initWithTitle:@""];
-    profiles_menu.autoenablesItems = NO;
-    if (profiles.count == 0) {
-        add_item(profiles_menu, localized(@"暂无导入订阅", @"No imported subscriptions"), nil, NO, 0, nil);
-    } else {
-        for (NSDictionary *profile in profiles) {
-            NSString *title = profile[@"title"] ?: @"";
-            NSString *node = profile[@"node"] ?: @"";
-            BOOL active = [profile[@"active"] boolValue];
-            NSArray *nodes = profile[@"nodes"] ?: @[];
-            NSString *profile_title = node.length ? [NSString stringWithFormat:@"%@ · %@", title, node] : title;
-            NSMenuItem *profile_item = add_item(profiles_menu, profile_title, nil, YES, active ? NSControlStateValueOn : 0, nil);
-            NSMenu *node_menu = [[NSMenu alloc] initWithTitle:@""];
-            node_menu.autoenablesItems = NO;
-            BOOL has_nodes = nodes.count > 0;
-            if (active) {
-                add_item(node_menu, localized(@"断开连接", @"Disconnect"),
-                         @{@"action": @"disconnect"}, YES, 0, symbol(@"bolt.slash"));
-            } else {
-                add_item(node_menu, localized([NSString stringWithFormat:@"连接到 %@", title],
-                                              [NSString stringWithFormat:@"Connect to %@", title]),
-                         @{@"action": @"connect", @"arg1": profile[@"id"] ?: @""},
-                         has_nodes, 0, symbol(@"bolt"));
-            }
-            if (node.length) {
-                header_item(node_menu, localized([NSString stringWithFormat:@"当前节点：%@", node],
-                                                 [NSString stringWithFormat:@"Current node: %@", node]),
-                            NO, NSColor.secondaryLabelColor);
-            } else if (!has_nodes) {
-                header_item(node_menu, localized(@"没有可用节点", @"No supported nodes"), NO, NSColor.secondaryLabelColor);
-            }
-            if (has_nodes) {
-                [node_menu addItem:[NSMenuItem separatorItem]];
-                for (NSDictionary *node_item in nodes) {
-                    NSString *node_name = node_item[@"name"] ?: node_item[@"id"] ?: @"";
-                    BOOL selected = [node_item[@"selected"] boolValue];
-                    add_item(node_menu,
-                             node_name,
-                             @{@"action": @"select_node",
-                               @"arg1": profile[@"id"] ?: @"",
-                               @"arg2": node_item[@"id"] ?: @""},
-                             YES,
-                             selected ? NSControlStateValueOn : 0,
-                             nil);
-                }
-            }
-            profile_item.submenu = node_menu;
+    // Subscriptions are directly at the root level; each opens one node submenu.
+    for (NSDictionary *profile in profiles) {
+        NSString *title = [profile[@"title"] isKindOfClass:[NSString class]] ? profile[@"title"] : @"";
+        BOOL active = [profile[@"active"] boolValue];
+        NSArray *nodes = [profile[@"nodes"] isKindOfClass:[NSArray class]] ? profile[@"nodes"] : @[];
+        NSMenuItem *profile_item = add_item(g_menu, truncate_text(title, 30), nil, YES,
+                                            active ? NSControlStateValueOn : 0, nil);
+        NSMenu *node_menu = [[NSMenu alloc] initWithTitle:@""];
+        node_menu.autoenablesItems = NO;
+        BOOL has_nodes = nodes.count > 0;
+        if (active) {
+            add_item(node_menu, localized(@"断开连接", @"Disconnect"),
+                     @{@"action": @"disconnect"}, YES, 0, symbol(@"bolt.slash"));
+        } else {
+            add_item(node_menu, localized(@"连接", @"Connect"),
+                     @{@"action": @"connect", @"arg1": profile[@"id"] ?: @""},
+                     has_nodes, 0, symbol(@"bolt"));
         }
+        if (has_nodes) {
+            [node_menu addItem:[NSMenuItem separatorItem]];
+            for (NSDictionary *node_item in nodes) {
+                NSString *node_name = [node_item[@"name"] isKindOfClass:[NSString class]] ? node_item[@"name"] : @"";
+                BOOL node_selected = [node_item[@"selected"] boolValue];
+                add_item(node_menu, truncate_text(node_name, 32),
+                         @{@"action": @"select_node",
+                           @"arg1": profile[@"id"] ?: @"",
+                           @"arg2": node_item[@"id"] ?: @""},
+                         YES, node_selected ? NSControlStateValueOn : 0, nil);
+            }
+        } else {
+            header_item(node_menu, localized(@"没有可用节点", @"No supported nodes"), NO, NSColor.secondaryLabelColor);
+        }
+        profile_item.submenu = node_menu;
     }
-    profiles_root.submenu = profiles_menu;
 
     [g_menu addItem:[NSMenuItem separatorItem]];
-
     add_item(g_menu, localized(@"打开 EasyNet", @"Open EasyNet"),
              @{@"action": @"show"}, YES, 0, symbol(@"macwindow"));
     add_item(g_menu, localized(@"退出 EasyNet", @"Quit EasyNet"),

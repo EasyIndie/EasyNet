@@ -137,7 +137,7 @@ fn load_menu_profiles(state: &CoreState) -> Vec<Value> {
 }
 
 fn profile_title(profile: &Value) -> String {
-    profile
+    let raw = profile
         .get("name")
         .and_then(Value::as_str)
         .map(str::trim)
@@ -149,7 +149,14 @@ fn profile_title(profile: &Value) -> String {
                 .and_then(Value::as_str)
                 .map(str::to_string)
         })
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let trimmed = raw
+        .strip_prefix("订阅 · ")
+        .or_else(|| raw.strip_prefix("订阅·"))
+        .or_else(|| raw.strip_prefix("Subscription · "))
+        .or_else(|| raw.strip_prefix("Subscription·"))
+        .unwrap_or(&raw);
+    trimmed.trim().to_string()
 }
 
 fn profile_node(profile: &Value) -> String {
