@@ -294,9 +294,23 @@ def attach_build(client: Client, app_id: str, platform: str, version: str, build
     print(f"attached build {build['id']} ({version} / {info['build']}) to {platform} {version}")
 
 
+
+def availability_v2(client: Client, app_id: str):
+    payload = client.request(
+        "GET",
+        "/v2/appAvailabilities",
+        {
+            "filter[app]": app_id,
+            "include": "territoryAvailabilities",
+            "limit[territoryAvailabilities]": 200,
+        },
+    )
+    print(json.dumps(payload, indent=2, sort_keys=True)[:12000])
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["inspect", "sync", "builds", "attach-build"])
+    parser.add_argument("action", choices=["inspect", "sync", "builds", "attach-build", "availability"])
     parser.add_argument("--version", default=os.environ.get("VERSION_NAME", "0.9.1"))
     parser.add_argument("--build-number", default="")
     args = parser.parse_args()
@@ -306,6 +320,8 @@ def main():
         inspect(client, app["id"], args.version)
     elif args.action == "builds":
         list_builds(client, app["id"])
+    elif args.action == "availability":
+        availability_v2(client, app["id"])
     elif args.action == "attach-build":
         for platform in ("IOS", "MAC_OS"):
             try:

@@ -58,7 +58,10 @@ class Client:
 
     def request(self, method: str, path: str, params=None, body=None):
         self._refresh()
-        url = API + path
+        base = API
+        if path.startswith("/v2/"):
+            base = "https://api.appstoreconnect.apple.com"
+        url = base + path
         if params:
             url += "?" + urllib.parse.urlencode(params)
         data = json.dumps(body).encode() if body is not None else None
@@ -81,7 +84,10 @@ class Client:
 
     def get_all(self, path: str, params=None):
         items = []
-        url = API + path
+        base = API
+        if path.startswith("/v2/"):
+            base = "https://api.appstoreconnect.apple.com"
+        url = base + path
         if params:
             url += "?" + urllib.parse.urlencode(params)
         while url:
