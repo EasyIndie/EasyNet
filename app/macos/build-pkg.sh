@@ -56,6 +56,7 @@ STAGE="$TMP/root"
 SCRIPTS="$TMP/scripts"
 mkdir -p "$STAGE/Applications" "$SCRIPTS"
 ditto "$APP" "$STAGE/Applications/EasyNet.app"
+chmod -R a+rX "$STAGE/Applications/EasyNet.app"
 cp "$ROOT/pkg/postinstall" "$SCRIPTS/postinstall"
 chmod 0755 "$SCRIPTS/postinstall"
 

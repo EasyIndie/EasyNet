@@ -85,6 +85,8 @@ if [[ -n "$IDENTITY" && "$IDENTITY" != "-" && "$IDENTITY" != "none" ]]; then
   cp "$PROFILE" "$CONTENTS/embedded.provisionprofile"
   chmod 0644 "$CONTENTS/embedded.provisionprofile"
 fi
+chmod -R a+rX "$BUNDLE"
+
 TMP_ENTITLEMENTS="$(mktemp "${TMPDIR:-/tmp}/easynet-ext-ent.XXXXXX")"
 trap 'rm -f "$TMP_ENTITLEMENTS"' EXIT
 sed -e "s/@TEAM_ID@/$TEAM_ID/g" "$ROOT/ne/Extension.entitlements.in" > "$TMP_ENTITLEMENTS"

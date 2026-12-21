@@ -678,10 +678,21 @@ fn main() -> ExitCode {
                     }
                 }
                 eprintln!("[selftest] connecting {server} mode={mode}");
-                let payload = state.connect(&server);
+                let mut payload = state.connect(&server);
                 eprintln!("[selftest] connect result: {payload}");
                 let _ = events.send("vpn.status", payload.clone());
-                if payload.get("status").and_then(Value::as_str) == Some("connected")
+                let mut connected = payload.get("status").and_then(Value::as_str) == Some("connected");
+                for _ in 0..60 {
+                    if connected || payload.get("status").and_then(Value::as_str) == Some("error") {
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(200));
+                    payload = state.vpn_payload();
+                    connected = payload.get("status").and_then(Value::as_str) == Some("connected");
+                }
+                eprintln!("[selftest] final vpn payload: {payload}");
+                let _ = events.send("vpn.status", payload.clone());
+                if connected
                     && let Some(target) = http_check
                 {
                     let mut last_error = String::new();

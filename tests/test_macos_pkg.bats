@@ -33,6 +33,7 @@ PLIST
   [ -x "$TMP/expanded/Scripts/postinstall" ]
   grep -q 'com.easynet.tunnelhelper' "$TMP/expanded/Scripts/postinstall"
   grep -q 'launchctl bootout' "$TMP/expanded/Scripts/postinstall"
+  grep -q 'EasyNet-old.app' "$TMP/expanded/Scripts/postinstall"
   grep -q 'postinstall' "$TMP/expanded/PackageInfo"
 }
 

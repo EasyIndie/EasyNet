@@ -8,6 +8,7 @@
 ## [Unreleased]
 
 ### 新增
+- **修复 macOS PKG 安装后的应用权限**：构建流程的严格 umask 曾使安装到 `/Applications` 的 `EasyNet.app` 目录/文件为 root-only（普通用户无法启动）；打包前统一规范化为可读/可执行权限，并在 `postinstall` 中一并清理旧版 `/Applications/EasyNet-old.app`。
 - **VPN 失败提示内联显示具体原因**：连接失败时直接展示系统/扩展返回的错误详情（例如需要在“系统设置”中允许 Network Extension），而不是只有通用失败提示。
 - **应用内语言切换**：设置页新增“语言 / Language”选择（简体中文 / English），默认跟随系统语言，
   切换后界面立即更新并保存到本机存储（`easynet.language`）；导航、设置、表单、提示与节点/服务器

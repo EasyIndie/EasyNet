@@ -11,6 +11,10 @@ on:
         description: "Version name for non-tag builds"
         type: string
         default: "0.9.0"
+      build_number:
+        description: "Build number (defaults to workflow run number)"
+        type: string
+        default: ""
       release_tag:
         description: "Existing GitHub Release tag to attach the PKG to (optional)"
         type: string
@@ -147,6 +151,7 @@ jobs:
         env:
           APPLE_PROFILE_MACOS_APP_BASE64: ${{ secrets.APPLE_PROFILE_MACOS_APP_BASE64 }}
           APPLE_PROFILE_MACOS_TUNNEL_BASE64: ${{ secrets.APPLE_PROFILE_MACOS_TUNNEL_BASE64 }}
+          INPUTS_BUILD_NUMBER: ${{ inputs.build_number }}
         run: |
           set -euo pipefail
           export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin:$PATH"
@@ -162,7 +167,7 @@ jobs:
           chmod 600 "$MAC_PROFILE_DIR"/*.provisionprofile
           export EASYNET_MACOS_PROFILE="$MAC_PROFILE_DIR/app.provisionprofile"
           export EASYNET_MACOS_TUNNEL_PROFILE="$MAC_PROFILE_DIR/tunnel.provisionprofile"
-          export EASYNET_BUILD_NUMBER="${GITHUB_RUN_NUMBER:-1}"
+          export EASYNET_BUILD_NUMBER="${INPUTS_BUILD_NUMBER:-${GITHUB_RUN_NUMBER:-1}}"
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             VERSION_NAME="${GITHUB_REF_NAME#v}"
           else

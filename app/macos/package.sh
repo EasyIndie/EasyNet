@@ -125,6 +125,11 @@ cat > "$CONTENTS/Info.plist" <<PLIST
 PLIST
 plutil -lint "$CONTENTS/Info.plist" >/dev/null
 
+# Builds may run with a restrictive umask (e.g. release workflow uses
+# umask 077 to protect credentials). The installed app must stay readable by
+# the console user, so normalize bundle permissions before signing.
+chmod -R a+rX "$APP"
+
 TMP_SIGN="$(mktemp -d "${TMPDIR:-/tmp}/easynet-sign.XXXXXX")"
 trap 'rm -rf "$TMP_SIGN"' EXIT
 HOST_ENTITLEMENTS="$TMP_SIGN/Host.entitlements"

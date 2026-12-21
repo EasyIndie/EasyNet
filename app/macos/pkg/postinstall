@@ -13,4 +13,5 @@ rm -f "/Library/PrivilegedHelperTools/com.easynet.singbox"
 rm -f "/var/run/easynet-helper.sock"
 rm -f "/var/log/easynet-helper.log"
 rm -rf "/private/var/run/easynet-helper"
+rm -rf "/Applications/EasyNet-old.app"
 exit 0
