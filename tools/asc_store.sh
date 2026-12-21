@@ -92,7 +92,7 @@ case "$TASK" in
       IMAGE_ID=$(printf '%s' "$OUT" | grep -o '"id" *: *"[^"]*"' | sed 's/.*"id" *: *"//;s/"$//' | grep -v "^$APP_ID$" | head -n1)
     fi
     test -n "$IMAGE_ID"
-    asc asset-placements create --localization-id "$MACOS_LOC_ID" --image-id "$IMAGE_ID" --placement-type APP_SCREENSHOT --placement-group "${MACOS_PLACEMENT_GROUP:-MACOS}" --pretty
+    asc asset-placements create --localization-id "$MACOS_LOC_ID" --image-id "$IMAGE_ID" --placement-type APP_SCREENSHOT --placement-group "${MACOS_PLACEMENT_GROUP:-MAC_PROFILE}" --pretty
     ;;
   discover2)
     echo "=== territories ==="
