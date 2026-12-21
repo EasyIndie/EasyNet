@@ -325,28 +325,38 @@ export function flushDeployLog() {
 host.on<VPN>("vpn.status", (payload) => {
   const previous = vpn().status;
   vpn.set(payload);
+  const profileTarget = profileNoticeTarget();
+  const profileMatches = Boolean(profileTarget && (payload.server ?? profileTarget) === profileTarget);
+  let notice = "";
+  let isError = false;
+  let changed = true;
   if (payload.status === "connected" && previous !== "connected") {
     const id = payload.server ?? selected() ?? wizardServerId();
-    connectNotice.set(
-      id
-        ? (english()
-            ? `Connected to ${id} (${payload.mode ?? hostMode()})`
-            : `已连接到 ${id}（${payload.mode ?? hostMode()}）`)
-        : tr("已连接，网络已就绪", "Connected. Your network is ready."),
-    );
-    connectNoticeError.set(false);
+    notice = id
+      ? (english()
+          ? `Connected to ${id} (${payload.mode ?? hostMode()})`
+          : `已连接到 ${id}（${payload.mode ?? hostMode()}）`)
+      : tr("已连接，网络已就绪", "Connected. Your network is ready.");
+    isError = false;
     if (wizardStep() === "deployed") wizardStep.set("done");
   } else if (payload.status === "error" && previous !== "error") {
     const detail = (payload.detail ?? "").trim();
-    connectNotice.set(
-      detail
-        ? tr(`VPN 连接失败：${detail}`, `VPN connection failed: ${detail}`)
-        : tr("VPN 连接失败，请检查 VPN 权限或网络后重试。", "VPN connection failed. Check VPN permission or network and try again."),
-    );
-    connectNoticeError.set(true);
+    notice = detail
+      ? tr(`VPN 连接失败：${detail}`, `VPN connection failed: ${detail}`)
+      : tr("VPN 连接失败，请检查 VPN 权限或网络后重试。", "VPN connection failed. Check VPN permission or network and try again.");
+    isError = true;
   } else if (payload.status === "disconnected" && (previous === "connected" || previous === "disconnecting")) {
-    connectNotice.set(tr("已断开连接", "Disconnected"));
-    connectNoticeError.set(false);
+    notice = tr("已断开连接", "Disconnected");
+    isError = false;
+  } else {
+    changed = false;
+  }
+  if (!changed) return;
+  connectNotice.set(notice);
+  connectNoticeError.set(isError);
+  if (profileMatches) {
+    profilesNotice.set(notice);
+    profilesNoticeError.set(isError);
   }
 });
 

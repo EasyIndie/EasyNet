@@ -1282,6 +1282,69 @@ test("connect progress does not leave raw Packet Tunnel detail after VPN connect
 });
 
 
+test("imported subscription connection notice updates after async Network Extension start", async () => {
+  let profiles: any[] = [];
+  const demoProfile = () => ({
+    id: "sub-demo",
+    name: "Demo Sub",
+    source_format: "uri",
+    engine: "sing-box",
+    created_at: 1,
+    updated_at: 2,
+    selected_node_id: "Hy2",
+    selected_node_name: "Hy2",
+    node_count: 1,
+    supported_node_count: 1,
+    error: "",
+    warnings: [],
+    source_masked: "https://subscription.example.com/…",
+    nodes: [
+      { id: "Hy2", name: "Hy2", protocol: "hysteria2", supported: true, risk: "recommended", risk_reason: "" },
+    ],
+    skipped_nodes: [],
+    last_refresh: { unix: 2, etag: "", last_modified: "", error: "" },
+  });
+  const handlers = {
+    "server.verify": () => ({ reachable: true }),
+    "servers.list": () => ({ servers: [], vpn: { status: "disconnected", mode: "tun", server: null } }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "profiles.list": () => ({ profiles }),
+    "profiles.import": () => {
+      profiles = [demoProfile()];
+      return { profiles, profile: profiles[0], message: "已导入 1 个可用节点" };
+    },
+    "vpn.connect": () => ({
+      status: "connecting",
+      mode: "tun",
+      server: "sub-demo",
+      detail: "Packet Tunnel connecting",
+    }),
+    "vpn.disconnect": () => ({ status: "disconnected", mode: "tun", server: null, detail: "" }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("导入的配置 / 订阅");
+  await app.type("id:profile-url", "https://subscription.example.com/sub");
+  await app.press("id:profile-import");
+  await app.waitFor("id:imported-profile-sub-demo");
+  await app.press("id:profile-connect-sub-demo");
+  await app.waitFor("正在启动 VPN 隧道…");
+  await app.host.send("vpn.status", {
+    status: "connected",
+    mode: "tun",
+    server: "sub-demo",
+    detail: "Packet Tunnel connected",
+  });
+  await app.waitFor("已连接到 sub-demo（tun）");
+  expect(app.texts()).toContain("断开 VPN");
+  expect(app.texts()).not.toContain("正在启动 VPN 隧道…");
+});
+
 test("collapsible modules hide safely, preserve reachability and reset on server switch", async () => {
   const handlers = {
     "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
