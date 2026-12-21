@@ -68,6 +68,25 @@ fn is_public_v4(ip: Ipv4Addr) -> bool {
         || o[0] >= 224)
 }
 
+/// Local TUN proxies (for example Shadowrocket / Clash fake-IP mode) answer
+/// system DNS queries with addresses from 198.18.0.0/15 and route them locally
+/// to the proxy. Hostnames resolving into this range must stay fetchable when
+/// another local tunnel owns system DNS; literal URLs in this range remain
+/// rejected by `validate_url_with_policy`.
+fn is_tun_fake_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => {
+            let octets = ip.octets();
+            octets[0] == 198 && matches!(octets[1], 18 | 19)
+        }
+        IpAddr::V6(_) => false,
+    }
+}
+
+fn resolved_ip_allowed(ip: IpAddr, policy: FetchPolicy) -> bool {
+    is_public_ip(ip) || is_tun_fake_ip(ip) || (policy.allow_insecure_local && ip.is_loopback())
+}
+
 fn is_public_v6(ip: Ipv6Addr) -> bool {
     if let Some(mapped) = ip.to_ipv4_mapped() {
         return is_public_v4(mapped);
@@ -226,8 +245,7 @@ fn safe_resolver(
         }
         for address in &addresses {
             let ip = address.ip();
-            let allowed = is_public_ip(ip) || (policy.allow_insecure_local && ip.is_loopback());
-            if !allowed {
+            if !resolved_ip_allowed(ip, policy) {
                 record_error("订阅主机解析到私有或本地网络，拒绝访问");
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
@@ -489,6 +507,17 @@ mod tests {
         assert!(validate_subscription_url("https://example.com/a b").is_err());
         assert!(validate_subscription_url("https://user:pass@example.com/sub").is_err());
         assert!(validate_subscription_url("").is_err());
+    }
+
+    #[test]
+    fn allows_tun_fake_ip_dns_answers_but_not_literal_urls() {
+        assert!(is_tun_fake_ip("198.18.0.28".parse().unwrap()));
+        assert!(is_tun_fake_ip("198.19.255.1".parse().unwrap()));
+        assert!(!is_tun_fake_ip("198.20.0.1".parse().unwrap()));
+        assert!(resolved_ip_allowed("198.18.0.28".parse().unwrap(), STRICT));
+        assert!(!resolved_ip_allowed("10.0.0.1".parse().unwrap(), STRICT));
+        assert!(!resolved_ip_allowed("127.0.0.1".parse().unwrap(), STRICT));
+        assert!(validate_subscription_url("https://198.18.0.28/sub").is_err());
     }
 
     #[test]
