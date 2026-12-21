@@ -14,6 +14,7 @@ on:
           - upload-screenshots
           - attach-build-13
           - sync
+          - discover
 
 permissions:
   contents: read

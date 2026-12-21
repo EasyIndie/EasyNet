@@ -1,11 +1,31 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_ID="${APP_ID:-6849073043}"
+APP_ID="${APP_ID:-6850172100}"
+VERSION="${VERSION:-0.9.1}"
+APP_INFO_ID="${APP_INFO_ID:-f1a0b76a-bdea-43bb-84ae-e1293fdd56e1}"
+IOS_VERSION_ID="${IOS_VERSION_ID:-1397f0b1-ab98-4b74-9290-2a5dd0b45c1b}"
+MACOS_VERSION_ID="${MACOS_VERSION_ID:-c9b96d4a-e026-4ca4-aab4-73402ada2758}"
+IOS_LOC_ID="${IOS_LOC_ID:-abbf15c5-2f68-4789-8662-4df3edce833d}"
+MACOS_LOC_ID="${MACOS_LOC_ID:-a68ae4ef-7da4-4e6b-aa84-e4e56a4d6bb1}"
 TASK="${1:-inspect}"
 shift || true
 
 case "$TASK" in
+  discover)
+    echo "=== apps ==="
+    asc apps list --output json
+    echo "=== versions ==="
+    asc versions list --app-id "$APP_ID" --output json
+    echo "=== app-infos ==="
+    asc app-infos list --app-id "$APP_ID" --output json
+    echo "=== age-rating ==="
+    asc age-rating get --app-info-id "$APP_INFO_ID" --output json
+    echo "=== availability ==="
+    asc app-availability get --app-id "$APP_ID" --output json
+    echo "=== price points help ==="
+    asc apps price-points list --help
+    ;;
   inspect)
     echo "=== apps ==="
     asc apps list --pretty
@@ -21,8 +41,8 @@ case "$TASK" in
     asc review-submissions list --app-id "$APP_ID" --pretty 2>/dev/null || true
     ;;
   inspect-detail)
-    VERSION_ID=e595792a-9645-42d5-bd7b-d462efdd6647
-    APP_INFO_ID=5d32a7e1-4cfb-41e3-9e10-656c57c2ef92
+    VERSION_ID="$IOS_VERSION_ID"
+    APP_INFO_ID="$APP_INFO_ID"
     echo "=== version localizations ==="
     asc version-localizations list --version-id "$VERSION_ID" --pretty
     echo "=== app info localizations ==="
@@ -39,7 +59,7 @@ case "$TASK" in
     asc app-availability get --app-id "$APP_ID" --pretty 2>/dev/null || true
     ;;
   inspect-assets)
-    VERSION_LOC=4c675699-ccde-470e-a224-64580c3ebc11
+    VERSION_LOC="$IOS_LOC_ID"
     echo "=== screenshot placement groups ==="
     asc asset-placement-groups list --placement-type APP_SCREENSHOT --pretty
     echo "=== current placements ==="
@@ -48,10 +68,10 @@ case "$TASK" in
     asc asset-images list --library-id "$APP_ID" --pretty || true
     ;;
   attach-build-13)
-    VERSION_ID=e595792a-9645-42d5-bd7b-d462efdd6647
+    VERSION_ID="$IOS_VERSION_ID"
     BUILDS=$(asc builds list --app-id "$APP_ID" --platform ios --limit 10 --output json)
     printf '%s' "$BUILDS" | jq -r '.data[] | [.buildNumber, .version, .processingState, .id] | @tsv'
-    BUILD_ID=$(printf '%s' "$BUILDS" | jq -r '.data[] | select(.buildNumber=="13" and .version=="0.9.0") | .id' | head -n1)
+    BUILD_ID=$(printf '%s' "$BUILDS" | jq -r '.data[] | select(.attributes.version=="14") | .id' | head -n1)
     echo "BUILD_ID=$BUILD_ID"
     test -n "$BUILD_ID"
     asc versions set-build --version-id "$VERSION_ID" --build-id "$BUILD_ID" --pretty
@@ -59,7 +79,7 @@ case "$TASK" in
     asc versions check-readiness --version-id "$VERSION_ID" --pretty || true
     ;;
   upload-screenshots)
-    VERSION_LOC=4c675699-ccde-470e-a224-64580c3ebc11
+    VERSION_LOC="$IOS_LOC_ID"
     OUT=$(asc asset-images upload --library-id "$APP_ID" --file docs/assets/store/ios/01-connect.png --reference-name "connect-home" --wait --pretty)
     echo "$OUT"
     IMAGE_ID=$(printf '%s' "$OUT" | jq -r '.data[0].id // .id // empty' 2>/dev/null || true)
@@ -73,14 +93,14 @@ case "$TASK" in
     asc versions check-readiness --version-id e595792a-9645-42d5-bd7b-d462efdd6647 --pretty || true
     ;;
   sync)
-    VERSION_ID=e595792a-9645-42d5-bd7b-d462efdd6647
-    APP_INFO_ID=5d32a7e1-4cfb-41e3-9e10-656c57c2ef92
-    APP_INFO_LOC=920370b3-0d27-4e2e-bdae-0ab05ebf42ee
-    VERSION_LOC=4c675699-ccde-470e-a224-64580c3ebc11
-    BUILD_ID=2bf2f745-8757-4908-a118-f08112c9d177
-    BETA_GROUP_ID=eab16cf3-cb3a-428c-9d74-b7b2401b6582
+    VERSION_ID="$IOS_VERSION_ID"
+    APP_INFO_ID="$APP_INFO_ID"
+    APP_INFO_LOC=28e9b2a9-c7b6-450d-bdf6-7135434b7c1d
+    VERSION_LOC="$IOS_LOC_ID"
+    BUILD_ID=cf1cd1c5-4ef1-4a0e-8255-39b120a51449
+    BETA_GROUP_ID=""
 
-    asc versions update --version-id "$VERSION_ID" --version 0.9.0 --copyright "2026 EasyIndie"
+    asc versions update --version-id "$VERSION_ID" --version "$VERSION" --copyright "2026 EasyIndie"
     asc app-info-localizations update       --localization-id "$APP_INFO_LOC"       --name "EasyNet Connect"       --subtitle "Manage your own VPS"       --privacy-policy-url "https://easynet.jokerhub.cn/privacy.html"
     asc apps update --app-id "$APP_ID" --content-rights-declaration DOES_NOT_USE_THIRD_PARTY_CONTENT
 
@@ -107,7 +127,7 @@ EasyNet Connect does not provide hosted servers, network nodes or a managed netw
 DESC
 
     read -r -d '' WHATS <<'WHATSNEW' || true
-EasyNet 0.9.0
+EasyNet 0.9.1
 - Universal client profiles: import HTTPS subscriptions or scan QR codes on iOS, Android and macOS, with protocol safety checks and sanitized configurations.
 - New guided setup for creating and connecting to your own VPS.
 - Encrypted local state with Keychain/Keystore-backed keys.
