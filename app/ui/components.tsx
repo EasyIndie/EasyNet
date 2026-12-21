@@ -302,6 +302,7 @@ export function Field(props: {
   clearable?: boolean;
   onSubmit?: () => void;
 }) {
+  const clearable = props.clearable !== false;
   return (
     <View
       style={{
@@ -322,6 +323,7 @@ export function Field(props: {
           placeholder={props.placeholder ?? ""}
           autoCapitalize="none"
           autoCorrect={false}
+          autoComplete="off"
           returnKeyType="done"
           submitBehavior="blurAndSubmit"
           onSubmit={() => props.onSubmit?.()}
@@ -338,7 +340,7 @@ export function Field(props: {
             borderRadius: controlRadius,
           }}
         />
-        {props.clearable && props.value ? (
+        {clearable && props.value ? (
           <View
             testID={props.testID ? `${props.testID}-clear` : undefined}
             role="button"

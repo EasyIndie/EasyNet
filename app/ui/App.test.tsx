@@ -558,9 +558,14 @@ test("cloud key, provider billing and backup actions flow through the new ops br
   await app.press("id:cloud-toggle");
   await app.waitFor("VULTR API KEY");
   await app.type("id:cloud-key", "test-key");
+  expect(app.layout("id:cloud-key-clear")).not.toBeNull();
+  await app.press("id:cloud-key-clear");
+  expect(app.layout("id:cloud-key-clear")).toBeNull();
+  expect(app.accessibility("id:cloud-key-save")?.disabled).toBe(true);
+  await app.type("id:cloud-key", "test-key");
   await app.press("id:cloud-key-save");
   await app.waitFor("已配置");
-  expect(calls.find((call) => call.name === "cloud.auth")?.data).toMatchObject({ provider: "vultr", key: "test-key" });
+  expect(calls.find((call) => call.name === "cloud.auth")?.data).toMatchObject({ provider: "vultr", key: "test-key", validate: true });
   expect(calls.find((call) => call.name === "billing.fetch")?.data).toMatchObject({ provider: "vultr" });
   expect(app.texts()).toContain("在连接页一键创建新服务器");
   expect(app.texts()).toContain("管理服务器");
