@@ -1,4 +1,5 @@
 import { Text, token, View } from "nsh";
+import { textSize } from "./layout";
 import { tr } from "./env";
 import type { ProfileNode, QrMatrix } from "./types";
 
@@ -97,7 +98,7 @@ export function QrMatrixView(props: { qr: QrMatrix; testID?: string }) {
           ))}
         </View>
       </View>
-      <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+      <Text class="text-muted-foreground" style={{ fontSize: textSize(11) }}>
         {tr("使用对应客户端扫描二维码", "Scan with the matching client")}
       </Text>
     </View>

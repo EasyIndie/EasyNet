@@ -1,4 +1,5 @@
 import { Scroll, Text, View, platform } from "nsh";
+import { adaptiveLayout, textSize } from "./layout";
 import { PrimaryButton } from "./components";
 import { tr } from "./env";
 import { LOG_MAX_FONT_SIZE, LOG_MIN_FONT_SIZE, logFontSize, logManualSize } from "./state";
@@ -258,10 +259,10 @@ export function renderTerminalLog(raw: string, baseSize: number, autoFitQr: bool
 
 export function LogOutput(props: { text: string }) {
   return (
-    <View style={{ gap: platform.desktop ? 8 : 0 }}>
-      {platform.desktop ? (
+    <View style={{ gap: !adaptiveLayout().isTouch ? 8 : 0 }}>
+      {!adaptiveLayout().isTouch ? (
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
-          <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+          <Text class="text-muted-foreground" style={{ fontSize: textSize(12) }}>
             {tr("日志字号", "Log size")}
           </Text>
           <PrimaryButton
@@ -274,7 +275,7 @@ export function LogOutput(props: { text: string }) {
             }}
             disabled={logFontSize() <= LOG_MIN_FONT_SIZE}
           />
-          <Text testID="log-font-value" class="text-foreground" style={{ fontSize: 13, fontWeight: "600", minWidth: 28, textAlign: "center" }}>
+          <Text testID="log-font-value" class="text-foreground" style={{ fontSize: textSize(13), fontWeight: "600", minWidth: 28, textAlign: "center" }}>
             {logFontSize()}
           </Text>
           <PrimaryButton

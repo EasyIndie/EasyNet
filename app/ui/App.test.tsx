@@ -2537,6 +2537,117 @@ test("wide screens use a responsive multi-column layout and phone stays single c
   expect((wideDetail?.y ?? 0)).toBeGreaterThan((wideAdd?.y ?? 0) + 40);
 });
 
+test("adaptive layout switches shell modes and content widths across viewport classes", async () => {
+  const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
+    "servers.list": () => ({
+      servers: [{ id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true, domain: "edge.example.com" }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("服务器已就绪");
+  const fits = (width: number) => {
+    const content = app.layout("id:main-content");
+    expect(content).not.toBeNull();
+    expect((content?.x ?? 0)).toBeGreaterThanOrEqual(0);
+    expect((content?.x ?? 0) + (content?.width ?? 0)).toBeLessThanOrEqual(width + 1);
+  };
+
+  expect(app.layout("id:floating-tab-bar")).not.toBeNull();
+  expect(app.layout("id:sidebar")).toBeNull();
+  expect(app.layout("id:landscape-bar")).toBeNull();
+  fits(390);
+
+  await app.setViewport(600, 800);
+  await app.waitFor("EasyNet");
+  expect(app.layout("id:landscape-bar")).not.toBeNull();
+  expect(app.layout("id:floating-tab-bar")).toBeNull();
+  expect(app.layout("id:sidebar")).toBeNull();
+  fits(600);
+
+  await app.setViewport(768, 1024);
+  await app.waitFor("EasyNet");
+  expect(app.layout("id:landscape-bar")).not.toBeNull();
+  expect(app.layout("id:sidebar")).toBeNull();
+  fits(768);
+
+  await app.setViewport(820, 700);
+  await app.waitFor("EasyNet");
+  expect(app.layout("id:sidebar")).not.toBeNull();
+  expect(app.layout("id:landscape-bar")).toBeNull();
+  expect(app.layout("id:floating-tab-bar")).toBeNull();
+  const sidebar820 = app.layout("id:sidebar");
+  expect((sidebar820?.width ?? 0)).toBeGreaterThanOrEqual(190);
+  expect((sidebar820?.width ?? 0)).toBeLessThanOrEqual(240);
+  expect((app.layout("id:main-scroll")?.x ?? 0)).toBeGreaterThanOrEqual((sidebar820?.width ?? 0) - 1);
+  fits(820);
+
+  await app.setViewport(1280, 720);
+  await app.waitFor("EasyNet");
+  await app.press("id:tab-settings");
+  await app.waitFor("云服务商账户");
+  const cloud = app.layout("id:cloud-toggle");
+  const ssh = app.layout("id:ssh-toggle");
+  expect((cloud?.width ?? 0)).toBeGreaterThan(600);
+  expect((ssh?.width ?? 0)).toBeLessThan(cloud?.width ?? 0);
+  expect((ssh?.x ?? 0)).toBeGreaterThan((cloud?.x ?? 0) + 400);
+  fits(1280);
+
+  await app.setViewport(1600, 900);
+  await app.waitFor("EasyNet");
+  const wide = app.layout("id:main-content");
+  expect((wide?.width ?? 0)).toBeLessThanOrEqual(1120);
+  expect((wide?.width ?? 0)).toBeGreaterThan(900);
+  const left = wide?.x ?? 0;
+  expect(left).toBeGreaterThan((app.layout("id:sidebar")?.width ?? 0));
+  fits(1600);
+});
+
+test("safe areas and enlarged text keep content within compact screens", async () => {
+  const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
+    "servers.list": () => ({
+      servers: [{ id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true, domain: "edge.example.com" }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    width: 320,
+    height: 568,
+    safeArea: { top: 44, bottom: 34, left: 16, right: 16 },
+    fontScale: 1.4,
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("服务器已就绪");
+  const scroll = app.layout("id:main-scroll");
+  expect((scroll?.x ?? 0)).toBeGreaterThanOrEqual(16);
+  expect((scroll?.width ?? 0)).toBeLessThanOrEqual(288);
+  expect((scroll?.y ?? 0)).toBeGreaterThanOrEqual(44);
+  expect((scroll?.height ?? 0)).toBeLessThanOrEqual(490);
+  const content = app.layout("id:main-content");
+  expect((content?.x ?? 0)).toBeGreaterThanOrEqual(31);
+  expect((content?.width ?? 0)).toBeLessThanOrEqual(256);
+  const tabBar = app.layout("id:floating-tab-bar");
+  expect((tabBar?.y ?? 0) + (tabBar?.height ?? 0)).toBeLessThanOrEqual(568 - 34 + 1);
+  const input = app.layout("id:profile-url");
+  expect(input).not.toBeNull();
+  expect((input?.height ?? 0)).toBeGreaterThanOrEqual(44);
+  expect((app.layout("id:profile-import")?.height ?? 0)).toBeGreaterThanOrEqual(44);
+});
+
 test("in-app language setting switches between Chinese and English and persists", async () => {
   const handlers = {
     "servers.list": () => ({ servers: [], vpn: { status: "disconnected", mode: "tun", server: null } }),

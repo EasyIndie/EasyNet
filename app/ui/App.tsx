@@ -1,4 +1,4 @@
-import { effect, host, Image, mount, platform, Scroll, signal, Text, token, View } from "nsh";
+import { effect, host, Image, mount, Scroll, signal, Text, token, View } from "nsh";
 import { Application, Window } from "nsh/desktop";
 import type { ScrollRef } from "nsh";
 import { Select } from "nsh/base";
@@ -26,11 +26,12 @@ import chevronDownIcon from "./icons/chevron-down.svg";
 import linkIcon from "./icons/link.svg";
 import alertTriangleIcon from "./icons/alert-triangle.svg";
 import type { VPN, ServerInfo, ServersResult, ProbeResult, Finding, CheckResult, TextResult, SshStatus, SshResult, DeployLog, CloudStatus, CloudAccount, CloudAccountsResult, CloudPlan, CloudPlansResult, CloudManaged, CloudManagedResult, CloudResult, BillingItem, BillingHistoryEntry, BillingData, BackupItem, BackupListResult, DnsAccount, DnsStatus, DnsResult, QrMatrix, SubscriptionLink, SubscriptionLinksResult, ProfileNode, ImportedProfile, ProfilesResult, ProfileExportResult } from "./types";
-import { params, localeTag, english, tr, isAndroid, cardRadius, controlRadius, androidCard, compactForm, contentMaxWidth, wideShell, wideLayout, formRowStyle, formatUsd, formatSyncedTime, formatBillingUnit, formatBillingNumber, billingTypeLabel, billingItemDetail, localizeMessage, errorText, friendlyError, busyText, LONG_BUSY_KEYS, compactMiddle, countryLabel, withCountryFlag, compactWithFlag, language, setLanguage, vpnBadgeLabel, accountOptionTitle, nextAccountLabel, providerLabel, dnsCleanupSuffix } from "./env";
-import { hostName, hostMode, servers, selected, vpn, busy, log, probe, findings, sourcePath, newName, newHost, newPort, newUser, logService, sshConfigured, sshDetail, sshPublicKey, connectNotice, connectNoticeError, serverNotice, serverNoticeError, deployNotice, deployNoticeError, backupNotice, backupNoticeError, logsNotice, logsNoticeError, sshNotice, sshNoticeError, cloudConfigured, cloudProvider, cloudAccounts, cloudAccountId, cloudAccountsEnabled, cloudAddOpen, dnsProvider, dnsAccounts, dnsAccountId, dnsAccountsEnabled, dnsAddOpen, cloudNotice, cloudNoticeError, cloudManagedNotice, cloudManagedNoticeError, cloudDestroyNotice, cloudDestroyNoticeError, cloudDestroyTarget, cloudAccountNotice, cloudAccountNoticeError, cloudKey, cloudPlans, cloudManaged, cloudName, cloudPlan, cloudRegion, cloudOs, cloudLabel, cloudPublicKey, cloudPending, cloudDestroyConfirm, cloudLogoutConfirm, dnsLogoutConfirm, dnsConfigured, dnsZones, dnsDomain, dnsToken, dnsHost, dnsIp, dnsPending, dnsNotice, dnsNoticeError, dnsAccountNotice, dnsAccountNoticeError, dnsTokenFallback, dnsManualOpen, billing, billingError, billingLoading, billingSyncedAt, backups, backupPending, backupRestoreNotice, backupRestoreNoticeError, tab, wizardAdd, removeConfirm, addServerOpen, manualAddOpen, manualAdvancedOpen, sshOpen, sshRemoveConfirm, dnsFallbackConfirm, diagnosticsOpen, serverDnsOpen, deployOpen, removeOpen, diagnosticsNotice, diagnosticsNoticeError, logsOpen, backupsOpen, subscriptionLinksOpen, subscriptionLinks, subscriptionQr, subscriptionNotice, subscriptionNoticeError, subscriptionCopied, importedProfiles, profileUrl, profilesNotice, profilesNoticeError, profileNoticeTarget, profileExport, profileExportId, profileExportCopied, profileDeleteConfirm, LOG_MIN_FONT_SIZE, LOG_MAX_FONT_SIZE, logFontSize, logManualSize, cloudOpen, dnsOpen, costOpen, byocAdvancedOpen, serversExpanded, plansExpanded, pendingExpanded, historyExpanded, backupsExpanded, managedExpanded, wizardStep, wizardPlan, wizardRegion, wizardServerId, wizardHost, wizardDomain, wizardZone, wizardDnsToken, wizardOwnDomain, wizardCustomDomain, wizardRebuildConfirm, wizardTokenFallback, oauthAvailable, qrCameraAvailable, progressStart, progressNow, LOG_SERVICE_OPTIONS, tabOrder, clearContextStatus, switchTab, startProgressTimer, stopProgressTimer, applyServers, LOG_MAX_CHARS, LOG_FLUSH_DELAY_MS, pendingDeployLog, pendingDeployLogTimer, boundLog, appendLog, queueDeployLog, flushDeployLog, refreshSsh, refreshCloud, refreshDns, refreshBilling, refreshBackups, refreshProfiles, refresh, actionErrorNotice, run, selectedServer, current, probeValue, vpnConnecting, vpnTransitioning, currentBusy, isBusyAction, waitElapsed, waitPhase, vpnStatusText, simpleResumable, simpleReadyServer, tempDomainPreview, wizardManagedName, normalizeWizardDomain, deriveWizardSubdomain, normalizeWizardSubdomain, validWizardSubdomain, wizardSubdomain, wizardSubdomainError, wizardDnsReady, connectionProgressMessage, applyConnectSnapshot, selectServer, visibleServers, dnsTargetServer, isTemporaryDomain, tempDomainForTarget, dnsHostOptions, activeDnsDomain, isActiveHostOption, isSelectedHostOption, resetDnsNotice, selectDnsZone, selectDnsTarget, cloudAccountPayload, dnsAccountPayload, selectedCloudAccountLabel, selectedDnsAccountLabel, cloudLogoutKey, cloudLogoutButtonLabel, dnsLogoutKey, dnsLogoutButtonLabel, phoneLandscape, topTabBar, floatingTabs, logServiceLabel, serverHealthLabel, serverHealthTone, readyServerHealth, readyServerHealthDetail, selectedServerHealth, verifyServerHealth, scrollResetTick, serverConnectionState, otherConnectedServer, selectedConnection, selectedOtherServer, readyConnection, readyOtherServer } from "./state";
+import { params, localeTag, english, tr, formRowStyle, formatUsd, formatSyncedTime, formatBillingUnit, formatBillingNumber, billingTypeLabel, billingItemDetail, localizeMessage, errorText, friendlyError, busyText, LONG_BUSY_KEYS, compactMiddle, countryLabel, withCountryFlag, compactWithFlag, language, setLanguage, vpnBadgeLabel, accountOptionTitle, nextAccountLabel, providerLabel, dnsCleanupSuffix } from "./env";
+import { adaptiveLayout, safeAreaPadding, textSize } from "./layout";
+import { hostName, hostMode, servers, selected, vpn, busy, log, probe, findings, sourcePath, newName, newHost, newPort, newUser, logService, sshConfigured, sshDetail, sshPublicKey, connectNotice, connectNoticeError, serverNotice, serverNoticeError, deployNotice, deployNoticeError, backupNotice, backupNoticeError, logsNotice, logsNoticeError, sshNotice, sshNoticeError, cloudConfigured, cloudProvider, cloudAccounts, cloudAccountId, cloudAccountsEnabled, cloudAddOpen, dnsProvider, dnsAccounts, dnsAccountId, dnsAccountsEnabled, dnsAddOpen, cloudNotice, cloudNoticeError, cloudManagedNotice, cloudManagedNoticeError, cloudDestroyNotice, cloudDestroyNoticeError, cloudDestroyTarget, cloudAccountNotice, cloudAccountNoticeError, cloudKey, cloudPlans, cloudManaged, cloudName, cloudPlan, cloudRegion, cloudOs, cloudLabel, cloudPublicKey, cloudPending, cloudDestroyConfirm, cloudLogoutConfirm, dnsLogoutConfirm, dnsConfigured, dnsZones, dnsDomain, dnsToken, dnsHost, dnsIp, dnsPending, dnsNotice, dnsNoticeError, dnsAccountNotice, dnsAccountNoticeError, dnsTokenFallback, dnsManualOpen, billing, billingError, billingLoading, billingSyncedAt, backups, backupPending, backupRestoreNotice, backupRestoreNoticeError, tab, wizardAdd, removeConfirm, addServerOpen, manualAddOpen, manualAdvancedOpen, sshOpen, sshRemoveConfirm, dnsFallbackConfirm, diagnosticsOpen, serverDnsOpen, deployOpen, removeOpen, diagnosticsNotice, diagnosticsNoticeError, logsOpen, backupsOpen, subscriptionLinksOpen, subscriptionLinks, subscriptionQr, subscriptionNotice, subscriptionNoticeError, subscriptionCopied, importedProfiles, profileUrl, profilesNotice, profilesNoticeError, profileNoticeTarget, profileExport, profileExportId, profileExportCopied, profileDeleteConfirm, LOG_MIN_FONT_SIZE, LOG_MAX_FONT_SIZE, logFontSize, logManualSize, cloudOpen, dnsOpen, costOpen, byocAdvancedOpen, serversExpanded, plansExpanded, pendingExpanded, historyExpanded, backupsExpanded, managedExpanded, wizardStep, wizardPlan, wizardRegion, wizardServerId, wizardHost, wizardDomain, wizardZone, wizardDnsToken, wizardOwnDomain, wizardCustomDomain, wizardRebuildConfirm, wizardTokenFallback, oauthAvailable, qrCameraAvailable, progressStart, progressNow, LOG_SERVICE_OPTIONS, tabOrder, clearContextStatus, switchTab, startProgressTimer, stopProgressTimer, applyServers, LOG_MAX_CHARS, LOG_FLUSH_DELAY_MS, pendingDeployLog, pendingDeployLogTimer, boundLog, appendLog, queueDeployLog, flushDeployLog, refreshSsh, refreshCloud, refreshDns, refreshBilling, refreshBackups, refreshProfiles, refresh, actionErrorNotice, run, selectedServer, current, probeValue, vpnConnecting, vpnTransitioning, currentBusy, isBusyAction, waitElapsed, waitPhase, vpnStatusText, simpleResumable, simpleReadyServer, tempDomainPreview, wizardManagedName, normalizeWizardDomain, deriveWizardSubdomain, normalizeWizardSubdomain, validWizardSubdomain, wizardSubdomain, wizardSubdomainError, wizardDnsReady, connectionProgressMessage, applyConnectSnapshot, selectServer, visibleServers, dnsTargetServer, isTemporaryDomain, tempDomainForTarget, dnsHostOptions, activeDnsDomain, isActiveHostOption, isSelectedHostOption, resetDnsNotice, selectDnsZone, selectDnsTarget, cloudAccountPayload, dnsAccountPayload, selectedCloudAccountLabel, selectedDnsAccountLabel, cloudLogoutKey, cloudLogoutButtonLabel, dnsLogoutKey, dnsLogoutButtonLabel, logServiceLabel, serverHealthLabel, serverHealthTone, readyServerHealth, readyServerHealthDetail, selectedServerHealth, verifyServerHealth, scrollResetTick, serverConnectionState, otherConnectedServer, selectedConnection, selectedOtherServer, readyConnection, readyOtherServer } from "./state";
 import { badgeBorder, badgeText, badgeDot, Badge, PermissionHint, Row, sectionIconTint, Section, buttonBackground, buttonText, DisclosureSection, ListToggle, buttonSpinner, Spinner, PrimaryButton, ConfirmPanel, Field, SelectChevron, InlineNotice, ProgressCard, SplitLayout } from "./components";
 import { subscriptionFormatLabel, subscriptionFormatHint, qrRows, qrDarkRuns, qrRunCache, QR_RUN_CACHE_LIMIT, qrRowRuns, QrMatrixView, profileRiskLabel, profileRiskTone, profileRiskReason, profileFormatLabel } from "./profiles";
-import { Tabs, AppHeader, LandscapeBar, FloatingTabBar, Sidebar } from "./navigation";
+import { Tabs, AppHeader, LandscapeBar, FloatingTabBar, Sidebar, WatchBar } from "./navigation";
 import { addServer, removeServer, setDiagnosticsNotice, diagnosticError, probeServer, trustServer, checkServer, fetchProfile, loadSubscriptionLinks, copySubscriptionLink, deployServer, statusServer, logsServer, connect, disconnect, toggleVpn, setProfileError, importProfileRequest, importProfile, scanProfile, connectProfile, disconnectProfile, refreshProfile, selectProfileNode, deleteProfile, toggleProfileExport, copyProfileExport, generateSshKey, removeSshKey, saveCloudKey, logoutCloud, logoutDns, selectCloudPlan, selectCloudAccount, selectDnsAccount, loadCloudPlans, createCloud, destroyCloud, saveDnsConfig, prepareDns, applyDns, fallbackToTempDomain, loadBackups, createBackup, restoreBackup, prepareWizard, createWizard, deployWizardAction, deployWizard, useTempDomainAndDeploy, loginCloudflare, handleWizardZone, handleWizardSubdomain, autoDnsAndDeploy, startAddWizard, startServerSetup, rebuildWizardServer, connectWizard } from "./actions";
 
 function profileBusy(id: string, action: string): boolean {
@@ -72,16 +73,13 @@ function App() {
       class="flex-1 bg-background"
       style={{
         flex: 1,
-        flexDirection: wideShell() ? "row" : "column",
+        flexDirection: adaptiveLayout().shell === "sidebar" ? "row" : "column",
         width: "100%",
         maxWidth: "100%",
-        paddingTop: platform.desktop ? "env(safe-area-inset-top)" : 0,
-        paddingBottom: platform.desktop ? "env(safe-area-inset-bottom)" : 0,
-        paddingLeft: platform.desktop ? "env(safe-area-inset-left)" : 0,
-        paddingRight: platform.desktop ? "env(safe-area-inset-right)" : 0,
+        ...safeAreaPadding(),
       }}
     >
-      {wideShell() ? <Sidebar /> : topTabBar() ? <LandscapeBar /> : null}
+      {adaptiveLayout().shell === "sidebar" ? <Sidebar /> : adaptiveLayout().shell === "watch" ? <WatchBar /> : (adaptiveLayout().shell === "top-tabs" || adaptiveLayout().shell === "tv-tabs") ? <LandscapeBar /> : null}
 
       <Scroll
         ref={(node) => { mainScroll = node; }}
@@ -94,32 +92,28 @@ function App() {
         <View
           style={{
             width: "100%",
-            maxWidth: contentMaxWidth(),
+            maxWidth: adaptiveLayout().contentMaxWidth,
             alignSelf: "center",
-            paddingLeft: wideShell() ? 24 : (platform.desktop ? 0 : "env(safe-area-inset-left)"),
-            paddingRight: wideShell() ? 24 : (platform.desktop ? 0 : "env(safe-area-inset-right)"),
-            paddingTop: wideShell() ? 20 : 0,
-            paddingBottom: wideShell() ? 32 : 0,
+            paddingLeft: adaptiveLayout().pagePadding,
+            paddingRight: adaptiveLayout().pagePadding,
+            paddingTop: adaptiveLayout().pagePaddingTop,
+            paddingBottom: adaptiveLayout().pagePaddingBottom,
           }}
         >
           <View
             testID="main-content"
             style={{
-              gap: 14,
+              gap: adaptiveLayout().gap,
               width: "100%",
               maxWidth: "100%",
-              paddingLeft: wideShell() ? 0 : (isAndroid ? 16 : 18),
-              paddingRight: wideShell() ? 0 : (isAndroid ? 16 : 18),
-              paddingTop: wideShell() ? 0 : topTabBar() ? 12 : "calc(env(safe-area-inset-top) + 8px)",
-              paddingBottom: wideShell() ? 0 : 24,
             }}
           >
-            {floatingTabs() ? <AppHeader layout="embedded" /> : null}
+            {adaptiveLayout().shell === "floating-tabs" || adaptiveLayout().shell === "watch" ? <AppHeader layout="embedded" /> : null}
           {tab() === "connect" ? (
-            <SplitLayout sideWidth={360} main={<>
+            <SplitLayout main={<>
               {servers().length > 1 ? (
                 <Section icon={serversIcon} title={tr("当前服务器", "Current server")}>
-                  <Scroll horizontal scrollbar={false} style={{ width: "100%", maxWidth: "100%", height: 82 }}>
+                  <Scroll horizontal scrollbar={false} style={{ width: "100%", maxWidth: "100%", height: adaptiveLayout().switchRowHeight }}>
                     <View style={{ flexDirection: "row", gap: 8, paddingBottom: 2 }}>
                       {servers().map((server) => (
                         <View
@@ -128,9 +122,9 @@ function App() {
                           accessibilityState={{ selected: selected() === server.id }}
                           onPress={() => selectServer(server.id)}
                           class={selected() === server.id ? "rounded-xl border border-primary bg-muted" : "rounded-xl border border-border"}
-                          style={{ paddingLeft: 12, paddingRight: 12, paddingTop: 10, paddingBottom: 10, gap: 6, minHeight: 58, width: 158, flexShrink: 0 }}
+                          style={{ paddingLeft: 12, paddingRight: 12, paddingTop: 10, paddingBottom: 10, gap: 6, minHeight: 58, width: adaptiveLayout().switchCardWidth, flexShrink: 0 }}
                         >
-                          <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600", flexShrink: 1 }}>
+                          <Text class="text-foreground" style={{ fontSize: textSize(13), fontWeight: "600", flexShrink: 1 }}>
                             {compactWithFlag(server.id, server.country_code, 22)}
                           </Text>
                           <View style={{ flexDirection: "row", gap: 4, flexWrap: "wrap" }}>
@@ -150,10 +144,10 @@ function App() {
               {wizardStep() === "idle" && (wizardAdd() || (servers().length === 0 && !simpleResumable())) ? (
                 <Section icon={rocketIcon} title={tr("开始使用", "Get started")}>
                   <View class="rounded-lg border border-border bg-muted" style={{ padding: 12, gap: 4 }}>
-                    <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600" }}>
+                    <Text class="text-foreground" style={{ fontSize: textSize(14), fontWeight: "600" }}>
                       {tr("自己的 VPS，一键连上", "Your own VPS, one tap to connect")}
                     </Text>
-                    <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
+                    <Text class="text-muted-foreground" style={{ fontSize: textSize(13), lineHeight: textSize(19) }}>
                       {tr("不用学习 SSH 或域名解析，按 3 步完成即可；密钥、配置和备份只保存在这台设备。", "No SSH or DNS setup needed — just 3 steps. Keys, configs and backups stay on this device.")}
                     </Text>
                   </View>
@@ -185,7 +179,7 @@ function App() {
                           if (!currentBusy() && cloudKey().trim()) void prepareWizard();
                         }}
                       />
-                      <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                      <Text class="text-muted-foreground" style={{ fontSize: textSize(11) }}>
                         {tr("在 Vultr 控制台创建 API Key（权限选 All APIs）后粘贴；只保存在本机。", "Create an API Key in the Vultr console (All APIs) and paste it here. Stored only on this device.")}
                       </Text>
                     </View>
@@ -194,7 +188,7 @@ function App() {
                   )}
                   {cloudConfigured() && cloudAccountsEnabled() && cloudAccounts().length > 0 ? (
                     <View style={{ gap: 6 }}>
-                      <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>{tr("云账户", "Cloud account")}</Text>
+                      <Text class="text-muted-foreground" style={{ fontSize: textSize(12), fontWeight: "600" }}>{tr("云账户", "Cloud account")}</Text>
                       <Select
                         testID="wizard-cloud-account-select"
                         items={cloudAccounts().map((account) => ({ value: account.id, title: accountOptionTitle(account.label, account.provider) }))}
@@ -209,10 +203,10 @@ function App() {
                         listClass="p-2"
                         listStyle={{ gap: 4 }}
                         itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
-                        itemStyle={{ fontSize: 15, lineHeight: 20 }}
+                        itemStyle={{ fontSize: textSize(15), lineHeight: textSize(20) }}
                         trigger={
                           <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                            <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{accountOptionTitle(selectedCloudAccountLabel(), cloudProvider())}</Text>
+                            <Text class="text-foreground" style={{ fontSize: textSize(14), fontWeight: "500", flexShrink: 1 }}>{accountOptionTitle(selectedCloudAccountLabel(), cloudProvider())}</Text>
                             <SelectChevron />
                           </View>
                         }
@@ -228,22 +222,22 @@ function App() {
                     busy={isBusyAction("wizard-price")}
                   />
                   {!cloudConfigured() && cloudKey().trim() ? (
-                    <Text testID="cloud-key-hint" class="text-foreground" style={{ fontSize: 12 }}>
+                    <Text testID="cloud-key-hint" class="text-foreground" style={{ fontSize: textSize(12) }}>
                       {tr("已填写 API Key。若键盘遮挡按钮，请点键盘“完成”或收起键盘。", "API Key entered. If the keyboard covers the button, tap Done or dismiss it.")}
                     </Text>
                   ) : null}
-                  <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                  <Text class="text-muted-foreground" style={{ fontSize: textSize(12) }}>
                     {tr("推荐约 $3.50/月，自动备份已关闭；确认价格后才会创建。", "Recommended plan is about $3.50/month with backups off. Nothing is created until you confirm.")}
                     {tr("首次联网请允许“无线局域网与蜂窝网络”。", " Allow WLAN & Cellular Data when asked on first use.")}
                   </Text>
                   {wizardPlan() ? (
                     <View class="rounded-xl border border-border bg-muted" style={{ padding: 12, gap: 8 }}>
-                      <Text class="text-foreground" style={{ fontSize: 15, fontWeight: "600" }}>
+                      <Text class="text-foreground" style={{ fontSize: textSize(15), fontWeight: "600" }}>
                         {english()
                           ? `$${wizardPlan()!.monthly_usd.toFixed(2)}/month · ${wizardRegion()}`
                           : `$${wizardPlan()!.monthly_usd.toFixed(2)}/月 · ${wizardRegion()}`}
                       </Text>
-                      <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                      <Text class="text-muted-foreground" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
                         {english()
                           ? `${wizardPlan()!.id} · $${wizardPlan()!.hourly_usd.toFixed(3)}/hour · backups disabled`
                           : `${wizardPlan()!.id} · $${wizardPlan()!.hourly_usd.toFixed(3)}/小时 · 自动备份已关闭`}
@@ -272,15 +266,15 @@ function App() {
                 <Section icon={globeIcon} title={tr("配置域名并连接", "Configure domain & connect")} accessory={<Badge label={tr("待完成", "To do")} tone="muted" />}>
                   <Row label={tr("服务器 IP", "Server IP")} value={wizardHost() || simpleResumable()?.host || ""} />
                   <PermissionHint />
-                  <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
+                  <Text class="text-muted-foreground" style={{ fontSize: textSize(13), lineHeight: textSize(19) }}>
                     {tr("没有域名也能继续：使用免费临时域名（基于服务器 IP 自动解析），无需注册或配置 DNS。", "No domain? Continue with a free temporary domain that resolves from the server IP automatically. No signup or DNS setup needed.")}
                   </Text>
                   <View class="rounded-xl border border-border bg-muted" style={{ padding: 12, gap: 8 }}>
                     <View style={{ gap: 3 }}>
-                      <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                      <Text class="text-muted-foreground" style={{ fontSize: textSize(12) }}>
                         {tr("免费临时域名（无需注册）", "Free temporary domain (no signup)")}
                       </Text>
-                      <Text testID="wizard-temp-domain-preview" class="text-foreground" style={{ fontSize: 15, fontWeight: "600", lineHeight: 21 }}>
+                      <Text testID="wizard-temp-domain-preview" class="text-foreground" style={{ fontSize: textSize(15), fontWeight: "600", lineHeight: textSize(21) }}>
                         {tempDomainPreview() || tr("等待服务器 IP", "Waiting for server IP")}
                       </Text>
                     </View>
@@ -302,7 +296,7 @@ function App() {
                     {!wizardOwnDomain() ? (
                       <InlineNotice testID="connect-feedback" text={connectNotice()} error={connectNoticeError()} />
                     ) : null}
-                    <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                    <Text class="text-muted-foreground" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
                       {tr("临时域名由 sslip.io 免费提供，会自动指向服务器 IP 并签发 HTTPS 证书；长期使用建议绑定自己的域名。", "The temporary domain is provided free by sslip.io and points to your server IP automatically with an HTTPS certificate. For long-term use, bind your own domain.")}
                     </Text>
                   </View>
@@ -314,12 +308,12 @@ function App() {
                   />
                   {wizardOwnDomain() ? (
                     <View style={{ gap: 10 }}>
-                      <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                      <Text class="text-muted-foreground" style={{ fontSize: textSize(12) }}>
                         {tr("推荐用 Cloudflare 免费 DNS 自动完成；如果域名不在 Cloudflare，也可以手动添加 A 记录。", "Recommended: finish automatically with Cloudflare free DNS. If your domain is not on Cloudflare, you can add an A record manually.")}
                       </Text>
                       {dnsAccountsEnabled() && dnsAccounts().length > 0 ? (
                         <View style={{ gap: 6 }}>
-                          <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>{tr("解析账户", "DNS account")}</Text>
+                          <Text class="text-muted-foreground" style={{ fontSize: textSize(12), fontWeight: "600" }}>{tr("解析账户", "DNS account")}</Text>
                           <Select
                             testID="wizard-dns-account-select"
                             items={dnsAccounts().map((account) => ({ value: account.id, title: accountOptionTitle(account.label, account.provider) }))}
@@ -334,10 +328,10 @@ function App() {
                             listClass="p-2"
                             listStyle={{ gap: 4 }}
                             itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
-                            itemStyle={{ fontSize: 15, lineHeight: 20 }}
+                            itemStyle={{ fontSize: textSize(15), lineHeight: textSize(20) }}
                             trigger={
                               <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                                <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{accountOptionTitle(selectedDnsAccountLabel(), dnsProvider())}</Text>
+                                <Text class="text-foreground" style={{ fontSize: textSize(14), fontWeight: "500", flexShrink: 1 }}>{accountOptionTitle(selectedDnsAccountLabel(), dnsProvider())}</Text>
                                 <SelectChevron />
                               </View>
                             }
@@ -346,7 +340,7 @@ function App() {
                       ) : null}
                       {dnsConfigured() && dnsZones().length > 0 ? (
                         <View style={{ gap: 6 }}>
-                          <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>
+                          <Text class="text-muted-foreground" style={{ fontSize: textSize(12), fontWeight: "600" }}>
                             {tr("Cloudflare 根域名", "Cloudflare root domain")}
                           </Text>
                           <Select
@@ -363,12 +357,12 @@ function App() {
                             listClass="p-2"
                             listStyle={{ gap: 4 }}
                             itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
-                            itemStyle={{ fontSize: 15, lineHeight: 20 }}
+                            itemStyle={{ fontSize: textSize(15), lineHeight: textSize(20) }}
                             searchClass="rounded-xl border border-input bg-background"
-                            searchStyle={{ fontSize: 15, paddingLeft: 12, paddingRight: 12, minHeight: 44 }}
+                            searchStyle={{ fontSize: textSize(15), paddingLeft: 12, paddingRight: 12, minHeight: 44 }}
                             trigger={
                               <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                                <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
+                                <Text class="text-foreground" style={{ fontSize: textSize(14), fontWeight: "500", flexShrink: 1 }}>
                                   {wizardZone().trim() || tr("选择根域名", "Choose root domain")}
                                 </Text>
                                 <SelectChevron />
@@ -419,26 +413,26 @@ function App() {
                           value={dnsZones().map((item) => item.domain).join(", ") || tr("已配置", "Configured")}
                         />
                       ) : null}
-                      <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                      <Text class="text-muted-foreground" style={{ fontSize: textSize(11) }}>
                         {oauthAvailable()
                           ? tr("只申请免费 DNS 权限，不开启付费功能。若登录页无法加载，可改用 API Token 或手动解析。", "Requests free DNS permissions only. If the sign-in page won't load, use an API Token or manual DNS instead.")
                           : tr("只使用 Cloudflare 免费 DNS。Token 可在 My Profile → API Tokens 创建，只保存在本机。", "Uses Cloudflare free DNS only. Create a token in My Profile → API Tokens; stored only on this device.")}
                       </Text>
                       <View style={{ gap: 6 }}>
-                        <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>
+                        <Text class="text-muted-foreground" style={{ fontSize: textSize(12), fontWeight: "600" }}>
                           {tr("服务器域名", "Server domain")}
                         </Text>
                         {wizardDomain().trim() ? (
                           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                             <Badge label={wizardCustomDomain() ? tr("自定义", "Custom") : tr("自动推荐", "Recommended")} tone="info" />
-                            <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600" }}>{wizardDomain().trim()}</Text>
+                            <Text class="text-foreground" style={{ fontSize: textSize(14), fontWeight: "600" }}>{wizardDomain().trim()}</Text>
                           </View>
                         ) : (
-                          <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                          <Text class="text-muted-foreground" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
                             {tr("选择根域名后会自动生成，例如 edge.example.com。", "Generated automatically after choosing a root domain, e.g. edge.example.com.")}
                           </Text>
                         )}
-                        <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                        <Text class="text-muted-foreground" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
                           {tr(
                             "自定义时只需填写子域名部分（例如 edge），完整域名会自动拼接为 子域名.根域名；建议使用中性子域名，避免 vpn、proxy 等关键词。",
                             "For a custom domain, enter only the subdomain prefix (e.g. edge); the full domain is built as subdomain.root. Use a neutral subdomain and avoid words like vpn or proxy.",
@@ -471,7 +465,7 @@ function App() {
                               <Text
                                 testID="wizard-domain-preview"
                                 class={wizardSubdomainError() ? "text-destructive" : "text-muted-foreground"}
-                                style={{ fontSize: 12, lineHeight: 17 }}
+                                style={{ fontSize: textSize(12), lineHeight: textSize(17) }}
                               >
                                 {wizardSubdomainError() ||
                                   tr(
@@ -505,7 +499,7 @@ function App() {
                         }
                         busy={isBusyAction("wizard-dns")}
                       />
-                      <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                      <Text class="text-muted-foreground" style={{ fontSize: textSize(12) }}>
                         {tr("首次连接会请求 VPN 权限；中国区请允许“无线局域网与蜂窝网络”。若域名不在 Cloudflare，请在服务商添加 A 记录指向服务器 IP，再点下方手动部署。", "Allow VPN permission on first connect. In mainland China, allow WLAN & Cellular Data. If your domain is not on Cloudflare, add an A record pointing to the server IP, then deploy below.")}
                       </Text>
                       <ProgressCard
@@ -559,7 +553,7 @@ function App() {
                 <Section icon={circleCheckIcon} title={tr("服务器已部署", "Server deployed")} accessory={<Badge label={tr("待连接", "Ready to connect")} tone="info" />}>
                   <Row label={tr("服务器", "Server")} value={wizardServerId()} />
                   <InlineNotice testID="connect-feedback" text={connectNotice()} error={connectNoticeError()} />
-                  <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
+                  <Text class="text-muted-foreground" style={{ fontSize: textSize(13), lineHeight: textSize(19) }}>
                     {tr("部署完成，但 VPN 尚未连接。点击下方按钮重试连接。", "Deployment is complete, but VPN is not connected. Tap below to connect.")}
                   </Text>
                   <PermissionHint />
@@ -649,7 +643,7 @@ function App() {
                       error
                     />
                   ) : null}
-                  <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
+                  <Text class="text-muted-foreground" style={{ fontSize: textSize(13), lineHeight: textSize(19) }}>
                     {readyConnection() === "connected"
                       ? readyServerHealth() === "unreachable"
                         ? tr("服务器当前不可达，VPN 隧道可能已中断。请断开连接并确认服务器实例仍在运行；若实例已销毁，请在服务器页移除该条目。", "The server is unreachable and the VPN tunnel may have dropped. Disconnect and confirm the instance is still running; if it was destroyed, remove the entry on the Servers tab.")
@@ -668,7 +662,7 @@ function App() {
                               : tr("服务器已部署并获取配置，点击下方按钮连接 VPN。", "Your server is ready. Tap below to connect VPN.")}
                   </Text>
                   {readyConnection() !== "connected" && !readyOtherServer() ? (
-                    <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                    <Text class="text-muted-foreground" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
                       {tr("首次连接需要在系统弹窗中允许 VPN 配置。", "On first connect, allow VPN configuration in the system prompt.")}
                     </Text>
                   ) : null}
@@ -729,7 +723,7 @@ function App() {
                     />
                   }
                 >
-                  <Text class="text-foreground" style={{ fontSize: 13 }}>
+                  <Text class="text-foreground" style={{ fontSize: textSize(13) }}>
                     {serverConnectionState(wizardServerId()) === "connected"
                       ? tr("服务器已部署并连接，网络已就绪。", "Server deployed and connected. Your network is ready.")
                       : otherConnectedServer(wizardServerId())
@@ -742,7 +736,7 @@ function App() {
                   {wizardDomain() ? <Row label={tr("访问域名", "Access domain")} value={wizardDomain()} /> : null}
                   <InlineNotice testID="connect-feedback" text={connectNotice()} error={connectNoticeError()} />
                   {wizardDomain().endsWith(".sslip.io") ? (
-                    <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                    <Text class="text-muted-foreground" style={{ fontSize: textSize(11) }}>
                       {tr("当前使用免费临时域名；长期使用可在“高级”设置中绑定自己的域名并重新部署。", "You are using a free temporary domain. For long-term use, bind your own domain in Servers and redeploy.")}
                     </Text>
                   ) : null}
@@ -774,7 +768,7 @@ function App() {
               {wizardStep() === "idle" && servers().length > 0 && !simpleResumable() && !simpleReadyServer() ? (
                 <Section icon={serversIcon} title={tr("我的服务器", "My servers")}>
                   <InlineNotice testID="connect-feedback" text={connectNotice()} error={connectNoticeError()} />
-                  <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                  <Text class="text-muted-foreground" style={{ fontSize: textSize(12) }}>
                     {english()
                       ? `${servers().length} server(s) added. Use the Connect tab to connect; manage deployment, backups, DNS and costs in Servers and Settings.`
                       : `已添加 ${servers().length} 台服务器；点击顶部“连接”即可。部署、备份、DNS、成本等管理在高级设置。`}
@@ -795,7 +789,7 @@ function App() {
                 title={tr("导入的配置 / 订阅", "Imported profiles & subscriptions")}
                 accessory={importedProfiles().length > 0 ? <Badge label={String(importedProfiles().length)} tone="muted" /> : undefined}
               >
-                <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
+                <Text class="text-muted-foreground" style={{ fontSize: textSize(12), lineHeight: textSize(18) }}>
                   {tr(
                     "通过订阅链接或二维码导入第三方配置（仅支持 HTTPS 与 Shadowrocket 的 sub:// 链接）；支持切换节点连接并执行安全的本地代理/路由/ DNS 子集，不提供文本/文件导入导出。",
                     "Import third-party profiles from subscription URLs or QR (HTTPS and Shadowrocket sub:// links only); supports node selection and a sanitized local-proxy/route/DNS subset, without text/file import or export.",
@@ -837,14 +831,14 @@ function App() {
                   </View>
                 </View>
                 {qrCameraAvailable() ? null : (
-                  <Text testID="qr-camera-fallback-note" class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
+                  <Text testID="qr-camera-fallback-note" class="text-muted-foreground" style={{ fontSize: textSize(11), lineHeight: textSize(16) }}>
                     {tr(
                       "当前设备系统未向应用开放摄像头（如 PICO 4）；点“选择二维码图片”可从设备中选择包含订阅二维码的图片。",
                       "This device does not expose its camera to third-party apps (for example PICO 4). Tap “Choose QR image” to pick an image containing the subscription QR code.",
                     )}
                   </Text>
                 )}
-                <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
+                <Text class="text-muted-foreground" style={{ fontSize: textSize(11), lineHeight: textSize(16) }}>
                   {tr(
                     "仅支持 VLESS+Reality（非 XHTTP）、Hysteria2、Shadowsocks 2022；SS2022 会标注风险。导入后会剥离 experimental/远程 rule_set 并移除不安全 TLS 节点。",
                     "Supports VLESS+Reality (non-XHTTP), Hysteria2 and Shadowsocks 2022; SS2022 is flagged with a risk warning. Imported experimental/remote rule-sets are stripped and insecure-TLS nodes are rejected.",
@@ -862,21 +856,21 @@ function App() {
                       style={{ padding: 12, gap: 8 }}
                     >
                       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                        <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600", flexShrink: 1 }}>
+                        <Text class="text-foreground" style={{ fontSize: textSize(14), fontWeight: "600", flexShrink: 1 }}>
                           {profile.name}
                         </Text>
                         <Badge label={profileFormatLabel(profile.source_format)} tone="muted" />
                       </View>
-                      <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                      <Text class="text-muted-foreground" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
                         {`${profile.supported_node_count}/${profile.node_count} ${tr("可用节点", "usable nodes")} · ${profile.engine} · ${profile.source_masked ?? ""}`}
                       </Text>
                       {profile.error ? (
-                        <Text testID={`profile-error-${profile.id}`} class="text-destructive" style={{ fontSize: 12, lineHeight: 17 }}>
+                        <Text testID={`profile-error-${profile.id}`} class="text-destructive" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
                           {localizeMessage(profile.error)}
                         </Text>
                       ) : null}
                       {skipped.length > 0 ? (
-                        <Text testID={`profile-skipped-${profile.id}`} class="text-warning" style={{ fontSize: 12, lineHeight: 17 }}>
+                        <Text testID={`profile-skipped-${profile.id}`} class="text-warning" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
                           {tr(
                             `已跳过 ${skipped.length} 个不支持或不安全的节点（${skipped.slice(0, 2).map((node) => `${node.name}: ${node.protocol}`).join("；")}${skipped.length > 2 ? "…" : ""}）`,
                             `Skipped ${skipped.length} unsupported or unsafe node(s) (${skipped.slice(0, 2).map((node) => `${node.name}: ${node.protocol}`).join("; ")}${skipped.length > 2 ? "…" : ""})`,
@@ -884,7 +878,7 @@ function App() {
                         </Text>
                       ) : null}
                       {warnings.length > 0 ? (
-                        <Text testID={`profile-warnings-${profile.id}`} class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
+                        <Text testID={`profile-warnings-${profile.id}`} class="text-muted-foreground" style={{ fontSize: textSize(11), lineHeight: textSize(16) }}>
                           {warnings.slice(0, 3).join(" · ") + (warnings.length > 3 ? "…" : "")}
                         </Text>
                       ) : null}
@@ -904,17 +898,17 @@ function App() {
                         listClass="p-2"
                         listStyle={{ gap: 4 }}
                         itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
-                        itemStyle={{ fontSize: 15, lineHeight: 20 }}
+                        itemStyle={{ fontSize: textSize(15), lineHeight: textSize(20) }}
                         trigger={
                           <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                             <View style={{ flex: 1, gap: 3, minWidth: 0 }}>
-                              <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
+                              <Text class="text-foreground" style={{ fontSize: textSize(14), fontWeight: "500", flexShrink: 1 }}>
                                 {selectedNode ? withCountryFlag(selectedNode.name, selectedNode.country_code) : tr("选择节点", "Choose node")}
                               </Text>
                               {selectedNode ? (
                                 <View style={{ flexDirection: "row", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
                                   <Badge label={profileRiskLabel(selectedNode.risk)} tone={profileRiskTone(selectedNode.risk)} />
-                                  <Text class="text-muted-foreground" style={{ fontSize: 11 }}>{selectedNode.protocol}</Text>
+                                  <Text class="text-muted-foreground" style={{ fontSize: textSize(11) }}>{selectedNode.protocol}</Text>
                                 </View>
                               ) : null}
                             </View>
@@ -923,7 +917,7 @@ function App() {
                         }
                       />
                       {selectedNode?.risk === "caution" ? (
-                        <Text testID={`profile-risk-${profile.id}`} class="text-warning" style={{ fontSize: 12, lineHeight: 17 }}>
+                        <Text testID={`profile-risk-${profile.id}`} class="text-warning" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
                           {profileRiskReason(selectedNode)}
                         </Text>
                       ) : null}
@@ -965,7 +959,7 @@ function App() {
                       </View>
                       {profileExportId() === profile.id && profileExport() ? (
                         <View testID={`profile-export-card-${profile.id}`} class="rounded-xl border border-border bg-background" style={{ padding: 10, gap: 8 }}>
-                          <Text testID={`profile-export-hidden-${profile.id}`} class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                          <Text testID={`profile-export-hidden-${profile.id}`} class="text-muted-foreground" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
                             {tr("订阅链接已隐藏，点击复制后会进入剪贴板，可直接粘贴到客户端。", "The subscription link is hidden. Copy it to the clipboard and paste it into your client.")}
                           </Text>
                           <PrimaryButton
@@ -1051,20 +1045,20 @@ function App() {
                     testID="manual-advanced-toggle"
                   >
                     <View style={formRowStyle()}>
-                      <View style={{ width: compactForm() ? "100%" : 88 }}>
+                      <View style={{ width: adaptiveLayout().compactForm ? "100%" : 88 }}>
                         <Field testID="input-port" label={tr("端口", "PORT")} value={newPort()} onChange={newPort.set} placeholder="22" />
                       </View>
-                      <View style={{ width: compactForm() ? "100%" : 112 }}>
+                      <View style={{ width: adaptiveLayout().compactForm ? "100%" : 112 }}>
                         <Field testID="input-user" label={tr("用户", "USER")} value={newUser()} onChange={newUser.set} placeholder="root" />
                       </View>
                     </View>
                   </DisclosureSection>
                   {sshPublicKey() ? (
                     <View class="rounded-xl border border-border bg-muted" style={{ padding: 10, gap: 4 }}>
-                      <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                      <Text class="text-muted-foreground" style={{ fontSize: textSize(12) }}>
                         {tr("公钥已自动生成；添加到 VPS 的 authorized_keys 即可：", "Public key generated automatically; add it to the VPS authorized_keys:")}
                       </Text>
-                      <Text class="text-foreground" style={{ fontSize: 11, fontFamily: "Menlo", userSelect: "text" }}>
+                      <Text class="text-foreground" style={{ fontSize: textSize(11), fontFamily: "Menlo", userSelect: "text" }}>
                         {sshPublicKey()}
                       </Text>
                     </View>
@@ -1075,34 +1069,34 @@ function App() {
 
               <View
                 style={{
-                  flexDirection: wideLayout() && current() ? "row" : "column",
-                  alignItems: wideLayout() && current() ? "flex-start" : "stretch",
-                  gap: wideLayout() && current() ? 16 : 12,
+                  flexDirection: adaptiveLayout().split && current() ? "row" : "column",
+                  alignItems: adaptiveLayout().split && current() ? "flex-start" : "stretch",
+                  gap: adaptiveLayout().gap,
                   width: "100%",
                   maxWidth: "100%",
                 }}
               >
                 <View
                   style={{
-                    width: wideLayout() && current() ? 340 : "100%",
-                    maxWidth: wideLayout() && !current() ? 560 : undefined,
-                    alignSelf: wideLayout() && !current() ? "center" : "auto",
+                    width: adaptiveLayout().split && current() ? adaptiveLayout().listWidth : "100%",
+                    maxWidth: adaptiveLayout().split && !current() ? 560 : undefined,
+                    alignSelf: adaptiveLayout().split && !current() ? "center" : "auto",
                     flexShrink: 0,
-                    gap: 12,
+                    gap: adaptiveLayout().gap,
                   }}
                 >
               <Section icon={serversIcon} title={tr("服务器", "Servers")}>
                 <InlineNotice testID="server-feedback" text={serverNotice()} error={serverNoticeError()} />
                 {servers().length === 0 ? (
                   <View class="rounded-lg border border-border bg-muted" style={{ padding: 14, gap: 6 }}>
-                    <Text class="text-foreground" style={{ fontSize: 15, fontWeight: "600" }}>
+                    <Text class="text-foreground" style={{ fontSize: textSize(15), fontWeight: "600" }}>
                       {tr("还没有服务器", "No servers yet")}
                     </Text>
-                    <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
+                    <Text class="text-muted-foreground" style={{ fontSize: textSize(13), lineHeight: textSize(19) }}>
                       {tr("使用上方「添加服务器」通过 Vultr 一键创建，或手动添加已有 VPS。", "Use Add server above to create one with Vultr in a few taps, or add an existing VPS manually.")}
                     </Text>
                     {!sshConfigured() ? (
-                      <Text class="text-destructive" style={{ fontSize: 12, lineHeight: 17 }}>
+                      <Text class="text-destructive" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
                         {tr("当前尚未配置 SSH 私钥；保存后即可探测主机指纹并部署。", "No SSH private key configured yet. Save one to probe the host key and deploy.")}
                       </Text>
                     ) : null}
@@ -1116,10 +1110,10 @@ function App() {
                       onPress={() => selectServer(server.id)}
                       class={selected() === server.id ? "rounded-xl border border-primary bg-muted" : "rounded-xl border border-border"}
                       android={{ ripple: { color: "rgba(0,0,0,0.12)" }, elevation: 1 }}
-                      style={{ padding: platform.desktop ? 10 : 12, gap: 4, borderRadius: cardRadius }}
+                      style={{ padding: adaptiveLayout().isTouch ? 12 : 10, gap: 4, borderRadius: adaptiveLayout().radiusCard }}
                     >
                       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                        <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600", flexShrink: 1 }}>
+                        <Text class="text-foreground" style={{ fontSize: textSize(14), fontWeight: "600", flexShrink: 1 }}>
                           {compactWithFlag(server.id, server.country_code, 28)}
                         </Text>
                         <View style={{ flexDirection: "row", gap: 4, flexShrink: 0, flexWrap: "wrap", justifyContent: "flex-end" }}>
@@ -1132,13 +1126,13 @@ function App() {
                           />
                         </View>
                       </View>
-                      <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                      <Text class="text-muted-foreground" style={{ fontSize: textSize(12) }}>
                         {server.domain
                           ? compactMiddle(server.domain, 40)
                           : compactMiddle(`${server.user}@${server.host}:${server.port}`)}
                       </Text>
                       {server.domain ? (
-                        <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                        <Text class="text-muted-foreground" style={{ fontSize: textSize(11) }}>
                           {compactMiddle(`${server.user}@${server.host}:${server.port}`)}
                         </Text>
                       ) : null}
@@ -1156,7 +1150,7 @@ function App() {
               </Section>
                 </View>
                 {current() ? (
-                <View style={{ flexGrow: wideLayout() ? 1 : 0, flexShrink: 1, flexBasis: wideLayout() ? 0 : "auto", minWidth: 0, width: wideLayout() ? "auto" : "100%", gap: 12 }}>
+                <View style={{ flexGrow: adaptiveLayout().split ? 1 : 0, flexShrink: 1, flexBasis: adaptiveLayout().split ? 0 : "auto", minWidth: 0, width: adaptiveLayout().split ? "auto" : "100%", gap: adaptiveLayout().gap }}>
                 <View testID="server-detail-group" style={{ gap: 12, width: "100%" }}>
                   <Section
                     prominent
@@ -1262,7 +1256,7 @@ function App() {
                   >
                     {dnsAccountsEnabled() && dnsAccounts().length > 0 ? (
                       <View style={{ gap: 6 }}>
-                        <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>{tr("解析账户", "DNS account")}</Text>
+                        <Text class="text-muted-foreground" style={{ fontSize: textSize(12), fontWeight: "600" }}>{tr("解析账户", "DNS account")}</Text>
                         <Select
                           testID="server-dns-account-select"
                           items={dnsAccounts().map((account) => ({ value: account.id, title: accountOptionTitle(account.label, account.provider) }))}
@@ -1277,10 +1271,10 @@ function App() {
                           listClass="p-2"
                           listStyle={{ gap: 4 }}
                           itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
-                          itemStyle={{ fontSize: 15, lineHeight: 20 }}
+                          itemStyle={{ fontSize: textSize(15), lineHeight: textSize(20) }}
                           trigger={
                             <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                              <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{accountOptionTitle(selectedDnsAccountLabel(), dnsProvider())}</Text>
+                              <Text class="text-foreground" style={{ fontSize: textSize(14), fontWeight: "500", flexShrink: 1 }}>{accountOptionTitle(selectedDnsAccountLabel(), dnsProvider())}</Text>
                               <SelectChevron />
                             </View>
                           }
@@ -1291,7 +1285,7 @@ function App() {
                       <View style={{ gap: 12 }}>
                 {dnsZones().length > 0 ? (
                   <View style={{ gap: 6 }}>
-                    <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>
+                    <Text class="text-muted-foreground" style={{ fontSize: textSize(12), fontWeight: "600" }}>
                       {tr("Cloudflare 区域", "Cloudflare zone")}
                     </Text>
                     <Select
@@ -1305,17 +1299,17 @@ function App() {
                       searchable
                       searchPlaceholder={tr("搜索域名", "Search zones")}
                       searchClass="rounded-xl border border-input bg-background"
-                      searchStyle={{ fontSize: 15, paddingLeft: 12, paddingRight: 12, minHeight: 44 }}
+                      searchStyle={{ fontSize: textSize(15), paddingLeft: 12, paddingRight: 12, minHeight: 44 }}
                       popupClass="rounded-2xl border border-border bg-card p-2"
                       popupStyle={{ boxShadow: "0 12px 36px rgba(0,0,0,0.24)" }}
                       backdropClass="bg-black/45"
                       listClass="p-2"
                       listStyle={{ gap: 4 }}
                       itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
-                      itemStyle={{ fontSize: 15, lineHeight: 20 }}
+                      itemStyle={{ fontSize: textSize(15), lineHeight: textSize(20) }}
                       trigger={
                         <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                          <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
+                          <Text class="text-foreground" style={{ fontSize: textSize(14), fontWeight: "500", flexShrink: 1 }}>
                             {dnsDomain().trim() || tr("选择 Cloudflare 区域", "Choose Cloudflare zone")}
                           </Text>
                           <SelectChevron />
@@ -1329,19 +1323,19 @@ function App() {
                   <Row label="IPv4" value={dnsIp() || "—"} />
                   <View testID="dns-active-domain" style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 8, width: "100%", maxWidth: "100%" }}>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0, maxWidth: "45%" }}>
-                      <Text class="text-muted-foreground" style={{ fontSize: 14, lineHeight: 19 }}>{tr("当前生效域名", "Active domain")}</Text>
+                      <Text class="text-muted-foreground" style={{ fontSize: textSize(14), lineHeight: textSize(19) }}>{tr("当前生效域名", "Active domain")}</Text>
                     </View>
                     <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 6, flexWrap: "wrap", flex: 1, flexShrink: 1 }}>
                       {dnsTargetServer()?.domain ? (
                         <Badge testID="dns-active-domain-badge" label={tr("当前生效", "Active")} tone="success" dot />
                       ) : null}
-                      <Text testID="dns-active-domain-value" class="text-foreground" style={{ fontSize: 14, fontWeight: "500", lineHeight: 19, textAlign: "right", flexShrink: 1 }}>
+                      <Text testID="dns-active-domain-value" class="text-foreground" style={{ fontSize: textSize(14), fontWeight: "500", lineHeight: textSize(19), textAlign: "right", flexShrink: 1 }}>
                         {compactMiddle(dnsTargetServer()?.domain || tr("尚未部署", "Not deployed"))}
                       </Text>
                     </View>
                   </View>
                   <View style={{ gap: 6 }}>
-                    <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>
+                    <Text class="text-muted-foreground" style={{ fontSize: textSize(12), fontWeight: "600" }}>
                       {tr("主机名", "Hostname")}
                     </Text>
                     <Select
@@ -1361,11 +1355,11 @@ function App() {
                       listClass="p-2"
                       listStyle={{ gap: 4 }}
                       itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
-                      itemStyle={{ fontSize: 15, lineHeight: 20 }}
+                      itemStyle={{ fontSize: textSize(15), lineHeight: textSize(20) }}
                       trigger={
                         <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                           <View style={{ flex: 1, gap: 3, minWidth: 0 }}>
-                            <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
+                            <Text class="text-foreground" style={{ fontSize: textSize(14), fontWeight: "500", flexShrink: 1 }}>
                               {dnsHost().trim() || tr("选择主机名", "Choose hostname")}
                             </Text>
                             {dnsHost().trim() ? (
@@ -1389,7 +1383,7 @@ function App() {
                   </View>
                   </View>
                 {!dnsIp().trim() ? (
-                  <Text testID="dns-missing-ip" class="text-warning" style={{ fontSize: 12, lineHeight: 17 }}>
+                  <Text testID="dns-missing-ip" class="text-warning" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
                     {tr("未找到服务器 IPv4，请展开下方“手动设置主机名 / IPv4”填写。", "No server IPv4 found; expand “Set hostname / IPv4 manually” below.")}
                   </Text>
                 ) : null}
@@ -1433,7 +1427,7 @@ function App() {
                         disabled={currentBusy()}
                       />
                     )}
-                    <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                    <Text class="text-muted-foreground" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
                       {tr(
                         "回退后 VPS 只使用临时域名，自定义域名不再生效，并会清理旧域名的 Cloudflare A/AAAA 记录，避免记录越积越多。",
                         "After falling back, only the temporary domain is served and the old domain's Cloudflare A/AAAA records are removed to avoid accumulating stale records.",
@@ -1461,7 +1455,7 @@ function App() {
                       </View>
                     ) : (
                       <View style={{ gap: 8 }}>
-                        <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
+                        <Text class="text-muted-foreground" style={{ fontSize: textSize(13), lineHeight: textSize(19) }}>
                           {tr("尚未连接域名解析服务。请先在设置中连接 Cloudflare，再回来为这台服务器绑定域名。", "No DNS provider is connected yet. Connect Cloudflare in Settings, then come back to bind a domain to this server.")}
                         </Text>
                         <PrimaryButton
@@ -1533,7 +1527,7 @@ function App() {
                     {isBusyAction("subscription-links") ? (
                       <View testID="subscription-links-loading" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                         <Spinner />
-                        <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{tr("正在获取订阅链接…", "Loading subscription links…")}</Text>
+                        <Text class="text-muted-foreground" style={{ fontSize: textSize(12) }}>{tr("正在获取订阅链接…", "Loading subscription links…")}</Text>
                       </View>
                     ) : null}
                     {subscriptionLinks().map((link) => (
@@ -1543,15 +1537,15 @@ function App() {
                         style={{ padding: 12, gap: 8 }}
                       >
                         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                          <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600", flexShrink: 1 }}>
+                          <Text class="text-foreground" style={{ fontSize: textSize(14), fontWeight: "600", flexShrink: 1 }}>
                             {subscriptionFormatLabel(link.format)}
                           </Text>
                           <Badge label={tr("含访问凭据", "Contains credentials")} tone="muted" />
                         </View>
-                        <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
+                        <Text class="text-muted-foreground" style={{ fontSize: textSize(11), lineHeight: textSize(16) }}>
                           {subscriptionFormatHint(link.format)}
                         </Text>
-                        <Text testID={`subscription-link-hidden-${link.format}`} class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                        <Text testID={`subscription-link-hidden-${link.format}`} class="text-muted-foreground" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
                           {tr("链接已隐藏，点击下方复制后会进入剪贴板，可直接粘贴到客户端。", "The link is hidden. Copy it to the clipboard and paste it into your client.")}
                         </Text>
                         <View style={{ flexDirection: "row", gap: 8, width: "100%" }}>
@@ -1579,7 +1573,7 @@ function App() {
                       </View>
                     ))}
                     <InlineNotice testID="subscription-links-feedback" text={subscriptionNotice()} error={subscriptionNoticeError()} />
-                    <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
+                    <Text class="text-muted-foreground" style={{ fontSize: textSize(11), lineHeight: textSize(16) }}>
                       {tr(
                         "订阅链接包含访问凭据，请勿公开分享；如链接泄露，请在服务器上轮换订阅路径。",
                         "Subscription links contain access credentials. Keep them private and rotate the subscription path on the server if leaked.",
@@ -1608,11 +1602,11 @@ function App() {
                     elapsed={waitElapsed()}
                   />
                   {!current()?.domain ? (
-                    <Text testID="deploy-missing-domain" class="text-warning" style={{ fontSize: 12, lineHeight: 17 }}>
+                    <Text testID="deploy-missing-domain" class="text-warning" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
                       {tr("请先在连接页或设置 → 域名解析中配置并部署域名，再进行重新部署。", "Configure and deploy a domain from Connect or Settings → DNS before redeploying.")}
                     </Text>
                   ) : (
-                    <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                    <Text class="text-muted-foreground" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
                       {tr("将保留当前域名与服务器配置，重新上传脚本/应用更新并刷新客户端配置。", "Keeps the active domain and server settings, re-uploads scripts/app updates and refreshes client configs.")}
                     </Text>
                   )}
@@ -1662,7 +1656,7 @@ function App() {
                         class={diagnosticsNoticeError() ? "rounded-xl border border-destructive/40 bg-destructive/5" : "rounded-xl border border-border bg-muted"}
                         style={{ padding: 10 }}
                       >
-                        <Text class={diagnosticsNoticeError() ? "text-destructive" : "text-foreground"} style={{ fontSize: 13, lineHeight: 19 }}>
+                        <Text class={diagnosticsNoticeError() ? "text-destructive" : "text-foreground"} style={{ fontSize: textSize(13), lineHeight: textSize(19) }}>
                           {diagnosticsNotice()}
                         </Text>
                       </View>
@@ -1674,14 +1668,14 @@ function App() {
                         <Row label={tr("信任状态", "Trust")} value={probeValue()!.trust} />
                         <Row label="known_hosts" value={probeValue()!.user_known_hosts} />
                         {probeValue()!.trust_detail ? (
-                          <Text class="text-destructive" style={{ fontSize: 13 }}>{probeValue()!.trust_detail}</Text>
+                          <Text class="text-destructive" style={{ fontSize: textSize(13) }}>{probeValue()!.trust_detail}</Text>
                         ) : null}
                       </View>
                     ) : null}
                     {findings().length > 0 ? (
                       <View class="rounded-xl border border-border" style={{ padding: 12, gap: 4 }}>
                         {findings().map((finding) => (
-                          <Text class="text-foreground" style={{ fontSize: 13 }}>
+                          <Text class="text-foreground" style={{ fontSize: textSize(13) }}>
                             {finding.status.toUpperCase()} · {finding.name} · {finding.detail}
                           </Text>
                         ))}
@@ -1703,7 +1697,7 @@ function App() {
                 testID="logs-toggle"
               >
                 <View style={{ gap: 8 }}>
-                  <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>
+                  <Text class="text-muted-foreground" style={{ fontSize: textSize(12), fontWeight: "600" }}>
                     {tr("日志类型", "Log source")}
                   </Text>
                   <Select
@@ -1721,10 +1715,10 @@ function App() {
                     listClass="p-2"
                     listStyle={{ gap: 4 }}
                     itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
-                    itemStyle={{ fontSize: 15, lineHeight: 20 }}
+                    itemStyle={{ fontSize: textSize(15), lineHeight: textSize(20) }}
                     trigger={
                       <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                        <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
+                        <Text class="text-foreground" style={{ fontSize: textSize(14), fontWeight: "500", flexShrink: 1 }}>
                           {logServiceLabel(logService())}
                         </Text>
                         <SelectChevron />
@@ -1734,7 +1728,7 @@ function App() {
                   {busy() === "logs" ? (
                     <View testID="logs-loading" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                       <Spinner />
-                      <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{tr("正在加载日志…", "Loading logs…")}</Text>
+                      <Text class="text-muted-foreground" style={{ fontSize: textSize(12) }}>{tr("正在加载日志…", "Loading logs…")}</Text>
                     </View>
                   ) : null}
                 </View>
@@ -1743,7 +1737,7 @@ function App() {
                   <LogOutput text={log()} />
                 ) : (
                   <View class="rounded-xl border border-border bg-muted" style={{ padding: 12 }}>
-                    <Text class="text-muted-foreground" style={{ fontSize: 13 }}>
+                    <Text class="text-muted-foreground" style={{ fontSize: textSize(13) }}>
                       {tr("暂无日志输出。", "No output yet.")}
                     </Text>
                   </View>
@@ -1763,7 +1757,7 @@ function App() {
                 }}
                 testID="backups-toggle"
               >
-                <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
+                <Text class="text-muted-foreground" style={{ fontSize: textSize(13), lineHeight: textSize(19) }}>
                   {tr(
                     `自动使用当前服务器 ${selected() || "—"} 与最新备份；无需选择来源或归档。`,
                     `Automatically uses the current server ${selected() || "—"} and its latest backup.`,
@@ -1775,11 +1769,11 @@ function App() {
                 </View>
                 <InlineNotice testID="backup-feedback" text={backupNotice()} error={backupNoticeError()} />
                 {backups().length === 0 ? (
-                  <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
+                  <Text class="text-muted-foreground" style={{ fontSize: textSize(13), lineHeight: textSize(19) }}>
                     {tr("还没有备份。点击“创建备份”即可自动生成。", "No backups yet. Tap Create backup to make one.")}
                   </Text>
                 ) : (backupsExpanded() ? backups() : backups().slice(0, 4)).map((item) => (
-                  <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                  <Text class="text-muted-foreground" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
                     {compactMiddle(item.archive, 36)} · {item.size} bytes · sha {item.sha256.slice(0, 12)} · {item.created_unix}
                   </Text>
                 ))}
@@ -1867,8 +1861,8 @@ function App() {
             </View>
           ) : null}
           {tab() === "settings" ? (
-            <SplitLayout sideWidth={360} main={<>
-          <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600", paddingLeft: 4 }}>
+            <SplitLayout main={<>
+          <Text class="text-muted-foreground" style={{ fontSize: textSize(12), fontWeight: "600", paddingLeft: 4 }}>
             {tr("服务账户", "Service accounts")}
           </Text>
           <DisclosureSection
@@ -1896,7 +1890,7 @@ function App() {
             <InlineNotice testID="cloud-account-feedback" text={cloudAccountNotice()} error={cloudAccountNoticeError()} />
             {cloudAccountsEnabled() && cloudAccounts().length > 0 ? (
               <View style={{ gap: 6 }}>
-                <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>{tr("当前云账户", "Current cloud account")}</Text>
+                <Text class="text-muted-foreground" style={{ fontSize: textSize(12), fontWeight: "600" }}>{tr("当前云账户", "Current cloud account")}</Text>
                 <Select
                   testID="cloud-account-select"
                   items={cloudAccounts().map((account) => ({ value: account.id, title: accountOptionTitle(account.label, account.provider) }))}
@@ -1911,10 +1905,10 @@ function App() {
                   listClass="p-2"
                   listStyle={{ gap: 4 }}
                   itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
-                  itemStyle={{ fontSize: 15, lineHeight: 20 }}
+                  itemStyle={{ fontSize: textSize(15), lineHeight: textSize(20) }}
                   trigger={
                     <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                      <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{accountOptionTitle(selectedCloudAccountLabel(), cloudProvider())}</Text>
+                      <Text class="text-foreground" style={{ fontSize: textSize(14), fontWeight: "500", flexShrink: 1 }}>{accountOptionTitle(selectedCloudAccountLabel(), cloudProvider())}</Text>
                       <SelectChevron />
                     </View>
                   }
@@ -2000,15 +1994,15 @@ function App() {
                 </View>
 
                 <View style={{ gap: 8 }}>
-                  <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>
+                  <Text class="text-muted-foreground" style={{ fontSize: textSize(12), fontWeight: "600" }}>
                     {tr("受管实例", "Managed instances")}
                   </Text>
                   {cloudManaged().length === 0 ? (
                     <View class="rounded-xl border border-border bg-muted" style={{ padding: 12, gap: 4 }}>
-                      <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600" }}>
+                      <Text class="text-foreground" style={{ fontSize: textSize(13), fontWeight: "600" }}>
                         {tr("还没有受管实例", "No managed instances yet")}
                       </Text>
-                      <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                      <Text class="text-muted-foreground" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
                         {tr("使用连接页向导创建服务器后，会在这里显示实例、地区、配置与 IP。", "Instances created from the Connect wizard appear here with region, plan and IP.")}
                       </Text>
                     </View>
@@ -2016,10 +2010,10 @@ function App() {
                     <View class="rounded-xl border border-border bg-muted" style={{ padding: 14, gap: 10 }}>
                       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
                         <View style={{ gap: 3, flexShrink: 1 }}>
-                          <Text class="text-foreground" style={{ fontSize: 15, fontWeight: "700" }}>
+                          <Text class="text-foreground" style={{ fontSize: textSize(15), fontWeight: "700" }}>
                             {compactMiddle(item.label || item.server, 28)}
                           </Text>
-                          <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                          <Text class="text-muted-foreground" style={{ fontSize: textSize(12) }}>
                             {tr("服务器", "Server")}：{compactMiddle(item.server, 24)}
                           </Text>
                         </View>
@@ -2104,7 +2098,7 @@ function App() {
                 >
                   {cloudPlans().length === 0 ? (
                     <View style={{ gap: 8 }}>
-                      <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
+                      <Text class="text-muted-foreground" style={{ fontSize: textSize(13), lineHeight: textSize(19) }}>
                         {tr("加载 Vultr 当前可用套餐；无需输入套餐 ID、地区或系统。", "Load available Vultr plans; no need to type plan IDs, regions or OS names.")}
                       </Text>
                       <PrimaryButton testID="cloud-plans-load" label={tr("加载套餐", "Load plans")} onPress={loadCloudPlans} disabled={currentBusy()}  busy={isBusyAction("cloud-plans")} />
@@ -2112,7 +2106,7 @@ function App() {
                   ) : (
                     <>
                       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                        <Text class="text-muted-foreground" style={{ fontSize: 13 }}>
+                        <Text class="text-muted-foreground" style={{ fontSize: textSize(13) }}>
                           {tr("选择一个套餐", "Choose a plan")}
                         </Text>
                         <PrimaryButton testID="cloud-plans-load" compact label={tr("刷新套餐", "Refresh plans")} onPress={loadCloudPlans} disabled={currentBusy()}  busy={isBusyAction("cloud-plans")} />
@@ -2130,19 +2124,19 @@ function App() {
                           >
                             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                               <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1, flexWrap: "wrap" }}>
-                                <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "600" }}>
+                                <Text class="text-foreground" style={{ fontSize: textSize(14), fontWeight: "600" }}>
                                   {`${plan.vcpu_count} vCPU · ${plan.ram_mb} MB`}
                                 </Text>
                                 {index === 0 ? <Badge label={tr("推荐", "Recommended")} tone="info" /> : null}
                               </View>
-                              <Text class="text-foreground" style={{ fontSize: 15, fontWeight: "700", flexShrink: 0 }}>
+                              <Text class="text-foreground" style={{ fontSize: textSize(15), fontWeight: "700", flexShrink: 0 }}>
                                 {`$${plan.monthly_usd.toFixed(2)}${tr("/月", "/mo")}`}
                               </Text>
                             </View>
-                            <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                            <Text class="text-muted-foreground" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
                               {tr("硬盘", "Disk")} {plan.disk_gb} GB · {tr("流量", "Transfer")} {plan.bandwidth_gb} GB · ${plan.hourly_usd.toFixed(3)}{tr("/小时", "/hour")}
                             </Text>
-                            <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                            <Text class="text-muted-foreground" style={{ fontSize: textSize(11) }}>
                               {tr("可用地区", "Regions")}：{plan.locations.slice(0, 6).join(", ")}{plan.locations.length > 6 ? "…" : ""}
                             </Text>
                           </View>
@@ -2187,7 +2181,7 @@ function App() {
                       class={cloudNoticeError() ? "rounded-xl border border-destructive/40 bg-destructive/5" : "rounded-xl border border-border bg-muted"}
                       style={{ padding: 10 }}
                     >
-                      <Text class={cloudNoticeError() ? "text-destructive" : "text-foreground"} style={{ fontSize: 13, lineHeight: 19 }}>
+                      <Text class={cloudNoticeError() ? "text-destructive" : "text-foreground"} style={{ fontSize: textSize(13), lineHeight: textSize(19) }}>
                         {cloudNotice()}
                       </Text>
                     </View>
@@ -2223,7 +2217,7 @@ function App() {
             <InlineNotice testID="dns-account-feedback" text={dnsAccountNotice()} error={dnsAccountNoticeError()} />
             {dnsAccountsEnabled() && dnsAccounts().length > 0 ? (
               <View style={{ gap: 6 }}>
-                <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>{tr("当前解析账户", "Current DNS account")}</Text>
+                <Text class="text-muted-foreground" style={{ fontSize: textSize(12), fontWeight: "600" }}>{tr("当前解析账户", "Current DNS account")}</Text>
                 <Select
                   testID="dns-account-select"
                   items={dnsAccounts().map((account) => ({ value: account.id, title: accountOptionTitle(account.label, account.provider) }))}
@@ -2238,10 +2232,10 @@ function App() {
                   listClass="p-2"
                   listStyle={{ gap: 4 }}
                   itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
-                  itemStyle={{ fontSize: 15, lineHeight: 20 }}
+                  itemStyle={{ fontSize: textSize(15), lineHeight: textSize(20) }}
                   trigger={
                     <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                      <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{accountOptionTitle(selectedDnsAccountLabel(), dnsProvider())}</Text>
+                      <Text class="text-foreground" style={{ fontSize: textSize(14), fontWeight: "500", flexShrink: 1 }}>{accountOptionTitle(selectedDnsAccountLabel(), dnsProvider())}</Text>
                       <SelectChevron />
                     </View>
                   }
@@ -2252,11 +2246,11 @@ function App() {
               <View style={{ gap: 12 }}>
                 {dnsZones().length > 0 ? (
                   <View class="rounded-xl border border-border bg-muted" style={{ padding: 10, gap: 4 }}>
-                    <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600" }}>{tr("已授权区域", "Authorized zones")}</Text>
-                    <Text class="text-foreground" style={{ fontSize: 13, lineHeight: 19 }}>{dnsZones().map((zone) => zone.domain).join("、")}</Text>
+                    <Text class="text-muted-foreground" style={{ fontSize: textSize(12), fontWeight: "600" }}>{tr("已授权区域", "Authorized zones")}</Text>
+                    <Text class="text-foreground" style={{ fontSize: textSize(13), lineHeight: textSize(19) }}>{dnsZones().map((zone) => zone.domain).join("、")}</Text>
                   </View>
                 ) : null}
-                <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
+                <Text class="text-muted-foreground" style={{ fontSize: textSize(12), lineHeight: textSize(18) }}>
                   {tr("域名绑定、A 记录更新与回退临时域名请在「服务器 → 对应服务器 → 域名与解析」中操作。", "Bind domains, update A records and fall back to a temporary domain under Servers → server → Domain & DNS.")}
                 </Text>
                 {dnsAccountsEnabled() ? (
@@ -2272,7 +2266,7 @@ function App() {
                 ) : null}
                 {dnsAddOpen() ? (
                   <View class="rounded-xl border border-border bg-muted" style={{ padding: 12, gap: 8 }}>
-                    <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600" }}>
+                    <Text class="text-foreground" style={{ fontSize: textSize(13), fontWeight: "600" }}>
                       {tr(`添加 ${providerLabel(dnsProvider())} 账户`, `Add ${providerLabel(dnsProvider())} account`)}
                     </Text>
                     {oauthAvailable() ? (
@@ -2342,7 +2336,7 @@ function App() {
               </View>
             ) : (
               <View style={{ gap: 10 }}>
-                <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
+                <Text class="text-muted-foreground" style={{ fontSize: textSize(13), lineHeight: textSize(19) }}>
                   {tr("连接 Cloudflare 免费 DNS 后自动读取域名，无需输入根域名或 Zone ID。", "Connect Cloudflare free DNS to load zones automatically; no root domain or zone ID needed.")}
                 </Text>
                 {oauthAvailable() ? (
@@ -2361,7 +2355,7 @@ function App() {
                       onPress={() => dnsTokenFallback.set(!dnsTokenFallback())}
                       disabled={currentBusy()}
                     />
-                    <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                    <Text class="text-muted-foreground" style={{ fontSize: textSize(11) }}>
                       {tr("若登录页无法加载，可先连接 VPN，或改用 API Token。", "If the sign-in page won't load, connect VPN first or use an API Token.")}
                     </Text>
                   </View>
@@ -2384,7 +2378,7 @@ function App() {
                       disabled={currentBusy() || !dnsToken().trim()}
                     busy={isBusyAction("dns-auth")}
                   />
-                    <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                    <Text class="text-muted-foreground" style={{ fontSize: textSize(11) }}>
                       {tr("Token 需要 Zone:Read 与 DNS:Edit 权限；保存后会自动列出可用域名。", "Token needs Zone:Read and DNS:Edit; zones load automatically after saving.")}
                     </Text>
                   </View>
@@ -2419,7 +2413,7 @@ function App() {
           >
             {!cloudConfigured() ? (
               <View style={{ gap: 8 }}>
-                <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 19 }}>
+                <Text class="text-muted-foreground" style={{ fontSize: textSize(13), lineHeight: textSize(19) }}>
                   {tr("使用 Vultr 账户真实计费；保存 API Key 后即可同步。", "Uses live Vultr account billing. Save an API Key to sync.")}
                 </Text>
                 <PrimaryButton
@@ -2436,7 +2430,7 @@ function App() {
             ) : (
               <>
                 <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                  <Text class="text-muted-foreground" style={{ fontSize: textSize(12) }}>
                     {billingSyncedAt()
                       ? `${tr("同步于", "Synced")} ${formatSyncedTime(billingSyncedAt())}`
                       : tr("尚未同步", "Not synced")}
@@ -2451,29 +2445,29 @@ function App() {
                   />
                 </View>
                 {billingError() ? (
-                  <Text testID="billing-error" class="text-destructive" style={{ fontSize: 13, lineHeight: 19 }}>{billingError()}</Text>
+                  <Text testID="billing-error" class="text-destructive" style={{ fontSize: textSize(13), lineHeight: textSize(19) }}>{billingError()}</Text>
                 ) : null}
                 {billingLoading() && !billing() ? (
-                  <Text class="text-muted-foreground" style={{ fontSize: 13 }}>{tr("正在同步 Vultr 账单…", "Syncing Vultr billing…")}</Text>
+                  <Text class="text-muted-foreground" style={{ fontSize: textSize(13) }}>{tr("正在同步 Vultr 账单…", "Syncing Vultr billing…")}</Text>
                 ) : null}
                 {billing()?.account ? (
                   <>
-                    <View style={{ flexDirection: compactForm() ? "column" : "row", gap: 10 }}>
-                      <View testID="billing-metric-pending" class="rounded-xl border border-border bg-muted" style={{ flex: compactForm() ? undefined : 1, width: compactForm() ? "100%" : undefined, padding: 12, gap: 4 }}>
-                        <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{tr("本期待结算", "Unbilled")}</Text>
-                        <Text class="text-foreground" style={{ fontSize: 20, fontWeight: "700", lineHeight: 26 }}>
+                    <View style={{ flexDirection: adaptiveLayout().compactForm ? "column" : "row", gap: 10 }}>
+                      <View testID="billing-metric-pending" class="rounded-xl border border-border bg-muted" style={{ flex: adaptiveLayout().compactForm ? undefined : 1, width: adaptiveLayout().compactForm ? "100%" : undefined, padding: 12, gap: 4 }}>
+                        <Text class="text-muted-foreground" style={{ fontSize: textSize(12) }}>{tr("本期待结算", "Unbilled")}</Text>
+                        <Text class="text-foreground" style={{ fontSize: textSize(20), fontWeight: "700", lineHeight: textSize(26) }}>
                           {formatUsd(billing()!.account!.pending_charges)}
                         </Text>
-                        <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 15 }}>
+                        <Text class="text-muted-foreground" style={{ fontSize: textSize(11), lineHeight: textSize(15) }}>
                           {tr("尚未出账的当前用量", "Current usage not yet invoiced")}
                         </Text>
                       </View>
-                      <View testID="billing-metric-balance" class="rounded-xl border border-border bg-muted" style={{ flex: compactForm() ? undefined : 1, width: compactForm() ? "100%" : undefined, padding: 12, gap: 4 }}>
-                        <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{tr("账户余额", "Balance")}</Text>
-                        <Text class="text-foreground" style={{ fontSize: 20, fontWeight: "700", lineHeight: 26 }}>
+                      <View testID="billing-metric-balance" class="rounded-xl border border-border bg-muted" style={{ flex: adaptiveLayout().compactForm ? undefined : 1, width: adaptiveLayout().compactForm ? "100%" : undefined, padding: 12, gap: 4 }}>
+                        <Text class="text-muted-foreground" style={{ fontSize: textSize(12) }}>{tr("账户余额", "Balance")}</Text>
+                        <Text class="text-foreground" style={{ fontSize: textSize(20), fontWeight: "700", lineHeight: textSize(26) }}>
                           {formatUsd(billing()!.account!.balance)}
                         </Text>
-                        <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 15 }}>
+                        <Text class="text-muted-foreground" style={{ fontSize: textSize(11), lineHeight: textSize(15) }}>
                           {tr("Vultr 账户可用余额", "Available Vultr balance")}
                         </Text>
                       </View>
@@ -2481,48 +2475,48 @@ function App() {
 
                     <View class="rounded-xl border border-border" style={{ padding: 12, gap: 3 }}>
                       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                        <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{tr("上次付款", "Last payment")}</Text>
-                        <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "700" }}>
+                        <Text class="text-muted-foreground" style={{ fontSize: textSize(12) }}>{tr("上次付款", "Last payment")}</Text>
+                        <Text class="text-foreground" style={{ fontSize: textSize(14), fontWeight: "700" }}>
                           {billing()!.account!.last_payment_date ? formatUsd(billing()!.account!.last_payment_amount) : "—"}
                         </Text>
                       </View>
-                      <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                      <Text class="text-muted-foreground" style={{ fontSize: textSize(11) }}>
                         {billing()!.account!.last_payment_date
                           ? `${tr("付款日期", "Paid on")}：${billing()!.account!.last_payment_date}`
                           : tr("暂无付款记录", "No payment records yet")}
                       </Text>
                     </View>
 
-                    <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
+                    <Text class="text-muted-foreground" style={{ fontSize: textSize(11), lineHeight: textSize(16) }}>
                       {tr("金额单位为 USD；数据实时来自 Vultr 账户，最终以 Vultr 发票为准。", "Amounts in USD; live from your Vultr account. Final charges follow Vultr invoices.")}
                     </Text>
 
                     <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                      <Text class="text-foreground" style={{ fontSize: 15, fontWeight: "700" }}>
+                      <Text class="text-foreground" style={{ fontSize: textSize(15), fontWeight: "700" }}>
                         {tr("本期用量明细", "Current usage")}
                       </Text>
                       <Badge label={`${(billing()!.pending ?? []).length}`} tone="muted" />
                     </View>
                     {(billing()!.pending ?? []).length === 0 ? (
                       <View class="rounded-xl border border-border bg-muted" style={{ padding: 12, gap: 4 }}>
-                        <Text class="text-foreground" style={{ fontSize: 13, fontWeight: "600" }}>
+                        <Text class="text-foreground" style={{ fontSize: textSize(13), fontWeight: "600" }}>
                           {tr("本期暂无待结算用量", "No usage to bill yet")}
                         </Text>
-                        <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                        <Text class="text-muted-foreground" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
                           {tr("新建实例的用量可能需要几分钟才会出现在这里。", "New instances may take a few minutes to appear here.")}
                         </Text>
                       </View>
                     ) : (pendingExpanded() ? (billing()!.pending ?? []) : (billing()!.pending ?? []).slice(0, 4)).map((item) => (
                       <View class="rounded-xl border border-border" style={{ padding: 12, gap: 5 }}>
                         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                          <Text class="text-foreground" style={{ flex: 1, flexShrink: 1, fontSize: 14, fontWeight: "600", lineHeight: 19 }}>
+                          <Text class="text-foreground" style={{ flex: 1, flexShrink: 1, fontSize: textSize(14), fontWeight: "600", lineHeight: textSize(19) }}>
                             {item.description || item.product || tr("用量项", "Usage")}
                           </Text>
-                          <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "700", flexShrink: 0 }}>
+                          <Text class="text-foreground" style={{ fontSize: textSize(14), fontWeight: "700", flexShrink: 0 }}>
                             {formatUsd(item.total)}
                           </Text>
                         </View>
-                        <Text testID="billing-pending-detail" class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
+                        <Text testID="billing-pending-detail" class="text-muted-foreground" style={{ fontSize: textSize(12), lineHeight: textSize(18) }}>
                           {billingItemDetail(item) || tr("尚无更多明细", "No extra details")}
                         </Text>
                       </View>
@@ -2537,14 +2531,14 @@ function App() {
                     ) : null}
 
                     <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                      <Text class="text-foreground" style={{ fontSize: 15, fontWeight: "700" }}>
+                      <Text class="text-foreground" style={{ fontSize: textSize(15), fontWeight: "700" }}>
                         {tr("历史账单与付款", "Billing history")}
                       </Text>
                       <Badge label={`${(billing()!.history ?? []).length}`} tone="muted" />
                     </View>
                     {(billing()!.history ?? []).length === 0 ? (
                       <View class="rounded-xl border border-border bg-muted" style={{ padding: 12 }}>
-                        <Text class="text-muted-foreground" style={{ fontSize: 13 }}>
+                        <Text class="text-muted-foreground" style={{ fontSize: textSize(13) }}>
                           {tr("暂无历史账单与付款记录", "No billing or payment history yet")}
                         </Text>
                       </View>
@@ -2556,21 +2550,21 @@ function App() {
                             style={{ padding: 12, gap: 4 }}
                           >
                             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                              <Text class="text-foreground" style={{ flex: 1, flexShrink: 1, fontSize: 13, fontWeight: "600", lineHeight: 18 }}>
+                              <Text class="text-foreground" style={{ flex: 1, flexShrink: 1, fontSize: textSize(13), fontWeight: "600", lineHeight: textSize(18) }}>
                                 {entry.description || billingTypeLabel(entry.type)}
                               </Text>
                               <Text
                                 class={entry.amount.trim().startsWith("-") ? "text-success" : "text-foreground"}
-                                style={{ fontSize: 13, fontWeight: "700", flexShrink: 0 }}
+                                style={{ fontSize: textSize(13), fontWeight: "700", flexShrink: 0 }}
                               >
                                 {formatUsd(entry.amount)}
                               </Text>
                             </View>
                             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                              <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                              <Text class="text-muted-foreground" style={{ fontSize: textSize(11) }}>
                                 {entry.date} · {billingTypeLabel(entry.type)}
                               </Text>
-                              <Text class="text-muted-foreground" style={{ fontSize: 11 }}>
+                              <Text class="text-muted-foreground" style={{ fontSize: textSize(11) }}>
                                 {tr("余额", "Balance")} {formatUsd(entry.balance)}
                               </Text>
                             </View>
@@ -2595,7 +2589,7 @@ function App() {
           }
           side={
             <>
-          <Text class="text-muted-foreground" style={{ fontSize: 12, fontWeight: "600", paddingLeft: 4 }}>
+          <Text class="text-muted-foreground" style={{ fontSize: textSize(12), fontWeight: "600", paddingLeft: 4 }}>
             {tr("本机与安全", "Device & security")}
           </Text>
           <DisclosureSection
@@ -2615,12 +2609,12 @@ function App() {
           >
             <Row label={tr("状态", "Status")} value={sshConfigured() ? tr("已配置", "Configured") : tr("未配置", "Not configured")} />
             {sshDetail() ? (
-              <Text class="text-muted-foreground" style={{ fontSize: 12 }}>{localizeMessage(sshDetail())}</Text>
+              <Text class="text-muted-foreground" style={{ fontSize: textSize(12) }}>{localizeMessage(sshDetail())}</Text>
             ) : null}
             <InlineNotice testID="ssh-feedback" text={sshNotice()} error={sshNoticeError()} />
             {!sshConfigured() ? (
               <>
-                <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                <Text class="text-muted-foreground" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
                   {tr("应用使用自动生成的 Ed25519 密钥；添加已有 VPS 时也会自动准备。", "The app uses an auto-generated Ed25519 key, prepared automatically when you add an existing VPS.")}
                 </Text>
                 <PrimaryButton
@@ -2635,10 +2629,10 @@ function App() {
             ) : null}
             {sshPublicKey() ? (
               <View style={{ gap: 4 }}>
-                <Text class="text-muted-foreground" style={{ fontSize: 12 }}>
+                <Text class="text-muted-foreground" style={{ fontSize: textSize(12) }}>
                   {tr("公钥（添加到 VPS 的 authorized_keys 后即可连接）", "Public key (add to the VPS authorized_keys to connect)")}
                 </Text>
-                <Text class="text-foreground" style={{ fontSize: 11, fontFamily: "Menlo", userSelect: "text" }}>
+                <Text class="text-foreground" style={{ fontSize: textSize(11), fontFamily: "Menlo", userSelect: "text" }}>
                   {sshPublicKey()}
                 </Text>
               </View>
@@ -2673,7 +2667,7 @@ function App() {
             ) : null}
           </DisclosureSection>
               <Section icon={globeIcon} title={tr("语言", "Language")}>
-                <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 17 }}>
+                <Text class="text-muted-foreground" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
                   {tr("选择应用界面显示语言，切换后立即生效并保存在本机。", "Choose the app display language. Changes apply immediately and are saved on this device.")}
                 </Text>
                 <Select
@@ -2693,10 +2687,10 @@ function App() {
                   listClass="p-2"
                   listStyle={{ gap: 4 }}
                   itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
-                  itemStyle={{ fontSize: 15, lineHeight: 20 }}
+                  itemStyle={{ fontSize: textSize(15), lineHeight: textSize(20) }}
                   trigger={
                     <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 46, paddingLeft: 12, paddingRight: 12, paddingTop: 9, paddingBottom: 9, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                      <Text class="text-foreground" style={{ fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
+                      <Text class="text-foreground" style={{ fontSize: textSize(14), fontWeight: "500", flexShrink: 1 }}>
                         {language() === "en" ? "English" : "简体中文"}
                       </Text>
                       <SelectChevron />
@@ -2717,7 +2711,7 @@ function App() {
             </View>
           </View>
         </Scroll>
-        {floatingTabs() ? <FloatingTabBar /> : null}
+        {adaptiveLayout().shell === "floating-tabs" ? <FloatingTabBar /> : null}
       </View>
     </Window>
   );

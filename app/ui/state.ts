@@ -1,4 +1,5 @@
-import { computed, host, platform, signal, windowSize } from "nsh";
+import { computed, host, platform, signal } from "nsh";
+import { adaptiveLayout } from "./layout";
 import { Haptics } from "nsh/mobile";
 import type { VPN, ServerInfo, ServersResult, ProbeResult, Finding, CheckResult, TextResult, SshStatus, SshResult, DeployLog, CloudStatus, CloudAccount, CloudAccountsResult, CloudPlan, CloudPlansResult, CloudManaged, CloudManagedResult, CloudResult, BillingItem, BillingHistoryEntry, BillingData, BackupItem, BackupListResult, DnsAccount, DnsStatus, DnsResult, QrMatrix, SubscriptionLink, SubscriptionLinksResult, ProfileNode, ImportedProfile, ProfilesResult, ProfileExportResult, ServerVerifyResult } from "./types";
 import * as _env from "./env";
@@ -1021,15 +1022,17 @@ export function dnsLogoutButtonLabel(): string {
 }
 
 export function phoneLandscape(): boolean {
-  return !platform.desktop && windowSize().width > windowSize().height && windowSize().height < 540;
+  const layout = adaptiveLayout();
+  return layout.orientation === "landscape" && layout.heightClass === "short" && !layout.isDesktop;
 }
 
 export function topTabBar(): boolean {
-  return !platform.desktop && (phoneLandscape() || windowSize().width >= 700);
+  const shell = adaptiveLayout().shell;
+  return shell === "top-tabs" || shell === "tv-tabs" || shell === "watch";
 }
 
 export function floatingTabs(): boolean {
-  return !platform.desktop && !topTabBar();
+  return adaptiveLayout().shell === "floating-tabs";
 }
 
 export function logServiceLabel(value: string): string {

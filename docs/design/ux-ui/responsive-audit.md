@@ -1,3 +1,5 @@
+> 注：本文记录 v0.9.1 之前的响应式审计（旧 760pt 居中方案）。当前统一自适应布局系统（侧边栏 + 分级分栏 + 根节点 safe area/keyboard + TV/watch idiom）见 [`adaptive-layout.md`](./adaptive-layout.md)。
+
 # 响应式 UI 审计（2026-12-19）
 
 ## 范围与方法

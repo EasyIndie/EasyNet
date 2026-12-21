@@ -1,4 +1,5 @@
-import { computed, host, platform, signal, Storage, windowSize } from "nsh";
+import { computed, host, platform, signal, Storage } from "nsh";
+import { adaptiveLayout, formLayoutRow } from "./layout";
 import type { BillingItem, CloudAccount, DnsAccount, ServersResult } from "./types";
 
 export const params = host.params as Record<string, unknown>;
@@ -30,36 +31,30 @@ try {
 }
 export const isAndroid = platform.os === "android";
 export const isAppleMobile = platform.os === "ios" && !platform.desktop;
-export const cardRadius = isAndroid ? 20 : platform.desktop ? 12 : 16;
-export const controlRadius = isAndroid ? 14 : platform.desktop ? 8 : 12;
+// Geometry tokens are shared across hosts; Android keeps elevation as its platform skin.
+export const cardRadius = 16;
+export const controlRadius = 12;
 export const androidCard = { elevation: 1 };
 
 export function compactForm(): boolean {
-  return windowSize().width < 480;
+  return adaptiveLayout().compactForm;
 }
 
 export function wideShell(): boolean {
-  const size = windowSize();
-  return platform.desktop || (size.width >= 900 && size.height >= 560);
+  const shell = adaptiveLayout().shell;
+  return shell === "sidebar" || shell === "tv-tabs";
 }
 
 export function wideLayout(): boolean {
-  return wideShell() && windowSize().width >= 1180;
+  return adaptiveLayout().split;
 }
 
 export function contentMaxWidth(): number {
-  if (wideShell()) return platform.desktop ? 1120 : 1160;
-  return Math.min(windowSize().width, 840);
+  return adaptiveLayout().contentMaxWidth;
 }
 
 export function formRowStyle() {
-  const compact = compactForm();
-  return {
-    flexDirection: compact ? ("column" as const) : ("row" as const),
-    gap: 8,
-    alignItems: compact ? ("stretch" as const) : ("flex-end" as const),
-    flexWrap: compact ? ("nowrap" as const) : ("wrap" as const),
-  };
+  return formLayoutRow();
 }
 export function formatUsd(amount: string): string {
   const text = amount.trim();
