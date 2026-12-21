@@ -182,6 +182,7 @@ macOS host 通过 `app/macos/host/menubar.m` 创建 `NSStatusItem`：
   `menu.selection` 事件同步到 host；
 - 主窗口关闭后，点击“打开 EasyNet”会通过 NSH 的 reopen 事件重新打开并聚焦；只触发一次
   reopen，不会创建重复窗口；
+- 状态栏菜单启动即有初始内容；菜单打开期间延迟后台刷新（`NSMenuDelegate`），关闭后再更新，避免其它应用前台时点击图标无法弹出或被异步重建立即关闭；
 - host 的 400ms 状态轮询只在状态键变化时更新菜单和发送 `vpn.status`；部署日志在 host
   侧按 60ms/16KB 合并，UI 侧继续按 50ms 合并并把终端渲染结果缓存，避免高频日志导致卡顿。
 - 剪贴板通过主机进程内 `NSPasteboard` 写入，不再启动外部 `pbcopy`。

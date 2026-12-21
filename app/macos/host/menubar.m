@@ -7,12 +7,31 @@ static NSStatusItem *g_status_item = nil;
 static NSMenu *g_menu = nil;
 static BOOL g_chinese = YES;
 static NSDictionary *g_model = nil;
+static BOOL g_menu_open = NO;
+static NSDictionary *g_deferred_model = nil;
 
-@interface EasyNetMenuTarget : NSObject
+static void update_menu_on_main(NSDictionary *model);
+
+@interface EasyNetMenuTarget : NSObject <NSMenuDelegate>
 - (void)performMenuAction:(NSMenuItem *)sender;
 @end
 
 @implementation EasyNetMenuTarget
+- (void)menuWillOpen:(NSMenu *)menu {
+    (void)menu;
+    g_menu_open = YES;
+}
+
+- (void)menuDidClose:(NSMenu *)menu {
+    (void)menu;
+    g_menu_open = NO;
+    if (g_deferred_model) {
+        NSDictionary *pending = g_deferred_model;
+        g_deferred_model = nil;
+        update_menu_on_main(pending);
+    }
+}
+
 - (void)performMenuAction:(NSMenuItem *)sender {
     if (!g_action_callback) return;
     NSDictionary *payload = [sender.representedObject isKindOfClass:[NSDictionary class]]
@@ -189,6 +208,13 @@ static NSString *target_line(NSDictionary *target) {
 
 static void update_menu_on_main(NSDictionary *model) {
     if (!g_status_item || !g_menu) return;
+    // Never rebuild the menu while it is tracking: rebuilding an open NSMenu
+    // can dismiss it immediately, which makes the status item feel unclickable
+    // when another app is active.
+    if (g_menu_open) {
+        g_deferred_model = model;
+        return;
+    }
     g_model = model;
     NSString *status = [model[@"status"] isKindOfClass:[NSString class]] ? model[@"status"] : @"disconnected";
     NSString *detail = [model[@"detail"] isKindOfClass:[NSString class]] ? model[@"detail"] : @"";
@@ -320,7 +346,17 @@ void easynet_menu_init(easynet_menu_action_callback action) {
         g_status_item.button.title = @"";
         g_menu = [[NSMenu alloc] initWithTitle:@"EasyNet"];
         g_menu.autoenablesItems = NO;
+        g_menu.delegate = (id<NSMenuDelegate>)g_target;
         g_status_item.menu = g_menu;
+        // Populate a usable menu immediately so the first click works even
+        // while the host is still loading state in the background.
+        update_menu_on_main(@{
+            @"status": @"disconnected",
+            @"detail": @"",
+            @"busy": @NO,
+            @"servers": @[],
+            @"profiles": @[],
+        });
         g_status_item.visible = YES;
     });
 }
