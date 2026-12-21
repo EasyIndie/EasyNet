@@ -178,7 +178,7 @@ macOS host 通过 `app/macos/host/menubar.m` 创建 `NSStatusItem`：
   主菜单中按订阅名缩进分组，避免多层子菜单；
 - 菜单数据来自实时 `servers.list` / `profiles.list`（节点选择、订阅删除、服务器增删都会
   触发刷新），失效的“上次目标”会被忽略，不再出现删除订阅后仍残留或误连旧订阅的问题；
-- 菜单提供连接/断开、打开主窗口、退出；UI 当前选中的服务器通过 `bridge.event` 的
+- “打开 EasyNet”紧邻菜单头部，“退出 EasyNet”单独放在菜单底部并用分隔线隔离，降低误触；UI 当前选中的服务器通过 `bridge.event` 的
   `menu.selection` 事件同步到 host；
 - 主窗口关闭后，点击“打开 EasyNet”会通过 NSH 的 reopen 事件重新打开并聚焦；只触发一次
   reopen，不会创建重复窗口；

@@ -250,13 +250,17 @@ static void update_menu_on_main(NSDictionary *model) {
         header_item(g_menu, selected_line, NO, NSColor.secondaryLabelColor);
     }
 
+    // Keep window activation near the status header and isolate Quit at the
+    // bottom with a separator so the two actions are far apart.
+    add_item(g_menu, localized(@"打开 EasyNet", @"Open EasyNet"),
+             @{@"action": @"show"}, YES, 0, symbol(@"macwindow"));
+
     BOOL has_servers = servers.count > 0;
     BOOL has_profiles = profiles.count > 0;
+    [g_menu addItem:[NSMenuItem separatorItem]];
     if (!has_servers && !has_profiles) {
         header_item(g_menu, localized(@"没有可用的服务器或订阅", @"No server or subscription available"),
                     NO, NSColor.secondaryLabelColor);
-    } else {
-        [g_menu addItem:[NSMenuItem separatorItem]];
     }
 
     if (has_servers) {
@@ -300,8 +304,6 @@ static void update_menu_on_main(NSDictionary *model) {
     }
 
     [g_menu addItem:[NSMenuItem separatorItem]];
-    add_item(g_menu, localized(@"打开 EasyNet", @"Open EasyNet"),
-             @{@"action": @"show"}, YES, 0, symbol(@"macwindow"));
     add_item(g_menu, localized(@"退出 EasyNet", @"Quit EasyNet"),
              @{@"action": @"quit"}, YES, 0, symbol(@"power"));
 }
