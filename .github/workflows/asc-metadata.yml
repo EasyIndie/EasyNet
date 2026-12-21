@@ -17,6 +17,8 @@ on:
           - discover
           - discover2
           - setup-store
+          - placement-groups
+          - upload-macos-screenshot
           - check-store
 
 permissions:

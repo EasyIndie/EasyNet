@@ -81,6 +81,19 @@ case "$TASK" in
     test -n "$IMAGE_ID"
     asc asset-placements create --localization-id "$IOS_LOC_ID" --image-id "$IMAGE_ID" --placement-type APP_SCREENSHOT --placement-group IPHONE_DYNAMIC_ISLAND_MEDIUM_PROFILE --pretty
     ;;
+  placement-groups)
+    asc asset-placement-groups list --placement-type APP_SCREENSHOT --output json | jq -r '.data[] | [.id, .platform // "", .width // .pixelWidth // "", .height // .pixelHeight // "", .name // .displayName // ""] | @tsv' | head -80
+    ;;
+  upload-macos-screenshot)
+    OUT=$(asc asset-images upload --library-id "$APP_ID" --file docs/assets/store/macos/01-connect.png --reference-name "macos-connect-home" --wait --output json)
+    echo "$OUT"
+    IMAGE_ID=$(printf '%s' "$OUT" | jq -r '.data[0].id // .id // empty' 2>/dev/null || true)
+    if [[ -z "$IMAGE_ID" || "$IMAGE_ID" == "$APP_ID" ]]; then
+      IMAGE_ID=$(printf '%s' "$OUT" | grep -o '"id" *: *"[^"]*"' | sed 's/.*"id" *: *"//;s/"$//' | grep -v "^$APP_ID$" | head -n1)
+    fi
+    test -n "$IMAGE_ID"
+    asc asset-placements create --localization-id "$MACOS_LOC_ID" --image-id "$IMAGE_ID" --placement-type APP_SCREENSHOT --placement-group "${MACOS_PLACEMENT_GROUP:-MACOS}" --pretty
+    ;;
   discover2)
     echo "=== territories ==="
     asc territories list --output json | head -c 4000
