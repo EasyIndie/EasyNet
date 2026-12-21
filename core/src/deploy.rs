@@ -75,35 +75,36 @@ pub fn find_source(start: &Path) -> Result<PathBuf, DeployError> {
     }
 }
 
-/// Describes the source checkout, e.g. "5ffd47c" or "5ffd47c-dirty".
+/// Describes the source checkout without spawning external tools. Reading
+/// `.git` (when present) or VERSION directly avoids TCC prompts and works in
+/// sandboxed/app-bundled environments where running `git` is undesirable.
 pub fn revision(root: &Path) -> String {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .arg("rev-parse")
-        .arg("--short")
-        .arg("HEAD")
-        .output();
-    let Ok(output) = output else {
-        return "unknown".into();
-    };
-    if !output.status.success() {
-        return "unknown".into();
+    if let Ok(value) = std::env::var("EASYNET_SOURCE_REVISION") {
+        let value = value.trim();
+        if !value.is_empty() {
+            return value.to_string();
+        }
     }
-    let mut rev = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if let Ok(status) = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .arg("status")
-        .arg("--porcelain")
-        .arg("--")
-        .arg("server")
-        .output()
-        && !status.stdout.iter().all(|b| b.is_ascii_whitespace())
-    {
-        rev.push_str("-dirty");
+    if let Ok(head) = fs::read_to_string(root.join(".git").join("HEAD")) {
+        let head = head.trim();
+        if let Some(reference) = head.strip_prefix("ref: ") {
+            if let Ok(contents) = fs::read_to_string(root.join(".git").join(reference.trim())) {
+                let hash: String = contents.trim().chars().take(7).collect();
+                if !hash.is_empty() {
+                    return hash;
+                }
+            }
+        } else if head.len() >= 7 {
+            return head.chars().take(7).collect();
+        }
     }
-    rev
+    if let Ok(version) = fs::read_to_string(root.join("VERSION")) {
+        let version = version.trim();
+        if !version.is_empty() {
+            return format!("v{version}");
+        }
+    }
+    format!("v{}", env!("CARGO_PKG_VERSION"))
 }
 
 fn walk_bundle(
@@ -677,5 +678,19 @@ mod tests {
         assert!(quick_env("bad..example.com", "balanced").is_err());
         assert!(quick_env("edge.example.com.", "balanced").is_err());
         assert!(quick_env("edge.example.com", "nope").is_err());
+    }
+
+    #[test]
+    fn revision_prefers_git_hash_then_version_without_spawning_git() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::write(temp.path().join("VERSION"), "1.2.3\n").unwrap();
+        assert_eq!(revision(temp.path()), "v1.2.3");
+        let git = temp.path().join(".git");
+        fs::create_dir_all(git.join("refs/heads")).unwrap();
+        fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        fs::write(git.join("refs/heads/main"), "abcdef1234567890\n").unwrap();
+        assert_eq!(revision(temp.path()), "abcdef1");
+        fs::write(git.join("HEAD"), "1234567890abcdef\n").unwrap();
+        assert_eq!(revision(temp.path()), "1234567");
     }
 }

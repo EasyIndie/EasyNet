@@ -47,7 +47,8 @@ echo "==> build host (debug, incremental)"
 
 echo "==> prepare dev app"
 mkdir -p "$DEV_APP/Contents/MacOS" "$DEV_APP/Contents/Resources/ui/bundle" \
-  "$DEV_APP/Contents/Resources" "$DEV_APP/Contents/Library/SystemExtensions"
+  "$DEV_APP/Contents/Resources" "$DEV_APP/Contents/Library/SystemExtensions" \
+  "$DEV_APP/Contents/Resources/server"
 if [[ ! -f "$DEV_APP/Contents/Info.plist" ]]; then
   cp "$INSTALLED/Contents/Info.plist" "$DEV_APP/Contents/Info.plist"
   cp "$INSTALLED/Contents/embedded.provisionprofile" "$DEV_APP/Contents/embedded.provisionprofile"
@@ -80,6 +81,9 @@ mkdir -p "$DEV_APP/Contents/Resources/ui/bundle"
 cp "$APP_ROOT/ui/bundle/bundle.js" "$APP_ROOT/ui/bundle/bundle.nshc" \
   "$APP_ROOT/ui/bundle/app.json" "$APP_ROOT/ui/bundle/capabilities.json" \
   "$DEV_APP/Contents/Resources/ui/bundle/"
+rm -rf "$DEV_APP/Contents/Resources/server"
+mkdir -p "$DEV_APP/Contents/Resources/server"
+cp -R "$REPO_ROOT/server/." "$DEV_APP/Contents/Resources/server/"
 chmod -R a+rX "$DEV_APP"
 
 TMP_ENT="$(mktemp "${TMPDIR:-/tmp}/easynet-dev-ent.XXXXXX")"

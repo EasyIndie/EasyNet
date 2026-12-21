@@ -151,6 +151,7 @@ app/macos/dev.sh --release  # 使用 release host binary
 - 复用 `/Applications/EasyNet.app` 中已公证的 System Extension 与 embedded profiles；
 - 通过 LaunchServices（`open -n`）启动，保证 TCC 相机权限归属于 EasyNet；
 - 共享正式 app 的 `~/Library/Application Support/EasyNet` 状态；
+- 会把 `server/` 一并复制进 dev app 的 `Contents/Resources/server`，部署时使用内置脚本，不再回退访问仓库目录或触发 macOS Documents/TCC 权限弹窗；
 - 仅当准备发布/交付安装包时再运行 `macos-release.yml` 或 `build-pkg.sh`。
 
 ## Cloudflare OAuth（macOS）
