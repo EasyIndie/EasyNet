@@ -24,6 +24,22 @@ class MainActivity : Activity() {
     internal val mainHandler = Handler(Looper.getMainLooper())
     internal var activeServer: String? = null
     private var qrReply: NshHostReply? = null
+    private var oauthReply: NshHostReply? = null
+    private var lastVpnPayload: Map<String, Any?>? = null
+    private val statusPoll = object : Runnable {
+        override fun run() {
+            controller.refreshFromService()
+            if (!EasyNetVpnService.active && controller.status == VPNTunnelContract.error) {
+                activeServer = null
+            }
+            val payload = vpnPayload()
+            if (payload != lastVpnPayload) {
+                lastVpnPayload = payload
+                nsh.send("vpn.status", payload)
+            }
+            mainHandler.postDelayed(this, 1000)
+        }
+    }
     internal val stateDir: String get() = File(filesDir, "state").absolutePath
     private val coreExecutor = Executors.newFixedThreadPool(4) { runnable ->
         Thread(runnable, "EasyNetCore").apply { isDaemon = true }
@@ -42,6 +58,7 @@ class MainActivity : Activity() {
                     "mode" to "tun",
                     "state_dir" to stateDir,
                     "source_dir" to filesDir.absolutePath,
+                    "cloudflare_oauth" to "1",
                     "locale" to java.util.Locale.getDefault().toLanguageTag(),
                 ),
             )
@@ -119,16 +136,71 @@ class MainActivity : Activity() {
         val args = data as? Map<*, *> ?: emptyMap<String, Any?>()
         coreExecutor.execute {
             try {
+                if (deployLog || method == "deploy.start" || method == "deploy.quick") {
+                    val id = args["id"]?.toString() ?: ""
+                    val batcher = DeployLogBatcher(id)
+                    val result = CoreBridge.callWithEvents(method, args, stateDir) { chunk ->
+                        batcher.append(chunk)
+                    }
+                    batcher.flush()
+                    mainHandler.post { reply.resolve(mapResult(result)) }
+                    return@execute
+                }
                 val result = CoreBridge.call(method, args, stateDir)
                 val mapped = mapResult(result)
-                if (deployLog) {
-                    val id = args["id"]?.toString() ?: ""
-                    val text = result.optString("log", "")
-                    mainHandler.post { nsh.send("deploy.log", mapOf("server" to id, "text" to text)) }
+                if (method == "dns.logout") {
+                    mainHandler.post { CloudflareOAuthActivity.clearBrowserData(applicationContext) }
                 }
                 mainHandler.post { reply.resolve(mapped) }
             } catch (error: Throwable) {
                 resolveError(reply, error)
+            }
+        }
+    }
+
+    private inner class DeployLogBatcher(private val serverId: String) {
+        private val lock = Any()
+        private val pending = StringBuilder()
+        private var scheduled = false
+
+        fun append(text: String) {
+            if (text.isEmpty()) return
+            val immediate = synchronized(lock) {
+                pending.append(text)
+                if (pending.length >= 32000) {
+                    val chunk = takeLocked()
+                    scheduled = false
+                    chunk
+                } else {
+                    if (!scheduled) {
+                        scheduled = true
+                        mainHandler.postDelayed({ drain() }, 60)
+                    }
+                    ""
+                }
+            }
+            if (immediate.isNotEmpty()) send(immediate)
+        }
+
+        private fun drain() {
+            val chunk = synchronized(lock) {
+                scheduled = false
+                takeLocked()
+            }
+            if (chunk.isNotEmpty()) send(chunk)
+        }
+
+        fun flush() = drain()
+
+        private fun takeLocked(): String {
+            val chunk = pending.toString()
+            pending.setLength(0)
+            return chunk
+        }
+
+        private fun send(chunk: String) {
+            mainHandler.post {
+                nsh.send("deploy.log", mapOf("server" to serverId, "text" to chunk))
             }
         }
     }
@@ -208,6 +280,47 @@ class MainActivity : Activity() {
                 }
             }
         }
+        nsh.handle("dns.oauth_login") { data, reply ->
+            if (oauthReply != null) {
+                reply.reject("Cloudflare 登录已在进行中")
+                return@handle
+            }
+            val input = data as? Map<*, *>
+            val beginArgs = mutableMapOf<String, Any?>()
+            (input?.get("account") as? String)?.takeIf { it.isNotEmpty() }?.let { beginArgs["account"] = it }
+            (input?.get("label") as? String)?.takeIf { it.isNotEmpty() }?.let { beginArgs["label"] = it }
+            coreExecutor.execute {
+                try {
+                    val begun = CoreBridge.call("dns.oauth_begin", beginArgs, stateDir)
+                    val authUrl = begun.optString("auth_url")
+                    val redirectUri = begun.optString("redirect_uri")
+                    if (authUrl.isEmpty() || redirectUri.isEmpty()) {
+                        resolveError(reply, IllegalStateException("无法生成 Cloudflare 登录地址"))
+                        return@execute
+                    }
+                    mainHandler.post {
+                        if (oauthReply != null) {
+                            reply.reject("Cloudflare 登录已在进行中")
+                            return@post
+                        }
+                        oauthReply = reply
+                        try {
+                            startActivityForResult(
+                                Intent(this, CloudflareOAuthActivity::class.java)
+                                    .putExtra(CloudflareOAuthActivity.EXTRA_AUTH_URL, authUrl)
+                                    .putExtra(CloudflareOAuthActivity.EXTRA_REDIRECT_URI, redirectUri),
+                                OAUTH_REQUEST,
+                            )
+                        } catch (error: Throwable) {
+                            oauthReply = null
+                            reply.reject("无法打开 Cloudflare 登录页：${error.message ?: error.toString()}")
+                        }
+                    }
+                } catch (error: Throwable) {
+                    resolveError(reply, error)
+                }
+            }
+        }
         nsh.handle("clipboard.write") { data, reply ->
             val text = (data as? Map<*, *>)?.get("text") as? String
             if (text.isNullOrEmpty()) {
@@ -227,6 +340,8 @@ class MainActivity : Activity() {
                     "mode" to "tun",
                     "state_dir" to stateDir,
                     "source_dir" to filesDir.absolutePath,
+                    "locale" to java.util.Locale.getDefault().toLanguageTag(),
+                    "cloudflare_oauth" to "1",
                     "vpn" to vpnPayload(),
                 ),
             )
@@ -273,9 +388,44 @@ class MainActivity : Activity() {
             }
             return
         }
+        if (requestCode == OAUTH_REQUEST) {
+            val reply = oauthReply
+            oauthReply = null
+            if (reply == null) return
+            val callbackUrl = data?.getStringExtra(CloudflareOAuthActivity.EXTRA_CALLBACK_URL)?.trim().orEmpty()
+            if (resultCode == RESULT_OK && callbackUrl.isNotEmpty()) {
+                coreExecutor.execute {
+                    try {
+                        val result = CoreBridge.call(
+                            "dns.oauth_complete",
+                            mapOf("callback_url" to callbackUrl),
+                            stateDir,
+                        )
+                        mainHandler.post { reply.resolve(mapResult(result)) }
+                    } catch (error: Throwable) {
+                        resolveError(reply, error)
+                    }
+                }
+            } else {
+                val error = data?.getStringExtra(CloudflareOAuthActivity.EXTRA_ERROR)?.trim().orEmpty()
+                reply.reject(error.ifEmpty { "已取消 Cloudflare 登录" })
+            }
+            return
+        }
         if (requestCode != AndroidVPNController.REQUEST_VPN) return
         controller.onConsentResult(resultCode == RESULT_OK)
         scheduleRefresh(8)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        mainHandler.removeCallbacks(statusPoll)
+        mainHandler.post(statusPoll)
+    }
+
+    override fun onPause() {
+        mainHandler.removeCallbacks(statusPoll)
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -288,5 +438,6 @@ class MainActivity : Activity() {
     companion object {
         private const val TAG = "EasyNetAndroid"
         private const val QR_REQUEST = 4216
+        private const val OAUTH_REQUEST = 4217
     }
 }

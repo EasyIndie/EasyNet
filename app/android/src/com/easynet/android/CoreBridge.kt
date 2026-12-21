@@ -29,8 +29,20 @@ object CoreBridge {
     @Volatile
     private var secretKeyReady = false
 
+    interface EventListener {
+        fun onEvent(text: String)
+    }
+
     @JvmStatic
     private external fun nativeCall(method: String, argsJson: String, stateDir: String): String
+
+    @JvmStatic
+    private external fun nativeCallWithEvents(
+        method: String,
+        argsJson: String,
+        stateDir: String,
+        listener: EventListener,
+    ): String
 
     @JvmStatic
     private external fun nativeSetSecretKey(key: ByteArray): Boolean
@@ -98,6 +110,31 @@ object CoreBridge {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
         return cipher.doFinal(encrypted)
+    }
+
+    fun callWithEvents(
+        method: String,
+        args: Any?,
+        stateDir: String,
+        onEvent: (String) -> Unit,
+    ): JSONObject {
+        val argsJson = toJsonObject(args as? Map<*, *> ?: emptyMap<String, Any?>()).toString()
+        val response = JSONObject(
+            nativeCallWithEvents(
+                method,
+                argsJson,
+                stateDir,
+                object : EventListener {
+                    override fun onEvent(text: String) {
+                        onEvent(text)
+                    }
+                },
+            ),
+        )
+        if (!response.optBoolean("ok", false)) {
+            throw RuntimeException(response.optString("error", "unknown core error"))
+        }
+        return response.optJSONObject("result") ?: JSONObject()
     }
 
     fun call(method: String, args: Any?, stateDir: String): JSONObject {

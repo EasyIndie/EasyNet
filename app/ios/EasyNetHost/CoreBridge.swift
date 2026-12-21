@@ -123,6 +123,77 @@ final class CoreBridge: @unchecked Sendable {
         ])
     }
 
+    private final class EventBox {
+        let onEvent: (String) -> Void
+        init(_ onEvent: @escaping (String) -> Void) { self.onEvent = onEvent }
+    }
+
+    private static let bridgeEventCallback: @convention(c) (UnsafePointer<CChar>?, UnsafeMutableRawPointer?) -> Void = { pointer, context in
+        guard let pointer, let context else { return }
+        let text = String(cString: pointer)
+        let box = Unmanaged<EventBox>.fromOpaque(context).takeUnretainedValue()
+        box.onEvent(text)
+    }
+
+    func callWithEvents(
+        _ method: String,
+        _ args: [String: Any] = [:],
+        onEvent: @escaping (String) -> Void
+    ) throws -> [String: Any] {
+        let data = try JSONSerialization.data(withJSONObject: args, options: [])
+        guard let argsJSON = String(data: data, encoding: .utf8) else {
+            throw NSError(domain: "EasyNetCore", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "cannot encode bridge arguments",
+            ])
+        }
+        let box = EventBox(onEvent)
+        let boxPointer = Unmanaged.passUnretained(box).toOpaque()
+        let pointer = method.withCString { methodPtr in
+            argsJSON.withCString { argsPtr in
+                stateDir.withCString { statePtr in
+                    easynet_call_with_events(methodPtr, argsPtr, statePtr, Self.bridgeEventCallback, boxPointer)
+                }
+            }
+        }
+        guard let pointer else {
+            throw NSError(domain: "EasyNetCore", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "EasyNet core returned no response",
+            ])
+        }
+        defer { easynet_free_string(pointer) }
+        let response = String(cString: pointer)
+        guard let responseData = response.data(using: .utf8),
+              let object = try JSONSerialization.jsonObject(with: responseData) as? [String: Any]
+        else {
+            throw NSError(domain: "EasyNetCore", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "invalid response from EasyNet core",
+            ])
+        }
+        if object["ok"] as? Bool == true {
+            return object["result"] as? [String: Any] ?? [:]
+        }
+        let message = object["error"] as? String ?? "EasyNet core error"
+        throw NSError(domain: "EasyNetCore", code: 1, userInfo: [
+            NSLocalizedDescriptionKey: message,
+        ])
+    }
+
+    func callWithEventsAsync(
+        _ method: String,
+        _ args: [String: Any] = [:],
+        onEvent: @escaping (String) -> Void
+    ) async throws -> [String: Any] {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    continuation.resume(returning: try self.callWithEvents(method, args, onEvent: onEvent))
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
     func callAsync(_ method: String, _ args: [String: Any] = [:]) async throws -> [String: Any] {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {

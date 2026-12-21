@@ -10,6 +10,8 @@ object VPNTunnelContract {
     const val connected = "connected"
     const val disconnected = "disconnected"
     const val authorizing = "authorizing"
+    const val connecting = "connecting"
+    const val error = "error"
 }
 
 /** Interface the embedded NSH UI reaches through `host.call("vpn.*")`. */
@@ -47,6 +49,8 @@ class AndroidVPNController(private val activity: Activity) : VPNControlling {
     }
 
     private fun startService() {
+        status = VPNTunnelContract.connecting
+        detail = "starting VpnService"
         val intent = Intent(activity, EasyNetVpnService::class.java)
             .setAction(EasyNetVpnService.ACTION_START)
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
@@ -80,15 +84,22 @@ class AndroidVPNController(private val activity: Activity) : VPNControlling {
     }
 
     override fun refreshFromService() {
-        if (EasyNetVpnService.active) {
-            status = VPNTunnelContract.connected
-            detail = "TUN active"
-        } else {
-            status = VPNTunnelContract.disconnected
-            detail = if (EasyNetVpnService.lastError.isNotEmpty()) {
-                "VpnService error: ${EasyNetVpnService.lastError}"
-            } else {
-                "VpnService idle"
+        when {
+            EasyNetVpnService.active -> {
+                status = VPNTunnelContract.connected
+                detail = "TUN active"
+            }
+            EasyNetVpnService.starting -> {
+                status = VPNTunnelContract.connecting
+                detail = "starting libbox"
+            }
+            EasyNetVpnService.lastError.isNotEmpty() -> {
+                status = VPNTunnelContract.error
+                detail = "VpnService error: ${EasyNetVpnService.lastError}"
+            }
+            else -> {
+                status = VPNTunnelContract.disconnected
+                detail = "VpnService idle"
             }
         }
     }

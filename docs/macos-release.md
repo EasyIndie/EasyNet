@@ -155,9 +155,32 @@ app/macos/dev.sh --release  # 使用 release host binary
 
 ## Cloudflare OAuth（macOS）
 
-`app/macos/oauth-login` 是 macOS 的 Cloudflare OAuth 登录组件：使用与 iOS 相同的
-PKCE 参数（client id、loopback redirect、`zone.read dns.read dns.write offline_access`），
-在临时 `WKWebView`（non-persistent data store）中完成登录，拦截
-`http://127.0.0.1:52731/oauth/cloudflare` 回调并把授权码交给 host 的
-`dns.oauth_exchange`。该组件由 `package.sh` 与 `dev.sh` 编译到
-`Contents/Resources/easynet-cloudflare-oauth`。
+Cloudflare OAuth 的 PKCE、配置常量（client id、loopback redirect、
+`zone.read dns.read dns.write offline_access`）、state/回调校验与 token 交换都在
+共享 Rust 移动桥中：`dns.oauth_begin` 返回授权 URL/redirect，平台浏览器只负责展示
+登录页并回传 `http://127.0.0.1:52731/oauth/cloudflare` 回调，`dns.oauth_complete`
+完成校验与连接。Apple 端导航策略共用 `app/shared/apple/CloudflareOAuthPolicy.swift`。
+
+macOS 的 `app/macos/oauth-login` 只是薄登录窗口组件（接收 auth_url/redirect_uri，
+使用临时 non-persistent `WKWebView`，支持 Cloudflare 登录后落地首页恢复），由
+`package.sh` 与 `dev.sh` 编译到 `Contents/Resources/easynet-cloudflare-oauth`。
+
+## 菜单栏与高频日志
+
+macOS host 通过 `app/macos/host/menubar.m` 创建 `NSStatusItem`：
+
+- 状态文字/图标随 VPN 状态变化（已连接、连接中、失败、未连接）并显示最近服务器；
+- 菜单提供连接/断开（连接时自动使用上次成功连接的服务器；没有服务器时打开主窗口）、
+  打开主窗口、退出；
+- 主窗口关闭后，点击“打开 EasyNet”会通过 NSH 的 reopen 事件重新打开并聚焦；只触发一次
+  reopen，不会创建重复窗口；
+- host 的 400ms 状态轮询只在状态键变化时更新菜单和发送 `vpn.status`；部署日志在 host
+  侧按 60ms/16KB 合并，UI 侧继续按 50ms 合并并把终端渲染结果缓存，避免高频日志导致卡顿。
+- 剪贴板通过主机进程内 `NSPasteboard` 写入，不再启动外部 `pbcopy`。
+
+### App Store 分发准备（待完成）
+
+当前版本仍是 Developer ID + PKG 分发。App Store 版本还需要独立的 App Sandbox
+entitlements/profiles、去掉外部可执行 helper（扫码/OAuth 迁移到进程内或 XPC）、移除
+App Store 包的 postinstall、补充隐私清单，以及新的 App Store 构建工作流；详见
+后续 `macos-appstore` 计划。

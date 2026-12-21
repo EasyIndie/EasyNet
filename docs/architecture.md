@@ -28,6 +28,9 @@ app/ui (shared NSH TSX)  -> host.call bridge -> app/macos | app/ios | app/androi
    - `core/src/cloud/` — `Provider` trait + registry (`provider(dirs, name)`);
      new cloud = implement the trait and register it. Never expose API keys.
    - `core/src/dns.rs` — DNS automation providers; currently Cloudflare.
+     Cloudflare OAuth client configuration, PKCE helpers and callback
+     validation live here; hosts only present the login browser and pass the
+     loopback callback back to `dns.oauth_begin` / `dns.oauth_complete`.
    - `core/src/profiles/` — imported subscription storage, fetch, format
      parsing/protocol filtering and sing-box rendering (see
      `docs/design/client-profiles.md`), separate from server inventory.
@@ -35,9 +38,12 @@ app/ui (shared NSH TSX)  -> host.call bridge -> app/macos | app/ios | app/androi
      (`cloud.*`, `cost.*`, `backup.*`, `dns.*`, `server.*`,
      `subscription.server_links`, `vpn.prepare`, `ssh.*`, `deploy.start`,
      `profiles.*`) used by all three hosts (iOS, Android and macOS). The macOS
-     host only keeps platform-specific Network Extension/QR/clipboard adapters
-     and forwards every other bridge call to this shared service; its deploy calls
-     use `call_json_with_events` for live log streaming.
+     host only keeps platform-specific Network Extension/menu bar/QR/clipboard
+     adapters and forwards every other bridge call to this shared service.
+     Deploy calls on all three hosts use `call_json_with_events` (iOS FFI and
+     Android JNI expose the same event callback) for coalesced live log
+     streaming. OAuth browser policy is shared between Apple hosts in
+     `app/shared/apple/CloudflareOAuthPolicy.swift`.
      `scripts/check_version_consistency.sh` and `tests/test_bridge_contract.bats`
      guard capability/host drift.
    - `core/src/store.rs` — transactional SQLite metadata store `state.db`
@@ -46,11 +52,13 @@ app/ui (shared NSH TSX)  -> host.call bridge -> app/macos | app/ios | app/androi
      Legacy pre-0.9 JSON files are imported once and removed; secrets remain
      encrypted files under the secret store.
    - `core/android-jni/` and `core/ios-ffi/` are thin wrappers around
-     `mobile-bridge`.
+     `mobile-bridge`; both expose the shared event-streaming entry point.
 3. **app/** — thin clients: shared `app/ui` TSX + platform hosts.
    - `app/macos` — Rust NSH `AppView` host + Network Extension System Extension
      (`com.easynet.macos.tunnel`) using the shared `app/shared/apple` provider
-     and libbox; no root helper.
+     and libbox; no root helper. The host also owns the macOS status bar item
+     (connection state, connect/disconnect, reopen main window) and in-process
+     pasteboard bridge.
    - `app/ios` — Swift `NshAppView` host + Packet Tunnel/libbox extension using
      the same shared provider, linking `libeasynet_core_ios.a`.
    - `app/android` — Kotlin `NshView` host + `VpnService`/libbox, linking JNI.
@@ -111,7 +119,9 @@ in `types.ts`. Components never construct engine configs or shell commands.
   core module first), register in macOS host's shared bridge list, add to
   `app/ui/nsh.json` capabilities, call from `app/ui/App.tsx`, add mock handler in
   `app/ui/App.test.tsx`, run `nsh check` + `nsh test`. iOS/Android inherit the
-  bridge method through `mobile-bridge`.
+  bridge method through `mobile-bridge`; if it streams events, use
+  `call_json_with_events` / the FFI/JNI event callback and coalesce large log
+  chunks in the host before sending `deploy.log`.
 - **Server protocol**: `server/protocols/<name>/` + Bats tests + dry-run/real
   pinned client validation when client rendering changes.
 - **Design decisions**: only language/framework/engine/storage/protocol

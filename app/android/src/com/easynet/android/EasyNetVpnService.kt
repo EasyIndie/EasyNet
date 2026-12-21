@@ -58,17 +58,21 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
         startAsForeground()
         when (intent?.action) {
             ACTION_STOP -> {
+                starting = false
                 stopBox()
                 stopForeground(true)
                 stopSelf()
                 return START_NOT_STICKY
             }
             else -> {
+                starting = true
+                lastError = ""
                 Thread({
                     // ACTION_START while already connected means switching
                     // servers or reloading config: stop the old tunnel first.
                     if (commandServer != null) stopBox()
                     startBox()
+                    starting = false
                 }, "EasyNetVpnStart").start()
                 return START_STICKY
             }
@@ -465,6 +469,9 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
 
         @Volatile
         var active: Boolean = false
+
+        @Volatile
+        var starting: Boolean = false
 
         @Volatile
         var lastError: String = ""

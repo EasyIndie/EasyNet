@@ -310,6 +310,14 @@ export function queueDeployLog(text: string) {
   }, LOG_FLUSH_DELAY_MS);
 }
 
+export let deployLogStreamed = false;
+export function resetDeployLogStream() {
+  deployLogStreamed = false;
+}
+export function deployLogWasStreamed(): boolean {
+  return deployLogStreamed;
+}
+
 export function flushDeployLog() {
   if (pendingDeployLogTimer !== undefined) {
     clearTimeout(pendingDeployLogTimer);
@@ -361,7 +369,10 @@ host.on<VPN>("vpn.status", (payload) => {
 });
 
 host.on<DeployLog>("deploy.log", (payload) => {
-  if (payload.text) queueDeployLog(payload.text);
+  if (payload.text) {
+    deployLogStreamed = true;
+    queueDeployLog(payload.text);
+  }
 });
 
 export async function refreshSsh() {

@@ -62,9 +62,9 @@ swiftc -O -swift-version 5 -target "$ARCH-apple-macosx14.0" \
   "$ROOT/qr-scan/main.swift" -o "$DEV_APP/Contents/Resources/easynet-qr-scan"
 chmod 0755 "$DEV_APP/Contents/Resources/easynet-qr-scan"
 swiftc -O -swift-version 5 -target "$ARCH-apple-macosx14.0" \
-  -framework AppKit -framework WebKit -framework CryptoKit \
+  -framework AppKit -framework WebKit \
   -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$ROOT/oauth-login/Info.plist" \
-  "$ROOT/oauth-login/main.swift" -o "$DEV_APP/Contents/Resources/easynet-cloudflare-oauth"
+  "$APP_ROOT/shared/apple/CloudflareOAuthPolicy.swift" "$ROOT/oauth-login/main.swift" -o "$DEV_APP/Contents/Resources/easynet-cloudflare-oauth"
 chmod 0755 "$DEV_APP/Contents/Resources/easynet-cloudflare-oauth"
 # Always refresh the Network Extension/profile if the installed app changed.
 if [[ "$INSTALLED/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension/Contents/Info.plist" -nt "$DEV_APP/Contents/Library/SystemExtensions/com.easynet.macos.tunnel.systemextension/Contents/Info.plist" ]]; then

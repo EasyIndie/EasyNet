@@ -1,6 +1,57 @@
 import UIKit
 import NativeShell
 
+
+/// Coalesces high-frequency deployment log chunks before sending them to NSH.
+private final class DeployLogBatcher {
+    private let lock = NSLock()
+    private let flushOnMain: (String) -> Void
+    private var pending = ""
+    private var timer: DispatchWorkItem?
+
+    init(flush: @escaping (String) -> Void) {
+        self.flushOnMain = flush
+    }
+
+    func append(_ chunk: String) {
+        guard !chunk.isEmpty else { return }
+        lock.lock()
+        pending += chunk
+        if pending.utf16.count >= 32_000 {
+            let chunk = pending
+            pending = ""
+            lock.unlock()
+            send(chunk)
+            return
+        }
+        if timer == nil {
+            let item = DispatchWorkItem { [weak self] in self?.drain() }
+            timer = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06, execute: item)
+        }
+        lock.unlock()
+    }
+
+    private func drain() {
+        lock.lock()
+        timer = nil
+        let chunk = pending
+        pending = ""
+        lock.unlock()
+        if !chunk.isEmpty { send(chunk) }
+    }
+
+    func flush() {
+        drain()
+    }
+
+    private func send(_ chunk: String) {
+        DispatchQueue.main.async { [weak self] in
+            self?.flushOnMain(chunk)
+        }
+    }
+}
+
 final class EmbedViewController: UIViewController {
     private let appView = NshAppView()
     private let core = CoreBridge.shared
@@ -89,14 +140,21 @@ final class EmbedViewController: UIViewController {
 
     private func callCore(_ method: String, _ data: Any?) async throws -> Any? {
         let args = data as? [String: Any] ?? [:]
-        let result = try await core.callAsync(method, args)
+        let result: [String: Any]
+        if method == "deploy.start" || method == "deploy.quick" {
+            let id = args["id"] as? String ?? ""
+            let batcher = DeployLogBatcher { [weak self] chunk in
+                self?.appView.send("deploy.log", ["server": id, "text": chunk])
+            }
+            result = try await core.callWithEventsAsync(method, args) { chunk in
+                batcher.append(chunk)
+            }
+            batcher.flush()
+        } else {
+            result = try await core.callAsync(method, args)
+        }
         if method == "dns.logout" {
             Task { await CloudflareOAuth.clearWebsiteData() }
-        }
-        if method == "deploy.start" {
-            let id = args["id"] as? String ?? ""
-            let text = result["log"] as? String ?? ""
-            appView.send("deploy.log", ["server": id, "text": text])
         }
         return mapResult(result)
     }
@@ -149,27 +207,38 @@ final class EmbedViewController: UIViewController {
                 "state_dir": self.core.stateDir,
                 "source_dir": self.core.sourceDir,
                 "locale": Locale.preferredLanguages.first ?? Locale.current.identifier,
+                "cloudflare_oauth": "1",
                 "vpn": self.vpnPayload(),
             ]
         }
         appView.handle("dns.oauth_login") { [weak self] data in
             guard let self else { return nil }
-            let authorization = try await self.cloudflareOAuth.authorize()
-            var args: [String: Any] = [
-                "code": authorization.code,
-                "code_verifier": authorization.codeVerifier,
-                "redirect_uri": CloudflareOAuth.redirectURI,
-                "client_id": CloudflareOAuth.clientID,
-            ]
+            var beginArgs: [String: Any] = [:]
             if let input = data as? [String: Any] {
                 if let account = input["account"] as? String, !account.isEmpty {
-                    args["account"] = account
+                    beginArgs["account"] = account
                 }
                 if let label = input["label"] as? String, !label.isEmpty {
-                    args["label"] = label
+                    beginArgs["label"] = label
                 }
             }
-            let result = try await self.core.callAsync("dns.oauth_exchange", args)
+            let begun = try await self.core.callAsync("dns.oauth_begin", beginArgs)
+            guard let authURLString = begun["auth_url"] as? String,
+                  let redirectString = begun["redirect_uri"] as? String,
+                  let authURL = URL(string: authURLString),
+                  let redirectURL = URL(string: redirectString)
+            else {
+                throw NSError(domain: "EasyNetOAuth", code: 2, userInfo: [
+                    NSLocalizedDescriptionKey: "无法生成 Cloudflare 登录地址",
+                ])
+            }
+            let callbackURL = try await self.cloudflareOAuth.authorize(
+                authURL: authURL,
+                redirectURI: redirectURL
+            )
+            let result = try await self.core.callAsync("dns.oauth_complete", [
+                "callback_url": callbackURL.absoluteString,
+            ])
             return self.mapResult(result)
         }
         appView.handle("vpn.status") { [weak self] _ in

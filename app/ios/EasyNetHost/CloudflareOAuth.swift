@@ -1,34 +1,16 @@
-import CryptoKit
 import Foundation
-import Security
 import UIKit
 import WebKit
 
-/// Local loopback Cloudflare OAuth (Authorization Code + PKCE, no client secret).
-/// Cloudflare requires an http(s) redirect URI. The in-app web view intercepts
-/// the loopback callback directly before any network request is made.
-///
-/// Cloudflare's dashboard sign-in can land on the dashboard home after a fresh
-/// login instead of returning to the pending OAuth challenge. When that happens
-/// this controller reloads the original authorization URL with the new session
-/// cookies, so the user still completes the whole flow in one presentation.
+/// In-app Cloudflare OAuth browser (Authorization Code + PKCE). PKCE, state
+/// validation, callback parsing and token exchange live in the shared Rust
+/// mobile bridge (`dns.oauth_begin` / `dns.oauth_complete`); this controller
+/// only presents the login page and returns the loopback callback URL.
 @MainActor
 final class CloudflareOAuth: NSObject {
-    static let clientID = "b01f9c9d743547bf7c6385ca45fa8af2"
-    static let redirectURI = "http://127.0.0.1:52731/oauth/cloudflare"
-    private static let authEndpoint = "https://dash.cloudflare.com/oauth2/auth"
-    private static let scope = "zone.read dns.read dns.write offline_access"
-
-    struct Authorization {
-        let code: String
-        let codeVerifier: String
-    }
-
     private let anchorProvider: () -> UIWindow?
     private var presentedController: UIViewController?
-    private var continuation: CheckedContinuation<Authorization, Error>?
-    private var expectedState = ""
-    private var codeVerifier = ""
+    private var continuation: CheckedContinuation<URL, Error>?
     private var finished = false
 
     init(anchorProvider: @escaping () -> UIWindow?) {
@@ -36,19 +18,13 @@ final class CloudflareOAuth: NSObject {
         super.init()
     }
 
-    func authorize() async throws -> Authorization {
+    func authorize(authURL: URL, redirectURI: URL) async throws -> URL {
         guard continuation == nil else {
             throw NSError(domain: "EasyNetOAuth", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: "Cloudflare 登录已在进行中",
             ])
         }
-        let verifier = Self.randomURLSafe(64)
-        let challenge = Self.sha256Base64URL(verifier)
-        let state = Self.randomURLSafe(24)
-        codeVerifier = verifier
-        expectedState = state
         finished = false
-        let authURL = try buildAuthURL(challenge: challenge, state: state)
         return try await withCheckedThrowingContinuation { continuation in
             self.continuation = continuation
             guard let presenter = Self.topViewController(from: anchorProvider()) else {
@@ -59,9 +35,9 @@ final class CloudflareOAuth: NSObject {
             }
             let controller = OAuthWebViewController(
                 authURL: authURL,
-                redirectURL: URL(string: Self.redirectURI)!,
+                redirectURL: redirectURI,
                 onCallback: { [weak self] url in
-                    self?.handleCallback(url)
+                    self?.finish(.success(url))
                 },
                 onFailure: { [weak self] error in
                     self?.finish(.failure(error))
@@ -79,62 +55,9 @@ final class CloudflareOAuth: NSObject {
         }
     }
 
-    private func buildAuthURL(challenge: String, state: String) throws -> URL {
-        var components = URLComponents(string: Self.authEndpoint)!
-        components.queryItems = [
-            URLQueryItem(name: "response_type", value: "code"),
-            URLQueryItem(name: "client_id", value: Self.clientID),
-            URLQueryItem(name: "redirect_uri", value: Self.redirectURI),
-            URLQueryItem(name: "scope", value: Self.scope),
-            URLQueryItem(name: "code_challenge", value: challenge),
-            URLQueryItem(name: "code_challenge_method", value: "S256"),
-            URLQueryItem(name: "state", value: state),
-        ]
-        guard let url = components.url else {
-            throw NSError(domain: "EasyNetOAuth", code: 4, userInfo: [
-                NSLocalizedDescriptionKey: "无法生成 Cloudflare 登录地址",
-            ])
-        }
-        return url
-    }
-
-    private func handleCallback(_ url: URL) {
-        var items: [String: String] = [:]
-        for item in URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? [] {
-            // Keep the first occurrence; duplicate query keys must never crash
-            // the OAuth callback parser.
-            if items[item.name] == nil {
-                items[item.name] = item.value ?? ""
-            }
-        }
-        if let error = items["error"], !error.isEmpty {
-            let detail = items["error_description"].flatMap { $0.isEmpty ? nil : $0 } ?? error
-            finish(.failure(NSError(domain: "EasyNetOAuth", code: 8, userInfo: [
-                NSLocalizedDescriptionKey: "Cloudflare 登录失败：\(detail)",
-            ])))
-            return
-        }
-        guard let code = items["code"], !code.isEmpty else {
-            finish(.failure(NSError(domain: "EasyNetOAuth", code: 9, userInfo: [
-                NSLocalizedDescriptionKey: "Cloudflare 未返回授权码，请重试",
-            ])))
-            return
-        }
-        guard items["state"] == expectedState else {
-            finish(.failure(NSError(domain: "EasyNetOAuth", code: 10, userInfo: [
-                NSLocalizedDescriptionKey: "Cloudflare 登录校验失败（state 不匹配），请重试",
-            ])))
-            return
-        }
-        finish(.success(Authorization(code: code, codeVerifier: codeVerifier)))
-    }
-
-    private func finish(_ result: Result<Authorization, Error>) {
+    private func finish(_ result: Result<URL, Error>) {
         guard !finished else { return }
         finished = true
-        if case .failure(let error) = result {
-        } else {
-        }
         let active = presentedController
         presentedController = nil
         if let active, active.presentingViewController != nil {
@@ -143,8 +66,8 @@ final class CloudflareOAuth: NSObject {
         let pending = continuation
         continuation = nil
         switch result {
-        case .success(let authorization):
-            pending?.resume(returning: authorization)
+        case .success(let callbackURL):
+            pending?.resume(returning: callbackURL)
         case .failure(let error):
             pending?.resume(throwing: error)
         }
@@ -165,23 +88,6 @@ final class CloudflareOAuth: NSObject {
             top = presented
         }
         return top
-    }
-
-    private static func randomURLSafe(_ byteCount: Int) -> String {
-        var bytes = [UInt8](repeating: 0, count: byteCount)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-        return Data(bytes).base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
-    }
-
-    private static func sha256Base64URL(_ text: String) -> String {
-        let digest = SHA256.hash(data: Data(text.utf8))
-        return Data(digest).base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
     }
 }
 
@@ -267,14 +173,7 @@ private final class OAuthWebViewController: UIViewController, WKNavigationDelega
     }
 
     private func isAllowedPage(_ url: URL) -> Bool {
-        guard let scheme = url.scheme?.lowercased() else { return false }
-        if scheme == "about" { return true }
-        // OAuth login legitimately crosses Cloudflare SSO, Apple ID, Google
-        // and identity-provider help/consent pages. Keep the embedded session
-        // encrypted end-to-end by allowing only HTTPS (plus about:blank for
-        // WebKit scaffolding); the loopback callback is intercepted separately
-        // before this check and never loads over the network.
-        return scheme == "https"
+        CloudflareOAuthPolicy.isAllowedPage(url)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
@@ -339,13 +238,7 @@ private final class OAuthWebViewController: UIViewController, WKNavigationDelega
     }
 
     private func isCallbackURL(_ url: URL) -> Bool {
-        guard let actual = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              let expected = URLComponents(url: redirectURL, resolvingAgainstBaseURL: false)
-        else { return false }
-        return actual.scheme?.lowercased() == expected.scheme?.lowercased()
-            && actual.host?.lowercased() == expected.host?.lowercased()
-            && actual.port == expected.port
-            && actual.path == expected.path
+        CloudflareOAuthPolicy.isCallbackURL(url, redirectURI: redirectURL)
     }
 
     private func evaluateURL(_ url: URL?) {
@@ -369,11 +262,6 @@ private final class OAuthWebViewController: UIViewController, WKNavigationDelega
     }
 
     private func isDashboardLanding(_ url: URL) -> Bool {
-        let path = url.path
-        if path.isEmpty || path == "/" || path == "/home" {
-            return true
-        }
-        let first = path.split(separator: "/").first.map(String.init) ?? ""
-        return first.count == 32 && first.allSatisfy { $0.isHexDigit }
+        CloudflareOAuthPolicy.isDashboardLanding(url)
     }
 }

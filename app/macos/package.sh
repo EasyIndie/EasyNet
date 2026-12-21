@@ -87,9 +87,9 @@ swiftc -O -swift-version 5 -target "$HOST_ARCH-apple-macosx14.0" \
   "$QR_SOURCE" -o "$RESOURCES/easynet-qr-scan"
 chmod 0755 "$RESOURCES/easynet-qr-scan"
 swiftc -O -swift-version 5 -target "$HOST_ARCH-apple-macosx14.0" \
-  -framework AppKit -framework WebKit -framework CryptoKit \
+  -framework AppKit -framework WebKit \
   -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$OAUTH_PLIST" \
-  "$OAUTH_SOURCE" -o "$RESOURCES/easynet-cloudflare-oauth"
+  "$APP_ROOT/shared/apple/CloudflareOAuthPolicy.swift" "$OAUTH_SOURCE" -o "$RESOURCES/easynet-cloudflare-oauth"
 chmod 0755 "$RESOURCES/easynet-cloudflare-oauth"
 cp "$ROOT/AppIcon.icns" "$RESOURCES/AppIcon.icns"
 cp "$APP_ROOT/THIRD_PARTY_NOTICES.md" "$RESOURCES/THIRD_PARTY_NOTICES.md"

@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use easynet_core::{
@@ -184,6 +185,8 @@ fn handle_call(
         "dns.logout" => dns_logout(&dirs, &data),
         "dns.records" => dns_records(&dirs, &data),
         "dns.set" => dns_set(&dirs, &data),
+        "dns.oauth_begin" => dns_oauth_begin(&data),
+        "dns.oauth_complete" => dns_oauth_complete(&dirs, &data),
         "dns.oauth_exchange" => dns_oauth_exchange(&dirs, &data),
         _ => Err(format!("unknown method: {method}")),
     }
@@ -2479,6 +2482,73 @@ fn dns_logout(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     Ok(value)
 }
 
+struct PendingOAuth {
+    code_verifier: String,
+    state: String,
+    account: Option<String>,
+    label: Option<String>,
+    started: Instant,
+}
+
+static PENDING_OAUTH: Mutex<Option<PendingOAuth>> = Mutex::new(None);
+const OAUTH_PENDING_TTL: Duration = Duration::from_secs(600);
+
+fn dns_oauth_begin(data: &Value) -> Result<Value, String> {
+    let mut pending = PENDING_OAUTH
+        .lock()
+        .map_err(|_| "Cloudflare 登录状态不可用".to_string())?;
+    if let Some(existing) = pending.as_ref()
+        && existing.started.elapsed() < OAUTH_PENDING_TTL
+    {
+        return Err("Cloudflare 登录已在进行中".to_string());
+    }
+    let authorization = dns::oauth_begin().map_err(|error| error.to_string())?;
+    let account = optional_string(data, "account")
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let label = optional_string(data, "label")
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    *pending = Some(PendingOAuth {
+        code_verifier: authorization.code_verifier,
+        state: authorization.state,
+        account,
+        label,
+        started: Instant::now(),
+    });
+    Ok(json!({
+        "auth_url": authorization.auth_url,
+        "redirect_uri": dns::CLOUDFLARE_OAUTH_REDIRECT_URI,
+    }))
+}
+
+fn dns_oauth_complete(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let callback_url = string_field(data, "callback_url")?;
+    let pending = PENDING_OAUTH
+        .lock()
+        .map_err(|_| "Cloudflare 登录状态不可用".to_string())?
+        .take()
+        .ok_or_else(|| "没有进行中的 Cloudflare 登录，请重试".to_string())?;
+    if pending.started.elapsed() >= OAUTH_PENDING_TTL {
+        return Err("Cloudflare 登录超时，请重试".to_string());
+    }
+    let code = dns::oauth_callback_code(&callback_url, &pending.state)
+        .map_err(|error| error.to_string())?;
+    let mut exchange = json!({
+        "code": code,
+        "code_verifier": pending.code_verifier,
+        "redirect_uri": dns::CLOUDFLARE_OAUTH_REDIRECT_URI,
+        "client_id": dns::CLOUDFLARE_OAUTH_CLIENT_ID,
+    });
+    if let Some(account) = pending.account {
+        exchange["account"] = json!(account);
+    }
+    if let Some(label) = pending.label {
+        exchange["label"] = json!(label);
+    }
+    dns_oauth_exchange(dirs, &exchange)
+}
+
 fn dns_oauth_exchange(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let code = string_field(data, "code")?;
     let code_verifier = string_field(data, "code_verifier")?;
@@ -3083,5 +3153,43 @@ mod tests {
         let value: Value = serde_json::from_str(&out).unwrap();
         assert_eq!(value["ok"], false);
         assert!(value["error"].as_str().unwrap().contains("invalid args"));
+    }
+
+    #[test]
+    fn dns_oauth_begin_and_complete_validate_flow_state() {
+        let begun = call_json(
+            "dns.oauth_begin",
+            r#"{"label":"Work"}"#,
+            "/tmp/easynet-oauth-test",
+        );
+        let begun: Value = serde_json::from_str(&begun).unwrap();
+        assert_eq!(begun["ok"], true, "{begun}");
+        let auth_url = begun["result"]["auth_url"].as_str().unwrap();
+        assert!(auth_url.contains("client_id=b01f9c9d743547bf7c6385ca45fa8af2"));
+        assert!(auth_url.contains("code_challenge_method=S256"));
+        assert_eq!(
+            begun["result"]["redirect_uri"],
+            "http://127.0.0.1:52731/oauth/cloudflare"
+        );
+        let duplicate = call_json("dns.oauth_begin", "{}", "/tmp/easynet-oauth-test");
+        let duplicate: Value = serde_json::from_str(&duplicate).unwrap();
+        assert_eq!(duplicate["ok"], false);
+        assert!(duplicate["error"].as_str().unwrap().contains("已在进行中"));
+        let wrong_state = call_json(
+            "dns.oauth_complete",
+            r#"{"callback_url":"http://127.0.0.1:52731/oauth/cloudflare?code=abc&state=wrong"}"#,
+            "/tmp/easynet-oauth-test",
+        );
+        let wrong_state: Value = serde_json::from_str(&wrong_state).unwrap();
+        assert_eq!(wrong_state["ok"], false);
+        assert!(wrong_state["error"].as_str().unwrap().contains("state"));
+        let missing = call_json(
+            "dns.oauth_complete",
+            r#"{"callback_url":"http://127.0.0.1:52731/oauth/cloudflare?code=abc&state=x"}"#,
+            "/tmp/easynet-oauth-test",
+        );
+        let missing: Value = serde_json::from_str(&missing).unwrap();
+        assert_eq!(missing["ok"], false);
+        assert!(missing["error"].as_str().unwrap().contains("没有进行中"));
     }
 }

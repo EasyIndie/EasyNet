@@ -45,4 +45,12 @@ PLIST
   grep -q 'packet-tunnel-provider-systemextension' "$ROOT/app/macos/ne/Extension.entitlements.in"
   grep -q 'com.easynet.macos.tunnel' "$ROOT/app/macos/ne/Info.plist.in"
   ! grep -q 'easynet-tunnel-helper' "$ROOT/app/macos/package.sh"
+  grep -q 'easynet_menu_init' "$ROOT/app/macos/host/src/main.rs"
+  grep -q 'NSStatusBar' "$ROOT/app/macos/host/menubar.m"
+  grep -q 'NSPasteboard' "$ROOT/app/macos/host/menubar.m"
+  grep -q 'menubar.m' "$ROOT/app/macos/host/build.rs"
+  grep -q 'CloudflareOAuthPolicy.swift' "$ROOT/app/macos/package.sh"
+  grep -q 'dns.oauth_begin' "$ROOT/app/macos/host/src/main.rs"
+  grep -q 'easynet_call_with_events' "$ROOT/core/ios-ffi/include/easynet_core_ios.h"
+  grep -q 'nativeCallWithEvents' "$ROOT/app/android/src/com/easynet/android/CoreBridge.kt"
 }

@@ -9,14 +9,21 @@ use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use url::Url;
 
 use crate::cloud::http::{Http, NativeHttp};
 use crate::state::{self, Dirs, StateError};
 
 const CF_BASE: &str = "https://api.cloudflare.com/client/v4";
 const CF_OAUTH_TOKEN_URL: &str = "https://dash.cloudflare.com/oauth2/token";
+pub const CLOUDFLARE_OAUTH_CLIENT_ID: &str = "b01f9c9d743547bf7c6385ca45fa8af2";
+pub const CLOUDFLARE_OAUTH_REDIRECT_URI: &str = "http://127.0.0.1:52731/oauth/cloudflare";
+pub const CLOUDFLARE_OAUTH_AUTH_URL: &str = "https://dash.cloudflare.com/oauth2/auth";
+pub const CLOUDFLARE_OAUTH_SCOPE: &str = "zone.read dns.read dns.write offline_access";
 const CONFIG_FILE: &str = "cloudflare.json";
 const AUTO_TTL: u32 = 1;
 const RECORD_COMMENT: &str = "Managed by EasyNet";
@@ -458,6 +465,97 @@ fn list_zones(token: &str) -> Result<Vec<ZoneConfig>, DnsError> {
     Ok(zones)
 }
 
+#[derive(Debug, Clone)]
+pub struct OAuthAuthorization {
+    pub auth_url: String,
+    pub code_verifier: String,
+    pub state: String,
+}
+
+fn oauth_random_urlsafe(byte_count: usize) -> Result<String, DnsError> {
+    let mut bytes = vec![0u8; byte_count];
+    getrandom::getrandom(&mut bytes)
+        .map_err(|error| message(format!("cannot generate OAuth verifier: {error}")))?;
+    Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes))
+}
+
+fn oauth_challenge(verifier: &str) -> String {
+    let digest = Sha256::digest(verifier.as_bytes());
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(digest)
+}
+
+/// Starts a Cloudflare Authorization Code + PKCE flow using the shared public
+/// client configuration. The returned verifier/state must stay local and is
+/// consumed by [`oauth_callback_code`] + [`oauth_exchange`].
+pub fn oauth_begin() -> Result<OAuthAuthorization, DnsError> {
+    let code_verifier = oauth_random_urlsafe(64)?;
+    let state = oauth_random_urlsafe(24)?;
+    let challenge = oauth_challenge(&code_verifier);
+    let mut url = Url::parse(CLOUDFLARE_OAUTH_AUTH_URL)
+        .map_err(|error| message(format!("invalid Cloudflare OAuth endpoint: {error}")))?;
+    url.query_pairs_mut()
+        .append_pair("response_type", "code")
+        .append_pair("client_id", CLOUDFLARE_OAUTH_CLIENT_ID)
+        .append_pair("redirect_uri", CLOUDFLARE_OAUTH_REDIRECT_URI)
+        .append_pair("scope", CLOUDFLARE_OAUTH_SCOPE)
+        .append_pair("code_challenge", &challenge)
+        .append_pair("code_challenge_method", "S256")
+        .append_pair("state", &state);
+    Ok(OAuthAuthorization {
+        auth_url: url.to_string(),
+        code_verifier,
+        state,
+    })
+}
+
+fn oauth_redirect_matches(url: &Url) -> bool {
+    let Ok(expected) = Url::parse(CLOUDFLARE_OAUTH_REDIRECT_URI) else {
+        return false;
+    };
+    url.scheme().eq_ignore_ascii_case(expected.scheme())
+        && url.host_str().map(str::to_ascii_lowercase)
+            == expected.host_str().map(str::to_ascii_lowercase)
+        && url.port_or_known_default() == expected.port_or_known_default()
+        && url.path() == expected.path()
+}
+
+/// Validates a loopback OAuth callback and extracts the authorization code.
+/// Query keys keep the first occurrence so duplicate parameters cannot bypass
+/// state/code validation.
+pub fn oauth_callback_code(callback_url: &str, expected_state: &str) -> Result<String, DnsError> {
+    let url = Url::parse(callback_url.trim()).map_err(|error| {
+        message(format!(
+            "Cloudflare 未返回授权码，请重试（回调地址无效：{error}）"
+        ))
+    })?;
+    if !oauth_redirect_matches(&url) {
+        return Err(message("Cloudflare 登录校验失败（回调地址不匹配），请重试"));
+    }
+    let mut items: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    for (key, value) in url.query_pairs() {
+        items
+            .entry(key.into_owned())
+            .or_insert_with(|| value.into_owned());
+    }
+    if let Some(error) = items.get("error").filter(|value| !value.is_empty()) {
+        let detail = items
+            .get("error_description")
+            .filter(|value| !value.is_empty())
+            .map(String::as_str)
+            .unwrap_or(error);
+        return Err(message(format!("Cloudflare 登录失败：{detail}")));
+    }
+    let code = items
+        .get("code")
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| message("Cloudflare 未返回授权码，请重试"))?;
+    if items.get("state").map(String::as_str) != Some(expected_state) {
+        return Err(message("Cloudflare 登录校验失败（state 不匹配），请重试"));
+    }
+    Ok(code.to_string())
+}
+
 /// Completes Cloudflare OAuth Authorization Code + PKCE exchange, stores tokens
 /// locally (mode 600), and loads the user's zones. Only free DNS scopes are used.
 pub fn oauth_exchange(
@@ -842,5 +940,48 @@ mod tests {
             "z1"
         );
         assert!(find_zone(&config, "example.org").is_none());
+    }
+
+    #[test]
+    fn oauth_begin_builds_pkce_authorization_url() {
+        let flow = oauth_begin().unwrap();
+        let url = Url::parse(&flow.auth_url).unwrap();
+        assert_eq!(url.host_str(), Some("dash.cloudflare.com"));
+        let items: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+        assert_eq!(items["response_type"], "code");
+        assert_eq!(items["client_id"], CLOUDFLARE_OAUTH_CLIENT_ID);
+        assert_eq!(items["redirect_uri"], CLOUDFLARE_OAUTH_REDIRECT_URI);
+        assert_eq!(items["scope"], CLOUDFLARE_OAUTH_SCOPE);
+        assert_eq!(items["code_challenge_method"], "S256");
+        assert_eq!(
+            items["code_challenge"],
+            oauth_challenge(&flow.code_verifier)
+        );
+        assert_eq!(items["state"], flow.state);
+    }
+
+    #[test]
+    fn oauth_callback_validates_redirect_state_and_errors() {
+        let flow = oauth_begin().unwrap();
+        let callback = format!(
+            "{}?code=abc123&state={}&state=second",
+            CLOUDFLARE_OAUTH_REDIRECT_URI, flow.state
+        );
+        assert_eq!(
+            oauth_callback_code(&callback, &flow.state).unwrap(),
+            "abc123"
+        );
+        assert!(oauth_callback_code(&callback, "wrong").is_err());
+        let wrong_path = format!(
+            "http://127.0.0.1:52731/oauth/other?code=abc&state={}",
+            flow.state
+        );
+        assert!(oauth_callback_code(&wrong_path, &flow.state).is_err());
+        let denied = format!(
+            "{}?error=access_denied&error_description=user%20denied&state={}",
+            CLOUDFLARE_OAUTH_REDIRECT_URI, flow.state
+        );
+        let error = oauth_callback_code(&denied, &flow.state).unwrap_err();
+        assert!(error.0.contains("user denied"), "{}", error.0);
     }
 }

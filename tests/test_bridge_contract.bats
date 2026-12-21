@@ -14,23 +14,20 @@ setup() {
     while IFS= read -r method; do
         [ -z "$method" ] && continue
         case "$method" in
-            vpn.prepare|dns.oauth_exchange|state.migrate_secrets) continue ;;
+            vpn.prepare|dns.oauth_begin|dns.oauth_complete|dns.oauth_exchange|state.migrate_secrets) continue ;;
         esac
         run jq -e --arg m "$method" '.capabilities.host | index($m) != null' "$CAPS"
         [ "$status" -eq 0 ] || {
             echo "missing capability for bridge method: $method" >&3
             return 1
         }
-    done < <(sed -n '35,170p' "$BRIDGE" | rg -o '"[a-z]+\.[a-z_]+"' | tr -d '"' | sort -u)
+    done < <(sed -n '35,230p' "$BRIDGE" | rg -o '"[a-z]+\.[a-z_]+"' | tr -d '"' | sort -u)
 }
 
 @test "iOS, Android and macOS hosts implement all shared UI capabilities" {
     local method
     while IFS= read -r method; do
         [ -z "$method" ] && continue
-        case "$method" in
-            dns.oauth_login) continue ;;
-        esac
         rg -q "\"${method//./\\.}\"" "$PROJECT_ROOT/app/ios/EasyNetHost/EmbedViewController.swift" || {
             echo "iOS host missing $method" >&3; return 1;
         }
@@ -40,9 +37,6 @@ setup() {
     done < <(jq -r '.capabilities.host[]' "$CAPS")
     while IFS= read -r method; do
         [ -z "$method" ] && continue
-        case "$method" in
-            dns.oauth_login) continue ;;
-        esac
         rg -q "\"${method//./\\.}\"" "$PROJECT_ROOT/app/macos/host/src/main.rs" || {
             echo "macOS host missing $method" >&3; return 1;
         }

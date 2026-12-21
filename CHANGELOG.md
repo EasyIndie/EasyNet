@@ -8,6 +8,10 @@
 ## [Unreleased]
 
 ### 新增
+- **macOS 菜单栏状态与快捷控制**：新增系统状态栏图标与菜单，实时显示 VPN 连接状态（图标/状态文字/服务器），支持直接连接/断开、打开主应用与退出；菜单仅在状态变化时刷新，部署日志在 host 和 UI 两层按 60ms 合并并截断上限，避免高频日志造成 UI 抖动；剪贴板写入改为进程内 `NSPasteboard`（不再启动 `pbcopy`）。
+- **Cloudflare OAuth 逻辑下沉与多端对齐**：PKCE 生成、授权 URL、state/回调校验与交换统一放入 `easynet-mobile-bridge`（`dns.oauth_begin` / `dns.oauth_complete`，配置常量集中在 `core/src/dns.rs`）；iOS/macOS 共用 `app/shared/apple/CloudflareOAuthPolicy.swift`；Android 新增 `CloudflareOAuthActivity` 与 OAuth 入口，三端统一使用系统浏览器/内嵌 WebView 返回回调地址，不再在平台重复实现 PKCE 与 token 解析。
+- **部署日志流式事件三端对齐**：`core/ios-ffi` / `core/android-jni` 暴露带事件回调的桥接入口（`easynet_call_with_events` / `nativeCallWithEvents`），iOS/Android 与 macOS 一样在 `deploy.start` / `deploy.quick` 期间实时发送 `deploy.log`，并按目标批次合并；UI 自动识别已流式输出的日志，避免最终结果重复追加。
+- **Android VPN 状态与功能对齐**：新增周期状态同步（仅变化时发送 `vpn.status`）、`connecting`/`error` 状态与错误详情透传；`app.info` 补齐 `locale`/`cloudflare_oauth`；登出 Cloudflare 时清理 WebView Cookie/存储；Android host 补齐 Cloudflare OAuth。
 - **macOS 支持 Cloudflare OAuth 登录**：新增 `app/macos/oauth-login`（PKCE + 临时 WebKit 会话，拦截 loopback 回调并处理 Cloudflare 登录后跳转首页的恢复），host 新增 `dns.oauth_login` 并设置 `cloudflare_oauth=1`；设置页与向导现在显示“通过 Cloudflare 登录（免费 DNS）”，不再只有需要手动输入 Token 的“连接 Cloudflare”按钮。
 - **修复 macOS 扫码相机权限与识别**：为 hardened runtime 应用和扫码组件补充 `com.apple.security.device.camera` entitlement，首次扫描时系统可正常弹出相机授权提示，不再直接落入“需要相机权限”的失败分支；扫码改用 `AVCaptureVideoDataOutput` + `CIDetector` 逐帧识别二维码，避免部分 macOS 摄像头 `AVCaptureMetadataOutput` 不声明 `.qr` 能力导致“当前摄像头不支持二维码扫描”。
 - **修复 macOS 关闭窗口后无法重新打开**：应用窗口改为受控的 `Window` 场景并监听 macOS 的 `reopen` 事件；关闭窗口后应用保留在 Dock，点击 Dock/重新打开应用会恢复窗口（已通过 ad-hoc 构建手动验证关闭 → 重开），同时补充 `application`/`windows` 能力声明。

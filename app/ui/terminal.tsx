@@ -203,7 +203,12 @@ export function qrFittedFontSize(lines: LogSegment[][], baseSize: number): numbe
   return Math.max(4.5, Math.min(baseSize, fitted));
 }
 
+let terminalCache: { raw: string; baseSize: number; autoFitQr: boolean; result: any } | null = null;
+
 export function renderTerminalLog(raw: string, baseSize: number, autoFitQr: boolean) {
+  if (terminalCache && terminalCache.raw === raw && terminalCache.baseSize === baseSize && terminalCache.autoFitQr === autoFitQr) {
+    return terminalCache.result;
+  }
   const lines = splitLogLines(parseTerminalLog(raw));
   const fontSize = autoFitQr && raw.length <= 60000 ? qrFittedFontSize(lines, baseSize) : baseSize;
   const lineHeight = Math.round(fontSize * 1.5 * 10) / 10;
@@ -214,7 +219,7 @@ export function renderTerminalLog(raw: string, baseSize: number, autoFitQr: bool
     if (last && last.kind === kind) last.lines.push(line);
     else groups.push({ kind, lines: [line] });
   }
-  return (
+  const result = (
     <View selectable style={{ gap: 0, paddingLeft: 12, paddingRight: 12, paddingTop: 10, paddingBottom: 10 }}>
       {groups.map((group) => {
         if (group.kind === "text") {
@@ -247,6 +252,8 @@ export function renderTerminalLog(raw: string, baseSize: number, autoFitQr: bool
       })}
     </View>
   );
+  terminalCache = { raw, baseSize, autoFitQr, result };
+  return result;
 }
 
 export function LogOutput(props: { text: string }) {

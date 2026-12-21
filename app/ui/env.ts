@@ -182,7 +182,7 @@ export function friendlyError(error: unknown): string {
   if (/Cloudflare 登录页加载超时|Cloudflare 登录超时|无法打开 Cloudflare 登录页|dash\.cloudflare\.com/i.test(raw)) {
     return tr("当前网络无法打开 Cloudflare 登录页（常见于中国大陆网络）。已切换到 API Token 方式；请在有代理/海外网络创建 Token 后粘贴，或改用手动解析 / 免费临时域名。", "This network cannot open the Cloudflare sign-in page (common on mainland China networks). Switched to the API Token option; create a token on a network where dash.cloudflare.com is reachable and paste it, or use manual DNS / a free temporary domain.");
   }
-  if (/已取消 Cloudflare 登录|canceledLogin|Cloudflare 登录已在进行中/i.test(raw)) {
+  if (/已取消 Cloudflare 登录|canceledLogin|Cloudflare 登录已在进行中|没有进行中的 Cloudflare 登录|Cloudflare 登录超时/i.test(raw)) {
     return tr("已取消或正在进行 Cloudflare 登录，请重试；也可以改用 API Token。", "Cloudflare sign-in was cancelled or is already in progress. Try again, or use an API Token instead.");
   }
   if (/Cloudflare 登录失败|Cloudflare 未返回授权码|Cloudflare 登录校验失败/i.test(raw)) {

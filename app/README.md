@@ -69,11 +69,14 @@ app/target/debug/easynet-macos
 
 The UI supports server add/remove/select, host-key probe and fingerprint
 confirmation, read-only preflight check, profile fetch, deploy with streamed
-progress/log output, status/logs, QR subscription scanning, and one-click
-connect/disconnect. All state is shared with the Rust CLI/core formats
-(`inventory/`, `state.db`, `known_hosts`, `profiles/<id>/`); the Network
-Extension bridge is the only macOS-specific network orchestration left in the
-host (all other methods dispatch to `easynet-mobile-bridge`).
+progress/log output, status/logs, QR subscription scanning, Cloudflare OAuth,
+and one-click connect/disconnect. All state is shared with the Rust CLI/core
+formats (`inventory/`, `state.db`, `known_hosts`, `profiles/<id>/`); the host
+keeps only platform adapters (Network Extension, menu bar/status item,
+clipboard, OAuth/QR presentation) and dispatches all management methods to
+`easynet-mobile-bridge`. The macOS status bar item shows connection state,
+toggles connect/disconnect, and reopens the main window; deploy log events are
+coalesced in both the host and shared UI to handle high-frequency output.
 
 ## Selftest
 
@@ -149,8 +152,11 @@ Rust mobile bridge (`core/mobile-bridge` + `core/ios-ffi`):
 
 - `EasyNetHost/EmbedViewController.swift`: `NshAppView` + all shared UI bridge
   methods (`servers.*`, `server.*`, `profile.fetch`, `deploy.start`,
-  `vpn.connect/disconnect/status`, `ssh.*`, `app.info`).
-- `EasyNetHost/CoreBridge.swift`: Swift wrapper over `easynet_call`; state root
+  `vpn.connect/disconnect/status`, `ssh.*`, `app.info`); deploy methods use
+  `easynet_call_with_events` to stream coalesced logs, and Cloudflare OAuth uses
+  the shared `dns.oauth_begin`/`dns.oauth_complete` flow.
+- `EasyNetHost/CoreBridge.swift`: Swift wrapper over `easynet_call` and
+  `easynet_call_with_events`; state root
   is `<Application Support>/EasyNet/state` (0700), and bundled `scripts/` are
   copied to `<Application Support>/EasyNet/source/scripts` for remote deploy.
 - `EasyNetHost/SystemVPNController.swift` drives the Packet Tunnel extension

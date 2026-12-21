@@ -3,7 +3,7 @@ import type { VPN, ServersResult, ProbeResult, CheckResult, TextResult, SshStatu
 import * as _env from "./env";
 import * as _state from "./state";
 const { english, tr, delay, localizeMessage, friendlyError, nextAccountLabel, dnsCleanupSuffix } = _env;
-const { servers, selected, vpn, log, probe, findings, sourcePath, newName, newHost, newPort, newUser, logService, sshConfigured, sshPublicKey, connectNotice, connectNoticeError, serverNotice, serverNoticeError, deployNotice, deployNoticeError, backupNotice, backupNoticeError, logsNotice, logsNoticeError, sshNotice, sshNoticeError, cloudConfigured, cloudProvider, cloudAccounts, cloudAccountId, cloudAccountsEnabled, cloudAddOpen, dnsProvider, dnsAccounts, dnsAccountId, dnsAccountsEnabled, dnsAddOpen, cloudNotice, cloudNoticeError, cloudManagedNotice, cloudManagedNoticeError, cloudDestroyNotice, cloudDestroyNoticeError, cloudDestroyTarget, cloudAccountNotice, cloudAccountNoticeError, cloudKey, cloudPlans, cloudManaged, cloudName, cloudPlan, cloudRegion, cloudOs, cloudLabel, cloudPublicKey, cloudPending, cloudDestroyConfirm, cloudLogoutConfirm, dnsLogoutConfirm, dnsConfigured, dnsZones, dnsDomain, dnsToken, dnsHost, dnsIp, dnsPending, dnsNotice, dnsNoticeError, dnsAccountNotice, dnsAccountNoticeError, dnsTokenFallback, billing, billingError, billingSyncedAt, backups, backupPending, backupRestoreNotice, backupRestoreNoticeError, tab, wizardAdd, diagnosticsNotice, diagnosticsNoticeError, logsOpen, subscriptionLinks, subscriptionQr, subscriptionNotice, subscriptionNoticeError, subscriptionCopied, importedProfiles, profileUrl, profilesNotice, profilesNoticeError, profileNoticeTarget, profileExport, profileExportId, profileExportCopied, profileDeleteConfirm, wizardStep, wizardPlan, wizardRegion, wizardServerId, wizardHost, wizardDomain, wizardZone, wizardDnsToken, wizardOwnDomain, wizardCustomDomain, wizardRebuildConfirm, wizardTokenFallback, oauthAvailable, clearContextStatus, switchTab, applyServers, appendLog, refreshSsh, refreshCloud, refreshDns, refreshBilling, refreshBackups, refresh, run, current, connected, vpnTransitioning, simpleResumable, simpleReadyServer, wizardManagedName, normalizeWizardDomain, deriveWizardSubdomain, normalizeWizardSubdomain, validWizardSubdomain, wizardSubdomainError, connectionProgressMessage, applyConnectSnapshot, dnsTargetServer, isTemporaryDomain, tempDomainForTarget, resetDnsNotice, cloudAccountPayload, dnsAccountPayload, selectedCloudAccountLabel, selectedDnsAccountLabel, verifyServerHealth, resetWizardState, selectServer } = _state;
+const { servers, selected, vpn, log, probe, findings, sourcePath, newName, newHost, newPort, newUser, logService, sshConfigured, sshPublicKey, connectNotice, connectNoticeError, serverNotice, serverNoticeError, deployNotice, deployNoticeError, backupNotice, backupNoticeError, logsNotice, logsNoticeError, sshNotice, sshNoticeError, cloudConfigured, cloudProvider, cloudAccounts, cloudAccountId, cloudAccountsEnabled, cloudAddOpen, dnsProvider, dnsAccounts, dnsAccountId, dnsAccountsEnabled, dnsAddOpen, cloudNotice, cloudNoticeError, cloudManagedNotice, cloudManagedNoticeError, cloudDestroyNotice, cloudDestroyNoticeError, cloudDestroyTarget, cloudAccountNotice, cloudAccountNoticeError, cloudKey, cloudPlans, cloudManaged, cloudName, cloudPlan, cloudRegion, cloudOs, cloudLabel, cloudPublicKey, cloudPending, cloudDestroyConfirm, cloudLogoutConfirm, dnsLogoutConfirm, dnsConfigured, dnsZones, dnsDomain, dnsToken, dnsHost, dnsIp, dnsPending, dnsNotice, dnsNoticeError, dnsAccountNotice, dnsAccountNoticeError, dnsTokenFallback, billing, billingError, billingSyncedAt, backups, backupPending, backupRestoreNotice, backupRestoreNoticeError, tab, wizardAdd, diagnosticsNotice, diagnosticsNoticeError, logsOpen, subscriptionLinks, subscriptionQr, subscriptionNotice, subscriptionNoticeError, subscriptionCopied, importedProfiles, profileUrl, profilesNotice, profilesNoticeError, profileNoticeTarget, profileExport, profileExportId, profileExportCopied, profileDeleteConfirm, wizardStep, wizardPlan, wizardRegion, wizardServerId, wizardHost, wizardDomain, wizardZone, wizardDnsToken, wizardOwnDomain, wizardCustomDomain, wizardRebuildConfirm, wizardTokenFallback, oauthAvailable, clearContextStatus, switchTab, applyServers, appendLog, flushDeployLog, resetDeployLogStream, deployLogWasStreamed, refreshSsh, refreshCloud, refreshDns, refreshBilling, refreshBackups, refresh, run, current, connected, vpnTransitioning, simpleResumable, simpleReadyServer, wizardManagedName, normalizeWizardDomain, deriveWizardSubdomain, normalizeWizardSubdomain, validWizardSubdomain, wizardSubdomainError, connectionProgressMessage, applyConnectSnapshot, dnsTargetServer, isTemporaryDomain, tempDomainForTarget, resetDnsNotice, cloudAccountPayload, dnsAccountPayload, selectedCloudAccountLabel, selectedDnsAccountLabel, verifyServerHealth, resetWizardState, selectServer } = _state;
 let subscriptionCopiedTimer: number | undefined;
 let profileExportCopiedTimer: number | undefined;
 
@@ -152,6 +152,23 @@ export const copySubscriptionLink = (link: SubscriptionLink) =>
     subscriptionCopied.set("");
   });
 
+async function callDeploy<T extends ServersResult>(
+  method: "deploy.quick" | "deploy.start",
+  args: Record<string, unknown>,
+): Promise<T> {
+  log.set("");
+  resetDeployLogStream();
+  try {
+    const result = await host.call<T>(method, args, { timeout: 0 });
+    flushDeployLog();
+    if (!deployLogWasStreamed()) appendLog(result.log ?? "");
+    return result;
+  } catch (error) {
+    flushDeployLog();
+    throw error;
+  }
+}
+
 export const deployServer = (id: string) =>
   run("deploy", async () => {
     const server = servers().find((item) => item.id === id);
@@ -159,14 +176,11 @@ export const deployServer = (id: string) =>
     if (!domain) {
       throw new Error(tr("当前服务器还没有生效域名，请先在连接页或设置 → 域名解析中完成域名配置", "This server has no active domain yet. Configure a domain from Connect or Settings → DNS first."));
     }
-    log.set("");
-    const result = await host.call<ServersResult>(
+    const result = await callDeploy<ServersResult>(
       "deploy.quick",
       { id, domain, profile: "balanced", source: sourcePath() },
-      { timeout: 0 },
     );
     applyServers(result);
-    appendLog(result.log ?? "");
     deployNoticeError.set(false);
     deployNotice.set(localizeMessage(result.message ?? "deployed"));
   });
@@ -675,14 +689,12 @@ export const applyDns = () =>
     dnsNoticeError.set(false);
     await delay(2500);
     try {
-      const deployed = await host.call<ServersResult>(
+      const deployed = await callDeploy<ServersResult>(
         "deploy.quick",
         { id, domain, profile: "balanced", source: sourcePath() },
-        { timeout: 0 },
       );
       applyServers(deployed);
       selected.set(id);
-      appendLog(deployed.log ?? "");
       const done = tr(`DNS 已更新，并已使用新域名 ${domain} 完成重新部署；VPS 当前仅使用该域名。`, `${dnsText}; redeployed with ${domain}. This is now the only active server domain.`) + dnsCleanupSuffix(deployed.dns_cleanup);
       dnsNotice.set(done);
       dnsNoticeError.set(false);
@@ -717,14 +729,12 @@ export const fallbackToTempDomain = () =>
     dnsNotice.set(starting);
     dnsNoticeError.set(false);
     try {
-      const deployed = await host.call<ServersResult>(
+      const deployed = await callDeploy<ServersResult>(
         "deploy.quick",
         { id, domain: temp, profile: "balanced", source: sourcePath() },
-        { timeout: 0 },
       );
       applyServers(deployed);
       selected.set(id);
-      appendLog(deployed.log ?? "");
       const done = tr(`已回退到临时域名 ${temp} 并完成部署；VPS 当前仅使用临时域名，自定义域名不再生效。`, `Fell back to temporary domain ${temp} and redeployed. Only the temporary domain is active on the server; the custom domain is no longer served.`) + dnsCleanupSuffix(deployed.dns_cleanup);
       dnsNotice.set(done);
       dnsNoticeError.set(false);
@@ -920,14 +930,12 @@ export const deployWizardAction = async (id: string, domain: string) => {
       );
     }
     connectNotice.set(tr("正在部署服务器，请保持应用在前台和网络连接…", "Deploying the server. Keep this app open and connected…"));
-    const result = await host.call<CloudResult>(
+    const result = await callDeploy<CloudResult>(
       "deploy.quick",
       { id, domain, profile: "balanced", source: sourcePath() },
-      { timeout: 0 },
     );
     applyServers(result);
     selected.set(id);
-    appendLog(result.log ?? "");
     wizardStep.set("deployed");
   }
   connectNoticeError.set(false);

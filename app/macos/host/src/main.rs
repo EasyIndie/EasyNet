@@ -5,24 +5,35 @@
 
 use std::{
     env,
-    ffi::{CStr, CString, c_char},
+    ffi::{CStr, CString, c_char, c_int},
+    fs,
     io::{Read, Write},
     net::TcpStream,
     path::PathBuf,
-    process::{Command, ExitCode, Stdio},
+    process::{Command, ExitCode},
     sync::{
-        Arc,
+        Arc, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use easynet_core::state::{self, Dirs};
+use nsh_engine::HostChannel;
 use nsh_platform_macos::{AppOptions, AppSource, AssetBase, Bundle, run_app, set_ui_sets};
 use serde_json::{Map, Value, json};
 
 unsafe extern "C" {
+    fn easynet_menu_init(toggle: extern "C" fn(), show: extern "C" fn(), quit: extern "C" fn());
+    fn easynet_menu_update(
+        status: *const c_char,
+        server: *const c_char,
+        detail: *const c_char,
+        busy: c_int,
+    );
+    fn easynet_app_show_window();
+    fn easynet_clipboard_set(text: *const c_char) -> c_int;
     fn easynet_ne_initialize();
     fn easynet_ne_payload() -> *mut c_char;
     fn easynet_ne_start(config: *const c_char, server: *const c_char) -> *mut c_char;
@@ -79,6 +90,127 @@ fn ne_start(config: &str, server: &str) -> Value {
 
 fn ne_stop() -> Value {
     ne_value(unsafe { easynet_ne_stop() })
+}
+
+struct MenuRuntime {
+    state: Arc<CoreState>,
+    events: HostChannel,
+}
+
+static MENU_RUNTIME: OnceLock<MenuRuntime> = OnceLock::new();
+
+fn last_server_path(state: &CoreState) -> PathBuf {
+    state.dirs.root.join("macos-last-server")
+}
+
+fn remember_last_server(state: &CoreState, id: &str) {
+    if id.is_empty() {
+        return;
+    }
+    let _ = fs::write(last_server_path(state), format!("{id}\n"));
+}
+
+fn last_server(state: &CoreState) -> Option<String> {
+    fs::read_to_string(last_server_path(state))
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+fn resolve_menu_server(state: &CoreState) -> Option<String> {
+    let remembered = last_server(state);
+    let response = easynet_mobile_bridge::call_json("servers.list", "{}", &state.state_dir());
+    let servers = serde_json::from_str::<Value>(&response)
+        .ok()
+        .and_then(|value| {
+            if value.get("ok").and_then(Value::as_bool) == Some(true) {
+                value
+                    .get("result")
+                    .and_then(|result| result.get("servers"))
+                    .and_then(Value::as_array)
+                    .cloned()
+            } else {
+                None
+            }
+        })
+        .unwrap_or_default();
+    if let Some(id) = remembered.as_deref()
+        && servers
+            .iter()
+            .any(|server| server.get("id").and_then(Value::as_str) == Some(id))
+    {
+        return Some(id.to_string());
+    }
+    if let Some(server) = servers
+        .iter()
+        .find(|server| server.get("profile_fetched").and_then(Value::as_bool) == Some(true))
+    {
+        return server.get("id").and_then(Value::as_str).map(str::to_string);
+    }
+    servers
+        .first()
+        .and_then(|server| server.get("id").and_then(Value::as_str).map(str::to_string))
+        .or(remembered)
+}
+
+fn menu_update(state: &CoreState, payload: &Value) {
+    let status = payload
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("disconnected");
+    let detail = payload.get("detail").and_then(Value::as_str).unwrap_or("");
+    let active_server = payload
+        .get("server")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .or_else(|| last_server(state));
+    let status_c = CString::new(status).unwrap_or_default();
+    let server_c = CString::new(active_server.as_deref().unwrap_or("")).unwrap_or_default();
+    let detail_c = CString::new(detail).unwrap_or_default();
+    let busy = i32::from(status == "connecting" || status == "disconnecting");
+    unsafe {
+        easynet_menu_update(
+            status_c.as_ptr(),
+            server_c.as_ptr(),
+            detail_c.as_ptr(),
+            busy,
+        );
+    }
+}
+
+extern "C" fn menu_toggle_callback() {
+    let Some(runtime) = MENU_RUNTIME.get() else {
+        return;
+    };
+    let state = Arc::clone(&runtime.state);
+    let events = runtime.events.clone();
+    thread::spawn(move || {
+        let current = ne_payload();
+        let status = current
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or("disconnected");
+        let payload = if matches!(status, "connected" | "connecting" | "disconnecting") {
+            state.disconnect()
+        } else {
+            let Some(id) = resolve_menu_server(&state) else {
+                unsafe { easynet_app_show_window() };
+                return;
+            };
+            remember_last_server(&state, &id);
+            state.connect(&id)
+        };
+        let _ = events.send("vpn.status", payload.clone());
+        menu_update(&state, &payload);
+    });
+}
+
+extern "C" fn menu_show_callback() {
+    unsafe { easynet_app_show_window() };
+}
+
+extern "C" fn menu_quit_callback() {
+    nsh_platform_macos::quit_app();
 }
 
 fn resource_dir() -> Option<PathBuf> {
@@ -215,6 +347,45 @@ impl CoreState {
         let mut payload = ne_stop();
         payload["mode"] = json!("tun");
         payload
+    }
+}
+
+struct DeployLogBatcher {
+    events: HostChannel,
+    server: String,
+    pending: String,
+    last_flush: Instant,
+}
+
+impl DeployLogBatcher {
+    fn new(events: HostChannel, server: String) -> Self {
+        Self {
+            events,
+            server,
+            pending: String::new(),
+            last_flush: Instant::now(),
+        }
+    }
+
+    fn push(&mut self, chunk: &str) {
+        self.pending.push_str(chunk);
+        if self.pending.len() >= 16_000
+            || (self.pending.contains('\n')
+                && self.last_flush.elapsed() >= Duration::from_millis(60))
+        {
+            self.flush();
+        }
+    }
+
+    fn flush(&mut self) {
+        if self.pending.is_empty() {
+            return;
+        }
+        let text = std::mem::take(&mut self.pending);
+        let _ = self
+            .events
+            .send("deploy.log", json!({"server": self.server, "text": text}));
+        self.last_flush = Instant::now();
     }
 }
 
@@ -371,6 +542,10 @@ fn main() -> ExitCode {
                 "mode": state.mode,
                 "state_dir": state.state_dir(),
                 "source_dir": state.source_dir.display().to_string(),
+                "locale": std::env::var("LC_ALL")
+                    .or_else(|_| std::env::var("LANG"))
+                    .unwrap_or_else(|_| "en_US.UTF-8".to_string()),
+                "cloudflare_oauth": "1",
                 "vpn": state.vpn_payload(),
             });
             call.resolve(info);
@@ -388,30 +563,15 @@ fn main() -> ExitCode {
                 call.reject("missing text".to_string());
                 return;
             }
-            thread::spawn(move || {
-                let result = (|| -> Result<(), String> {
-                    let mut child = Command::new("pbcopy")
-                        .stdin(Stdio::piped())
-                        .spawn()
-                        .map_err(|error| format!("cannot run pbcopy: {error}"))?;
-                    if let Some(mut stdin) = child.stdin.take() {
-                        stdin
-                            .write_all(text.as_bytes())
-                            .map_err(|error| format!("cannot write clipboard: {error}"))?;
-                    }
-                    let status = child
-                        .wait()
-                        .map_err(|error| format!("cannot wait for pbcopy: {error}"))?;
-                    if !status.success() {
-                        return Err(format!("pbcopy exited with {status}"));
-                    }
-                    Ok(())
-                })();
-                match result {
-                    Ok(()) => call.resolve(json!({"message": "copied"})),
-                    Err(error) => call.reject(error),
-                }
-            });
+            let Ok(text) = CString::new(text) else {
+                call.reject("clipboard text contains NUL byte".to_string());
+                return;
+            };
+            if unsafe { easynet_clipboard_set(text.as_ptr()) } == 1 {
+                call.resolve(json!({"message": "copied"}));
+            } else {
+                call.reject("无法写入剪贴板".to_string());
+            }
         });
     }
     {
@@ -451,8 +611,53 @@ fn main() -> ExitCode {
             let state = Arc::clone(&state);
             let data = call.data().clone();
             thread::spawn(move || {
+                let begin_args = if data.is_null() {
+                    "{}".to_string()
+                } else {
+                    data.to_string()
+                };
+                let begun = easynet_mobile_bridge::call_json(
+                    "dns.oauth_begin",
+                    &begin_args,
+                    &state.state_dir(),
+                );
+                let begun: Value = match serde_json::from_str::<Value>(&begun) {
+                    Ok(value) if value.get("ok").and_then(Value::as_bool) == Some(true) => {
+                        value.get("result").cloned().unwrap_or(Value::Null)
+                    }
+                    Ok(value) => {
+                        call.reject(
+                            value
+                                .get("error")
+                                .and_then(Value::as_str)
+                                .unwrap_or("Cloudflare 登录失败")
+                                .to_string(),
+                        );
+                        return;
+                    }
+                    Err(error) => {
+                        call.reject(format!("Cloudflare 登录结果无效: {error}"));
+                        return;
+                    }
+                };
+                let auth_url = begun
+                    .get("auth_url")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let redirect_uri = begun
+                    .get("redirect_uri")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                if auth_url.is_empty() || redirect_uri.is_empty() {
+                    call.reject("无法生成 Cloudflare 登录地址".to_string());
+                    return;
+                }
                 let helper = oauth_helper();
-                let output = match Command::new(&helper).output() {
+                let output = match Command::new(&helper)
+                    .arg(auth_url)
+                    .arg(redirect_uri)
+                    .output()
+                {
                     Ok(output) => output,
                     Err(error) => {
                         call.reject(format!(
@@ -479,37 +684,18 @@ fn main() -> ExitCode {
                         return;
                     }
                 };
-                let code = login
-                    .get("code")
+                let callback_url = login
+                    .get("callback_url")
                     .and_then(Value::as_str)
                     .unwrap_or_default();
-                let verifier = login
-                    .get("code_verifier")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                if code.is_empty() || verifier.is_empty() {
-                    call.reject("Cloudflare 登录未返回授权码".to_string());
+                if callback_url.is_empty() {
+                    call.reject("Cloudflare 登录未返回回调地址".to_string());
                     return;
                 }
-                let mut args = json!({
-                    "code": code,
-                    "code_verifier": verifier,
-                    "redirect_uri": "http://127.0.0.1:52731/oauth/cloudflare",
-                    "client_id": "b01f9c9d743547bf7c6385ca45fa8af2",
-                });
-                if let Some(account) = data.get("account").and_then(Value::as_str)
-                    && !account.is_empty()
-                {
-                    args["account"] = json!(account);
-                }
-                if let Some(label) = data.get("label").and_then(Value::as_str)
-                    && !label.is_empty()
-                {
-                    args["label"] = json!(label);
-                }
+                let complete_args = json!({"callback_url": callback_url}).to_string();
                 let response = easynet_mobile_bridge::call_json(
-                    "dns.oauth_exchange",
-                    &args.to_string(),
+                    "dns.oauth_complete",
+                    &complete_args,
                     &state.state_dir(),
                 );
                 resolve_bridge_response(&response, call);
@@ -628,15 +814,15 @@ fn main() -> ExitCode {
                 .unwrap_or_default()
                 .to_string();
             thread::spawn(move || {
-                let mut on_event = |chunk: &str| {
-                    let _ = events.send("deploy.log", json!({"server": id, "text": chunk}));
-                };
+                let mut batcher = DeployLogBatcher::new(events, id);
+                let mut on_event = |chunk: &str| batcher.push(chunk);
                 let response = easynet_mobile_bridge::call_json_with_events(
                     &method,
                     &args,
                     &state.state_dir(),
                     &mut on_event,
                 );
+                batcher.flush();
                 resolve_bridge_response(&response, call);
             });
         });
@@ -667,6 +853,7 @@ fn main() -> ExitCode {
                     call.reject("missing id".to_string());
                     return;
                 };
+                remember_last_server(&state, &id);
                 let payload = state.connect(&id);
                 let _ = events.send("vpn.status", payload.clone());
                 call.resolve(payload);
@@ -817,7 +1004,19 @@ fn main() -> ExitCode {
         });
     }
 
+    if !args.background && !args.selftest {
+        let events = host.clone();
+        let _ = MENU_RUNTIME.set(MenuRuntime {
+            state: Arc::clone(&state),
+            events,
+        });
+        unsafe {
+            easynet_menu_init(menu_toggle_callback, menu_show_callback, menu_quit_callback);
+        }
+    }
+
     let poll_events = host.clone();
+    let poll_state = Arc::clone(&state);
     options.host = host;
     eprintln!(
         "[host] starting: mode=tun state={} source={} selftest={}",
@@ -836,8 +1035,11 @@ fn main() -> ExitCode {
                 payload.get("detail").and_then(Value::as_str).unwrap_or(""),
                 payload.get("server").and_then(Value::as_str).unwrap_or(""),
             );
-            if !last_key.is_empty() && key != last_key {
-                let _ = poll_events.send("vpn.status", payload);
+            if last_key.is_empty() || key != last_key {
+                menu_update(&poll_state, &payload);
+                if !last_key.is_empty() {
+                    let _ = poll_events.send("vpn.status", payload);
+                }
             }
             last_key = key;
         }
