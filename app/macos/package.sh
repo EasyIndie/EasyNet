@@ -159,6 +159,9 @@ else
   chmod 0644 "$CONTENTS/embedded.provisionprofile"
   codesign --force --options runtime --timestamp --entitlements "$HOST_ENTITLEMENTS" --sign "$IDENTITY" "$APP" >/dev/null
 fi
+# codesign creates _CodeSignature files using the caller's umask; normalize
+# again after signing so the installed/app-store package is world-readable.
+chmod -R a+rX "$APP"
 if [[ -n "$IDENTITY" && "$IDENTITY" != "none" ]]; then
   codesign --verify --deep --strict --verbose=2 "$APP"
 fi

@@ -59,6 +59,8 @@ if [[ -n "$IDENTITY" && "$IDENTITY" != "none" && "$IDENTITY" != "-" ]]; then
   }
 fi
 
+# App Store validation rejects files that are not readable by non-root users.
+chmod -R a+rX "$APP"
 mkdir -p "$OUT"
 OUT_PKG="$OUT/EasyNet-${VERSION}-appstore.pkg"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/easynet-appstore-pkg.XXXXXX")"

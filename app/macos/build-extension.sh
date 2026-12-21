@@ -105,6 +105,7 @@ else
   codesign --force --options runtime --timestamp \
     --entitlements "$TMP_ENTITLEMENTS" \
     --sign "$IDENTITY" "$BUNDLE" >/dev/null
+  chmod -R a+rX "$BUNDLE"
   codesign --verify --strict --verbose=2 "$BUNDLE"
 fi
 echo "built $BUNDLE ($ARCH)"
