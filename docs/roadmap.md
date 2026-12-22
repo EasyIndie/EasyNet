@@ -329,4 +329,13 @@ Rust 核心验证配对导入、错误密钥拒绝和重复导入。NSH 无头�
 
 [0.10.2 已发布](https://github.com/EasyIndie/EasyNet/releases/tag/0.10.2)，包含分流验收中发现并修复的两个问题：`easynet rules` 后刷新 `/singbox` 订阅、Android libbox 使用物理 DNS 解决本地 DNS 与远程规则集初始化。Tag 触发的 Tests、Android、iOS、macOS Release 工作流均成功；macOS App Store 与 Core 的 xcode-27 工作流受 runner 排队影响另行跟踪。
 
+### 0.10.2 收尾验收（2026-12-23）
+
+- **iPhone SE 3 分流验收 PASS**（0.10.2 开发签名 Debug 构建 + 临时 `compat` VPS，自托管 `/singbox` 配置，默认 `smart`）：
+  - 连接后出口为临时 VPS；`smart` 下国内目标返回本地出口、国外目标与 Cloudflare trace 返回 VPS、广告域名被拒绝；
+  - 扩展日志确认 `libbox started`，断开成功；临时实例、临时子域名、临时 SSH 密钥、测试状态与调试安装均已清理，生产实例未触碰。
+- **发现并修复导入 `/singbox` 订阅启动失败**：服务端发布分流规则集后，导入配置的清洗逻辑移除了远端 `rule_set` 与顶层 `http_clients`，却遗留 `route.default_http_client`，libbox 报 `http_client not found: ruleset`。已在 main（`6f840bd`）移除该字段并补充引擎测试，iPhone 真机复验订阅导入连接 PASS；该修复尚未包含在 0.10.2 发布包中，待 0.10.3。
+- **PICO 4 / CI**：PICO 4 已安装并启动正式 0.10.2 APK（versionCode 1002）；正式包真实连接验证未重复执行（分流曾用 0.10.2 测试构建验证）。`Core` 的 xcode-27 工作流重跑成功；`macOS App Store release` 重跑仍被 runner 取消，待后续补跑。
+- 本机 macOS 保持 0.10.1 干净安装版本（0.10.2 仅服务端/Android 改动，PKG 签名/公证/版本已校验）。
+
 Phase 3 剩余工作拆分跟踪：#6 通用客户端增强、#7 BYOC 扩展与 TCO、#8 运维闭环与平台扩展、#9 商店正式发布。
