@@ -191,8 +191,14 @@ impl Vultr {
             .unwrap_or_default()
     }
 
-    fn money(value: f64, decimals: usize) -> String {
-        format!("{value:.decimals$}")
+    fn money(value: &Value, key: &str) -> Result<String, CloudError> {
+        let raw = Self::text(value, key);
+        if !raw.parse::<f64>().is_ok_and(f64::is_finite) {
+            return Err(message(format!(
+                "missing or invalid Vultr billing field: {key}"
+            )));
+        }
+        Ok(raw)
     }
 
     fn number(value: &Value) -> f64 {
@@ -214,28 +220,28 @@ impl Vultr {
             .unwrap_or_default()
     }
 
-    fn billing_item_from_value(value: &Value) -> BillingItem {
-        BillingItem {
+    fn billing_item_from_value(value: &Value) -> Result<BillingItem, CloudError> {
+        Ok(BillingItem {
             description: Self::text(value, "description"),
             product: Self::text(value, "product"),
             start_date: Self::text(value, "start_date"),
             end_date: Self::text(value, "end_date"),
             units: value.get("units").map(Self::number).unwrap_or(0.0),
             unit_type: Self::text(value, "unit_type"),
-            unit_price: Self::money(value.get("unit_price").map(Self::number).unwrap_or(0.0), 4),
-            total: Self::money(value.get("total").map(Self::number).unwrap_or(0.0), 2),
-        }
+            unit_price: Self::money(value, "unit_price")?,
+            total: Self::money(value, "total")?,
+        })
     }
 
-    fn billing_history_from_value(value: &Value) -> BillingHistoryEntry {
-        BillingHistoryEntry {
+    fn billing_history_from_value(value: &Value) -> Result<BillingHistoryEntry, CloudError> {
+        Ok(BillingHistoryEntry {
             id: value.get("id").map(Self::number).unwrap_or(0.0) as u64,
             date: Self::text(value, "date"),
             kind: Self::text(value, "type"),
             description: Self::text(value, "description"),
-            amount: Self::money(value.get("amount").map(Self::number).unwrap_or(0.0), 2),
-            balance: Self::money(value.get("balance").map(Self::number).unwrap_or(0.0), 2),
-        }
+            amount: Self::money(value, "amount")?,
+            balance: Self::money(value, "balance")?,
+        })
     }
 
     fn ssh_key_content(value: &Value) -> String {
@@ -246,6 +252,14 @@ impl Vultr {
             .trim()
             .to_string()
     }
+}
+
+fn resource_id(id: &str) -> Result<&str, CloudError> {
+    if id.is_empty() || id.len() > 80 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    {
+        return Err(message("invalid Vultr resource ID"));
+    }
+    Ok(id)
 }
 
 impl Provider for Vultr {
@@ -365,6 +379,41 @@ impl Provider for Vultr {
         Ok(())
     }
 
+    fn traffic(&self, id: &str) -> Result<Vec<super::DailyTraffic>, CloudError> {
+        let data = self.request_data(
+            "GET",
+            &format!("/instances/{}/bandwidth", resource_id(id)?),
+            None,
+        )?;
+        let mut days = Vec::new();
+        for (date, row) in data["bandwidth"]
+            .as_object()
+            .ok_or_else(|| message("missing bandwidth history"))?
+        {
+            if !crate::costs::valid_date(date) {
+                return Err(message("invalid traffic date"));
+            }
+            let bytes = |key: &str| {
+                row[key]
+                    .as_u64()
+                    .ok_or_else(|| message("invalid traffic counter"))
+            };
+            days.push(super::DailyTraffic {
+                date: date.clone(),
+                incoming_bytes: bytes("incoming_bytes")?,
+                outgoing_bytes: bytes("outgoing_bytes")?,
+            });
+        }
+        days.sort_by(|a, b| a.date.cmp(&b.date));
+        Ok(days)
+    }
+    fn firewall(&self, id: &str) -> Result<String, CloudError> {
+        let d = self.request_data("GET", &format!("/instances/{}", resource_id(id)?), None)?;
+        d["instance"]["firewall_group_id"]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| message("missing firewall assignment"))
+    }
     fn billing(&self) -> Result<ProviderBilling, CloudError> {
         let account_data = self.request_data("GET", "/account", None)?;
         let account = account_data.get("account").unwrap_or(&account_data);
@@ -373,45 +422,31 @@ impl Provider for Vultr {
         let pending = pending_data
             .get("pending_charges")
             .and_then(Value::as_array)
-            .map(|items| {
-                items
-                    .iter()
-                    .map(Self::billing_item_from_value)
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+            .ok_or_else(|| message("missing Vultr pending_charges"))?
+            .iter()
+            .map(Self::billing_item_from_value)
+            .collect::<Result<Vec<_>, _>>()?;
         let history_data = self.request_data("GET", "/billing/history?per_page=20", None)?;
         let mut history = history_data
             .get("billing_history")
             .and_then(Value::as_array)
-            .map(|items| {
-                items
-                    .iter()
-                    .map(Self::billing_history_from_value)
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+            .ok_or_else(|| message("missing Vultr billing_history"))?
+            .iter()
+            .map(Self::billing_history_from_value)
+            .collect::<Result<Vec<_>, _>>()?;
         history.sort_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
         history.truncate(20);
         Ok(ProviderBilling {
             provider: "vultr".into(),
             account: AccountBilling {
-                balance: Self::money(account.get("balance").map(Self::number).unwrap_or(0.0), 2),
-                pending_charges: Self::money(
-                    account
-                        .get("pending_charges")
-                        .map(Self::number)
-                        .unwrap_or(0.0),
-                    2,
-                ),
+                balance: Self::money(account, "balance")?,
+                pending_charges: Self::money(account, "pending_charges")?,
                 last_payment_date: Self::text(account, "last_payment_date"),
-                last_payment_amount: Self::money(
-                    account
-                        .get("last_payment_amount")
-                        .map(Self::number)
-                        .unwrap_or(0.0),
-                    2,
-                ),
+                last_payment_amount: if Self::text(account, "last_payment_date").is_empty() {
+                    String::new()
+                } else {
+                    Self::money(account, "last_payment_amount")?
+                },
             },
             pending,
             history,
@@ -457,6 +492,35 @@ mod tests {
             }
             Ok(responses.remove(0))
         }
+    }
+
+    #[test]
+    fn bandwidth_and_firewall_are_read_only() {
+        let http = Arc::new(FakeHttp::new(vec![
+            json!({"bandwidth":{"2026-01-01":{"incoming_bytes":4,"outgoing_bytes":6}}}),
+            json!({"instance":{"firewall_group_id":""}}),
+        ]));
+        let v = Vultr::with_http(http.clone());
+        assert!(v.traffic("../other").is_err());
+        assert_eq!(v.traffic("a").unwrap()[0].outgoing_bytes, 6);
+        assert_eq!(v.firewall("a").unwrap(), "");
+        let requests = http.requests.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(
+            requests
+                .iter()
+                .all(|(method, _, body)| method == "GET" && body.is_none())
+        );
+    }
+
+    #[test]
+    fn billing_does_not_invent_missing_balances() {
+        let http = Arc::new(FakeHttp::new(vec![
+            json!({"account":{}}),
+            json!({"pending_charges":[]}),
+            json!({"billing_history":[]}),
+        ]));
+        assert!(Vultr::with_http(http).billing().is_err());
     }
 
     #[test]
@@ -545,13 +609,13 @@ mod tests {
         assert_eq!(billing.provider, "vultr");
         assert_eq!(billing.account.balance, "12.34");
         assert_eq!(billing.account.pending_charges, "0.56");
-        assert_eq!(billing.account.last_payment_amount, "5.00");
+        assert_eq!(billing.account.last_payment_amount, "5.0");
         assert_eq!(billing.pending.len(), 1);
         assert_eq!(billing.pending[0].description, "vc2-1c-0.5gb");
         assert_eq!(billing.pending[0].total, "0.12");
         assert_eq!(billing.history.len(), 2);
         assert_eq!(billing.history[0].id, 2);
-        assert_eq!(billing.history[0].amount, "-5.00");
+        assert_eq!(billing.history[0].amount, "-5.0");
         let requests = http.requests.lock().unwrap();
         assert!(requests.iter().any(|r| r.1 == "/account"));
         assert!(

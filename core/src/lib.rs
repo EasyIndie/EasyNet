@@ -12,6 +12,7 @@ pub mod dns;
 pub mod engine;
 pub mod geo;
 pub mod inventory;
+pub mod operations;
 pub mod privatepath;
 pub mod profiles;
 pub mod remote;

@@ -1,4 +1,4 @@
-import { host } from "nsh";
+import { host, Picker } from "nsh";
 import type { VPN, ServersResult, ProbeResult, CheckResult, TextResult, SshStatus, SshResult, CloudPlan, CloudPlansResult, CloudResult, DnsStatus, DnsResult, SubscriptionLink, SubscriptionLinksResult, ImportedProfile, ProfilesResult, ProfileExportResult } from "./types";
 import * as _env from "./env";
 import * as _state from "./state";
@@ -244,6 +244,18 @@ export const enableRoutingRules = (id: string) =>
     routingNotice.set(text);
     routingNoticeError.set(true);
   });
+
+export const performMaintenance = (id: string, operation: "restart" | "upgrade") =>
+  run("maintenance", async () => {
+    if (_state.maintenance() !== operation + ":" + id) return;
+    _state.maintenance.set("");
+    const result = await host.call<TextResult>("server." + operation, {
+      id, confirmed: true, tag: _state.upgradeTag().trim(), sha256: _state.upgradeDigest().trim(),
+    }, { timeout: 0 });
+    log.set(result.text);
+    logsOpen.set(true);
+    setDiagnosticsNotice(tr("操作已返回，请在日志中核对各服务状态", "Review the service results in Logs"));
+  }, diagnosticError);
 
 export const statusServer = (id: string) =>
   run("status", async () => {
@@ -650,13 +662,21 @@ export const createCloud = () =>
     await refreshCloud();
   });
 
+async function recoveryWarning(id: string) {
+  const result = await host.call<{ archive?: string }>("backup.readiness", { id }, { timeout: 60000 });
+  return result.archive
+    ? tr("已验证本地加密备份，请核对时间并另存恢复密钥。", "Local encrypted backup verified. Check its age and keep a separate recovery key.") + " " + result.archive
+    : tr("未找到与此主机匹配且验证通过的加密备份。销毁可能导致数据永久丢失。", "No verified encrypted backup matches this host. Deletion may permanently lose data.");
+}
+
 export const destroyCloud = (name: string) =>
   run("cloud-destroy", async () => {
     if (cloudDestroyConfirm() !== name) {
+      const warning = await recoveryWarning(name);
       cloudDestroyConfirm.set(name);
       cloudDestroyTarget.set(name);
       cloudDestroyNoticeError.set(false);
-      cloudDestroyNotice.set("");
+      cloudDestroyNotice.set(warning);
       return;
     }
     cloudDestroyConfirm.set("");
@@ -808,8 +828,9 @@ export const fallbackToTempDomain = () =>
 
 export const loadBackups = () =>
   run("backup-list", async () => {
-    await refreshBackups(selected());
     backupNoticeError.set(false);
+    await refreshBackups(_state.backupSource() || selected());
+    if (backupNoticeError()) return;
     backupNotice.set(english() ? `Loaded ${backups().length} backups` : `已加载 ${backups().length} 个备份`);
   });
 
@@ -823,12 +844,49 @@ export const createBackup = () =>
     backupNotice.set(result.message ?? tr("备份完成", "Backup completed"));
   });
 
+export const loadTraffic = () => run("cloud-traffic", async () => {
+  const id = selected();
+  _state.trafficReport.set("");
+  const result = await host.call<{ days: { date: string; incoming_bytes: number; outgoing_bytes: number }[] }>("cloud.traffic", { id }, { timeout: 60000 });
+  if (id === selected()) _state.trafficReport.set(result.days.slice(-7).map(d =>
+    d.date + "  ↓ " + d.incoming_bytes + " B  ↑ " + d.outgoing_bytes + " B"
+  ).join("\n") || tr("Vultr 暂无流量数据", "No traffic data reported by Vultr"));
+}, (text) => _state.trafficReport.set(text));
+
+export const exportDocument = (kind: "key" | "backup" | "yaml") => run("backup-export", async () => {
+  const id = kind === "yaml" ? selected() : _state.backupSource();
+  const archive = _state.backupArchive();
+  const name = kind === "yaml" ? id + ".yaml" : kind === "key" ? id + ".key.txt" : id + "-" + archive + ".json";
+  const result = await host.call<TextResult>(kind === "yaml" ? "profile.hysteria" : "backup.export",
+    { id, archive, key_only: kind === "key", confirmed: true }, { timeout: 0 });
+  const saved = await host.call<{ saved: boolean }>("file.save", { name, text: result.text }, { timeout: 0 });
+  backupNoticeError.set(false);
+  backupNotice.set(saved.saved ? tr("文件已保存", "File saved") : tr("已取消保存", "Save cancelled"));
+});
+
+export const importBackup = () => run("backup-import", async () => {
+  backupNoticeError.set(false);
+  backupNotice.set(tr("先选择加密备份 JSON 文件", "Choose the encrypted JSON backup first"));
+  const [document] = await Picker.pickFiles({ maxSize: 12 * 1024 * 1024 });
+  if (!document) { backupNotice.set(""); return; }
+  if (!document.file) throw new Error(tr("文件过大", "File too large"));
+  backupNotice.set(tr("再选择单独保存的密钥文件", "Now select the separate key file"));
+  const [key] = await Picker.pickFiles({ maxSize: 128 });
+  if (!key) { backupNotice.set(""); return; }
+  if (!key.file) throw new Error(tr("恢复密钥文件无效", "Invalid recovery key file"));
+  const result = await host.call<{ server: string; archive: string }>("backup.import",
+    { document: await document.file.text(), key: await key.file.text(), confirmed: true }, { timeout: 0 });
+  await refreshBackups(result.server, result.archive);
+  backupNotice.set(tr("已验证并导入备份，尚未修改服务器", "Backup verified and imported. Server unchanged."));
+});
+
 export const restoreBackup = () =>
   run("backup-restore", async () => {
     const id = selected();
     if (!id) throw new Error(tr("请选择目标服务器", "Select a target server"));
-    const sourceServer = id;
-    const archive = "latest";
+    const sourceServer = _state.backupSource();
+    const archive = _state.backupArchive();
+    if (!sourceServer || !archive) throw new Error(tr("请选择备份", "Select a backup"));
     if (!backupPending()) {
       backupPending.set(true);
       backupRestoreNoticeError.set(false);
@@ -842,6 +900,8 @@ export const restoreBackup = () =>
       {
         id,
         backup_server: sourceServer,
+        expected_host: current()?.host,
+        expected_sha256: backups().find(b => b.archive === archive)?.sha256,
         archive,
         source: sourcePath(),
         confirmed: true,
@@ -1210,9 +1270,10 @@ export const rebuildWizardServer = () =>
     const id = wizardManagedName();
     if (!id) throw new Error(tr("当前服务器不是应用管理的 Vultr 实例，无法自动销毁；请到高级设置手动处理", "This server is not a Vultr instance managed by the app, so it cannot be destroyed automatically. Handle it manually in Servers."));
     if (!wizardRebuildConfirm()) {
+      const warning = await recoveryWarning(id);
       wizardRebuildConfirm.set(true);
       connectNoticeError.set(false);
-      connectNotice.set("");
+      connectNotice.set(warning);
       return;
     }
     wizardRebuildConfirm.set(false);

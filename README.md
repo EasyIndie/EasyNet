@@ -197,6 +197,7 @@ EASYNET_UNINSTALL_MODULE=edge ./server/uninstall.sh
 
 ## 文档
 
+- [备份、迁移与运维](./docs/runbooks/recovery.md) — 恢复密钥、跨机恢复、原生配置导出和云用量
 - [架构与模块边界](./docs/architecture.md) — 目录分层、依赖规则与扩展方式
 - [移动端发布](./docs/mobile-release.md) — iOS TestFlight / Android Play 打包与发布检查清单
 - [发布签名与校验](./docs/release-signing.md) — cosign 无密钥签名、校验步骤与固定 SHA256 用法

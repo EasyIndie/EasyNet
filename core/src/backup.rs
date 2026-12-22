@@ -11,7 +11,7 @@
 //!   etc/shadowsocks-rust/
 //!   etc/amnezia/amneziawg/
 //! Archives are stored locally under `<state>/backups/<server>/` (mode 600)
-//! with a JSON manifest and SHA-256. Restore validates every archive entry,
+//! encrypted with XChaCha20-Poly1305 since v2, with a JSON manifest. Restore validates every archive entry,
 //! uploads the local scripts bundle, extracts the backup, runs the server-side
 //! deploy, and leaves profile fetching to the caller.
 
@@ -22,6 +22,11 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use base64::{Engine, engine::general_purpose::STANDARD};
+use chacha20poly1305::{
+    XChaCha20Poly1305, XNonce,
+    aead::{Aead, KeyInit, Payload},
+};
 use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -63,20 +68,254 @@ pub struct BackupManifest {
     pub env_keys: Vec<String>,
 }
 
-struct HashingWriter<W: Write> {
+fn err(e: impl fmt::Display) -> BackupError {
+    BackupError(e.to_string())
+}
+
+fn random<const N: usize>() -> Result<[u8; N], BackupError> {
+    let mut bytes = [0; N];
+    getrandom::getrandom(&mut bytes).map_err(err)?;
+    Ok(bytes)
+}
+
+fn key_path(dirs: &Dirs, server: &str) -> Result<PathBuf, BackupError> {
+    backups_root(dirs, server)?;
+    Ok(dirs.root.join("recovery").join(format!("{server}.key")))
+}
+
+fn recovery_key(dirs: &Dirs, server: &str, create: bool) -> Result<[u8; 32], BackupError> {
+    let path = key_path(dirs, server)?;
+    let _lock = state::lock_exclusive(&path.with_extension("lock"))?;
+    if !path.try_exists().map_err(err)? {
+        if !create
+            || backup_list(dirs, server)?
+                .iter()
+                .any(|(_, m)| m.version == 2)
+        {
+            return Err(err(
+                "missing recovery key; import it with backup import-key",
+            ));
+        }
+        state::write_secret(&path, &random::<32>()?)?;
+    }
+    state::read_secret(&path)?
+        .try_into()
+        .map_err(|_| err("invalid recovery key"))
+}
+
+pub fn export_key(dirs: &Dirs, server: &str, target: &Path) -> Result<(), BackupError> {
+    let key = recovery_key(dirs, server, false)?;
+    let mut out = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(target)
+        .map_err(err)?;
+    out.write_all(&key)
+        .and_then(|_| out.sync_all())
+        .map_err(err)
+}
+
+pub fn import_key(dirs: &Dirs, server: &str, source: &Path) -> Result<(), BackupError> {
+    let path = key_path(dirs, server)?;
+    let _lock = state::lock_exclusive(&path.with_extension("lock"))?;
+    if path.try_exists().map_err(err)? {
+        return Err(err("refusing to replace existing recovery key"));
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(source)
+        .map_err(err)?
+        .take(33)
+        .read_to_end(&mut bytes)
+        .map_err(err)?;
+    let key: [u8; 32] = bytes
+        .try_into()
+        .map_err(|_| err("expected a 32-byte recovery key"))?;
+    let (_, m) = backup_list(dirs, server)?
+        .into_iter()
+        .rev()
+        .find(|(_, m)| m.version == 2)
+        .ok_or_else(|| err("copy encrypted archive and manifest before importing key"))?;
+    verified_data(
+        dirs,
+        server,
+        &backups_root(dirs, server)?.join(m.archive),
+        Some(&key),
+    )?;
+    state::write_secret(&path, &key)?;
+    Ok(())
+}
+
+// Bound the mobile JSON bridge's peak memory use. CLI files keep their larger limit.
+const PORTABLE_LIMIT: usize = 8 * 1024 * 1024;
+
+#[derive(Serialize, Deserialize)]
+struct Portable {
+    manifest: BackupManifest,
+    ciphertext: String,
+}
+
+pub fn portable_export(
+    dirs: &Dirs,
+    id: &str,
+    archive: &str,
+    key_only: bool,
+) -> Result<String, BackupError> {
+    if !valid_backup_name(archive) || !archive.ends_with(".enb") {
+        return Err(err("encrypted backup required"));
+    }
+    let path = backups_root(dirs, id)?.join(archive);
+    if fs::symlink_metadata(&path).map_err(err)?.len() > PORTABLE_LIMIT as u64 {
+        return Err(err("backup exceeds 8 MiB; use CLI"));
+    }
+    let manifest = verify_backup_for(dirs, id, &path)?;
+    if key_only {
+        return Ok(STANDARD.encode(recovery_key(dirs, id, false)?));
+    }
+    let mut bytes = Vec::new();
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .map_err(err)?
+        .take(PORTABLE_LIMIT as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(err)?;
+    if format!("{:x}", Sha256::digest(&bytes)) != manifest.sha256 {
+        return Err(err("backup changed"));
+    }
+    serde_json::to_string(&Portable {
+        manifest,
+        ciphertext: STANDARD.encode(bytes),
+    })
+    .map_err(err)
+}
+
+pub fn portable_import(
+    dirs: &Dirs,
+    document: &str,
+    encoded_key: &str,
+) -> Result<BackupManifest, BackupError> {
+    if document.len() > 12 * 1024 * 1024 || encoded_key.len() > 128 {
+        return Err(err("file too large"));
+    }
+    let Portable {
+        manifest: m,
+        ciphertext,
+    } = serde_json::from_str(document).map_err(|_| err("invalid backup file"))?;
+    let dir = backups_root(dirs, &m.server)?;
+    let key_path = key_path(dirs, &m.server)?;
+    let key: [u8; 32] = STANDARD
+        .decode(encoded_key.trim())
+        .map_err(|_| err("invalid recovery key"))?
+        .try_into()
+        .map_err(|_| err("invalid recovery key"))?;
+    let bytes = STANDARD
+        .decode(ciphertext)
+        .map_err(|_| err("invalid encrypted backup"))?;
+    let stem = archive_stem(&m.archive, m.version).ok_or_else(|| err("invalid backup name"))?;
+    if m.version != 2
+        || m.created_unix > 253402300799
+        || serde_json::to_vec(&m).map_err(err)?.len() > 1024 * 1024
+        || !valid_backup_name(&m.archive)
+        || bytes.len() > PORTABLE_LIMIT
+        || bytes.len() as u64 != m.size
+        || format!("{:x}", Sha256::digest(&bytes)) != m.sha256
+    {
+        return Err(err("invalid encrypted backup"));
+    }
+    validate_stream(unseal(&key, &m, &bytes)?.as_slice())?;
+    let _lock = state::lock_exclusive(&key_path.with_extension("lock"))?;
+    let archive = dir.join(&m.archive);
+    let manifest = dir.join(format!("{stem}.json"));
+    if key_path.try_exists().map_err(err)? {
+        if state::read_secret(&key_path)? != key {
+            return Err(err("conflicting local recovery key"));
+        }
+    } else {
+        if let Some((_, old)) = backup_list(dirs, &m.server)?
+            .into_iter()
+            .find(|(_, b)| b.version == 2)
+        {
+            verified_data(dirs, &m.server, &dir.join(old.archive), Some(&key))?;
+        }
+        state::write_secret(&key_path, &key)?;
+    }
+    if archive.try_exists().map_err(err)? || manifest.try_exists().map_err(err)? {
+        if verified_data(dirs, &m.server, &archive, Some(&key))?.0 == m {
+            return Ok(m);
+        }
+        return Err(err("backup already exists"));
+    }
+    state::write_private(&archive, &bytes)?;
+    if let Err(e) = state::write_private(&manifest, &serde_json::to_vec(&m).map_err(err)?) {
+        let _ = fs::remove_file(archive);
+        return Err(e.into());
+    }
+    Ok(m)
+}
+
+fn aad(m: &BackupManifest) -> Result<Vec<u8>, BackupError> {
+    serde_json::to_vec(&(
+        m.version,
+        &m.server,
+        &m.host,
+        m.created_unix,
+        &m.archive,
+        &m.env_keys,
+    ))
+    .map_err(err)
+}
+
+fn seal(key: &[u8; 32], m: &BackupManifest, data: &[u8]) -> Result<Vec<u8>, BackupError> {
+    let nonce = random::<24>()?;
+    let mut out = nonce.to_vec();
+    let n: &XNonce = (&nonce).into();
+    out.extend(
+        XChaCha20Poly1305::new(key.into())
+            .encrypt(
+                n,
+                Payload {
+                    msg: data,
+                    aad: &aad(m)?,
+                },
+            )
+            .map_err(|_| err("backup encryption failed"))?,
+    );
+    Ok(out)
+}
+
+fn unseal(key: &[u8; 32], m: &BackupManifest, data: &[u8]) -> Result<Vec<u8>, BackupError> {
+    let (nonce, msg) = data
+        .split_at_checked(24)
+        .ok_or_else(|| err("truncated backup"))?;
+    let nonce: &[u8; 24] = nonce.try_into().map_err(err)?;
+    XChaCha20Poly1305::new(key.into())
+        .decrypt(nonce.into(), Payload { msg, aad: &aad(m)? })
+        .map_err(|_| err("backup authentication failed; check recovery key and archive"))
+}
+
+fn archive_stem(name: &str, version: u32) -> Option<&str> {
+    match version {
+        1 => name.strip_suffix(".tar.gz"),
+        2 => name.strip_suffix(".enb"),
+        _ => None,
+    }
+}
+
+struct LimitedWriter<W: Write> {
     inner: W,
-    hasher: Sha256,
     size: u64,
 }
 
-impl<W: Write> Write for HashingWriter<W> {
+impl<W: Write> Write for LimitedWriter<W> {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         let next = self.size.saturating_add(buf.len() as u64);
         if next > MAX_ARCHIVE_BYTES {
             return Err(std::io::Error::other("backup archive is too large"));
         }
         let written = self.inner.write(buf)?;
-        self.hasher.update(&buf[..written]);
+
         self.size = self.size.saturating_add(written as u64);
         Ok(written)
     }
@@ -84,6 +323,25 @@ impl<W: Write> Write for HashingWriter<W> {
     fn flush(&mut self) -> std::io::Result<()> {
         self.inner.flush()
     }
+}
+
+fn read_manifest(path: &Path) -> Result<BackupManifest, BackupError> {
+    let mut data = Vec::new();
+    let f = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .map_err(|e| err(format!("cannot open backup manifest: {e}")))?;
+    if !f.metadata().map_err(err)?.is_file() {
+        return Err(err("backup manifest must be a regular file"));
+    }
+    f.take(1024 * 1024 + 1)
+        .read_to_end(&mut data)
+        .map_err(err)?;
+    if data.len() > 1024 * 1024 {
+        return Err(err("backup manifest too large"));
+    }
+    serde_json::from_slice(&data).map_err(|e| err(format!("invalid backup manifest: {e}")))
 }
 
 fn valid_backup_name(value: &str) -> bool {
@@ -121,22 +379,23 @@ pub fn backup_list(
         if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
             continue;
         }
-        let data = fs::read(&path).map_err(|e| BackupError(e.to_string()))?;
-        let manifest: BackupManifest = serde_json::from_slice(&data)
-            .map_err(|e| BackupError(format!("invalid manifest {}: {e}", path.display())))?;
+        let manifest = read_manifest(&path)?;
         if manifest.server != server {
             return Err(BackupError(format!(
                 "manifest server mismatch in {}",
                 path.display()
             )));
         }
-        if !valid_backup_name(&manifest.archive) || !manifest.archive.ends_with(".tar.gz") {
+        if !valid_backup_name(&manifest.archive)
+            || archive_stem(&manifest.archive, manifest.version).is_none()
+        {
             return Err(BackupError(format!(
                 "invalid archive name in manifest {}",
                 path.display()
             )));
         }
-        let stem = manifest.archive.trim_end_matches(".tar.gz");
+        let stem = archive_stem(&manifest.archive, manifest.version)
+            .ok_or_else(|| err("invalid archive"))?;
         let expected_manifest = format!("{stem}.json");
         if path.file_name().and_then(|name| name.to_str()) != Some(expected_manifest.as_str()) {
             return Err(BackupError(format!(
@@ -148,6 +407,14 @@ pub fn backup_list(
     }
     result.sort_by_key(|(_, manifest)| manifest.created_unix);
     Ok(result)
+}
+
+/// Verify the actual bytes, including the recovery key for v2.
+pub fn latest_verified(dirs: &Dirs, server: &str) -> Result<BackupManifest, BackupError> {
+    let (_, m) = backup_list(dirs, server)?
+        .pop()
+        .ok_or_else(|| err("no local backup"))?;
+    verify_backup_for(dirs, server, &backups_root(dirs, server)?.join(m.archive))
 }
 
 pub fn verify_backup(
@@ -162,10 +429,19 @@ pub fn verify_backup(
 /// manifest. A sidecar manifest is mandatory: archives without one are never
 /// accepted for restore.
 pub fn verify_backup_for(
-    _dirs: &Dirs,
+    dirs: &Dirs,
     backup_server: &str,
     archive: &Path,
 ) -> Result<BackupManifest, BackupError> {
+    Ok(verified_data(dirs, backup_server, archive, None)?.0)
+}
+
+fn verified_data(
+    dirs: &Dirs,
+    backup_server: &str,
+    archive: &Path,
+    imported: Option<&[u8; 32]>,
+) -> Result<(BackupManifest, Vec<u8>), BackupError> {
     if !crate::inventory::valid_id(backup_server) {
         return Err(BackupError(format!(
             "invalid backup server name: {backup_server:?}"
@@ -175,28 +451,27 @@ pub fn verify_backup_for(
     if !meta.file_type().is_file() || meta.file_type().is_symlink() {
         return Err(BackupError("backup archive must be a regular file".into()));
     }
-    if meta.len() > MAX_ARCHIVE_BYTES {
+    if meta.len() > MAX_ARCHIVE_BYTES + 40 {
         return Err(BackupError("backup archive is too large".into()));
     }
     let archive_name = archive
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or_else(|| BackupError("invalid backup archive name".into()))?;
-    if !valid_backup_name(archive_name) || !archive_name.ends_with(".tar.gz") {
+    if !valid_backup_name(archive_name)
+        || archive_stem(archive_name, 1)
+            .or_else(|| archive_stem(archive_name, 2))
+            .is_none()
+    {
         return Err(BackupError("invalid backup archive name".into()));
     }
-    let stem = archive_name.trim_end_matches(".tar.gz");
+    let stem = archive_name
+        .strip_suffix(".tar.gz")
+        .or_else(|| archive_name.strip_suffix(".enb"))
+        .ok_or_else(|| err("invalid archive"))?;
     let manifest_path = archive.with_file_name(format!("{stem}.json"));
-    let manifest_meta = fs::symlink_metadata(&manifest_path).map_err(|_| {
-        BackupError("backup manifest is missing; refusing unverified restore".into())
-    })?;
-    if !manifest_meta.file_type().is_file() || manifest_meta.file_type().is_symlink() {
-        return Err(BackupError("backup manifest must be a regular file".into()));
-    }
-    let data = fs::read(&manifest_path).map_err(|e| BackupError(e.to_string()))?;
-    let manifest: BackupManifest =
-        serde_json::from_slice(&data).map_err(|e| BackupError(format!("invalid manifest: {e}")))?;
-    if manifest.version != 1 {
+    let manifest = read_manifest(&manifest_path)?;
+    if archive_stem(archive_name, manifest.version).is_none() {
         return Err(BackupError("unsupported backup manifest version".into()));
     }
     if manifest.server != backup_server {
@@ -211,33 +486,35 @@ pub fn verify_backup_for(
     if manifest.sha256.len() != 64 || !manifest.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(BackupError("invalid manifest checksum".into()));
     }
-    let (sha, size) = hash_file(archive)?;
-    if size != manifest.size || sha != manifest.sha256 {
-        return Err(BackupError("backup checksum/size mismatch".into()));
+    let mut raw = Vec::new();
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(archive)
+        .map_err(err)?
+        .take(MAX_ARCHIVE_BYTES + 41)
+        .read_to_end(&mut raw)
+        .map_err(err)?;
+    if raw.len() as u64 > MAX_ARCHIVE_BYTES + 40
+        || raw.len() as u64 != manifest.size
+        || format!("{:x}", Sha256::digest(&raw)) != manifest.sha256
+    {
+        return Err(err("backup checksum/size mismatch"));
     }
-    validate_archive(archive)?;
-    Ok(manifest)
-}
-
-fn hash_file(path: &Path) -> Result<(String, u64), BackupError> {
-    let mut file = fs::File::open(path).map_err(|e| BackupError(e.to_string()))?;
-    let mut hasher = Sha256::new();
-    let mut buffer = [0u8; 64 * 1024];
-    let mut size = 0u64;
-    loop {
-        let read = file
-            .read(&mut buffer)
-            .map_err(|e| BackupError(e.to_string()))?;
-        if read == 0 {
-            break;
-        }
-        size = size.saturating_add(read as u64);
-        if size > MAX_ARCHIVE_BYTES {
-            return Err(BackupError("backup archive is too large".into()));
-        }
-        hasher.update(&buffer[..read]);
+    let plain = if manifest.version == 2 {
+        let key = match imported {
+            Some(k) => *k,
+            None => recovery_key(dirs, backup_server, false)?,
+        };
+        unseal(&key, &manifest, &raw)?
+    } else {
+        raw
+    };
+    if plain.len() as u64 > MAX_ARCHIVE_BYTES {
+        return Err(err("backup archive is too large"));
     }
-    Ok((format!("{:x}", hasher.finalize()), size))
+    validate_stream(plain.as_slice())?;
+    Ok((manifest, plain))
 }
 
 pub fn validate_archive(path: &Path) -> Result<(), BackupError> {
@@ -249,6 +526,9 @@ pub fn validate_archive(path: &Path) -> Result<(), BackupError> {
         return Err(BackupError("backup archive is too large".into()));
     }
     let file = fs::File::open(path).map_err(|e| BackupError(e.to_string()))?;
+    validate_stream(file)
+}
+fn validate_stream(file: impl Read) -> Result<(), BackupError> {
     let decoder = GzDecoder::new(file);
     let mut archive = Archive::new(decoder);
     let entries = archive.entries().map_err(|e| BackupError(e.to_string()))?;
@@ -355,19 +635,11 @@ pub fn create(
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let base_name = format!("{now}-{}", std::process::id());
-    let archive_name = format!("{base_name}.tar.gz");
-    let temp_path = dir.join(format!(".tmp-{archive_name}"));
-    let final_path = dir.join(&archive_name);
-    let file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&temp_path)
-        .map_err(|e| BackupError(e.to_string()))?;
-    let mut writer = HashingWriter {
-        inner: file,
-        hasher: Sha256::new(),
+    let key = recovery_key(dirs, server, true)?;
+    let base_name = format!("{now}-{:016x}", u64::from_le_bytes(random()?));
+    let archive_name = format!("{base_name}.enb");
+    let mut writer = LimitedWriter {
+        inner: Vec::new(),
         size: 0,
     };
     let mut stderr = Vec::new();
@@ -378,45 +650,25 @@ pub fn create(
             &mut writer,
             &mut stderr,
         )
-        .map_err(|e| {
-            let _ = fs::remove_file(&temp_path);
-            BackupError(e.to_string())
-        })?;
-    let HashingWriter {
-        inner,
-        hasher,
-        size,
-    } = writer;
-    drop(inner);
-    let sha256 = format!("{:x}", hasher.finalize());
+        .map_err(err)?;
     if code != 0 {
-        let _ = fs::remove_file(&temp_path);
-        return Err(BackupError(format!(
-            "backup failed (exit {code}): {}",
-            String::from_utf8_lossy(&stderr).trim()
-        )));
+        return Err(err(format!("backup failed (exit {code})")));
     }
-    if let Err(error) = validate_archive(&temp_path) {
-        let _ = fs::remove_file(&temp_path);
-        return Err(error);
-    }
-    let metadata = fs::metadata(&temp_path).map_err(|e| BackupError(e.to_string()))?;
-    if metadata.len() > MAX_ARCHIVE_BYTES || metadata.len() != size {
-        let _ = fs::remove_file(&temp_path);
-        return Err(BackupError("backup archive is too large".into()));
-    }
-    fs::rename(&temp_path, &final_path).map_err(|e| BackupError(e.to_string()))?;
-    let env_keys = read_remote_env_keys(client, sudo);
-    let manifest = BackupManifest {
-        version: 1,
-        server: server.to_string(),
-        host: host.to_string(),
+    validate_stream(writer.inner.as_slice())?;
+    let mut manifest = BackupManifest {
+        version: 2,
+        server: server.into(),
+        host: host.into(),
         created_unix: now,
         archive: archive_name,
-        sha256,
-        size: metadata.len(),
-        env_keys,
+        sha256: String::new(),
+        size: 0,
+        env_keys: read_remote_env_keys(client, sudo),
     };
+    let encrypted = seal(&key, &manifest, &writer.inner)?;
+    manifest.sha256 = format!("{:x}", Sha256::digest(&encrypted));
+    manifest.size = encrypted.len() as u64;
+    state::write_private(&dir.join(&manifest.archive), &encrypted)?;
     let manifest_data =
         serde_json::to_vec_pretty(&manifest).map_err(|e| BackupError(e.to_string()))?;
     state::write_private(&dir.join(format!("{base_name}.json")), &manifest_data)?;
@@ -474,7 +726,7 @@ pub fn restore_from(
     stdout: &mut (dyn Write + Send),
     stderr: &mut (dyn Write + Send),
 ) -> Result<(), BackupError> {
-    verify_backup_for(dirs, backup_server, archive)?;
+    let (_, plain) = verified_data(dirs, backup_server, archive, None)?;
     if fs::metadata(source_root.join("server").join("deploy.sh")).is_err() {
         return Err(BackupError(format!(
             "{} does not contain server/deploy.sh",
@@ -500,7 +752,7 @@ pub fn restore_from(
         )));
     }
 
-    let mut archive_file = fs::File::open(archive).map_err(|e| BackupError(e.to_string()))?;
+    let mut archive_file = plain.as_slice();
     let mut restore_err = Vec::new();
     let code = client
         .run(
@@ -562,6 +814,83 @@ mod tests {
         let file = encoder.finish().unwrap();
         let _ = file.sync_all();
         (temp, path)
+    }
+
+    #[test]
+    fn portable_recovery_and_legacy_restore() {
+        let temp = tempfile::tempdir().unwrap();
+        let dirs = Dirs::resolve(Some(temp.path().to_str().unwrap())).unwrap();
+        let dir = backups_root(&dirs, "alpha").unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        let (_t, path) = make_archive(&[("opt/easynet/.env", b"x", false)]);
+        let plain = fs::read(path).unwrap();
+        let mut m = BackupManifest {
+            version: 1,
+            server: "alpha".into(),
+            host: "example.com".into(),
+            created_unix: 1,
+            archive: "1.tar.gz".into(),
+            sha256: format!("{:x}", Sha256::digest(&plain)),
+            size: plain.len() as u64,
+            env_keys: vec![],
+        };
+        fs::write(dir.join(&m.archive), &plain).unwrap();
+        fs::write(dir.join("1.json"), serde_json::to_vec(&m).unwrap()).unwrap();
+        assert_eq!(latest_verified(&dirs, "alpha").unwrap(), m);
+        let key = recovery_key(&dirs, "alpha", true).unwrap();
+        m.version = 2;
+        m.created_unix = 2;
+        m.archive = "2.enb".into();
+        let mut encrypted = seal(&key, &m, &plain).unwrap();
+        assert_ne!(encrypted, seal(&key, &m, &plain).unwrap());
+        let save = |m: &mut BackupManifest, data: &[u8]| {
+            m.sha256 = format!("{:x}", Sha256::digest(data));
+            m.size = data.len() as u64;
+            fs::write(dir.join(&m.archive), data).unwrap();
+            fs::write(dir.join("2.json"), serde_json::to_vec(m).unwrap()).unwrap();
+        };
+        save(&mut m, &encrypted);
+        let other = tempfile::tempdir().unwrap();
+        let fresh = Dirs {
+            root: other.path().join("state"),
+        };
+        let doc = portable_export(&dirs, "alpha", &m.archive, false).unwrap();
+        let secret = portable_export(&dirs, "alpha", &m.archive, true).unwrap();
+        assert!(!doc.contains(&secret));
+        assert!(portable_import(&fresh, &doc, &STANDARD.encode([0u8; 32])).is_err());
+        assert!(!fresh.root.exists());
+        assert_eq!(portable_import(&fresh, &doc, &secret).unwrap(), m);
+        assert_eq!(portable_import(&fresh, &doc, &secret).unwrap(), m);
+        assert_eq!(latest_verified(&fresh, "alpha").unwrap(), m);
+        let file = temp.path().join("export.key");
+        export_key(&dirs, "alpha", &file).unwrap();
+        assert!(export_key(&dirs, "alpha", &file).is_err());
+        fs::remove_file(key_path(&dirs, "alpha").unwrap()).unwrap();
+        assert!(recovery_key(&dirs, "alpha", true).is_err());
+        assert!(latest_verified(&dirs, "alpha").is_err());
+        let wrong = temp.path().join("wrong");
+        fs::write(&wrong, [0; 32]).unwrap();
+        assert!(import_key(&dirs, "alpha", &wrong).is_err());
+        import_key(&dirs, "alpha", &file).unwrap();
+        assert!(import_key(&dirs, "alpha", &file).is_err());
+        assert_eq!(
+            verified_data(&dirs, "alpha", &dir.join(&m.archive), None)
+                .unwrap()
+                .1,
+            plain
+        );
+        m.host = "other.example.com".into();
+        save(&mut m, &encrypted);
+        assert!(latest_verified(&dirs, "alpha").is_err());
+        m.host = "example.com".into();
+        encrypted[25] ^= 1;
+        save(&mut m, &encrypted);
+        assert!(
+            latest_verified(&dirs, "alpha")
+                .unwrap_err()
+                .0
+                .contains("authentication")
+        );
     }
 
     #[test]

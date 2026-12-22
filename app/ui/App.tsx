@@ -32,7 +32,8 @@ import { hostName, hostMode, servers, selected, vpn, busy, log, probe, findings,
 import { badgeBorder, badgeText, badgeDot, Badge, PermissionHint, Row, sectionIconTint, Section, buttonBackground, buttonText, DisclosureSection, ListToggle, buttonSpinner, Spinner, PrimaryButton, ConfirmPanel, Field, SelectChevron, InlineNotice, ProgressCard, SplitLayout } from "./components";
 import { subscriptionFormatLabel, subscriptionFormatHint, qrRows, qrDarkRuns, qrRunCache, QR_RUN_CACHE_LIMIT, qrRowRuns, QrMatrixView, profileRiskLabel, profileRiskTone, profileRiskReason, profileFormatLabel } from "./profiles";
 import { Tabs, AppHeader, LandscapeBar, FloatingTabBar, Sidebar, WatchBar } from "./navigation";
-import { addServer, removeServer, setDiagnosticsNotice, diagnosticError, probeServer, trustServer, checkServer, fetchProfile, setRoutingMode, checkRoutingRules, enableRoutingRules, loadSubscriptionLinks, copySubscriptionLink, deployServer, statusServer, logsServer, connect, disconnect, toggleVpn, setProfileError, importProfileRequest, importProfile, scanProfile, connectProfile, disconnectProfile, refreshProfile, selectProfileNode, deleteProfile, toggleProfileExport, copyProfileExport, generateSshKey, removeSshKey, saveCloudKey, logoutCloud, logoutDns, selectCloudPlan, selectCloudAccount, selectDnsAccount, loadCloudPlans, createCloud, destroyCloud, saveDnsConfig, prepareDns, applyDns, fallbackToTempDomain, loadBackups, createBackup, restoreBackup, prepareWizard, createWizard, deployWizardAction, deployWizard, useTempDomainAndDeploy, loginCloudflare, handleWizardZone, handleWizardSubdomain, autoDnsAndDeploy, startAddWizard, startServerSetup, rebuildWizardServer, connectWizard } from "./actions";
+import { backupSource, backupSources, backupArchive, trafficReport, maintenance, upgradeTag, upgradeDigest } from "./state";
+import { exportDocument, importBackup, loadTraffic, performMaintenance, addServer, removeServer, setDiagnosticsNotice, diagnosticError, probeServer, trustServer, checkServer, fetchProfile, setRoutingMode, checkRoutingRules, enableRoutingRules, loadSubscriptionLinks, copySubscriptionLink, deployServer, statusServer, logsServer, connect, disconnect, toggleVpn, setProfileError, importProfileRequest, importProfile, scanProfile, connectProfile, disconnectProfile, refreshProfile, selectProfileNode, deleteProfile, toggleProfileExport, copyProfileExport, generateSshKey, removeSshKey, saveCloudKey, logoutCloud, logoutDns, selectCloudPlan, selectCloudAccount, selectDnsAccount, loadCloudPlans, createCloud, destroyCloud, saveDnsConfig, prepareDns, applyDns, fallbackToTempDomain, loadBackups, createBackup, restoreBackup, prepareWizard, createWizard, deployWizardAction, deployWizard, useTempDomainAndDeploy, loginCloudflare, handleWizardZone, handleWizardSubdomain, autoDnsAndDeploy, startAddWizard, startServerSetup, rebuildWizardServer, connectWizard } from "./actions";
 
 function profileBusy(id: string, action: string): boolean {
   return profileNoticeTarget() === id && busy() === action;
@@ -1776,7 +1777,33 @@ function App() {
                           <PrimaryButton testID="fetch-profile" label={tr("获取配置", "Fetch profile")} onPress={() => fetchProfile(current()!.id)} busy={isBusyAction("fetch")} disabled={currentBusy()} />
                         </View>
                       </View>
+                      {cloudManaged().some(m => m.server === selected()) ? (
+                        <View style={{ gap: 6 }}>
+                          <PrimaryButton testID="cloud-traffic" label={tr("查看 Vultr 流量（最近 7 条）", "Vultr traffic (last 7 records)")} onPress={loadTraffic} disabled={currentBusy()} />
+                          {trafficReport() ? <Text style={{ fontSize: textSize(12) }}>{trafficReport()}</Text> : null}
+                        </View>
+                      ) : null}
                       <PrimaryButton testID="status-server" label={tr("服务状态", "Status")} onPress={() => statusServer(current()!.id)} busy={isBusyAction("status")} disabled={currentBusy()} />
+                      {maintenance() === "restart:" + current()!.id ? (
+                        <ConfirmPanel testID="restart-confirm" title={tr("重启全部服务？", "Restart all services?")}
+                          message={current()!.id + tr(" 的连接会暂时中断。", " will briefly disconnect.")}
+                          confirmLabel={tr("确认重启", "Restart")} onConfirm={() => void performMaintenance(current()!.id, "restart")}
+                          onCancel={() => maintenance.set("")} disabled={currentBusy()} />
+                      ) : (
+                        <PrimaryButton testID="restart-server" label={tr("重启服务", "Restart services")} disabled={currentBusy()} onPress={() => maintenance.set("restart:" + current()!.id)} />
+                      )}
+                      {maintenance() === "upgrade:" + current()!.id ? (
+                        <View style={{ gap: 8 }}>
+                          <Field testID="upgrade-version" label={tr("发布标签", "Release tag")} value={upgradeTag()} onChange={upgradeTag.set} placeholder="0.9.0" />
+                          <Field testID="upgrade-pin" label="easynet.tar.gz SHA-256" value={upgradeDigest()} onChange={upgradeDigest.set} placeholder={tr("输入可信发布摘要", "Trusted release digest")} />
+                          <ConfirmPanel testID="upgrade-confirm" title={tr("升级服务端程序？", "Upgrade server software?")}
+                            message={current()!.id + tr(" 将替换安装目录并保留 .env，请先备份。", " will replace the install directory and keep .env. Back up first.")}
+                            confirmLabel={tr("校验并升级", "Verify and upgrade")} onConfirm={() => void performMaintenance(current()!.id, "upgrade")}
+                            onCancel={() => maintenance.set("")} disabled={currentBusy()} />
+                        </View>
+                      ) : (
+                        <PrimaryButton testID="upgrade-server" label={tr("升级服务端程序", "Upgrade server software")} disabled={currentBusy()} onPress={() => maintenance.set("upgrade:" + current()!.id)} />
+                      )}
                     </View>
                     {diagnosticsNotice() ? (
                       <View
@@ -1886,13 +1913,16 @@ function App() {
                 testID="backups-toggle"
               >
                 <Text class="text-muted-foreground" style={{ fontSize: textSize(13), lineHeight: textSize(19) }}>
-                  {tr(
-                    `自动使用当前服务器 ${selected() || "—"} 与最新备份；无需选择来源或归档。`,
-                    `Automatically uses the current server ${selected() || "—"} and its latest backup.`,
-                  )}
+                  {tr("备份与密钥请分开保管。密钥和 YAML 均为明文，仅保存到可信位置。", "Store backups and keys separately. Keys and YAML contain plaintext secrets.")}
                 </Text>
                 <View style={{ gap: 8 }}>
-                  <PrimaryButton testID="backup-create" label={tr("创建备份", "Create backup")} tone="primary" onPress={createBackup} disabled={currentBusy() || !selected()}  busy={isBusyAction("backup-create")} />
+                  <PrimaryButton testID="backup-import" label={tr("导入备份和密钥", "Import backup and key")} onPress={importBackup} disabled={currentBusy()} />
+                  <PrimaryButton testID="export-yaml" label={tr("导出当前服务器 Hysteria2 YAML", "Export current server Hysteria2 YAML")} onPress={() => exportDocument("yaml")} disabled={currentBusy()} />
+                  <Row label={tr("备份来源", "Backup source")} value={backupSource() || selected()} />
+                  {backupSources().filter(id => id !== backupSource()).map(id => (
+                    <PrimaryButton testID={`backup-source-${id}`} label={tr("查看备份 · ", "Show backups · ") + id} onPress={() => refreshBackups(id)} disabled={currentBusy()} />
+                  ))}
+                  <PrimaryButton testID="backup-create" label={tr("创建备份", "Create backup") + " · " + selected()} tone="primary" onPress={createBackup} disabled={currentBusy() || !selected()}  busy={isBusyAction("backup-create")} />
                   <PrimaryButton testID="backup-load" label={tr("加载备份", "Load backups")} onPress={loadBackups} disabled={currentBusy()}  busy={isBusyAction("backup-list")} />
                 </View>
                 <InlineNotice testID="backup-feedback" text={backupNotice()} error={backupNoticeError()} />
@@ -1901,9 +1931,13 @@ function App() {
                     {tr("还没有备份。点击“创建备份”即可自动生成。", "No backups yet. Tap Create backup to make one.")}
                   </Text>
                 ) : (backupsExpanded() ? backups() : backups().slice(0, 4)).map((item) => (
-                  <Text class="text-muted-foreground" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
-                    {compactMiddle(item.archive, 36)} · {item.size} bytes · sha {item.sha256.slice(0, 12)} · {item.created_unix}
-                  </Text>
+                  <View style={{ gap: 4 }}>
+                    <PrimaryButton testID={`archive-${item.archive}`} label={(backupArchive() === item.archive ? "✓ " : "") + compactMiddle(item.archive, 32)}
+                      onPress={() => { backupPending.set(false); backupArchive.set(item.archive); }} disabled={currentBusy()} />
+                    <Text class="text-muted-foreground" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
+                      {item.archive.endsWith(".enb") ? tr("加密", "Encrypted") : tr("旧版未加密", "Legacy unencrypted")} · {item.size} bytes · sha {item.sha256.slice(0, 12)} · {new Date(item.created_unix * 1000).toUTCString()}
+                    </Text>
+                  </View>
                 ))}
                 {backups().length > 4 ? (
                   <ListToggle
@@ -1914,13 +1948,19 @@ function App() {
                   />
                 ) : null}
                 <View style={{ gap: 8 }}>
+                  {backupArchive().endsWith(".enb") ? (
+                    <View style={{ gap: 8 }}>
+                      <PrimaryButton testID="backup-export" label={tr("导出所选加密备份", "Export encrypted backup")} onPress={() => exportDocument("backup")} disabled={currentBusy()} />
+                      <PrimaryButton testID="key-export" label={tr("单独导出恢复密钥", "Export recovery key separately")} onPress={() => exportDocument("key")} disabled={currentBusy()} />
+                    </View>
+                  ) : null}
                   <InlineNotice testID="backup-restore-feedback" text={backupRestoreNotice()} error={backupRestoreNoticeError()} />
                   {backupPending() ? (
                     <ConfirmPanel
                       testID="backup-restore"
                       cancelTestID="backup-restore-cancel"
                       title={tr("确认恢复备份？", "Restore backup?")}
-                      message={tr("将用最新备份覆盖当前服务器的远端状态并重新部署，请确认重要数据已备份。", "This overwrites the current server state with the latest backup and redeploys it; make sure important data is backed up.")}
+                      message={backupSource() + " / " + backupArchive() + " → " + selected() + " (" + current()!.host + ")" + tr("，将覆盖目标配置、证书与密钥并重新部署。", ". Overwrites target configuration, certificates and keys, then redeploys.")}
                       confirmLabel={tr("确认恢复（覆盖远端状态）", "Confirm restore (overwrites server)")}
                       onConfirm={() => void restoreBackup()}
                       onCancel={() => {
@@ -1928,16 +1968,16 @@ function App() {
                         backupRestoreNotice.set("");
                         backupRestoreNoticeError.set(false);
                       }}
-                      disabled={currentBusy() || !current()}
+                      disabled={currentBusy() || !current() || !backupArchive()}
                       busy={isBusyAction("backup-restore")}
                     />
                   ) : (
                     <PrimaryButton
                       testID="backup-restore"
-                      label={tr("恢复到当前服务器最新备份", "Restore latest backup to current server")}
+                      label={tr("恢复所选备份到 ", "Restore selected backup to ") + selected()}
                       tone="danger"
                       onPress={restoreBackup}
-                      disabled={currentBusy() || !current()}
+                      disabled={currentBusy() || !current() || !backupArchive()}
                       busy={isBusyAction("backup-restore")}
                     />
                   )}
@@ -2835,7 +2875,7 @@ function App() {
               <Section icon={infoIcon} title={tr("关于 EasyNet", "About EasyNet")}>
                 <Row label={tr("模式", "Mode")} value={tr("本地优先 · 无 EasyNet 账号", "Local-first · no EasyNet account")} />
                 <Row label={tr("隐私", "Privacy")} value={tr("密钥与配置只保存在本机", "Keys and configs stay on this device")} />
-                <Row label={tr("版本", "Version")} value="0.9.1" />
+                <Row label={tr("版本", "Version")} value="0.10.0" />
               </Section>
             </>
           }

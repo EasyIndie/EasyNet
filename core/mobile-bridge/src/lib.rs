@@ -12,7 +12,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use easynet_core::{
     backup,
     cloud::{self, CloudMeta, CreateRequest, Provider},
-    costs, deploy, dns,
+    deploy, dns,
     engine::{self, Mode, Options, Profile, RoutingMode},
     geo,
     inventory::{self, InventoryError, Privilege, Ssh, Target},
@@ -70,6 +70,7 @@ fn handle_call(
         "server.probe" => probe_key(&dirs, &data),
         "server.trust" => trust_server(&dirs, &data),
         "server.check" => check_server(&dirs, &data),
+        "server.restart" | "server.upgrade" => maintain(&dirs, &data, method),
         "server.status" => status_server(&dirs, &data),
         "server.logs" => logs_server(&dirs, &data),
         "server.verify" => verify_server(&dirs, &data),
@@ -176,10 +177,68 @@ fn handle_call(
         "cloud.managed" => cloud_managed(&dirs, &data),
         "cloud.create" => cloud_create(&dirs, &data),
         "cloud.destroy" => cloud_destroy(&dirs, &data),
-        "cost.list" => cost_list(&dirs, &data),
-        "cost.add" => cost_add(&dirs, &data),
-        "cost.remove" => cost_remove(&dirs, &data),
+        "cloud.traffic" => {
+            let id = string_field(&data, "id")?;
+            let meta = cloud::load_meta(&dirs, &id)
+                .map_err(|e| e.to_string())?
+                .ok_or("missing managed instance")?;
+            let (_, _, provider) = cloud_provider(
+                &dirs,
+                &json!({"account":meta.account_id,"provider":meta.provider}),
+            )?;
+            let instance = provider
+                .get_instance(&meta.instance_id)
+                .map_err(|e| e.to_string())?
+                .ok_or("instance missing")?;
+            if instance.id != meta.instance_id
+                || instance.label != meta.label
+                || meta.server != id
+                || instance.main_ip != meta.host
+            {
+                return Err("instance identity mismatch".into());
+            }
+            Ok(json!({"days":provider.traffic(&meta.instance_id).map_err(|e|e.to_string())?}))
+        }
+        "backup.import" => {
+            require_confirm(&data)?;
+            let m = backup::portable_import(
+                &dirs,
+                data["document"].as_str().ok_or("missing backup")?,
+                data["key"].as_str().ok_or("missing key")?,
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(json!({"server":m.server,"archive":m.archive}))
+        }
+        "backup.export" => {
+            require_confirm(&data)?;
+            let text = backup::portable_export(
+                &dirs,
+                &string_field(&data, "id")?,
+                &string_field(&data, "archive")?,
+                bool_field(&data, "key_only", false),
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(json!({"text":text}))
+        }
+        "profile.hysteria" => {
+            require_confirm(&data)?;
+            let id = string_field(&data, "id")?;
+            if !inventory::valid_id(&id) {
+                return Err("invalid id".into());
+            }
+            let raw = state::read_secret(&dirs.profile(&id).join("singbox"))
+                .map_err(|e| e.to_string())?;
+            Ok(json!({"text":easynet_core::operations::hysteria_yaml(&raw)?}))
+        }
         "billing.fetch" => billing_fetch(&dirs, &data),
+        "backup.readiness" => {
+            let id = string_field(&data, "id")?;
+            let meta = cloud::load_meta(&dirs, &id).map_err(|e| e.to_string())?;
+            let verified = backup::latest_verified(&dirs, &id)
+                .ok()
+                .filter(|m| m.version == 2 && meta.as_ref().is_some_and(|v| v.host == m.host));
+            Ok(json!({"archive":verified.map(|m|m.archive)}))
+        }
         "backup.list" => backup_list(&dirs, &data),
         "backup.create" => backup_create(&dirs, &data),
         "backup.restore" => backup_restore(&dirs, &data),
@@ -803,7 +862,34 @@ fn status_server(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         .output(&remote::as_root(sudo, &deploy::easynet_cmd(&["status"])))
         .map_err(|e| e.to_string())?;
     let _ = client.close();
-    Ok(json!({"id": id, "text": String::from_utf8_lossy(&out)}))
+    Ok(
+        json!({"id": id, "text": easynet_core::operations::redact_logs(&String::from_utf8_lossy(&out))}),
+    )
+}
+
+fn maintain(dirs: &Dirs, data: &Value, method: &str) -> Result<Value, String> {
+    require_confirm(data)?;
+    let id = string_field(data, "id")?;
+    let command = if method == "server.upgrade" {
+        easynet_core::operations::upgrade_command(
+            &string_field(data, "tag")?,
+            &string_field(data, "sha256")?,
+        )?
+    } else {
+        format!(
+            "{} && {}",
+            deploy::easynet_cmd(&["restart", "all"]),
+            deploy::easynet_cmd(&["status"])
+        )
+    };
+    let target = target(dirs, &id)?;
+    let client = dial(dirs, &target)?;
+    let output = client.output(&remote::as_root(target.privilege.mode == "sudo", &command));
+    let _ = client.close();
+    let out = output.map_err(|e| easynet_core::operations::redact_logs(&e.to_string()))?;
+    Ok(
+        json!({"id":id,"text":easynet_core::operations::redact_logs(&String::from_utf8_lossy(&out))}),
+    )
 }
 
 fn logs_server(dirs: &Dirs, data: &Value) -> Result<Value, String> {
@@ -845,7 +931,9 @@ fn logs_server(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         .output(&remote::as_root(sudo, &snippet))
         .map_err(|e| e.to_string())?;
     let _ = client.close();
-    Ok(json!({"id": id, "text": String::from_utf8_lossy(&out)}))
+    Ok(
+        json!({"id": id, "text": easynet_core::operations::redact_logs(&String::from_utf8_lossy(&out))}),
+    )
 }
 
 fn subscription_server_links(dirs: &Dirs, data: &Value) -> Result<Value, String> {
@@ -1421,25 +1509,6 @@ fn require_confirm(data: &Value) -> Result<(), String> {
         return Err("confirmation required (confirmed=true)".into());
     }
     Ok(())
-}
-
-fn today_ymd() -> String {
-    let days = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| (d.as_secs() / 86_400) as i64)
-        .unwrap_or(0);
-    // Howard Hinnant's civil_from_days
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = mp + if mp < 10 { 3 } else { -9 };
-    let y = y + if m <= 2 { 1 } else { 0 };
-    format!("{y:04}-{m:02}-{d:02}")
 }
 
 fn valid_account_id(id: &str) -> bool {
@@ -2219,19 +2288,6 @@ fn cloud_create(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         out["log"] = value.get("log").cloned().unwrap_or(Value::Null);
         return Ok(out);
     }
-    if bool_field(data, "record_cost", false) {
-        let _ = costs::add(
-            &dirs.root,
-            &name,
-            &format!("{:.2}", plan.monthly_usd),
-            "USD",
-            &today_ymd(),
-            &format!(
-                "Vultr {} {} monthly list price (provisioned)",
-                plan.id, region_id
-            ),
-        );
-    }
     let mut out = servers_value(dirs)?;
     out["message"] = json!(summary);
     out["instance_id"] = json!(active.id);
@@ -2394,39 +2450,6 @@ fn billing_fetch(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     serde_json::to_value(billing).map_err(|e| e.to_string())
 }
 
-fn cost_list(dirs: &Dirs, data: &Value) -> Result<Value, String> {
-    let server = optional_string(data, "server");
-    let entries = costs::list(&dirs.root, server.as_deref()).map_err(|e| e.to_string())?;
-    let totals = costs::totals(&entries).map_err(|e| e.to_string())?;
-    let totals_json: Vec<Value> = totals
-        .into_iter()
-        .map(
-            |(currency, value)| json!({"currency": currency, "total": costs::format_amount(value)}),
-        )
-        .collect();
-    Ok(json!({"entries": entries, "totals": totals_json}))
-}
-
-fn cost_add(dirs: &Dirs, data: &Value) -> Result<Value, String> {
-    let server = string_field(data, "server")?;
-    let amount = string_field(data, "amount")?;
-    let currency = string_field(data, "currency")?;
-    let date = optional_string(data, "date").unwrap_or_else(today_ymd);
-    let note = optional_string(data, "note").unwrap_or_default();
-    let entry = costs::add(&dirs.root, &server, &amount, &currency, &date, &note)
-        .map_err(|e| e.to_string())?;
-    Ok(json!({"entry": entry, "message": format!("cost #{} added", entry.id)}))
-}
-
-fn cost_remove(dirs: &Dirs, data: &Value) -> Result<Value, String> {
-    let id = data
-        .get("id")
-        .and_then(Value::as_u64)
-        .ok_or_else(|| "missing numeric id".to_string())?;
-    let removed = costs::remove(&dirs.root, id).map_err(|e| e.to_string())?;
-    Ok(json!({"entry": removed, "message": format!("cost #{} removed", removed.id)}))
-}
-
 fn backup_list(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let id = string_field(data, "id")?;
     if !inventory::valid_id(&id) {
@@ -2437,7 +2460,20 @@ fn backup_list(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         .into_iter()
         .map(|(_, manifest)| json!(manifest))
         .collect();
-    Ok(json!({"id": id, "backups": backups}))
+    let mut sources = vec![id.clone()];
+    if let Ok(entries) = fs::read_dir(dirs.root.join("backups")) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name != id
+                && inventory::valid_id(&name)
+                && entry.file_type().is_ok_and(|t| t.is_dir())
+            {
+                sources.push(name);
+            }
+        }
+    }
+    sources.sort();
+    Ok(json!({"id": id, "backups": backups,"sources":sources}))
 }
 
 fn backup_create(dirs: &Dirs, data: &Value) -> Result<Value, String> {
@@ -2489,6 +2525,11 @@ fn backup_restore(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let manifest = backup::verify_backup_for(dirs, &backup_server, &archive_path)
         .map_err(|e| e.to_string())?;
     let target = target(dirs, &id)?;
+    if optional_string(data, "expected_host").is_some_and(|host| host != target.ssh.host)
+        || optional_string(data, "expected_sha256").is_some_and(|sha| sha != manifest.sha256)
+    {
+        return Err("restore target or backup changed; review again".into());
+    }
     let root = match optional_string(data, "source") {
         Some(path) => PathBuf::from(path),
         None => deploy::find_source(Path::new(&dirs.root)).map_err(|e| e.to_string())?,
@@ -2912,7 +2953,6 @@ mod tests {
         for (method, needle) in [
             ("cloud.status", "configured"),
             ("dns.status", "configured"),
-            ("cost.list", "entries"),
             ("backup.list", "backups"),
         ] {
             let args = if method == "backup.list" {

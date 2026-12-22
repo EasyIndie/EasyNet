@@ -154,7 +154,7 @@ cmd_status() {
         if easynet_singbox_rules_published; then
             printf '  规则集  : 已发布（%s/rules）\n' "${EASYNET_WEB_ROOT:-/var/www/html}"
         else
-            printf '  规则集  : \033[33m未发布\033[0m —— 运行 `easynet rules` 生成（客户端分流将缺失）\n'
+            printf "  规则集  : \033[33m未发布\033[0m —— 运行 \`easynet rules\` 生成（客户端分流将缺失）\n"
         fi
     else
         printf '  （尚未生成，请运行 bash %s/generate_subscription.sh）\n' "${EASYNET_PROJECT_DIR:-}/scripts"

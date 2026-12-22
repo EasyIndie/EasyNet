@@ -621,7 +621,7 @@ impl Client {
         if code != 0 {
             let mut message = String::from_utf8_lossy(&err_out).trim().to_string();
             if message.len() > 500 {
-                message.truncate(500);
+                message.truncate(message.floor_char_boundary(500));
                 message.push_str("...");
             }
             return Err(RemoteError::message(format!(
@@ -664,6 +664,25 @@ mod tests {
             blob.extend_from_slice(&[1, 2, 3]);
         }
         HostKey::from_blob(blob).unwrap()
+    }
+
+    #[test]
+    fn unresponsive_ssh_banner_times_out() {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let ep = Endpoint::new("127.0.0.1", listener.local_addr().unwrap().port(), "root");
+        // Keep the socket open without sending a banner, with a bounded fallback.
+        let (send, recv) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let (_socket, _) = listener.accept().unwrap();
+            let _ = recv.recv_timeout(Duration::from_secs(4));
+        });
+        let start = std::time::Instant::now();
+        let result = fetch_host_key_timeout(&ep, Duration::from_millis(120));
+        let elapsed = start.elapsed();
+        let _ = send.send(());
+        worker.join().unwrap();
+        assert!(result.is_err());
+        assert!(elapsed < Duration::from_secs(3));
     }
 
     #[test]

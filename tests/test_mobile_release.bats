@@ -180,7 +180,7 @@ setup_file() {
 @test "Android versionCode formula matches between local build and release workflow" {
   grep -q '10#${BASH_REMATCH\[1\]} \* 10000 + 10#${BASH_REMATCH\[2\]} \* 100 + 10#${BASH_REMATCH\[3\]}' "$REPO_ROOT/app/android/build-android.sh"
   grep -q '10#${major} \* 10000 + 10#${minor} \* 100 + 10#${patch}' "$REPO_ROOT/.github/workflows/android-release.yml"
-  grep -q '`0.9.1` → `901`' "$REPO_ROOT/docs/mobile-release.md"
+  grep -q '`0.10.0` → `1000`' "$REPO_ROOT/docs/mobile-release.md"
 }
 
 @test "Android app has launcher icons and release AAB workflow" {

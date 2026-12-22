@@ -318,7 +318,7 @@ export function Sidebar() {
         <Text class="text-muted-foreground" style={{ fontSize: textSize(11), lineHeight: textSize(16) }}>
           {tr("本地优先 · 无需账号", "Local-first · no account")}
         </Text>
-        <Text class="text-muted-foreground" style={{ fontSize: textSize(11), lineHeight: textSize(16) }}>v0.9.1</Text>
+        <Text class="text-muted-foreground" style={{ fontSize: textSize(11), lineHeight: textSize(16) }}>v0.10.0</Text>
       </View>
     </View>
   );
