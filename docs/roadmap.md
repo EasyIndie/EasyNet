@@ -325,4 +325,8 @@ Rust 核心验证配对导入、错误密钥拒绝和重复导入。NSH 无头�
   - 发现并修复：`easynet rules` 构建成功后未刷新 `/singbox` 订阅；Android libbox 缺少本地 DNS 导致远程规则集与本地 DNS 失败（需在 0.10.2 发布包含修复的客户端与服务端脚本）。
 - 限制：PICO 4 使用 0.10.1 测试构建（含 Android 本地 DNS 修复），正式 0.10.1 APK 已在清理后重新安装；本机 SIP 开启导致旧 system extension 历史记录（0.9.0/0.10.0）无法用 `systemextensionsctl` 删除，新 0.10.1 扩展已激活；iPhone 本轮未复验分流。
 
+### 0.10.2 发布（2026-12-23）
+
+[0.10.2 已发布](https://github.com/EasyIndie/EasyNet/releases/tag/0.10.2)，包含分流验收中发现并修复的两个问题：`easynet rules` 后刷新 `/singbox` 订阅、Android libbox 使用物理 DNS 解决本地 DNS 与远程规则集初始化。Tag 触发的 Tests、Android、iOS、macOS Release 工作流均成功；macOS App Store 与 Core 的 xcode-27 工作流受 runner 排队影响另行跟踪。
+
 Phase 3 剩余工作拆分跟踪：#6 通用客户端增强、#7 BYOC 扩展与 TCO、#8 运维闭环与平台扩展、#9 商店正式发布。
