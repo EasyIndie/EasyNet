@@ -338,4 +338,8 @@ Rust 核心验证配对导入、错误密钥拒绝和重复导入。NSH 无头�
 - **PICO 4 / CI**：PICO 4 已安装并启动正式 0.10.2 APK（versionCode 1002）；正式包真实连接验证未重复执行（分流曾用 0.10.2 测试构建验证）。`Core` 的 xcode-27 工作流重跑成功；`macOS App Store release` 重跑仍被 runner 取消，待后续补跑。
 - 本机 macOS 保持 0.10.1 干净安装版本（0.10.2 仅服务端/Android 改动，PKG 签名/公证/版本已校验）。
 
+### 0.10.3 发布（2026-12-23）
+
+[0.10.3 已发布](https://github.com/EasyIndie/EasyNet/releases/tag/0.10.3)，将导入 `/singbox` 订阅的 `default_http_client` 修复带入发布包；iPhone SE 3 已复验导入/连接/断开。Tag 触发的 Tests、Android、iOS、macOS 与 macOS App Store 工作流均成功；`Core` main 工作流中 xcode-27 与 iOS simulator 任务被 runner 取消，其余本地检查（Core fmt/clippy/tests、`app/cargo check`、NSH 47 项、Fast Bats 502 项）通过。发布资产 SHA-256、PKG 签名/公证/stapler 与 iOS build 20 已本地校验。
+
 Phase 3 剩余工作拆分跟踪：#6 通用客户端增强、#7 BYOC 扩展与 TCO、#8 运维闭环与平台扩展、#9 商店正式发布。
