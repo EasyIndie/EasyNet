@@ -328,6 +328,9 @@ pub fn sanitize_imported_config(
             if route_obj.remove("rule_set").is_some() {
                 warnings.push("已移除导入配置的 rule_set（安全策略）".into());
             }
+            if route_obj.remove("default_http_client").is_some() {
+                warnings.push("已移除导入配置的 default_http_client（安全策略）".into());
+            }
             if let Some(rules) = route_obj
                 .get_mut("rules")
                 .and_then(serde_json::Value::as_array_mut)
@@ -1525,14 +1528,18 @@ mod tests {
     {"type": "hysteria2", "tag": "node", "server": "edge.example.com", "server_port": 443, "password": "x",
      "tls": {"enabled": true, "server_name": "edge.example.com"}}
   ],
-  "route": {"rule_set": [{"tag": "bad", "type": "remote", "url": "http://127.0.0.1/"}], "final": "Proxy",
-    "rules": [{"rule_set": "bad", "outbound": "Proxy"}, {"domain": ["example.com"], "outbound": "node"}]}
+  "route": {"rule_set": [{"tag": "bad", "type": "remote", "url": "http://127.0.0.1/"}],
+    "default_http_client": "ruleset", "final": "Proxy",
+    "rules": [{"rule_set": "bad", "outbound": "Proxy"}, {"domain": ["example.com"], "outbound": "node"}]},
+  "http_clients": [{"tag": "ruleset", "detour": "DIRECT"}]
 }"#;
         let prepared = prepare_imported_tun(source.as_bytes()).unwrap();
         let config: serde_json::Value = serde_json::from_slice(&prepared).unwrap();
         assert!(config.get("services").is_none());
         assert!(config.get("experimental").is_none());
         assert!(config["route"].get("rule_set").is_none());
+        assert!(config["route"].get("default_http_client").is_none());
+        assert!(config.get("http_clients").is_none());
         let rules = config["route"]["rules"].as_array().unwrap();
         assert_eq!(rules.len(), 3);
         assert_eq!(rules[0]["action"], "hijack-dns");

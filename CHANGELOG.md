@@ -7,6 +7,9 @@
 
 ## [Unreleased]
 
+### 修复
+- **导入 `/singbox` 订阅在服务端发布分流规则集后无法启动 VPN**：导入配置安全清洗会移除远端 `rule_set` 与顶层 `http_clients`，却遗漏 `route.default_http_client`，导致 libbox 启动失败（`http_client not found: ruleset`）；清洗时同步移除该字段，并补充引擎测试。
+
 ## [0.10.2] - 2026-12-23
 
 ### 修复
