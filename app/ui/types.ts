@@ -109,7 +109,7 @@ export type BillingData = {
   synced_unix?: number;
 };
 export type BackupItem = { archive: string; created_unix: number; size: number; sha256: string; env_keys: string[] };
-export type BackupListResult = { id?: string; backups?: BackupItem[] };
+export type BackupListResult = { id?: string; sources?: string[]; backups?: BackupItem[] };
 export type DnsAccount = { id: string; provider: string; label: string; configured?: boolean; oauth?: boolean; zones?: { domain: string; zone_id: string }[] };
 export type DnsStatus = { configured?: boolean; provider?: string; oauth?: boolean; zones?: { domain: string; zone_id: string }[]; account?: string | null; accounts?: DnsAccount[]; message?: string };
 export type DnsResult = { message?: string; host?: string; ip?: string; action?: string; removed_aaaa?: number };

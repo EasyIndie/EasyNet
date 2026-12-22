@@ -37,10 +37,14 @@ Deploy and operate (runs the EasyNet Bash tool on the server as root)
 
 Client
   profile fetch NAME                fetch generated client configs
+  profile hysteria2 NAME NEW_FILE   export private native client YAML offline
   connect NAME [--engine sing-box] [--port 7890]
 
 Operations (v0.4)
   backup create NAME
+  backup verify NAME
+  backup export-key NAME NEW_FILE
+  backup import-key NAME FILE
   backup list NAME
   backup restore NAME [ARCHIVE|latest] [--source DIR] [--yes]
   cost add --server NAME --amount N --currency USD [--date YYYY-MM-DD] [--note TEXT]
@@ -48,6 +52,9 @@ Operations (v0.4)
   cost remove ID
 
 Cloud / BYOC (v0.6)
+  cloud usage NAME
+  cloud billing                     Vultr account snapshot (JSON)
+  cloud firewall NAME
   cloud auth vultr --key-file FILE | --key-stdin
   cloud plans [--provider vultr] [--region ID] [--ipv4] [--min-memory MB] [--limit N]
   cloud regions [--provider vultr]
@@ -56,7 +63,7 @@ Cloud / BYOC (v0.6)
   cloud create NAME --plan PLAN --region REGION [--os-id ID|--os-name NAME]
       [--label LABEL] [--hostname HOST] [--ssh-key-file FILE]
       [--dns-host HOST] [--env FILE --profile compat|balanced|strict]
-      [--source DIR] [--restore-backup SERVER[:ARCHIVE]] [--record-cost] [--yes]
+      [--source DIR] [--restore-backup SERVER[:ARCHIVE]] [--yes]
   cloud destroy NAME [--yes]
 
 DNS automation (Cloudflare first)
@@ -1153,7 +1160,7 @@ impl App {
         let mut source = None;
         let mut restore_backup = None;
         let mut dns_host = None;
-        let mut record_cost = false;
+
         let mut yes = false;
         let mut wait_seconds: u64 = 600;
         let mut index = 1;
@@ -1184,7 +1191,9 @@ impl App {
                     restore_backup = Some(next_value(args, &mut index, "--restore-backup")?)
                 }
                 "--dns-host" => dns_host = Some(next_value(args, &mut index, "--dns-host")?),
-                "--record-cost" => record_cost = true,
+                "--record-cost" => {
+                    eprintln!("--record-cost is deprecated; no list price will be recorded")
+                }
                 "--yes" => yes = true,
                 "--wait-seconds" => {
                     wait_seconds = next_value(args, &mut index, "--wait-seconds")?
@@ -1452,23 +1461,6 @@ impl App {
                 applied.host, applied.ip, applied.action, applied.removed_aaaa
             );
         }
-        if record_cost {
-            let entry = costs::add(
-                &self.dirs.root,
-                &name,
-                &format!("{:.2}", plan.monthly_usd),
-                "USD",
-                &today(),
-                &format!(
-                    "Vultr {} {} monthly list price (provisioned)",
-                    plan.id, region_id
-                ),
-            )?;
-            println!(
-                "cost #{} recorded: {} {} USD",
-                entry.id, entry.amount, entry.currency
-            );
-        }
         if let Some(restore_spec) = restore_backup {
             let (backup_server, archive_arg) = match restore_spec.split_once(':') {
                 Some((server, archive)) => (server.to_string(), archive.to_string()),
@@ -1508,6 +1500,52 @@ impl App {
         Ok(())
     }
 
+    fn cloud_inspect(&self, op: &str, args: &[String]) -> Result<(), AppError> {
+        let name = leading_name(args, op)?;
+        let meta = cloud::load_meta(&self.dirs, &name)?
+            .ok_or_else(|| AppError::message("managed instance required"))?;
+        if meta.account_id.is_some() {
+            return Err(AppError::message(
+                "use the associated app account for this instance",
+            ));
+        }
+        let provider = self.cloud_provider(&meta.provider)?;
+        let id = &meta.instance_id;
+        let instance = provider
+            .get_instance(id)?
+            .ok_or_else(|| AppError::message("instance no longer exists"))?;
+        if instance.id != *id
+            || instance.label != meta.label
+            || instance.main_ip != meta.host
+            || meta.server != name
+        {
+            return Err(AppError::message("instance identity mismatch"));
+        }
+        match (op, &args[1..]) {
+            ("firewall", []) => {
+                let group = provider.firewall(id)?;
+                println!("{name} ({id}) firewall: {group:?}");
+            }
+            ("usage", []) => {
+                let days = provider.traffic(id)?;
+                println!("DATE  IN_BYTES  OUT_BYTES");
+                for row in &days {
+                    println!(
+                        "{}  {}  {}",
+                        row.date, row.incoming_bytes, row.outgoing_bytes
+                    );
+                }
+                if days.is_empty() {
+                    println!("No daily traffic data reported by the provider.");
+                }
+            }
+            _ => {
+                return Err(usage("cloud usage NAME | cloud firewall NAME"));
+            }
+        }
+        Ok(())
+    }
+
     fn cloud_destroy(&self, args: &[String]) -> Result<(), AppError> {
         let name = leading_name(args, "cloud destroy")?;
         let mut yes = false;
@@ -1538,6 +1576,15 @@ impl App {
                 "provider instance mismatch for {name}: metadata id={} label={}, provider id={} label={}; refusing",
                 meta.instance_id, meta.label, instance.id, instance.label
             )));
+        }
+        match backup::latest_verified(&self.dirs, &name) {
+            Ok(m) if m.host == meta.host && m.version == 2 => println!(
+                "Verified local encrypted backup: {} (check its age and offline key before deletion)",
+                m.archive
+            ),
+            _ => eprintln!(
+                "WARNING: no verified encrypted local backup matching this host; deletion may lose all server data."
+            ),
         }
         println!(
             "Destroy plan for {name}:
@@ -1720,9 +1767,21 @@ impl App {
         let mut command_args: Vec<&str> = vec![cmd];
         command_args.extend(extra.iter().map(String::as_str));
         let command = remote::as_root(sudo, &deploy::easynet_cmd(&command_args));
-        let mut stdout = io::stdout();
-        let mut stderr = io::stderr();
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
         let code = client.run(&command, None, &mut stdout, &mut stderr)?;
+        for (bytes, is_err) in [(&stdout, false), (&stderr, true)] {
+            if bytes.is_empty() {
+                continue;
+            }
+            let text = String::from_utf8_lossy(bytes);
+            let text = easynet_core::operations::redact_logs(&text);
+            if is_err {
+                eprint!("{text}")
+            } else {
+                print!("{text}")
+            }
+        }
         let _ = client.close();
         if code != 0 {
             return Err(AppError::message(format!(
@@ -1855,8 +1914,47 @@ fn run(args: Vec<String>) -> Result<(), AppError> {
         ("status", "") => app.ops("status", rest),
         ("logs", "") => app.ops("logs", rest),
         ("restart", "") => app.ops("restart", rest),
+        ("profile", "hysteria2") => {
+            use std::os::unix::fs::OpenOptionsExt;
+            let [name, path] = rest else {
+                return Err(usage("profile hysteria2 NAME NEW_FILE"));
+            };
+            if !inventory::valid_id(name) {
+                return Err(usage("invalid server name"));
+            }
+            let input = state::read_secret(&app.dirs.profile(name).join("singbox"))?;
+            let yaml =
+                easynet_core::operations::hysteria_yaml(&input).map_err(AppError::message)?;
+            fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .mode(0o600)
+                .open(path)
+                .and_then(|mut f| f.write_all(yaml.as_bytes()))
+                .map_err(|e| AppError::message(e.to_string()))?;
+            Ok(())
+        }
         ("profile", "fetch") => app.profile_fetch(rest),
         ("connect", "") => app.connect(rest),
+        ("backup", op @ ("export-key" | "import-key")) => {
+            let [name, file] = rest else {
+                return Err(usage("backup export-key|import-key NAME FILE"));
+            };
+            if op == "export-key" {
+                backup::export_key(&app.dirs, name, std::path::Path::new(file))?;
+            } else {
+                backup::import_key(&app.dirs, name, std::path::Path::new(file))?;
+            }
+            Ok(())
+        }
+        ("backup", "verify") => {
+            let [name] = rest else {
+                return Err(usage("backup verify NAME"));
+            };
+            let m = backup::latest_verified(&app.dirs, name)?;
+            println!("verified {} (v{}, host {})", m.archive, m.version, m.host);
+            Ok(())
+        }
         ("backup", "create") => app.backup_create(rest),
         ("backup", "list") => app.backup_list(rest),
         ("backup", "restore") => app.backup_restore(rest),
@@ -1869,6 +1967,16 @@ fn run(args: Vec<String>) -> Result<(), AppError> {
         ("cloud", "os") => app.cloud_os(rest),
         ("cloud", "instances") => app.cloud_instances(rest),
         ("cloud", "create") => app.cloud_create(rest),
+        ("cloud", "billing") if rest.is_empty() => {
+            let snapshot = app.cloud_provider("vultr")?.billing()?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&snapshot)
+                    .map_err(|e| AppError::message(e.to_string()))?
+            );
+            Ok(())
+        }
+        ("cloud", op @ ("usage" | "firewall")) => app.cloud_inspect(op, rest),
         ("cloud", "destroy") => app.cloud_destroy(rest),
         ("dns", "auth") => app.dns_auth(rest),
         ("dns", "status") => app.dns_status(rest),

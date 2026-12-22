@@ -430,6 +430,12 @@ fn migrate_with_key(root: &Path, key: Option<&[u8; 32]>) -> Result<usize, StateE
         &mut migrated,
     )?;
     walk(&root.join("providers"), key, &always, &mut migrated)?;
+    walk(
+        &root.join("recovery"),
+        key,
+        &|p| p.extension().is_some_and(|e| e == "key"),
+        &mut migrated,
+    )?;
     walk(&root.join("dns"), key, &always, &mut migrated)?;
     walk(
         &root.join("subscriptions"),
@@ -564,12 +570,15 @@ mod tests {
         fs::create_dir_all(root.join("ssh")).unwrap();
         fs::create_dir_all(root.join("providers")).unwrap();
         fs::create_dir_all(root.join("subscriptions/sub-demo")).unwrap();
+        fs::create_dir_all(root.join("recovery")).unwrap();
+        fs::write(root.join("recovery/demo.key"), [4; 32]).unwrap();
+        fs::write(root.join("recovery/demo.lock"), []).unwrap();
         fs::write(root.join("ssh/id_ed25519"), b"private key").unwrap();
         fs::write(root.join("providers/vultr.key"), b"api-key").unwrap();
         fs::write(root.join("subscriptions/sub-demo/meta.json"), b"{}").unwrap();
         fs::write(root.join("subscriptions/index.json"), b"{}").unwrap();
         let key = [3u8; 32];
-        assert_eq!(migrate_with_key(root, Some(&key)).unwrap(), 3);
+        assert_eq!(migrate_with_key(root, Some(&key)).unwrap(), 4);
         assert!(
             fs::read(root.join("ssh/id_ed25519"))
                 .unwrap()

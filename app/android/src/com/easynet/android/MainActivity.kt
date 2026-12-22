@@ -30,6 +30,7 @@ class MainActivity : Activity() {
     internal lateinit var controller: AndroidVPNController
     internal val mainHandler = Handler(Looper.getMainLooper())
     internal var activeServer: String? = null
+    private var saveRequest: Pair<NshHostReply, String>? = null
     private var qrReply: NshHostReply? = null
     private var oauthReply: NshHostReply? = null
     private val qrCameraAvailable: Boolean by lazy { hasCamera() }
@@ -352,7 +353,7 @@ class MainActivity : Activity() {
     private fun registerHandlers() {
         for (method in listOf(
             "servers.list", "server.add", "server.remove", "server.probe",
-            "server.trust", "server.check", "server.status", "server.logs", "server.verify", "profile.fetch",
+            "server.trust", "server.check", "server.status", "server.restart", "server.upgrade", "server.logs", "server.verify", "profile.fetch",
             "routing.set", "routing.status", "routing.enable",
             "subscription.server_links",
             "profiles.list", "profiles.import", "profiles.refresh",
@@ -361,8 +362,8 @@ class MainActivity : Activity() {
             "ssh.generate_key", "deploy.quick",
             "cloud.status", "cloud.accounts", "cloud.auth", "cloud.plans", "cloud.regions",
             "cloud.os", "cloud.instances", "cloud.managed", "cloud.create",
-            "cloud.destroy", "cloud.logout", "cost.list", "cost.add", "cost.remove",
-            "backup.list", "backup.create", "backup.restore",
+            "cloud.destroy", "cloud.logout", "cloud.traffic", "backup.export", "backup.import", "profile.hysteria",
+            "backup.readiness", "backup.list", "backup.create", "backup.restore",
             "dns.status", "dns.auth", "dns.records", "dns.set", "dns.logout",
             "billing.fetch",
         )) {
@@ -435,6 +436,28 @@ class MainActivity : Activity() {
                 }
             }
         }
+        nsh.handle("file.save") { data, reply ->
+            val args = data as? Map<*, *>
+            val name = args?.get("name") as? String
+            val text = args?.get("text") as? String
+            mainHandler.post {
+                if (saveRequest != null || name.isNullOrEmpty() || name.contains('/') || text.isNullOrEmpty()) {
+                    reply.reject("invalid or pending export")
+                    return@post
+                }
+                saveRequest = reply to text
+                try {
+                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/octet-stream"
+                        putExtra(Intent.EXTRA_TITLE, name)
+                    }, 4176)
+                } catch (error: Throwable) {
+                    saveRequest = null
+                    resolveError(reply, error)
+                }
+            }
+        }
         nsh.handle("clipboard.write") { data, reply ->
             val text = (data as? Map<*, *>)?.get("text") as? String
             if (text.isNullOrEmpty()) {
@@ -491,6 +514,24 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Android API 35; platform API without AndroidX")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 4176) {
+            val (reply, text) = saveRequest ?: return
+            saveRequest = null
+            val uri = data?.data
+            if (resultCode != RESULT_OK || uri == null) {
+                reply.resolve(mapOf("saved" to false))
+                return
+            }
+            Thread {
+                try {
+                    requireNotNull(contentResolver.openOutputStream(uri, "wt")).use { it.write(text.toByteArray()) }
+                    mainHandler.post { reply.resolve(mapOf("saved" to true)) }
+                } catch (error: Throwable) {
+                    mainHandler.post { resolveError(reply, error) }
+                }
+            }.start()
+            return
+        }
         if (requestCode == QR_REQUEST) {
             val reply = qrReply
             qrReply = null

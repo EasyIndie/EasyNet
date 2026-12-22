@@ -52,7 +52,38 @@ private final class DeployLogBatcher {
     }
 }
 
-final class EmbedViewController: UIViewController {
+final class EmbedViewController: UIViewController, UIDocumentPickerDelegate {
+    private var saveReply: CheckedContinuation<Bool, Never>?
+
+    @MainActor
+    private func saveDocument(_ name: String, text: String) async throws -> Bool {
+        guard !name.isEmpty, !name.contains("/"), !text.isEmpty, saveReply == nil, presentedViewController == nil else {
+            throw NSError(domain: "EasyNet", code: 42)
+        }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent(name)
+        try Data(text.utf8).write(to: url, options: [.withoutOverwriting, .completeFileProtection])
+        return await withCheckedContinuation { continuation in
+            saveReply = continuation
+            let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
+            picker.delegate = self
+            picker.isModalInPresentation = true
+            present(picker, animated: true)
+        }
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        saveReply?.resume(returning: false)
+        saveReply = nil
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        saveReply?.resume(returning: !urls.isEmpty)
+        saveReply = nil
+    }
+
     private let appView = NshAppView()
     private let core = CoreBridge.shared
     private lazy var cloudflareOAuth = CloudflareOAuth(anchorProvider: { [weak self] in
@@ -170,7 +201,7 @@ final class EmbedViewController: UIViewController {
     private func registerHandlers() {
         let coreMethods = [
             "servers.list", "server.add", "server.remove", "server.probe",
-            "server.trust", "server.check", "server.status", "server.logs", "server.verify",
+            "server.trust", "server.check", "server.status", "server.restart", "server.upgrade", "server.logs", "server.verify",
             "profile.fetch", "routing.set", "routing.status", "routing.enable",
             "subscription.server_links",
             "profiles.list", "profiles.import", "profiles.refresh",
@@ -179,8 +210,8 @@ final class EmbedViewController: UIViewController {
             "ssh.generate_key", "deploy.quick",
             "cloud.status", "cloud.accounts", "cloud.auth", "cloud.plans", "cloud.regions",
             "cloud.os", "cloud.instances", "cloud.managed", "cloud.create",
-            "cloud.destroy", "cloud.logout", "cost.list", "cost.add", "cost.remove",
-            "backup.list", "backup.create", "backup.restore",
+            "cloud.destroy", "cloud.logout", "cloud.traffic", "backup.export", "backup.import", "profile.hysteria",
+            "backup.readiness", "backup.list", "backup.create", "backup.restore",
             "dns.status", "dns.auth", "dns.records", "dns.set", "dns.logout",
             "billing.fetch",
         ]
@@ -198,6 +229,11 @@ final class EmbedViewController: UIViewController {
             guard let self else { return nil }
             let value = try await self.scanQRCode()
             return ["text": value]
+        }
+        appView.handle("file.save") { [weak self] data in
+            guard let self, let args = data as? [String: Any], let name = args["name"] as? String,
+                  let text = args["text"] as? String else { throw NSError(domain: "EasyNet", code: 41) }
+            return ["saved": try await self.saveDocument(name, text: text)]
         }
         appView.handle("clipboard.write") { data in
             guard let text = (data as? [String: Any])?["text"] as? String, !text.isEmpty else {
@@ -356,7 +392,7 @@ final class EmbedViewController: UIViewController {
             }
             NSLog("EASYNET_AUTOTEST start server=\(server)")
             do {
-                for method in ["cloud.status", "cloud.managed", "cost.list", "dns.status"] {
+                for method in ["cloud.status", "cloud.managed", "dns.status"] {
                     do {
                         let result = try await core.callAsync(method)
                         NSLog("EASYNET_AUTOTEST \(method)=\(result)")
@@ -669,18 +705,6 @@ final class EmbedViewController: UIViewController {
                 "host": dnsHost, "ip": dnsIp, "confirmed": true,
             ])
             NSLog("EASYNET_OPS dns.set=\(applied["message"] as? String ?? "ok")")
-        }
-        let added = try await core.callAsync("cost.add", [
-            "server": "ops-smoke", "amount": "3.50", "currency": "USD", "note": "device ops autotest",
-        ])
-        let entry = added["entry"] as? [String: Any]
-        let costId = entry?["id"] as? Int ?? 0
-        let listed = try await core.callAsync("cost.list", ["server": "ops-smoke"])
-        let entries = listed["entries"] as? [[String: Any]] ?? []
-        NSLog("EASYNET_OPS cost.add id=\(costId) list_count=\(entries.count) totals=\(listed["totals"] ?? [])")
-        if costId > 0 {
-            let removed = try await core.callAsync("cost.remove", ["id": costId])
-            NSLog("EASYNET_OPS cost.remove=\(removed["message"] as? String ?? "ok")")
         }
     }
 #endif

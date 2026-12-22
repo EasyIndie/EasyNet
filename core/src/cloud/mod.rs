@@ -17,6 +17,13 @@ use serde::{Deserialize, Serialize};
 use crate::state::{self, Dirs, StateError};
 use crate::store::Store;
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DailyTraffic {
+    pub date: String,
+    pub incoming_bytes: u64,
+    pub outgoing_bytes: u64,
+}
+
 pub const PROVIDERS: &[&str] = &["vultr"];
 
 #[derive(Debug)]
@@ -164,6 +171,13 @@ pub trait Provider {
     /// provider. Defaults to an authenticated instance-list request.
     fn validate(&self) -> Result<(), CloudError> {
         self.instances().map(|_| ())
+    }
+    /// Per-day byte counters, ordered by date.
+    fn traffic(&self, _id: &str) -> Result<Vec<DailyTraffic>, CloudError> {
+        Err(message("instance traffic unavailable"))
+    }
+    fn firewall(&self, _id: &str) -> Result<String, CloudError> {
+        Err(message("cloud firewall unavailable"))
     }
     /// Live account billing and usage from the provider.
     fn billing(&self) -> Result<ProviderBilling, CloudError>;

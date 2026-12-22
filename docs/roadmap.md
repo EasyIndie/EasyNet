@@ -1,6 +1,6 @@
 # EasyNet 路线图
 
-更新：2026-12-17。取代 `docs/planning/` 下的 G0–G6 计划与任务卡（保存在标签
+更新：2026-12-22。取代 `docs/planning/` 下的 G0–G6 计划与任务卡（保存在标签
 `archive/chatgpt-g0-2026-10-18`）。
 
 ## 目标
@@ -281,3 +281,28 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 core/（已迁移；现有 Go v0.
 仍待外部/人工完成：macOS root helper 需要一次管理员 `sudo ./install-helper.sh` 安装验收（本机无
 免密 sudo，旧 root helper 仍运行旧二进制）；Cloudflare OAuth 需用户重新授权一次验证 refresh token；
 App Store 商店截图/版本关联/价格/隐私问卷/审核测试服务器与提交；Google Play 开发者验证与服务账号上传。
+
+## Epic #1 补充验收（2026-12-22，开发分支）
+
+操作与限制见[备份、迁移与运维](runbooks/recovery.md)及 [ADR-008](adr/ADR-008-encrypted-backups.md)。本节更新 v0.4 的备份格式说明。以下结果不代表新版本已发布。
+
+| 验收项 | 结果 | 证据或限制 |
+|---|---|---|
+| 已有服务器 | PASS | 临时 Ubuntu 24.04 VPS 通过 SSH 信任、只读预检、compat 部署、三种配置拉取 |
+| 原生客户端 | PASS | sing-box 1.14.4 与 Hysteria2 2.12.3 均通过代理 HTTPS 出口校验 |
+| 加密跨机恢复 | PASS | 导出恢复密钥，使用空白状态目录导入并验证，删除源机后新建目标机，更新临时 DNS 并恢复 |
+| 配置一致性 | PASS | 解码 sub 后，仅将源与目标 IP 归一化，singbox、clash、sub 分别字节一致。两个客户端均使用新出口 |
+| 服务端运行时 | PASS | 两台机器各 39 通过、1 预期警告、0 失败。未配置推送渠道，未启用监控 cron |
+| 维护 | PASS | 共享 bridge 重启服务，错误 SHA-256 拒绝安装，正确摘要安装 0.9.1，版本与 .env 权限通过，六个服务 active。未验证跨版本升级 |
+| 资源清理 | PASS | 同时最多一台临时实例，两台依次删除。复查实例、临时公钥及 DNS 测试记录均无残留 |
+| 云用量和账单 | PARTIAL | API 可访问，短时实例未产生可供对账的按日数据。按日用量与账户账单分别读取，以厂商为准 |
+| 云防火墙 | 只读 | 模拟接口验证组查询。暂缓切换，避免误封 SSH 和 VPN |
+| 三端回归 | PARTIAL | NSH 无头测试与 macOS cargo check 通过。未重新完成三端真机 VPN 验收 |
+
+后续验收须覆盖厂商用量与账单显示一致性、不同发布版本间升级和三端真机。Windows、Linux 桌面宿主及可选管理 Agent 仍为独立扩展方向。
+
+### App 恢复与费用入口补充
+
+三端已加入本机文件保存与配对导入、跨机恢复选择、原生 YAML 导出及受管实例流量查询。手工账本只保留 CLI 兼容，旧版自动记录月度标价已停用。操作步骤及 App 文件大小限制见[恢复手册](runbooks/recovery.md)。
+
+Rust 核心验证配对导入、错误密钥拒绝和重复导入。NSH 无头测试覆盖选择归档、导入导出、跨机确认和流量读取。macOS cargo check、iOS 模拟器 SDK Swift 类型检查及 Android Kotlin 编译通过。系统文件选择器、保存取消及真机 VPN 仍需在实际设备复验。

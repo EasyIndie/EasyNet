@@ -270,23 +270,6 @@ object DebugHooks {
             val managed = CoreBridge.call("cloud.managed", emptyMap<String, Any>(), stateDir)
             Log.i(TAG, "EASYNET_OPS cloud.managed count=${managed.optJSONArray("instances")?.length() ?: 0}")
         }
-        val added = CoreBridge.call(
-            "cost.add",
-            mapOf(
-                "server" to "ops-smoke",
-                "amount" to "3.50",
-                "currency" to "USD",
-                "note" to "device ops autotest",
-            ),
-            stateDir,
-        )
-        val costId = added.optJSONObject("entry")?.optLong("id") ?: 0L
-        val listed = CoreBridge.call("cost.list", mapOf("server" to "ops-smoke"), stateDir)
-        val entries = listed.optJSONArray("entries")?.length() ?: 0
-        Log.i(TAG, "EASYNET_OPS cost.add id=$costId list_count=$entries totals=${listed.optJSONArray("totals")}")
-        if (costId > 0) {
-            val removed = CoreBridge.call("cost.remove", mapOf("id" to costId), stateDir)
-            Log.i(TAG, "EASYNET_OPS cost.remove=${removed.optString("message")}")
-        }
+
     }
 

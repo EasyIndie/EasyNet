@@ -419,3 +419,24 @@ int easynet_clipboard_set(const char *text) {
     }
     return ok;
 }
+
+#include <fcntl.h>
+#include <unistd.h>
+
+int easynet_save_file(const char *name, const unsigned char *bytes, size_t len) {
+    __block int result = 0;
+    void (^save)(void) = ^{
+        NSSavePanel *panel = [NSSavePanel savePanel];
+        panel.nameFieldStringValue = [NSString stringWithUTF8String:name];
+        if ([panel runModal] != NSModalResponseOK) return;
+        const char *path = panel.URL.fileSystemRepresentation;
+        int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+        if (fd < 0) { result = -1; return; }
+        ssize_t count = write(fd, bytes, len);
+        result = (close(fd) == 0 && count == (ssize_t)len) ? 1 : -1;
+        if (result < 0) unlink(path);
+    };
+    if ([NSThread isMainThread]) save();
+    else dispatch_sync(dispatch_get_main_queue(), save);
+    return result;
+}

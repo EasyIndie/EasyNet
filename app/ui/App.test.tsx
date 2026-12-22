@@ -87,6 +87,8 @@ function handlers(state: { servers: Server[]; deployed: boolean; sshKey: string;
       };
     },
     "server.status": () => ({ id: "alpha", text: "xray active" }),
+    "server.restart": (data: unknown) => { state.calls.push({ name: "server.restart", data }); return { text: "restarted" }; },
+    "server.upgrade": (data: unknown) => { state.calls.push({ name: "server.upgrade", data }); return { text: "upgraded" }; },
     "server.logs": () => ({ id: "alpha", text: "deploy log line" }),
     "vpn.connect": (data: unknown) => {
       state.calls.push({ name: "vpn.connect", data });
@@ -117,7 +119,6 @@ function handlers(state: { servers: Server[]; deployed: boolean; sshKey: string;
     },
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "subscription.server_links": (data: unknown) => {
       state.calls.push({ name: "subscription.server_links", data });
       return {
@@ -298,6 +299,22 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   await app.waitUntil(() => app.texts().some((text) => text.includes("deploy log line")));
   await app.press("id:status-server");
   await app.waitFor("xray active");
+  await app.press("id:restart-server");
+  expect(state.calls.some(c => c.name === "server.restart")).toBe(false);
+  await app.press("id:restart-confirm");
+  await app.waitFor("restarted");
+  await app.press("id:upgrade-server");
+  for (const width of [360, 1280]) {
+    await app.setViewport(width, 800);
+    const field = app.layout("id:upgrade-pin");
+    expect(field?.width ?? 0).toBeGreaterThan(100);
+    expect((field?.x ?? 0) + (field?.width ?? 0)).toBeLessThan(width + 1);
+  }
+  await app.type("id:upgrade-version", "0.9.0");
+  await app.type("id:upgrade-pin", "a".repeat(64));
+  await app.press("id:upgrade-confirm");
+  await app.waitFor("upgraded");
+  expect(state.calls.find(c => c.name === "server.upgrade")?.data).toMatchObject({ id: "alpha", confirmed: true, tag: "0.9.0", sha256: "a".repeat(64) });
 });
 
 
@@ -371,7 +388,6 @@ test("imported subscription URL flow selects nodes, connects, exports and delete
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "profiles.list": () => ({ profiles }),
     "profiles.import": (data: unknown) => {
       calls.push({ name: "profiles.import", data });
@@ -572,9 +588,16 @@ test("cloud key, provider billing and backup actions flow through the new ops br
     "backup.list": (data: unknown) => {
       calls.push({ name: "backup.list", data });
       return {
-        backups: [{ archive: "1.tar.gz", created_unix: 1, size: 10, sha256: "abcdef0123456789", env_keys: ["EASYNET_DOMAIN"] }],
+        sources: ["alpha", "old"],
+        backups: [{ archive: (data as { id: string }).id === "old" ? "2.enb" : "1.tar.gz", created_unix: 1, size: 10, sha256: "abcdef0123456789", env_keys: ["EASYNET_DOMAIN"] }],
       };
     },
+    "cloud.traffic": () => ({ days: [{ date: "2026-12-01", incoming_bytes: 123, outgoing_bytes: 456 }] }),
+    "backup.import": (data: unknown) => { calls.push({ name: "backup.import", data }); return { server: "old", archive: "2.enb" }; },
+    "backup.export": () => ({ text: "encrypted" }),
+    "profile.hysteria": () => ({ text: "yaml" }),
+    "file.save": (data: unknown) => { calls.push({ name: "file.save", data }); return { saved: true }; },
+    "backup.restore": (data: unknown) => { calls.push({ name: "backup.restore", data }); return { servers: [initialServer], message: "restored" }; },
     "backup.create": (data: unknown) => {
       calls.push({ name: "backup.create", data });
       return { message: "backup created" };
@@ -649,9 +672,35 @@ test("cloud key, provider billing and backup actions flow through the new ops br
   await app.press("id:backups-toggle");
   await app.waitFor("id:backup-load");
   await app.press("id:backup-load");
+  await app.waitUntil(() => app.texts().some(t => t.includes("旧版未加密")));
   await app.waitFor("已加载 1 个备份");
   await app.press("id:backup-create");
   expect(calls.some((call) => call.name === "backup.create")).toBe(true);
+  await app.press("id:diagnostics-toggle");
+  await app.press("id:cloud-traffic");
+  await app.waitUntil(() => app.texts().some(t => t.includes("456 B")));
+  await app.press("id:backup-source-old");
+  await app.waitFor("id:backup-export");
+  for (const width of [360, 1280]) {
+    await app.setViewport(width, 780);
+    const button = app.layout("id:key-export");
+    expect(button?.width ?? 0).toBeGreaterThan(100);
+    expect((button?.x ?? 0) + (button?.width ?? 0)).toBeLessThan(width + 1);
+  }
+  await app.press("id:backup-export");
+  await app.press("id:key-export");
+  await app.press("id:export-yaml");
+  expect(calls.filter(c => c.name === "file.save").length).toBe(3);
+  let picks = 0;
+  app.onPick(() => [{ name: "file.txt", data: new Uint8Array([++picks === 1 ? 65 : 66]) }]);
+  await app.press("id:backup-import");
+  await app.waitFor("已验证并导入备份，尚未修改服务器");
+  expect(calls.find(c => c.name === "backup.import")?.data).toMatchObject({ document: "A", key: "B" });
+  await app.press("id:backup-restore");
+  expect(calls.some(c => c.name === "backup.restore")).toBe(false);
+  await app.waitUntil(() => app.texts().some(t => t.includes("old / 2.enb → alpha")));
+  await app.press("id:backup-restore");
+  expect(calls.find(c => c.name === "backup.restore")?.data).toMatchObject({ id: "alpha", backup_server: "old", archive: "2.enb", confirmed: true });
 });
 
 
@@ -719,7 +768,6 @@ test("first-run Vultr wizard generates SSH key, creates server and quick-deploys
     },
     "vpn.disconnect": () => ({ status: "disconnected", mode: "tun", server: null }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -800,7 +848,6 @@ test("wizard resumes an unfetched server, retries deploy errors and connect with
     "cloud.status": () => ({ provider: "vultr", configured: true }),
     "cloud.managed": () => ({ instances: [] }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -849,7 +896,6 @@ test("wizard explains network permission errors and allows retry", async () => {
       };
     },
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -896,7 +942,6 @@ test("wizard custom domain asks only for the subdomain when a root domain is set
     "vpn.disconnect": () => ({ status: "disconnected", mode: "tun", server: null }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -979,7 +1024,6 @@ test("wizard auto-configures Cloudflare DNS and deploys with visible progress", 
     },
     "vpn.disconnect": () => ({ status: "disconnected", mode: "tun", server: null }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -1021,7 +1065,6 @@ test("auto DNS failure is shown inline next to the wizard action buttons", async
     "dns.set": () => {
       throw new Error("Cloudflare OAuth session expired; sign in again");
     },
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -1075,7 +1118,6 @@ test("wizard can deploy without a domain using a free sslip.io temporary domain"
     "vpn.disconnect": () => ({ status: "disconnected", mode: "tun", server: null }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -1146,7 +1188,6 @@ test("wizard signs in with Cloudflare OAuth and configures DNS without an API to
     },
     "vpn.disconnect": () => ({ status: "disconnected", mode: "tun", server: null }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -1186,7 +1227,6 @@ test("wizard auto-expands API Token fallback when Cloudflare OAuth cannot load",
       throw new Error("Cloudflare 登录页加载超时：当前网络可能无法访问 dash.cloudflare.com，请改用 API Token 或稍后重试。");
     },
     "cloud.status": () => ({ provider: "vultr", configured: false }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -1215,7 +1255,6 @@ test("unsupported Cloudflare OAuth devices explain why and recommend API Token",
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -1258,7 +1297,6 @@ test("Cloudflare token permission errors never mention Vultr and explain require
       throw new Error('Cloudflare API error: provider HTTP 403: {"success":false,"errors":[{"code":9109,"message":"Invalid access token"}],"messages":[],"result":null}');
     },
     "cloud.status": () => ({ provider: "vultr", configured: false }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -1297,7 +1335,6 @@ test("Cloudflare Turnstile failures switch to API Token with an actionable messa
       throw new Error("login.error.captcha.empty: Complete the Turnstile verification and try again");
     },
     "cloud.status": () => ({ provider: "vultr", configured: false }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -1334,7 +1371,6 @@ test("three-tab navigation supports switching between multiple servers", async (
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -1364,7 +1400,6 @@ test("English locale localizes navigation, onboarding and settings", async () =>
     "ssh.status": () => ({ configured: false, detail: "未配置" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -1403,7 +1438,6 @@ test("connect progress does not leave raw Packet Tunnel detail after VPN connect
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -1457,7 +1491,6 @@ test("imported subscription connection notice updates after async Network Extens
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "profiles.list": () => ({ profiles }),
     "profiles.import": () => {
       profiles = [demoProfile()];
@@ -1514,7 +1547,6 @@ test("first VPN authorization keeps imported profile button busy until connected
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "profiles.list": () => ({ profiles: [profile] }),
     "vpn.connect": () => ({ status: "authorizing", mode: "tun", server: "sub-auth", detail: "waiting for system VPN consent" }),
     "vpn.disconnect": () => ({ status: "disconnected", mode: "tun", server: null, detail: "" }),
@@ -1552,7 +1584,6 @@ test("collapsible modules hide safely, preserve reachability and reset on server
     "ssh.status": () => ({ configured: true, detail: "应用私钥：id_ed25519" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -1604,7 +1635,6 @@ test("terminal log output strips ANSI and control sequences and renders readable
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -1661,7 +1691,6 @@ test("manual VPS setup can generate an SSH key without pasting one", async () =>
     },
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -1715,7 +1744,6 @@ test("provider accounts and domain connection can be signed out symmetrically", 
       dnsConfigured = false;
       return { configured: false, provider: "cloudflare", oauth: false, zones: [], message: "removed" };
     },
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -1780,7 +1808,6 @@ test("DNS setup uses zone, hostname and server choices, then redeploys with the 
       state.servers = state.servers.map((server) => server.id === input.id ? { ...server, domain: input.domain } : server);
       return { servers: state.servers, message: "deployed", log: "deploy log" };
     },
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -1879,7 +1906,6 @@ test("DNS redeploy failure can fall back to the temporary domain without keeping
         dns_cleanup: input.domain.endsWith(".sslip.io") ? { host: "edge.alt.example.com", removed: 1, error: null } : null,
       };
     },
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -1926,7 +1952,6 @@ test("long lists stay compact until the user asks to show all", async () => {
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -1971,7 +1996,6 @@ test("slow actions show busy feedback instead of only greying the button", async
       synced_unix: 1,
     }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -2000,7 +2024,6 @@ test("compact screens stack form fields instead of squeezing two per row", async
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -2032,7 +2055,6 @@ test("immersive shell uses the full viewport and compact top tabs in landscape",
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -2080,7 +2102,6 @@ test("dragging across the tab bar switches tabs and taps still work", async () =
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -2125,7 +2146,6 @@ test("cloud plan feedback stays contextual and clears when switching tabs", asyn
       synced_unix: 1,
     }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -2213,7 +2233,6 @@ test("multiple cloud and DNS accounts stay selectable and scoped", async () => {
       calls.push({ name: "deploy.quick", data });
       return { servers: [{ id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true, domain: "edge.alt.example.com", provider: "vultr", dns_account: "cloudflare-2" }], message: "deployed" };
     },
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -2268,7 +2287,6 @@ test("unreachable server blocks misleading connect and can be rechecked", async 
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "vpn.connect": () => ({ status: "connected", mode: "tun", server: "alpha", detail: "connected" }),
     "vpn.disconnect": () => ({ status: "disconnected", mode: "tun", server: null }),
     "bridge.ready": null,
@@ -2334,7 +2352,6 @@ test("refresh managed instances removes stale entries and refreshes servers", as
       return { instances: stale ? [ghost] : [] };
     },
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -2376,7 +2393,6 @@ test("refresh managed instances keeps the list and shows a warning when the clou
         ? { instances: [ghost], removed: [], warnings: ["provider offline"] }
         : { instances: [ghost] },
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -2412,7 +2428,6 @@ test("multi-server deploy entry, visible progress and mutually exclusive connect
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "server.probe": (data: unknown) => ({
       id: (data as { id: string }).id,
       address: "203.0.113.20:22",
@@ -2515,7 +2530,6 @@ test("servers and subscription nodes show country flags when available", async (
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "profiles.list": () => ({ profiles: [profile] }),
     "bridge.ready": null,
   };
@@ -2551,12 +2565,12 @@ test("cloud destroy busy animation is scoped to the targeted instance", async ()
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: true }),
     "cloud.managed": () => ({ instances: managed }),
+    "backup.readiness": () => ({ archive: null }),
     "cloud.destroy": async () => {
       await gate;
       return { message: "destroy requested for i-alpha (EasyNet-alpha)" };
     },
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -2568,6 +2582,7 @@ test("cloud destroy busy animation is scoped to the targeted instance", async ()
   await app.waitFor("EasyNet-alpha");
   await app.press("id:cloud-destroy-alpha");
   await app.waitFor("确认销毁 EasyNet-alpha？");
+  await app.waitUntil(() => app.texts().some(t => t.includes("销毁可能导致数据永久丢失")));
   const destroyPress = app.press("id:cloud-destroy-alpha");
   await app.waitUntil(() => app.accessibility("id:cloud-destroy-alpha")?.busy === true);
   expect(app.accessibility("id:cloud-destroy-beta")?.busy).not.toBe(true);
@@ -2606,7 +2621,6 @@ test("imported profile busy animation is scoped to the targeted profile", async 
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "profiles.list": () => ({ profiles }),
     "profiles.refresh": async (data: unknown) => {
       await gate;
@@ -2641,7 +2655,6 @@ test("wide screens use a responsive multi-column layout and phone stays single c
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -2689,7 +2702,6 @@ test("adaptive layout switches shell modes and content widths across viewport cl
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -2786,7 +2798,6 @@ test("safe areas and enlarged text keep content within compact screens", async (
     "ssh.status": () => ({ configured: true, detail: "ok" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {
@@ -2819,7 +2830,6 @@ test("in-app language setting switches between Chinese and English and persists"
     "ssh.status": () => ({ configured: false, detail: "未配置" }),
     "cloud.status": () => ({ provider: "vultr", configured: false }),
     "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
-    "cost.list": () => ({ entries: [], totals: [] }),
     "bridge.ready": null,
   };
   const app = await open("./App.tsx", {

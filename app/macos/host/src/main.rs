@@ -28,6 +28,7 @@ unsafe extern "C" {
     fn easynet_menu_init(action: extern "C" fn(*const c_char, *const c_char, *const c_char));
     fn easynet_menu_update(model_json: *const c_char);
     fn easynet_app_show_window();
+    fn easynet_save_file(name: *const c_char, bytes: *const u8, len: usize) -> c_int;
     fn easynet_clipboard_set(text: *const c_char) -> c_int;
     fn easynet_oauth_present(auth_url: *const c_char, redirect_uri: *const c_char) -> *mut c_char;
     fn easynet_qr_scan() -> *mut c_char;
@@ -870,6 +871,32 @@ fn main() -> ExitCode {
         });
     }
     {
+        host.handle("file.save", move |call| {
+            let name = call
+                .data()
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let text = call
+                .data()
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if name.is_empty() || name.contains('/') || text.is_empty() {
+                call.reject("invalid document".to_string());
+                return;
+            }
+            let Ok(name) = CString::new(name) else {
+                call.reject("invalid filename".to_string());
+                return;
+            };
+            let result = unsafe { easynet_save_file(name.as_ptr(), text.as_ptr(), text.len()) };
+            if result < 0 {
+                call.reject("无法保存，请使用新文件名".to_string())
+            } else {
+                call.resolve(json!({"saved":result==1}))
+            }
+        });
         host.handle("clipboard.write", move |call| {
             let text = call
                 .data()
@@ -1055,6 +1082,8 @@ fn main() -> ExitCode {
         "server.trust",
         "server.check",
         "server.status",
+        "server.restart",
+        "server.upgrade",
         "server.logs",
         "server.verify",
         "profile.fetch",
@@ -1079,11 +1108,13 @@ fn main() -> ExitCode {
         "cloud.create",
         "cloud.destroy",
         "cloud.logout",
-        "cost.list",
-        "cost.add",
-        "cost.remove",
+        "cloud.traffic",
+        "backup.export",
+        "backup.import",
+        "profile.hysteria",
         "billing.fetch",
         "backup.list",
+        "backup.readiness",
         "backup.create",
         "backup.restore",
         "dns.status",

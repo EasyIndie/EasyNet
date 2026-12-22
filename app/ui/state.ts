@@ -90,6 +90,10 @@ export const billingError = signal("");
 export const billingLoading = signal(false);
 export const billingSyncedAt = signal(0);
 export const backups = signal<BackupItem[]>([]);
+export const backupSource = signal("");
+export const backupSources = signal<string[]>([]);
+export const backupArchive = signal("");
+export const trafficReport = signal("");
 export const backupPending = signal(false);
 export const backupRestoreNotice = signal("");
 export const backupRestoreNoticeError = signal(false);
@@ -108,6 +112,9 @@ export const serverDnsOpen = signal(false);
 export const deployOpen = signal(false);
 export const routingOpen = signal(false);
 export const removeOpen = signal(false);
+export const maintenance = signal("");
+export const upgradeTag = signal("");
+export const upgradeDigest = signal("");
 export const diagnosticsNotice = signal("");
 export const diagnosticsNoticeError = signal(false);
 export const logsOpen = signal(false);
@@ -190,6 +197,9 @@ export const LOG_SERVICE_OPTIONS = computed(() => [
 export const tabOrder = ["connect", "servers", "settings"] as const;
 export type TabId = (typeof tabOrder)[number];
 export function clearContextStatus() {
+  maintenance.set("");
+  upgradeTag.set("");
+  upgradeDigest.set("");
   connectNotice.set("");
   connectNoticeError.set(false);
   serverNotice.set("");
@@ -554,17 +564,27 @@ export async function refreshBilling() {
   }
 }
 
-export async function refreshBackups(serverId = "") {
+let backupRequest = 0;
+export async function refreshBackups(serverId = "", preferred = "") {
   const id = serverId || selected();
-  if (!id) {
-    backups.set([]);
-    return;
-  }
+  const target = selected();
+  const request = ++backupRequest;
+  backupPending.set(false);
+  backupSource.set(id);
+  backups.set([]);
+  backupArchive.set("");
+  if (!id) return;
   try {
     const result = await host.call<BackupListResult>("backup.list", { id }, { timeout: 15000 });
-    backups.set([...(result.backups ?? [])].sort((a, b) => b.created_unix - a.created_unix));
-  } catch {
-    backups.set([]);
+    if (request !== backupRequest || selected() !== target) return;
+    const rows = [...(result.backups ?? [])].sort((a, b) => b.created_unix - a.created_unix);
+    backupSources.set([...new Set([target, id, ...(result.sources ?? [])])].filter(Boolean));
+    backups.set(rows);
+    backupArchive.set(rows.find(row => row.archive === preferred)?.archive ?? rows[0]?.archive ?? "");
+  } catch (error) {
+    if (request !== backupRequest) return;
+    backupNoticeError.set(true);
+    backupNotice.set(errorText(error));
   }
 }
 
@@ -864,6 +884,7 @@ export function applyConnectSnapshot(payload: VPN) {
 export function selectServer(id: string) {
   if (currentBusy() || selected() === id) return;
   selected.set(id);
+  trafficReport.set("");
   resetWizardState(id);
   probe.set(null);
   findings.set([]);
