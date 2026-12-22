@@ -280,9 +280,13 @@ class MainActivity : Activity() {
             try {
                 val result = CoreBridge.call("vpn.prepare", mapOf("id" to id), stateDir)
                 val config = result.getString("config")
+                val ruleSets = result.optJSONObject("rule_sets")?.toString() ?: "{}"
                 mainHandler.post {
                     openFileOutput("vpn-config.json", MODE_PRIVATE).use { output ->
                         output.write(config.toByteArray(Charsets.UTF_8))
+                    }
+                    openFileOutput("vpn-rules.json", MODE_PRIVATE).use { output ->
+                        output.write(ruleSets.toByteArray(Charsets.UTF_8))
                     }
                     activeServer = id
                     controller.start()
@@ -357,7 +361,7 @@ class MainActivity : Activity() {
             "routing.set", "routing.status", "routing.enable",
             "subscription.server_links",
             "profiles.list", "profiles.import", "profiles.refresh",
-            "profiles.select_node", "profiles.delete", "profiles.export",
+            "profiles.select_node", "profiles.test_latency", "profiles.delete", "profiles.export",
             "ssh.status", "ssh.import_key", "ssh.remove_key",
             "ssh.generate_key", "deploy.quick",
             "cloud.status", "cloud.accounts", "cloud.auth", "cloud.plans", "cloud.regions",

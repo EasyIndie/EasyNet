@@ -318,7 +318,7 @@ static BOOL wait_semaphore(dispatch_semaphore_t sem, NSTimeInterval seconds) {
     return YES;
 }
 
-- (NSString *)startLocked:(NSString *)config server:(NSString *)server {
+- (NSString *)startLocked:(NSString *)config server:(NSString *)server ruleSets:(NSDictionary *)ruleSets {
     if (![self activateExtensionLocked]) {
         return [self jsonLocked];
     }
@@ -357,6 +357,7 @@ static BOOL wait_semaphore(dispatch_semaphore_t sem, NSTimeInterval seconds) {
     proto.providerConfiguration = @{
         @"configContent": config ?: @"",
         @"server": server ?: @"",
+        @"ruleSets": ruleSets ?: @{},
     };
     self.manager.protocolConfiguration = proto;
     self.manager.localizedDescription = @"EasyNet";
@@ -436,12 +437,20 @@ char *easynet_ne_payload(void) {
     return copy_string(json);
 }
 
-char *easynet_ne_start(const char *config, const char *server) {
+char *easynet_ne_start(const char *config, const char *server, const char *rule_sets_json) {
     NSString *configString = config ? [NSString stringWithUTF8String:config] : @"";
     NSString *serverString = server ? [NSString stringWithUTF8String:server] : @"";
+    NSDictionary *ruleSets = @{};
+    if (rule_sets_json && rule_sets_json[0] != '\0') {
+        NSData *data = [[NSString stringWithUTF8String:rule_sets_json] dataUsingEncoding:NSUTF8StringEncoding];
+        id parsed = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        if ([parsed isKindOfClass:[NSDictionary class]]) {
+            ruleSets = (NSDictionary *)parsed;
+        }
+    }
     __block NSString *json = nil;
     dispatch_sync(ne_queue(), ^{
-        json = [[EasyNetNE shared] startLocked:configString server:serverString];
+        json = [[EasyNetNE shared] startLocked:configString server:serverString ruleSets:ruleSets];
     });
     return copy_string(json);
 }

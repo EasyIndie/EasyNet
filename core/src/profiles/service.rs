@@ -2,7 +2,8 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::net::{TcpStream, ToSocketAddrs};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -13,7 +14,7 @@ use crate::geo;
 use super::fetch::{self, FetchOutcome};
 use super::parse::{self, ENGINE_SINGBOX};
 use super::{
-    ImportedProfile, ProfileError, ProfileFile, ProfileNode, QrMatrix, RefreshState,
+    ImportedProfile, NodeLatency, ProfileError, ProfileFile, ProfileNode, QrMatrix, RefreshState,
     SubscriptionLink, load_profile, qr_matrix, read_profile_file, save_profile, write_profile_file,
 };
 use crate::state::Dirs;
@@ -88,6 +89,116 @@ fn outbound_hosts(parsed: &parse::ParsedProfile) -> HashMap<String, String> {
         }
     }
     hosts
+}
+
+fn outbound_endpoints(parsed: &parse::ParsedProfile) -> HashMap<String, (String, u16)> {
+    let mut endpoints = HashMap::new();
+    let Some(outbounds) = parsed
+        .config
+        .get("outbounds")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return endpoints;
+    };
+    for outbound in outbounds {
+        let Some(tag) = outbound.get("tag").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let Some(server) = outbound.get("server").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let Some(port) = outbound
+            .get("server_port")
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|value| u16::try_from(value).ok())
+        else {
+            continue;
+        };
+        if !tag.trim().is_empty() && !server.trim().is_empty() && port > 0 {
+            endpoints.insert(tag.to_string(), (server.trim().to_string(), port));
+        }
+    }
+    endpoints
+}
+
+fn probe_tcp(server: &str, port: u16, timeout: Duration) -> Result<u64, String> {
+    let started = Instant::now();
+    let addresses: Vec<_> = (server, port)
+        .to_socket_addrs()
+        .map_err(|error| format!("解析失败：{error}"))?
+        .collect();
+    if addresses.is_empty() {
+        return Err("没有可用地址".into());
+    }
+    let mut last_error = "连接失败".to_string();
+    for address in addresses {
+        match TcpStream::connect_timeout(&address, timeout) {
+            Ok(_) => return Ok(started.elapsed().as_millis() as u64),
+            Err(error) => last_error = format!("连接失败：{error}"),
+        }
+    }
+    Err(last_error)
+}
+
+/// Measures node reachability with a concurrent TCP connect probe. The probe
+/// intentionally does not send application data, so it is safe for any node
+/// protocol and leaves subscription credentials out of logs.
+pub fn measure_node_latency(
+    dirs: &Dirs,
+    id: &str,
+    timeout_ms: u64,
+) -> Result<Vec<NodeLatency>, ProfileError> {
+    let profile = load_profile(dirs, id)?
+        .ok_or_else(|| ProfileError::InvalidData(format!("找不到已导入的订阅：{id}")))?;
+    let data = read_profile_file(dirs, id, ProfileFile::Raw)?
+        .ok_or_else(|| ProfileError::InvalidData("订阅原始内容缺失，请刷新订阅".into()))?;
+    let raw = parse_bytes(&data)?;
+    let parsed = parse::parse_source(&raw, Some(&profile.selected_node_id))?;
+    let endpoints = outbound_endpoints(&parsed);
+    let timeout = Duration::from_millis(timeout_ms.clamp(200, 10_000));
+    let entries: Vec<(String, Option<(String, u16)>)> = profile
+        .nodes
+        .iter()
+        .filter(|node| node.supported)
+        .map(|node| (node.id.clone(), endpoints.get(&node.id).cloned()))
+        .collect();
+    let results = std::thread::scope(|scope| {
+        let handles: Vec<_> = entries
+            .into_iter()
+            .map(|(node_id, endpoint)| {
+                scope.spawn(move || match endpoint {
+                    None => NodeLatency {
+                        id: node_id,
+                        latency_ms: None,
+                        error: "缺少服务器地址".into(),
+                    },
+                    Some((server, port)) => match probe_tcp(&server, port, timeout) {
+                        Ok(latency_ms) => NodeLatency {
+                            id: node_id,
+                            latency_ms: Some(latency_ms),
+                            error: String::new(),
+                        },
+                        Err(error) => NodeLatency {
+                            id: node_id,
+                            latency_ms: None,
+                            error,
+                        },
+                    },
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| {
+                handle.join().unwrap_or_else(|_| NodeLatency {
+                    id: String::new(),
+                    latency_ms: None,
+                    error: "测速线程异常".into(),
+                })
+            })
+            .collect::<Vec<_>>()
+    });
+    Ok(results)
 }
 
 fn apply_node_locations(
@@ -563,6 +674,40 @@ mod tests {
         assert!(load_profile(&dirs, &profile.id).unwrap().is_none());
         let _ = fs::remove_dir_all(root);
         drop(server);
+    }
+
+    #[test]
+    fn node_latency_measures_reachable_and_unreachable_nodes() {
+        let (dirs, root) = temp_dirs("latency");
+        dirs.ensure_root().unwrap();
+        let reachable = TcpListener::bind("127.0.0.1:0").unwrap();
+        let reachable_port = reachable.local_addr().unwrap().port();
+        let closed = TcpListener::bind("127.0.0.1:0").unwrap();
+        let closed_port = closed.local_addr().unwrap().port();
+        drop(closed);
+        let uri = format!(
+            "hysteria2://pass@127.0.0.1:{reachable_port}?sni=example.com#Local\nhysteria2://pass@127.0.0.1:{closed_port}?sni=example.com#Closed\n"
+        );
+        let body = Arc::new(Mutex::new(uri));
+        let status = Arc::new(Mutex::new(200u16));
+        let (url, _server) = serve(Arc::clone(&body), Arc::clone(&status));
+        let wrapped = format!(
+            "sub://{}",
+            base64::engine::general_purpose::STANDARD.encode(&url)
+        );
+        let profile = import_url(&dirs, &wrapped, Some("Latency")).unwrap();
+        let results = measure_node_latency(&dirs, &profile.id, 300).unwrap();
+        let local = results.iter().find(|item| item.id == "Local").unwrap();
+        assert!(
+            local.latency_ms.is_some(),
+            "local node should connect: {local:?}"
+        );
+        assert!(local.error.is_empty());
+        let closed = results.iter().find(|item| item.id == "Closed").unwrap();
+        assert!(closed.latency_ms.is_none());
+        assert!(!closed.error.is_empty());
+        drop(reachable);
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]

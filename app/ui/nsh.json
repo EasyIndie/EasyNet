@@ -30,6 +30,7 @@
       "profiles.import",
       "profiles.refresh",
       "profiles.select_node",
+      "profiles.test_latency",
       "profiles.delete",
       "profiles.export",
       "qr.scan",

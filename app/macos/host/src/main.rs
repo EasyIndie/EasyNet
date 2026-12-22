@@ -34,7 +34,7 @@ unsafe extern "C" {
     fn easynet_qr_scan() -> *mut c_char;
     fn easynet_ne_initialize();
     fn easynet_ne_payload() -> *mut c_char;
-    fn easynet_ne_start(config: *const c_char, server: *const c_char) -> *mut c_char;
+    fn easynet_ne_start(config: *const c_char, server: *const c_char, rule_sets: *const c_char) -> *mut c_char;
     fn easynet_ne_stop() -> *mut c_char;
     fn easynet_ne_free(value: *mut c_char);
 }
@@ -79,7 +79,7 @@ fn ne_payload() -> Value {
     ne_value(unsafe { easynet_ne_payload() })
 }
 
-fn ne_start(config: &str, server: &str) -> Value {
+fn ne_start(config: &str, server: &str, rule_sets_json: &str) -> Value {
     let Ok(config) = CString::new(config) else {
         return serde_json::json!({
             "status": "error",
@@ -96,7 +96,15 @@ fn ne_start(config: &str, server: &str) -> Value {
             "server": null,
         });
     };
-    ne_value(unsafe { easynet_ne_start(config.as_ptr(), server.as_ptr()) })
+    let Ok(rule_sets) = CString::new(rule_sets_json) else {
+        return serde_json::json!({
+            "status": "error",
+            "mode": "tun",
+            "detail": "rule sets contain NUL byte",
+            "server": null,
+        });
+    };
+    ne_value(unsafe { easynet_ne_start(config.as_ptr(), server.as_ptr(), rule_sets.as_ptr()) })
 }
 
 fn ne_stop() -> Value {
@@ -663,7 +671,7 @@ impl CoreState {
     }
 
     fn connect(&self, id: &str) -> Value {
-        let prepared = (|| -> Result<String, String> {
+        let prepared = (|| -> Result<(String, String), String> {
             let args = json!({"id": id}).to_string();
             let response =
                 easynet_mobile_bridge::call_json("vpn.prepare", &args, &self.state_dir());
@@ -676,15 +684,24 @@ impl CoreState {
                     .unwrap_or("VPN prepare failed")
                     .to_string());
             }
-            value
+            let result = value
                 .get("result")
-                .and_then(|result| result.get("config"))
+                .ok_or_else(|| "EasyNet core returned an empty VPN response".to_string())?;
+            let config = result
+                .get("config")
                 .and_then(Value::as_str)
                 .map(str::to_string)
-                .ok_or_else(|| "EasyNet core returned an empty VPN config".to_string())
+                .ok_or_else(|| "EasyNet core returned an empty VPN config".to_string())?;
+            let rule_sets = result
+                .get("rule_sets")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            let rule_sets_json =
+                serde_json::to_string(&rule_sets).map_err(|error| error.to_string())?;
+            Ok((config, rule_sets_json))
         })();
-        let config_text = match prepared {
-            Ok(config) => config,
+        let (config_text, rule_sets_json) = match prepared {
+            Ok(prepared) => prepared,
             Err(error) => {
                 let _ = ne_stop();
                 let mut payload = self.vpn_payload();
@@ -694,7 +711,7 @@ impl CoreState {
                 return payload;
             }
         };
-        let mut payload = ne_start(&config_text, id);
+        let mut payload = ne_start(&config_text, id, &rule_sets_json);
         payload["mode"] = json!("tun");
         payload
     }
@@ -1095,6 +1112,7 @@ fn main() -> ExitCode {
         "profiles.import",
         "profiles.refresh",
         "profiles.select_node",
+        "profiles.test_latency",
         "profiles.delete",
         "profiles.export",
         "cloud.status",
@@ -1138,6 +1156,7 @@ fn main() -> ExitCode {
                     | "profiles.import"
                     | "profiles.refresh"
                     | "profiles.select_node"
+                    | "profiles.test_latency"
                     | "profiles.delete"
                     | "cloud.create"
                     | "cloud.destroy"

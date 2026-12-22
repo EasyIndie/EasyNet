@@ -89,6 +89,14 @@ pub struct ProfileNode {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
+pub struct NodeLatency {
+    pub id: String,
+    pub latency_ms: Option<u64>,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
 pub struct ImportedProfile {
     pub id: String,
     pub name: String,

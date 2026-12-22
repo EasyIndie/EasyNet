@@ -1,9 +1,9 @@
 import { host, Picker } from "nsh";
-import type { VPN, ServersResult, ProbeResult, CheckResult, TextResult, SshStatus, SshResult, CloudPlan, CloudPlansResult, CloudResult, DnsStatus, DnsResult, SubscriptionLink, SubscriptionLinksResult, ImportedProfile, ProfilesResult, ProfileExportResult } from "./types";
+import type { VPN, ServersResult, ProbeResult, CheckResult, TextResult, SshStatus, SshResult, CloudPlan, CloudPlansResult, CloudResult, DnsStatus, DnsResult, SubscriptionLink, SubscriptionLinksResult, ImportedProfile, ProfileLatencyResult, ProfilesResult, ProfileExportResult } from "./types";
 import * as _env from "./env";
 import * as _state from "./state";
 const { english, tr, delay, localizeMessage, friendlyError, errorText, nextAccountLabel, dnsCleanupSuffix } = _env;
-const { servers, selected, vpn, log, probe, findings, sourcePath, newName, newHost, newPort, newUser, logService, sshConfigured, sshPublicKey, connectNotice, connectNoticeError, serverNotice, serverNoticeError, routingNotice, routingNoticeError, deployNotice, deployNoticeError, backupNotice, backupNoticeError, logsNotice, logsNoticeError, sshNotice, sshNoticeError, cloudConfigured, cloudProvider, cloudAccounts, cloudAccountId, cloudAccountsEnabled, cloudAddOpen, dnsProvider, dnsAccounts, dnsAccountId, dnsAccountsEnabled, dnsAddOpen, cloudNotice, cloudNoticeError, cloudManagedNotice, cloudManagedNoticeError, cloudDestroyNotice, cloudDestroyNoticeError, cloudDestroyTarget, cloudAccountNotice, cloudAccountNoticeError, cloudKey, cloudPlans, cloudManaged, cloudName, cloudPlan, cloudRegion, cloudOs, cloudLabel, cloudPublicKey, cloudPending, cloudDestroyConfirm, cloudLogoutConfirm, dnsLogoutConfirm, dnsConfigured, dnsZones, dnsDomain, dnsToken, dnsHost, dnsIp, dnsPending, dnsNotice, dnsNoticeError, dnsAccountNotice, dnsAccountNoticeError, dnsTokenFallback, billing, billingError, billingSyncedAt, backups, backupPending, backupRestoreNotice, backupRestoreNoticeError, tab, wizardAdd, diagnosticsNotice, diagnosticsNoticeError, logsOpen, subscriptionLinks, subscriptionQr, subscriptionNotice, subscriptionNoticeError, subscriptionCopied, importedProfiles, profileUrl, profilesNotice, profilesNoticeError, profileNoticeTarget, profileExport, profileExportId, profileExportCopied, profileDeleteConfirm, wizardStep, wizardPlan, wizardRegion, wizardServerId, wizardHost, wizardDomain, wizardZone, wizardDnsToken, wizardOwnDomain, wizardCustomDomain, wizardRebuildConfirm, wizardTokenFallback, oauthAvailable, clearContextStatus, switchTab, applyServers, appendLog, flushDeployLog, resetDeployLogStream, deployLogWasStreamed, refreshSsh, refreshCloud, refreshDns, refreshBilling, refreshBackups, refresh, run, current, connected, vpnTransitioning, simpleResumable, simpleReadyServer, wizardManagedName, normalizeWizardDomain, deriveWizardSubdomain, normalizeWizardSubdomain, validWizardSubdomain, wizardSubdomainError, connectionProgressMessage, applyConnectSnapshot, dnsTargetServer, isTemporaryDomain, tempDomainForTarget, resetDnsNotice, cloudAccountPayload, dnsAccountPayload, selectedCloudAccountLabel, selectedDnsAccountLabel, verifyServerHealth, resetWizardState, selectServer } = _state;
+const { servers, selected, vpn, log, probe, findings, sourcePath, newName, newHost, newPort, newUser, logService, sshConfigured, sshPublicKey, connectNotice, connectNoticeError, serverNotice, serverNoticeError, routingNotice, routingNoticeError, deployNotice, deployNoticeError, backupNotice, backupNoticeError, logsNotice, logsNoticeError, sshNotice, sshNoticeError, cloudConfigured, cloudProvider, cloudAccounts, cloudAccountId, cloudAccountsEnabled, cloudAddOpen, dnsProvider, dnsAccounts, dnsAccountId, dnsAccountsEnabled, dnsAddOpen, cloudNotice, cloudNoticeError, cloudManagedNotice, cloudManagedNoticeError, cloudDestroyNotice, cloudDestroyNoticeError, cloudDestroyTarget, cloudAccountNotice, cloudAccountNoticeError, cloudKey, cloudPlans, cloudManaged, cloudName, cloudPlan, cloudRegion, cloudOs, cloudLabel, cloudPublicKey, cloudPending, cloudDestroyConfirm, cloudLogoutConfirm, dnsLogoutConfirm, dnsConfigured, dnsZones, dnsDomain, dnsToken, dnsHost, dnsIp, dnsPending, dnsNotice, dnsNoticeError, dnsAccountNotice, dnsAccountNoticeError, dnsTokenFallback, billing, billingError, billingSyncedAt, backups, backupPending, backupRestoreNotice, backupRestoreNoticeError, tab, wizardAdd, diagnosticsNotice, diagnosticsNoticeError, logsOpen, subscriptionLinks, subscriptionQr, subscriptionNotice, subscriptionNoticeError, subscriptionCopied, importedProfiles, profileLatencies, profileUrl, profilesNotice, profilesNoticeError, profileNoticeTarget, profileExport, profileExportId, profileExportCopied, profileDeleteConfirm, wizardStep, wizardPlan, wizardRegion, wizardServerId, wizardHost, wizardDomain, wizardZone, wizardDnsToken, wizardOwnDomain, wizardCustomDomain, wizardRebuildConfirm, wizardTokenFallback, oauthAvailable, clearContextStatus, switchTab, applyServers, appendLog, flushDeployLog, resetDeployLogStream, deployLogWasStreamed, refreshSsh, refreshCloud, refreshDns, refreshBilling, refreshBackups, refresh, run, current, connected, vpnTransitioning, simpleResumable, simpleReadyServer, wizardManagedName, normalizeWizardDomain, deriveWizardSubdomain, normalizeWizardSubdomain, validWizardSubdomain, wizardSubdomainError, connectionProgressMessage, applyConnectSnapshot, dnsTargetServer, isTemporaryDomain, tempDomainForTarget, resetDnsNotice, cloudAccountPayload, dnsAccountPayload, selectedCloudAccountLabel, selectedDnsAccountLabel, verifyServerHealth, resetWizardState, selectServer } = _state;
 let subscriptionCopiedTimer: number | undefined;
 let profileExportCopiedTimer: number | undefined;
 
@@ -382,13 +382,37 @@ export const disconnectProfile = () => {
   }, setProfileError);
 };
 
+function clearProfileLatency(id: string) {
+  const next = { ...profileLatencies() };
+  delete next[id];
+  profileLatencies.set(next);
+}
+
 export const refreshProfile = (id: string) => {
   profileNoticeTarget.set(id);
   return run("profile-refresh", async () => {
     const result = await host.call<ProfilesResult>("profiles.refresh", { id }, { timeout: 0 });
     importedProfiles.set(result.profiles ?? importedProfiles());
+    clearProfileLatency(id);
     profilesNoticeError.set(false);
     profilesNotice.set(result.message ?? tr("订阅已刷新", "Subscription refreshed"));
+  }, setProfileError);
+};
+
+export const testProfileLatency = (id: string) => {
+  profileNoticeTarget.set(id);
+  return run("profile-latency", async () => {
+    const result = await host.call<ProfileLatencyResult>(
+      "profiles.test_latency",
+      { id, apply: true },
+      { timeout: 0 },
+    );
+    importedProfiles.set(result.profiles ?? importedProfiles());
+    if (result.latencies) {
+      profileLatencies.set({ ...profileLatencies(), [id]: result.latencies });
+    }
+    profilesNoticeError.set(false);
+    profilesNotice.set(result.message ?? tr("测速完成", "Latency test complete"));
   }, setProfileError);
 };
 
@@ -411,6 +435,7 @@ export const deleteProfile = (id: string) => {
   return run("profile-delete", async () => {
     const result = await host.call<ProfilesResult>("profiles.delete", { id }, { timeout: 15000 });
     importedProfiles.set(result.profiles ?? importedProfiles());
+    clearProfileLatency(id);
     profileDeleteConfirm.set("");
     profileNoticeTarget.set("");
     profileExportCopied.set("");

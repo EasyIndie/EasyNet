@@ -20,7 +20,7 @@ protocol VPNControlling: AnyObject {
     var onStatusChange: (() -> Void)? { get set }
     func payload() -> [String: Any]
     func refreshPayload() -> [String: Any]
-    func start(config: String, server: String) async -> [String: Any]
+    func start(config: String, server: String, ruleSets: [String: String]) async -> [String: Any]
     func stop() async -> [String: Any]
 }
 
@@ -51,7 +51,7 @@ final class MockVPNController: VPNControlling {
         payload()
     }
 
-    func start(config: String, server: String) async -> [String: Any] {
+    func start(config: String, server: String, ruleSets: [String: String]) async -> [String: Any] {
         serverID = server
         status = VPNTunnelContract.connected
         detail = "Mock tunnel connected (simulator)"

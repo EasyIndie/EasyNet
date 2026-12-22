@@ -110,9 +110,13 @@ object DebugHooks {
                 }
                 val prepared = CoreBridge.call("vpn.prepare", mapOf("id" to server), stateDir)
                 val config = prepared.getString("config")
+                val ruleSets = prepared.optJSONObject("rule_sets")?.toString() ?: "{}"
                 mainHandler.post {
                     openFileOutput("vpn-config.json", Context.MODE_PRIVATE).use { output ->
                         output.write(config.toByteArray(Charsets.UTF_8))
+                    }
+                    openFileOutput("vpn-rules.json", Context.MODE_PRIVATE).use { output ->
+                        output.write(ruleSets.toByteArray(Charsets.UTF_8))
                     }
                     activeServer = server
                     controller.start()

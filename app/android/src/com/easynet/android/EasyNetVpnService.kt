@@ -6,11 +6,15 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.system.OsConstants
+import android.util.Base64
 import android.util.Log
 import io.nekohasekai.libbox.BridgeOptions
 import io.nekohasekai.libbox.BridgeSession
@@ -56,6 +60,11 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
     private var commandServer: CommandServer? = null
     private var tunPfd: ParcelFileDescriptor? = null
     private var defaultListener: InterfaceUpdateListener? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val dnsReloadLock = Any()
+    @Volatile private var currentConfigWithDns: String = ""
+    @Volatile private var currentDnsSignature: String = ""
+    @Volatile private var dnsReloading: Boolean = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startAsForeground()
@@ -143,7 +152,9 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
             }
             val config = configFile.bufferedReader().use { it.readText() }
             Log.i(TAG, "config loaded (${config.length} bytes)")
-            val configWithDns = patchLocalDnsConfig(config)
+            materializeRuleSets()
+            val physicalDns = physicalDnsServers()
+            val configWithDns = applyRuleDir(patchLocalDnsConfig(config, physicalDns))
             val server = CommandServer(this, this)
             Log.i(TAG, "command server created")
             server.start()
@@ -151,6 +162,8 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
             server.startOrReloadService(configWithDns, OverrideOptions())
             Log.i(TAG, "startOrReloadService returned")
             commandServer = server
+            currentConfigWithDns = configWithDns
+            currentDnsSignature = dnsSignature(physicalDns)
             active = tunPfd != null
             lastError = if (active) "" else "libbox started without opening TUN"
             Log.i(TAG, "libbox started active=$active")
@@ -185,6 +198,7 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
     }
 
     override fun onDestroy() {
+        unregisterNetworkMonitor()
         stopBox()
         stopForeground(true)
         super.onDestroy()
@@ -250,6 +264,8 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
             }
         }
 
+        runCatching { tunPfd?.close() }
+        tunPfd = null
         val pfd = builder.establish() ?: error("android: Builder.establish returned null")
         tunPfd = pfd
         Log.i(TAG, "TUN established fd=${pfd.fd}")
@@ -284,16 +300,100 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
         if (listener == null) return
         defaultListener = listener
         updateDefaultInterface(listener)
+        registerNetworkMonitor()
     }
 
     override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener?) {
-        if (defaultListener === listener) defaultListener = null
+        if (defaultListener === listener) {
+            defaultListener = null
+            unregisterNetworkMonitor()
+        }
+    }
+
+    private fun registerNetworkMonitor() {
+        if (networkCallback != null) return
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = onPhysicalNetworkChanged()
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) =
+                onPhysicalNetworkChanged()
+            override fun onLost(network: Network) = onPhysicalNetworkChanged()
+        }
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        runCatching {
+            cm.registerNetworkCallback(request, callback)
+            networkCallback = callback
+            Log.i(TAG, "network monitor registered")
+        }.onFailure { Log.w(TAG, "network monitor registration failed: ${it.message}") }
+    }
+
+    private fun unregisterNetworkMonitor() {
+        val callback = networkCallback ?: return
+        networkCallback = null
+        runCatching {
+            getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback)
+        }
+    }
+
+    private fun onPhysicalNetworkChanged() {
+        val listener = defaultListener
+        if (listener != null) updateDefaultInterface(listener)
+        if (!active) return
+        val servers = physicalDnsServers()
+        val signature = dnsSignature(servers)
+        if (signature.isEmpty() || signature == currentDnsSignature) return
+        synchronized(dnsReloadLock) {
+            if (!active || commandServer == null || dnsReloading) return
+            val configFile = File(filesDir, CONFIG_FILE)
+            if (!configFile.isFile) return
+            val original = runCatching { configFile.bufferedReader().use { it.readText() } }.getOrNull() ?: return
+            val patched = applyRuleDir(patchLocalDnsConfig(original, servers))
+            if (patched == currentConfigWithDns) {
+                currentDnsSignature = signature
+                return
+            }
+            val server = commandServer ?: return
+            dnsReloading = true
+            Thread({
+                try {
+                    Log.i(TAG, "physical DNS changed -> reloading libbox (${servers.mapNotNull { it.hostAddress }.joinToString(",")})")
+                    server.startOrReloadService(patched, OverrideOptions())
+                    synchronized(dnsReloadLock) {
+                        currentConfigWithDns = patched
+                        currentDnsSignature = signature
+                    }
+                    Log.i(TAG, "libbox reloaded with refreshed physical DNS")
+                } catch (e: Exception) {
+                    Log.w(TAG, "libbox reload after DNS change failed: ${e.message}")
+                } finally {
+                    dnsReloading = false
+                }
+            }, "EasyNetVpnDnsReload").start()
+        }
+    }
+
+    private fun physicalNetwork(cm: ConnectivityManager): Network? {
+        val active = cm.activeNetwork
+        val activeCaps = active?.let { cm.getNetworkCapabilities(it) }
+        if (active != null && activeCaps != null &&
+            activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            !activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        ) {
+            return active
+        }
+        return cm.allNetworks.firstOrNull { network ->
+            val caps = cm.getNetworkCapabilities(network) ?: return@firstOrNull false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        }
     }
 
     private fun updateDefaultInterface(listener: InterfaceUpdateListener) {
         try {
             val cm = getSystemService(ConnectivityManager::class.java)
-            val network = cm.activeNetwork ?: return
+            val network = physicalNetwork(cm) ?: return
             val lp = cm.getLinkProperties(network) ?: return
             val name = lp.interfaceName ?: return
             val jni = JavaNetworkInterface.getByName(name) ?: return
@@ -360,13 +460,51 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
 
     override fun localDNSTransport(): LocalDNSTransport? = null
 
+    private fun rulesDir(): File = File(File(filesDir, "libbox"), "rules").apply { mkdirs() }
+
+    private fun applyRuleDir(config: String): String =
+        config.replace(RULE_DIR_PLACEHOLDER, rulesDir().absolutePath)
+
+    /**
+     * Writes prefetched rule-set bytes passed by the app host into the
+     * extension's private working directory. The config references the files
+     * through RULE_DIR_PLACEHOLDER, which applyRuleDir replaces here.
+     */
+    private fun materializeRuleSets() {
+        val dir = rulesDir()
+        val raw = runCatching {
+            File(filesDir, RULES_FILE).takeIf { it.isFile }?.readText()
+        }.getOrNull() ?: return
+        val map = runCatching { JSONObject(raw) }.getOrNull() ?: return
+        var count = 0
+        for (tag in map.keys()) {
+            if (!Regex("^[A-Za-z0-9_-]{1,64}$").matches(tag)) continue
+            val encoded = map.optString(tag, "")
+            val bytes = runCatching { Base64.decode(encoded, Base64.NO_WRAP) }.getOrNull() ?: continue
+            if (bytes.isEmpty()) continue
+            runCatching {
+                val file = File(dir, "$tag.srs")
+                file.writeBytes(bytes)
+                file.setReadable(false, false)
+                file.setWritable(false, false)
+                file.setExecutable(false, false)
+                file.setReadable(true, true)
+                file.setWritable(true, true)
+                count++
+            }.onFailure { Log.w(TAG, "rule-set cache write failed for $tag: ${it.message}") }
+        }
+        Log.i(TAG, "materialized $count rule set(s) for libbox")
+    }
+
     /**
      * Android has no /etc/resolv.conf for libbox's Go resolver. Replace any
      * "local" DNS server entry with the physical network's DNS address so
      * remote rule-sets resolve before TUN starts and split CN-domain DNS works.
      */
-    private fun patchLocalDnsConfig(config: String): String {
-        val servers = physicalDnsServers()
+    private fun patchLocalDnsConfig(
+        config: String,
+        servers: List<InetAddress> = physicalDnsServers(),
+    ): String {
         val dnsServer = servers.firstOrNull { it is Inet4Address } ?: servers.firstOrNull() ?: return config
         return try {
             val root = JSONObject(config)
@@ -394,6 +532,9 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
             config
         }
     }
+
+    private fun dnsSignature(servers: List<InetAddress>): String =
+        servers.mapNotNull { it.hostAddress }.sorted().joinToString(",")
 
     private fun physicalDnsServers(): List<InetAddress> {
         val cm = getSystemService(ConnectivityManager::class.java) ?: return emptyList()
@@ -519,6 +660,8 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
     companion object {
         private const val TAG = "EasyNetVpnService"
         private const val CONFIG_FILE = "vpn-config.json"
+        private const val RULES_FILE = "vpn-rules.json"
+        private const val RULE_DIR_PLACEHOLDER = "__EASYNET_RULES_DIR__"
         private const val CHANNEL_ID = "easynet_vpn"
         private const val NOTIFICATION_ID = 4201
         const val ACTION_START = "com.easynet.android.action.START"

@@ -205,7 +205,7 @@ final class EmbedViewController: UIViewController, UIDocumentPickerDelegate {
             "profile.fetch", "routing.set", "routing.status", "routing.enable",
             "subscription.server_links",
             "profiles.list", "profiles.import", "profiles.refresh",
-            "profiles.select_node", "profiles.delete", "profiles.export",
+            "profiles.select_node", "profiles.test_latency", "profiles.delete", "profiles.export",
             "ssh.status", "ssh.import_key", "ssh.remove_key",
             "ssh.generate_key", "deploy.quick",
             "cloud.status", "cloud.accounts", "cloud.auth", "cloud.plans", "cloud.regions",
@@ -308,7 +308,8 @@ final class EmbedViewController: UIViewController, UIDocumentPickerDelegate {
                     NSLocalizedDescriptionKey: "EasyNet core returned an empty VPN config",
                 ])
             }
-            let payload = await self.vpn.start(config: config, server: id)
+            let ruleSets = prepared["rule_sets"] as? [String: String] ?? [:]
+            let payload = await self.vpn.start(config: config, server: id, ruleSets: ruleSets)
             self.appView.send("vpn.status", payload)
             return payload
         }
@@ -479,7 +480,8 @@ final class EmbedViewController: UIViewController, UIDocumentPickerDelegate {
                         NSLocalizedDescriptionKey: "empty VPN config",
                     ])
                 }
-                _ = await vpn.start(config: config, server: server)
+                let ruleSets = prepared["rule_sets"] as? [String: String] ?? [:]
+                _ = await vpn.start(config: config, server: server, ruleSets: ruleSets)
                 var connected = false
                 for _ in 0..<40 {
                     try await Task.sleep(nanoseconds: 500_000_000)
@@ -547,7 +549,8 @@ final class EmbedViewController: UIViewController, UIDocumentPickerDelegate {
                     NSLocalizedDescriptionKey: "empty prepared profile config",
                 ])
             }
-            _ = await vpn.start(config: config, server: id)
+            let ruleSets = prepared["rule_sets"] as? [String: String] ?? [:]
+            _ = await vpn.start(config: config, server: id, ruleSets: ruleSets)
             var connected = false
             for _ in 0..<40 {
                 try await Task.sleep(nanoseconds: 500_000_000)

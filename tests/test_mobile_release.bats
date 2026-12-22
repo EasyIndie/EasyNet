@@ -19,7 +19,7 @@ setup_file() {
     grep -q "\"$method\"" "$REPO_ROOT/app/macos/host/src/main.rs"
     grep -q "\"$method\"" "$REPO_ROOT/app/ui/nsh.json"
   done
-  for method in profiles.list profiles.import profiles.refresh profiles.select_node profiles.delete profiles.export; do
+  for method in profiles.list profiles.import profiles.refresh profiles.select_node profiles.test_latency profiles.delete profiles.export; do
     grep -q "\"$method\"" "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
     grep -q "\"$method\"" "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
     grep -q "\"$method\"" "$REPO_ROOT/app/macos/host/src/main.rs"
@@ -203,11 +203,45 @@ setup_file() {
 
 @test "Android libbox uses the physical DNS server for local DNS and rule-set bootstrap" {
     local kt="$REPO_ROOT/app/android/src/com/easynet/android/EasyNetVpnService.kt"
-    grep -q 'patchLocalDnsConfig(config)' "$kt"
+    grep -q 'patchLocalDnsConfig(config, physicalDns)' "$kt"
     grep -q 'physicalDnsServers' "$kt"
     grep -q 'entry.put("type", "udp")' "$kt"
     grep -q 'entry.remove("domain_resolver")' "$kt"
     ! grep -q 'localDNSTransport(): LocalDNSTransport = localDnsTransport' "$kt"
+}
+
+@test "mobile DNS refreshes on network changes instead of keeping the startup snapshot" {
+    local kt="$REPO_ROOT/app/android/src/com/easynet/android/EasyNetVpnService.kt"
+    grep -q 'registerNetworkCallback(request, callback)' "$kt"
+    grep -q 'onLinkPropertiesChanged' "$kt"
+    grep -q 'dnsSignature(servers)' "$kt"
+    grep -q 'physical DNS changed -> reloading libbox' "$kt"
+    grep -q 'server.startOrReloadService(patched, OverrideOptions())' "$kt"
+    grep -q '!activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)' "$kt"
+    grep -q 'private fun physicalNetwork' "$kt"
+    grep -q 'unregisterNetworkCallback(callback)' "$kt"
+    local swift="$REPO_ROOT/app/shared/apple/PacketTunnelProvider.swift"
+    grep -q 'network path changed, refreshing DNS settings' "$swift"
+    grep -q 'previous != description' "$swift"
+    grep -q 'clearDNSCache()' "$swift"
+}
+
+@test "self-hosted rule sets are prefetched, cached and materialized in each VPN container" {
+    grep -q 'pub fn prepare_for_runtime' "$REPO_ROOT/core/src/rule_cache.rs"
+    grep -q 'RULE_DIR_PLACEHOLDER' "$REPO_ROOT/core/src/rule_cache.rs"
+    grep -q 'sha256_hex' "$REPO_ROOT/core/src/rule_cache.rs"
+    grep -q 'prepare_for_runtime(&config, &cache_dir)' "$REPO_ROOT/core/mobile-bridge/src/lib.rs"
+    grep -q 'value\["rule_sets"\]' "$REPO_ROOT/core/mobile-bridge/src/lib.rs"
+    grep -q 'vpn-rules.json' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
+    grep -q 'materializeRuleSets' "$REPO_ROOT/app/android/src/com/easynet/android/EasyNetVpnService.kt"
+    grep -q 'RULE_DIR_PLACEHOLDER' "$REPO_ROOT/app/android/src/com/easynet/android/EasyNetVpnService.kt"
+    grep -q 'materializeRuleSets' "$REPO_ROOT/app/shared/apple/PacketTunnelProvider.swift"
+    grep -q '"ruleSets"' "$REPO_ROOT/app/ios/EasyNetHost/SystemVPNController.swift"
+    grep -q '"ruleSets"' "$REPO_ROOT/app/macos/host/ne_bridge.m"
+    grep -q 'rule_sets' "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
+    grep -q 'rule_sets' "$REPO_ROOT/app/macos/host/src/main.rs"
+    grep -q 'profiles.test_latency' "$REPO_ROOT/core/mobile-bridge/src/lib.rs"
+    grep -q 'profile-latency-' "$REPO_ROOT/app/ui/App.tsx"
 }
 
 @test "macOS uses the shared Apple Network Extension instead of a root helper" {

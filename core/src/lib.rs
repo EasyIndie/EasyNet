@@ -16,6 +16,7 @@ pub mod operations;
 pub mod privatepath;
 pub mod profiles;
 pub mod remote;
+pub mod rule_cache;
 pub mod sshkey;
 pub mod state;
 pub mod store;

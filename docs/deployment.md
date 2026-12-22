@@ -716,7 +716,7 @@ fail2ban 存活、订阅端点可达、Edge 证书 7 天到期预警；失败时
 - 类别清单：`server/core/singbox-rules.conf`（`tag|source|category|action`，加类别只改一行）；
 - 生成物：`rules/<tag>.srs` 与 `rules/manifest.json`（含每个文件的 sha256）——属构建产物，**不进版本库**；
 - 订阅里 `route.rule_set` 用 `remote` 指向这些文件；**客户端安装器会下载到本地并改写为 `local`**
-  （远程规则集启动时拉不到会让 sing-box 起不来），因此客户端启动不依赖网络；
+  （远程规则集启动时拉不到会让 sing-box 起不来），因此客户端启动不依赖网络；EasyNet App 在连接前按 `manifest.json` 的 SHA-256 预取并缓存规则集（未变化不重复下载，失败回退缓存或降级为无分流配置），再交给各平台扩展/服务从私有容器加载；
 - 建议每周跑一次（官方 geosite 每天更新）。客户端每天更新时会按 `manifest.json` 的 sha256
   判断是否需要重新下载，只有真的变化才重启 sing-box。
 

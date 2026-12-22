@@ -144,6 +144,8 @@ export type ImportedProfile = {
   nodes?: ProfileNode[];
   skipped_nodes?: ProfileNode[];
 };
+export type NodeLatency = { id: string; latency_ms?: number | null; error?: string };
+export type ProfileLatencyResult = ProfilesResult & { id?: string; latencies?: NodeLatency[]; fast_node_id?: string | null; selected_node_id?: string };
 export type ProfilesResult = { profiles?: ImportedProfile[]; profile?: ImportedProfile; message?: string };
 export type ProfileExportResult = { id?: string; links?: SubscriptionLink[] };
 

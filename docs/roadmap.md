@@ -342,4 +342,13 @@ Rust 核心验证配对导入、错误密钥拒绝和重复导入。NSH 无头�
 
 [0.10.3 已发布](https://github.com/EasyIndie/EasyNet/releases/tag/0.10.3)，将导入 `/singbox` 订阅的 `default_http_client` 修复带入发布包；iPhone SE 3 已复验导入/连接/断开。Tag 触发的 Tests、Android、iOS、macOS 与 macOS App Store 工作流均成功；`Core` main 工作流中 xcode-27 与 iOS simulator 任务被 runner 取消，其余本地检查（Core fmt/clippy/tests、`app/cargo check`、NSH 47 项、Fast Bats 502 项）通过。发布资产 SHA-256、PKG 签名/公证/stapler 与 iOS build 20 已本地校验。
 
+### 客户端增强第一批（#6，2026-12-23）
+
+- **节点延迟测速与自动选择**：导入订阅新增 `profiles.test_latency`（并发 TCP 连接探测，不发送节点凭据），共享 UI 提供「测速并自动选择」并显示当前节点延迟；自建服务器继续使用服务端 `Auto` urltest 故障转移。
+- **网络切换 DNS 刷新**：Android 注册物理网络回调，DNS 变化时热重载 libbox；修复回调把 VPN `tun0` 当作默认接口导致出站失败的问题（始终选择非 VPN 物理网络）；iOS 路径变化后重置隧道 DNS 设置。
+- **规则集本地缓存**：自建 `smart` 配置连接前按 `manifest.json` SHA-256 预取 `.srs`，未变化的规则集只请求清单、不重复下载；离线或下载失败回退缓存，缓存不可用时降级为无分流配置。Android 服务与 macOS/iOS 扩展把规则集写入私有容器并替换配置中的占位目录。
+- **PICO 4 真机验证（调试构建 + 临时 `compat` VPS）**：规则集下载并落盘 3 个文件，配置改写为本地路径且移除 `http_clients` / `default_http_client`；libbox 启动并连接出口为临时 VPS；第二次连接只请求 `manifest.json`（增量命中缓存）；停止 nginx 后仍使用缓存规则集并成功连接；验证后临时实例、临时 DNS、临时 SSH 密钥与测试状态全部删除，生产实例未触碰。
+- **正式包**：PICO 4 已安装并启动正式 0.10.3 APK（versionCode 1003）；正式包真实连接未重复执行。
+- 未在真机复验：iOS 规则集落盘/连接（Swift 已编译通过，Rust/iOS FFI 由 workspace 检查覆盖）、节点测速 UI 交互、WiFi/蜂窝实际切换（Android 网络回调路径已通过 PICO 连接冒烟）。
+
 Phase 3 剩余工作拆分跟踪：#6 通用客户端增强、#7 BYOC 扩展与 TCO、#8 运维闭环与平台扩展、#9 商店正式发布。

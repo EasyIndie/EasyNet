@@ -89,6 +89,7 @@ fn handle_call(
         "profiles.import" => profiles_import(&dirs, &data),
         "profiles.refresh" => profiles_refresh(&dirs, &data),
         "profiles.select_node" => profiles_select_node(&dirs, &data),
+        "profiles.test_latency" => profiles_test_latency(&dirs, &data),
         "profiles.delete" => profiles_delete(&dirs, &data),
         "profiles.export" => profiles_export(&dirs, &data),
         "deploy.start" => deploy_server(&dirs, &data, on_event),
@@ -428,6 +429,7 @@ fn forget_routing_state(dirs: &Dirs, id: &str) {
         rules.remove(id);
         Ok((rules, ()))
     });
+    let _ = std::fs::remove_dir_all(dirs.root.join("rules").join(id));
 }
 
 fn record_access_domain(dirs: &Dirs, id: &str, domain: &str) -> Result<(), String> {
@@ -1436,6 +1438,54 @@ fn profiles_select_node(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     Ok(value)
 }
 
+fn profiles_test_latency(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let apply = bool_field(data, "apply", false);
+    let timeout_ms = data
+        .get("timeout_ms")
+        .and_then(Value::as_u64)
+        .unwrap_or(2500);
+    let latencies = profiles::service::measure_node_latency(dirs, &id, timeout_ms)
+        .map_err(|error| error.to_string())?;
+    let fastest = latencies
+        .iter()
+        .filter_map(|item| item.latency_ms.map(|ms| (ms, item.id.clone())))
+        .min_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
+    let mut profile = profiles::load_profile(dirs, &id)
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| format!("找不到已导入的订阅：{id}"))?;
+    let message = if apply {
+        if let Some((latency_ms, node_id)) = fastest.clone() {
+            if node_id != profile.selected_node_id {
+                profile = profiles::service::select_node(dirs, &id, &node_id)
+                    .map_err(|error| error.to_string())?;
+            }
+            let node_name = profile
+                .nodes
+                .iter()
+                .find(|node| node.id == node_id)
+                .map(|node| node.name.clone())
+                .unwrap_or_else(|| node_id.clone());
+            format!("已选择最快节点：{node_name}（{latency_ms} ms）")
+        } else {
+            "测速完成，未找到可用节点".into()
+        }
+    } else {
+        format!("测速完成（{} 个节点）", latencies.len())
+    };
+    let mut value = profiles_payload(dirs)?;
+    value["id"] = json!(id);
+    value["profile"] = profile_json(&profile);
+    value["latencies"] = json!(latencies);
+    value["fast_node_id"] = match fastest {
+        Some((_, node_id)) => json!(node_id),
+        None => Value::Null,
+    };
+    value["selected_node_id"] = json!(profile.selected_node_id);
+    value["message"] = json!(message);
+    Ok(value)
+}
+
 fn profiles_delete(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let id = string_field(data, "id")?;
     let removed =
@@ -1489,7 +1539,19 @@ fn prepare_vpn(dirs: &Dirs, data: &Value) -> Result<Value, String> {
             },
         )
         .map_err(|e| e.to_string())?;
-    Ok(json!({"id": id, "config": String::from_utf8_lossy(&config)}))
+    let mut value = json!({"id": id, "config": String::from_utf8_lossy(&config)});
+    if routing == RoutingMode::Smart {
+        let cache_dir = dirs.root.join("rules").join(&target.id);
+        let prepared = easynet_core::rule_cache::prepare_for_runtime(&config, &cache_dir)?;
+        value["config"] = json!(String::from_utf8_lossy(&prepared.config));
+        if !prepared.rule_sets.is_empty() {
+            value["rule_sets"] = json!(prepared.rule_sets);
+        }
+        if !prepared.warnings.is_empty() {
+            value["warnings"] = json!(prepared.warnings);
+        }
+    }
+    Ok(value)
 }
 
 fn bool_field(data: &Value, key: &str, default: bool) -> bool {

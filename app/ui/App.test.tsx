@@ -407,6 +407,23 @@ test("imported subscription URL flow selects nodes, connects, exports and delete
       profiles = [demoProfile()];
       return { profiles, profile: profiles[0], message: "订阅已刷新" };
     },
+    "profiles.test_latency": (data: unknown) => {
+      calls.push({ name: "profiles.test_latency", data });
+      const latencies = [
+        { id: "Hy2", latency_ms: 35, error: "" },
+        { id: "SS2022", latency_ms: 120, error: "" },
+      ];
+      profiles = [{ ...demoProfile(), selected_node_id: "Hy2" }];
+      return {
+        id: "sub-demo",
+        profiles,
+        profile: profiles[0],
+        latencies,
+        fast_node_id: "Hy2",
+        selected_node_id: "Hy2",
+        message: "已选择最快节点：Hy2（35 ms）",
+      };
+    },
     "profiles.export": (data: unknown) => {
       calls.push({ name: "profiles.export", data });
       return {
@@ -475,6 +492,14 @@ test("imported subscription URL flow selects nodes, connects, exports and delete
     node_id: "SS2022",
   });
   expect(app.texts().some((text) => text.includes("Shadowsocks 2022 加密安全"))).toBe(true);
+
+  await app.press("id:profile-latency-sub-demo");
+  await app.waitFor("已选择最快节点：Hy2（35 ms）");
+  expect(calls.find((call) => call.name === "profiles.test_latency")?.data).toEqual({
+    id: "sub-demo",
+    apply: true,
+  });
+  expect(app.texts().some((text) => text.includes("当前节点延迟 35 ms"))).toBe(true);
 
   await app.press("id:profile-connect-sub-demo");
   await app.waitFor("已连接到 sub-demo（tun）");

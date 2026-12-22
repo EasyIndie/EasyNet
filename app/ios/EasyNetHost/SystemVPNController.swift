@@ -114,7 +114,7 @@ final class SystemVPNController: NSObject, VPNControlling, @unchecked Sendable {
         return payload()
     }
 
-    func start(config: String, server: String) async -> [String: Any] {
+    func start(config: String, server: String, ruleSets: [String: String]) async -> [String: Any] {
         do {
             let manager = try await ensureManager()
             // Only one tunnel can be active: when switching servers (or
@@ -143,6 +143,7 @@ final class SystemVPNController: NSObject, VPNControlling, @unchecked Sendable {
             proto.providerConfiguration = [
                 "configContent": config,
                 VPNTunnelContract.serverKey: server,
+                "ruleSets": ruleSets,
             ]
             manager.protocolConfiguration = proto
             manager.localizedDescription = "EasyNet"

@@ -73,6 +73,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider,
             return
         }
         do {
+            let effectiveConfig = try materializeRuleSets(config)
             let fm = FileManager.default
             // Keep command.sock under the short container tmp path: the full
             // Application Support path exceeds macOS's 104-byte sun_path limit.
@@ -113,7 +114,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider,
             extLog("command server started")
             let override = LibboxOverrideOptions()
             override.autoRedirect = false
-            try server.startOrReloadService(config, options: override)
+            try server.startOrReloadService(effectiveConfig, options: override)
             commandServer = server
             extLog("libbox started")
             completionHandler(nil)
@@ -121,6 +122,49 @@ final class PacketTunnelProvider: NEPacketTunnelProvider,
             extLog("start failed: \(error)")
             completionHandler(error)
         }
+    }
+
+    private func materializeRuleSets(_ config: String) throws -> String {
+        let placeholder = "__EASYNET_RULES_DIR__"
+        guard config.contains(placeholder) else { return config }
+        guard let proto = protocolConfiguration as? NETunnelProviderProtocol,
+              let ruleSets = proto.providerConfiguration?["ruleSets"] as? [String: String],
+              !ruleSets.isEmpty
+        else {
+            throw NSError(domain: "EasyNet", code: 13, userInfo: [
+                NSLocalizedDescriptionKey: "missing embedded rule sets for placeholder config",
+            ])
+        }
+        var tmp = NSTemporaryDirectory()
+        if tmp.hasPrefix("/private/") {
+            tmp.removeFirst("/private".count)
+        }
+        if !tmp.hasSuffix("/") {
+            tmp += "/"
+        }
+        let rulesDir = (tmp as NSString).appendingPathComponent("rules")
+        let fm = FileManager.default
+        try? fm.removeItem(atPath: rulesDir)
+        try fm.createDirectory(
+            atPath: rulesDir,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
+        )
+        for (tag, encoded) in ruleSets {
+            guard tag.range(of: "^[A-Za-z0-9_-]{1,64}$", options: .regularExpression) != nil,
+                  let data = Data(base64Encoded: encoded),
+                  !data.isEmpty
+            else {
+                throw NSError(domain: "EasyNet", code: 14, userInfo: [
+                    NSLocalizedDescriptionKey: "invalid embedded rule set \(tag)",
+                ])
+            }
+            let path = (rulesDir as NSString).appendingPathComponent("\(tag).srs")
+            try data.write(to: URL(fileURLWithPath: path), options: [.atomic])
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+        }
+        extLog("materialized \(ruleSets.count) rule set(s)")
+        return config.replacingOccurrences(of: placeholder, with: rulesDir)
     }
 
     private func tunnelConfig(options: [String: NSObject]?) -> String? {
@@ -302,6 +346,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider,
         pathMonitor = monitor
         monitor.pathUpdateHandler = { [weak self] (path: Network.NWPath) in
             let description = self?.describe(path) ?? ""
+            let previous = self?.lastNetworkPath ?? ""
+            self?.lastNetworkPath = description
             listener.updateNetworkPath(description)
             if path.status != .unsatisfied, let iface = path.availableInterfaces.first {
                 listener.updateDefaultInterface(
@@ -312,6 +358,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider,
                 )
             } else {
                 listener.updateDefaultInterface("", interfaceIndex: -1, isExpensive: false, isConstrained: false)
+            }
+            // Refresh the system resolver state (and libbox DNS cache) after a
+            // Wi-Fi/cellular handover; otherwise the local DNS server can keep
+            // using the previous network's resolver until reconnect.
+            if !previous.isEmpty, previous != description, path.status == .satisfied {
+                self?.extLog("network path changed, refreshing DNS settings")
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                    self?.clearDNSCache()
+                }
             }
         }
         monitor.start(queue: DispatchQueue.global())
