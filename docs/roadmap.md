@@ -278,13 +278,12 @@ CLI（过渡期 Go CLI）  ──> Rust 核心 core/（已迁移；现有 Go v0.
   UI 29 tests、Fast Bats 492 passed、ShellCheck、版本一致性、YAML、gitleaks 688 commits 无泄漏；
   iOS/Android tag release workflow success；macOS 打包产物的 QR helper 图片解码验证通过。
 
-仍待外部/人工完成：macOS root helper 需要一次管理员 `sudo ./install-helper.sh` 安装验收（本机无
-免密 sudo，旧 root helper 仍运行旧二进制）；Cloudflare OAuth 需用户重新授权一次验证 refresh token；
+仍待外部/人工完成：Cloudflare OAuth 需用户重新授权一次验证 refresh token；
 App Store 商店截图/版本关联/价格/隐私问卷/审核测试服务器与提交；Google Play 开发者验证与服务账号上传。
 
-## Epic #1 补充验收（2026-12-22，开发分支）
+## Epic #1 补充验收（2026-12-22）
 
-操作与限制见[备份、迁移与运维](runbooks/recovery.md)及 [ADR-008](adr/ADR-008-encrypted-backups.md)。本节更新 v0.4 的备份格式说明。以下结果不代表新版本已发布。
+操作与限制见[备份、迁移与运维](runbooks/recovery.md)及 [ADR-008](adr/ADR-008-encrypted-backups.md)。本节更新 v0.4 的备份格式说明。[0.10.0 已发布](https://github.com/EasyIndie/EasyNet/releases/tag/0.10.0)。macOS 与 iOS 均使用 Network Extension，macOS 安装器清理旧版特权隧道助手。
 
 | 验收项 | 结果 | 证据或限制 |
 |---|---|---|
@@ -293,7 +292,7 @@ App Store 商店截图/版本关联/价格/隐私问卷/审核测试服务器与
 | 加密跨机恢复 | PASS | 导出恢复密钥，使用空白状态目录导入并验证，删除源机后新建目标机，更新临时 DNS 并恢复 |
 | 配置一致性 | PASS | 解码 sub 后，仅将源与目标 IP 归一化，singbox、clash、sub 分别字节一致。两个客户端均使用新出口 |
 | 服务端运行时 | PASS | 两台机器各 39 通过、1 预期警告、0 失败。未配置推送渠道，未启用监控 cron |
-| 维护 | PASS | 共享 bridge 重启服务，错误 SHA-256 拒绝安装，正确摘要安装 0.9.1，版本与 .env 权限通过，六个服务 active。未验证跨版本升级 |
+| 维护 | PASS | 共享 bridge 重启服务，错误 SHA-256 拒绝安装，正确摘要安装 0.9.1，版本与 .env 权限通过，六个服务 active。正式包 0.9.1 → 0.10.0 安装升级实测通过，配置摘要不变，运行审计 39 通过、1 警告、0 失败 |
 | 资源清理 | PASS | 同时最多一台临时实例，两台依次删除。复查实例、临时公钥及 DNS 测试记录均无残留 |
 | 云用量和账单 | PARTIAL | API 可访问，短时实例未产生可供对账的按日数据。按日用量与账户账单分别读取，以厂商为准 |
 | 云防火墙 | 只读 | 模拟接口验证组查询。暂缓切换，避免误封 SSH 和 VPN |

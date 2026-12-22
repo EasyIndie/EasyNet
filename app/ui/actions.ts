@@ -868,15 +868,23 @@ export const importBackup = () => run("backup-import", async () => {
   backupNoticeError.set(false);
   backupNotice.set(tr("先选择加密备份 JSON 文件", "Choose the encrypted JSON backup first"));
   const [document] = await Picker.pickFiles({ maxSize: 12 * 1024 * 1024 });
-  if (!document) { backupNotice.set(""); return; }
+  if (!document) { backupNotice.set(tr("已取消导入", "Import cancelled")); return; }
   if (!document.file) throw new Error(tr("文件过大", "File too large"));
   backupNotice.set(tr("再选择单独保存的密钥文件", "Now select the separate key file"));
   const [key] = await Picker.pickFiles({ maxSize: 128 });
-  if (!key) { backupNotice.set(""); return; }
+  if (!key) { backupNotice.set(tr("已取消导入", "Import cancelled")); return; }
   if (!key.file) throw new Error(tr("恢复密钥文件无效", "Invalid recovery key file"));
   const result = await host.call<{ server: string; archive: string }>("backup.import",
     { document: await document.file.text(), key: await key.file.text(), confirmed: true }, { timeout: 0 });
+  if (!servers().length) {
+    backupNotice.set(tr(
+      `已验证并导入 ${result.server} 的备份。添加目标服务器后，在“备份 / 恢复”中选择该来源和归档。`,
+      `Verified and imported a backup from ${result.server}. Add a target server, then choose this source and archive under Backup / Restore.`
+    ));
+    return;
+  }
   await refreshBackups(result.server, result.archive);
+  if (backupNoticeError()) return;
   backupNotice.set(tr("已验证并导入备份，尚未修改服务器", "Backup verified and imported. Server unchanged."));
 });
 

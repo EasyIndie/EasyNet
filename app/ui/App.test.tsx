@@ -2861,3 +2861,39 @@ test("in-app language setting switches between Chinese and English and persists"
   expect(app.texts()).toContain("服务账户");
   expect(app.storage()["easynet.language"]).toBe("zh");
 });
+
+test("first-run import works offline and cancellation never imports or deploys", async () => {
+  const state = { servers: [], deployed: false, sshKey: "", calls: [] as { name: string; data: unknown }[] };
+  const app = await open("./App.tsx", {
+    host: {
+      params: { host: "macos-rust", mode: "tun", source_dir: "/repo" },
+      handlers: {
+        ...handlers(state),
+        "backup.import": (data: unknown) => {
+          state.calls.push({ name: "backup.import", data });
+          return { server: "old", archive: "2.enb" };
+        },
+      },
+    },
+  });
+  const button = "id:first-run-backup-import";
+  await app.waitFor(button);
+  for (const width of [360, 1280]) {
+    await app.setViewport(width, 780);
+    const rect = app.layout(button);
+    expect(rect?.width ?? 0).toBeGreaterThan(100);
+    expect((rect?.x ?? 0) + (rect?.width ?? 0)).toBeLessThan(width + 1);
+  }
+  const file = (byte: number) => [{ name: "file.txt", data: new Uint8Array([byte]) }];
+  let picks = 0;
+  app.onPick(() => ++picks === 1 ? file(65) : []);
+  await app.press(button);
+  await app.waitFor("已取消导入");
+  expect(state.calls.some(c => c.name === "backup.import")).toBe(false);
+  picks = 0;
+  app.onPick(() => file(++picks === 1 ? 65 : 66));
+  await app.press(button);
+  await app.waitUntil(() => app.texts().some(t => t.includes("已验证并导入 old 的备份")));
+  expect(state.calls.find(c => c.name === "backup.import")?.data).toMatchObject({ document: "A", key: "B" });
+  expect(state.calls.some(c => /^(server\.|cloud\.create|backup\.restore)/.test(c.name))).toBe(false);
+});
