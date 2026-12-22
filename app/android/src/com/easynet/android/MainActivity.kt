@@ -22,6 +22,7 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
@@ -106,16 +107,45 @@ class MainActivity : Activity() {
 
     private fun extractScripts() {
         val target = File(filesDir, "server")
-        val current = File(target, "deploy.sh")
-        val same = try {
-            val bundled = assets.open("server/deploy.sh").use { it.readBytes() }
-            current.isFile && current.readBytes().contentEquals(bundled)
+        val marker = File(filesDir, ".server_assets.sha256")
+        val digest = try {
+            serverAssetsFingerprint()
         } catch (_: Throwable) {
-            false
+            ""
         }
+        val same = digest.isNotEmpty() &&
+            marker.isFile &&
+            runCatching { marker.readText().trim() == digest }.getOrDefault(false) &&
+            File(target, "deploy.sh").isFile
         if (same) return
         target.deleteRecursively()
         copyAssetDir("server", target)
+        if (digest.isNotEmpty()) {
+            runCatching { marker.writeText("$digest\n") }
+        }
+        Log.i(TAG, "bundled server scripts refreshed (${digest.take(12)})")
+    }
+
+    private fun serverAssetsFingerprint(): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        fun walk(path: String) {
+            val children = assets.list(path).orEmpty().sorted()
+            if (children.isEmpty()) {
+                digest.update(path.toByteArray(Charsets.UTF_8))
+                assets.open(path).use { input ->
+                    val buffer = ByteArray(16384)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        digest.update(buffer, 0, read)
+                    }
+                }
+            } else {
+                for (child in children) walk("$path/$child")
+            }
+        }
+        walk("server")
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun copyAssetDir(assetPath: String, target: File) {

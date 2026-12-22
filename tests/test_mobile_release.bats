@@ -63,7 +63,7 @@ setup_file() {
   grep -q 'dns.oauth_begin' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
   grep -q 'dns.oauth_complete' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
   grep -q 'dns.oauth_cancel' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
-  grep -q '"cloudflare_oauth" to "1"' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
+  grep -q '"cloudflare_oauth" to if (cloudflareOAuthSupported)' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
   grep -q 'oauth_ui.m' "$REPO_ROOT/app/macos/host/build.rs"
   grep -q 'easynet_oauth_present' "$REPO_ROOT/app/macos/host/src/main.rs"
   grep -q '\"qr.scan\"' "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
@@ -165,6 +165,16 @@ setup_file() {
     [ -s "$REPO_ROOT/$asset" ]
   done
   grep -q 'easynet-logo-light-rounded.png' "$REPO_ROOT/README.md"
+}
+
+@test "Android refreshes cached server scripts whenever any bundled file changes" {
+    run grep -nE 'serverAssetsFingerprint|server_assets.sha256' \
+        "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
+    [ "$status" -eq 0 ]
+    [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" -ge 2 ]
+    # 不能只比对 deploy.sh：server/exposure/edge/render_site.sh 等改动也必须刷新缓存。
+    ! grep -q 'assets.open("server/deploy.sh").use { it.readBytes() }' \
+        "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
 }
 
 @test "Android versionCode formula matches between local build and release workflow" {
