@@ -224,10 +224,22 @@ export function friendlyError(error: unknown): string {
   if (/Cloudflare 登录失败|Cloudflare 未返回授权码|Cloudflare 登录校验失败/i.test(raw)) {
     return english() ? `${raw} Try again, or use an API Token instead.` : `${raw} 可重试，或改用 API Token。`;
   }
+  if (/Cloudflare API|no Cloudflare zones|Cloudflare zone .*not found|Cloudflare.*(?:token|zone|DNS)/i.test(raw)) {
+    if (/9109|Invalid access token/i.test(raw)) {
+      return tr(
+        "Cloudflare 拒绝了 API Token（错误 9109：Token 无效或缺少权限）。请在 Cloudflare 创建 Token 时同时添加 Zone:Read 与 DNS:Edit 权限（免费 DNS 权限即可，作用域选全部区域或目标域名），并完整粘贴后重试。",
+        "Cloudflare rejected the API Token (error 9109: invalid token or missing permissions). Create a token with both Zone:Read and DNS:Edit permissions (free DNS permissions are enough; scope it to all zones or the target domain), paste it completely, and try again.",
+      );
+    }
+    return tr(
+      "Cloudflare API Token 无效或权限不足：请确认 Token 有效且同时拥有 Zone:Read 与 DNS:Edit 权限（免费 DNS 权限即可），并完整粘贴后重试。",
+      "The Cloudflare API Token is invalid or lacks permissions. Make sure it is valid and has both Zone:Read and DNS:Edit (free DNS permissions are sufficient), then paste it completely and try again.",
+    );
+  }
   if (/cloudflare|zone.*not found|dns.*record/i.test(raw) && /\b(401|403|404)\b|unauthorized|forbidden|invalid|not found|OAuth/i.test(raw)) {
     return tr("Cloudflare 授权或域名配置失败：请确认已登录并授权免费 DNS 权限（Zone:Read / DNS:Read / DNS:Write），域名已托管在 Cloudflare 免费版。", "Cloudflare authorization or DNS setup failed. Make sure you signed in and granted free DNS permissions (Zone:Read / DNS:Read / DNS:Write), and that the domain is on Cloudflare’s free plan.");
   }
-  if (/\b(401|403)\b|unauthorized|forbidden|invalid api|invalid key|api key.*invalid/i.test(raw)) {
+  if (!/cloudflare/i.test(raw) && /\b(401|403)\b|unauthorized|forbidden|invalid api|invalid key|api key.*invalid/i.test(raw)) {
     return tr("Vultr API Key 无效或权限不足（区分大小写，请完整粘贴；创建 Key 时请选择 All APIs 读写权限），请检查或到设置页更新 Key 后重试。", "The Vultr API key is invalid or lacks permissions (case-sensitive — paste it exactly; choose All APIs when creating the key). Check it or update it in Settings and try again.");
   }
   if (/timed out waiting for instance|is not active|not ready/i.test(raw)) {

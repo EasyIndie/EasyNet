@@ -203,7 +203,9 @@ fn cf_request(
     path: &str,
     body: Option<&Value>,
 ) -> Result<Value, DnsError> {
-    let response = http.request(method, path, body)?;
+    let response = http
+        .request(method, path, body)
+        .map_err(|error| message(format!("Cloudflare API error: {error}")))?;
     if response.get("success").and_then(Value::as_bool) != Some(true) {
         let mut details = Vec::new();
         if let Some(errors) = response.get("errors").and_then(Value::as_array) {

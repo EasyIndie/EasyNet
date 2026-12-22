@@ -1213,6 +1213,45 @@ test("unsupported Cloudflare OAuth devices explain why and recommend API Token",
   expect(app.layout("id:dns-token")).not.toBeNull();
 });
 
+test("Cloudflare token permission errors never mention Vultr and explain required permissions", async () => {
+  const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
+    "servers.list": () => ({
+      servers: [{ id: "beta", host: "203.0.113.60", port: 22, user: "root", profile_fetched: false }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "dns.auth": () => {
+      throw new Error('Cloudflare API error: provider HTTP 403: {"success":false,"errors":[{"code":9109,"message":"Invalid access token"}],"messages":[],"result":null}');
+    },
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: {
+      params: {
+        host: "android-kotlin",
+        mode: "tun",
+        source_dir: "/repo",
+        cloudflare_oauth: "0",
+        cloudflare_oauth_reason: "android_webview_legacy",
+      },
+      handlers,
+    },
+  });
+  await app.waitFor("配置域名并连接");
+  await app.press("id:tab-settings");
+  await app.waitFor("域名解析服务");
+  await app.press("id:dns-toggle");
+  await app.waitFor("CLOUDFLARE API TOKEN");
+  await app.type("id:dns-token", "cfut_invalid_permission_token");
+  await app.press("id:dns-auth-save");
+  await app.waitFor("Cloudflare 拒绝了 API Token（错误 9109：Token 无效或缺少权限）。请在 Cloudflare 创建 Token 时同时添加 Zone:Read 与 DNS:Edit 权限（免费 DNS 权限即可，作用域选全部区域或目标域名），并完整粘贴后重试。");
+  expect(app.texts().some((text) => text.includes("Vultr API Key") && text.includes("无效"))).toBe(false);
+});
+
 test("Cloudflare Turnstile failures switch to API Token with an actionable message", async () => {
   const handlers = {
     "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
