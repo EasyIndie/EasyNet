@@ -203,6 +203,18 @@ export function friendlyError(error: unknown): string {
   if (/已取消 Cloudflare 登录|canceledLogin/i.test(raw)) {
     return tr("已取消 Cloudflare 登录，请重试；也可以改用 API Token。", "Cloudflare sign-in was cancelled. Try again, or use an API Token instead.");
   }
+  if (/login\.error\.captcha|turnstile|captcha|Complete the Turnstile|verify you are human|challenge/i.test(raw)) {
+    return tr(
+      "Cloudflare 登录未能完成：当前设备或网络无法通过 Cloudflare 的人机验证（Turnstile）。已切换到 API Token 方式；请在 My Profile → API Tokens 创建 Token 后粘贴（需要 Zone:Read 与 DNS:Edit 权限）。",
+      "Cloudflare sign-in could not complete: this device or network could not pass Cloudflare's human verification (Turnstile). Switched to the API Token option; create a token under My Profile → API Tokens and paste it here (Zone:Read and DNS:Edit).",
+    );
+  }
+  if (/未返回授权页面/i.test(raw)) {
+    return tr(
+      "Cloudflare 登录未返回授权结果（可能卡在登录验证或页面跳转）。已切换到 API Token 方式；请改用 Cloudflare API Token 配置 DNS。",
+      "Cloudflare sign-in did not return an authorization result (it may be stuck on verification or navigation). Switched to the API Token option; use a Cloudflare API Token for DNS instead.",
+    );
+  }
   if (/Cloudflare 登录已在进行中/i.test(raw)) {
     return tr("Cloudflare 登录已在进行中，请稍后重试。", "A Cloudflare sign-in is already in progress. Try again shortly.");
   }

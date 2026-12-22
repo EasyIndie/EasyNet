@@ -8,11 +8,14 @@ import android.content.Intent
 import android.hardware.Camera
 import android.hardware.camera2.CameraManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.ViewGroup
+import android.webkit.WebSettings
+import android.webkit.WebView
 import com.longbridge.nsh.NshHostReply
 import com.longbridge.nsh.NshView
 import org.json.JSONObject
@@ -29,6 +32,24 @@ class MainActivity : Activity() {
     private var qrReply: NshHostReply? = null
     private var oauthReply: NshHostReply? = null
     private val qrCameraAvailable: Boolean by lazy { hasCamera() }
+    private val cloudflareOAuthSupport: Pair<Boolean, String> by lazy {
+        val major = currentWebViewMajorVersion()
+        if (major == 0 || major >= 111) true to "" else false to "android_webview_legacy"
+    }
+    private val cloudflareOAuthSupported: Boolean get() = cloudflareOAuthSupport.first
+    private val cloudflareOAuthReason: String get() = cloudflareOAuthSupport.second
+
+    private fun currentWebViewMajorVersion(): Int {
+        val packageVersion = runCatching {
+            if (Build.VERSION.SDK_INT >= 26) WebView.getCurrentWebViewPackage()?.versionName else null
+        }.getOrNull()
+        parseMajorVersion(packageVersion)?.let { return it }
+        val userAgent = runCatching { WebSettings.getDefaultUserAgent(applicationContext) }.getOrNull()
+        return parseMajorVersion(userAgent) ?: 0
+    }
+
+    private fun parseMajorVersion(value: String?): Int? =
+        value?.let { Regex("(\\d+)").find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
     private var lastVpnPayload: Map<String, Any?>? = null
     private val statusPoll = object : Runnable {
         override fun run() {
@@ -62,7 +83,8 @@ class MainActivity : Activity() {
                     "mode" to "tun",
                     "state_dir" to stateDir,
                     "source_dir" to filesDir.absolutePath,
-                    "cloudflare_oauth" to "1",
+                    "cloudflare_oauth" to if (cloudflareOAuthSupported) "1" else "0",
+                    "cloudflare_oauth_reason" to cloudflareOAuthReason,
                     "qr_camera" to if (qrCameraAvailable) "1" else "0",
                     "locale" to java.util.Locale.getDefault().toLanguageTag(),
                 ),
@@ -402,7 +424,8 @@ class MainActivity : Activity() {
                     "state_dir" to stateDir,
                     "source_dir" to filesDir.absolutePath,
                     "locale" to java.util.Locale.getDefault().toLanguageTag(),
-                    "cloudflare_oauth" to "1",
+                    "cloudflare_oauth" to if (cloudflareOAuthSupported) "1" else "0",
+                    "cloudflare_oauth_reason" to cloudflareOAuthReason,
                     "qr_camera" to if (qrCameraAvailable) "1" else "0",
                     "vpn" to vpnPayload(),
                 ),

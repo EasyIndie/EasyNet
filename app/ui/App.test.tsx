@@ -1173,6 +1173,77 @@ test("wizard auto-expands API Token fallback when Cloudflare OAuth cannot load",
   expect(app.texts().some((text) => text.includes("改用 API Token")) || true).toBe(true);
 });
 
+test("unsupported Cloudflare OAuth devices explain why and recommend API Token", async () => {
+  const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
+    "servers.list": () => ({
+      servers: [{ id: "beta", host: "203.0.113.60", port: 22, user: "root", profile_fetched: false }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: {
+      params: {
+        host: "android-kotlin",
+        mode: "tun",
+        source_dir: "/repo",
+        cloudflare_oauth: "0",
+        cloudflare_oauth_reason: "android_webview_legacy",
+      },
+      handlers,
+    },
+  });
+  await app.waitFor("配置域名并连接");
+  await app.press("id:wizard-own-domain-toggle");
+  await app.waitFor("当前设备的系统 WebView 版本过旧（低于 Chrome 111），无法完成 Cloudflare 登录验证。请改用 Cloudflare API Token 配置 DNS。");
+  expect(app.texts().some((text) => text.includes("API Token"))).toBe(true);
+  expect(app.layout("id:wizard-cloudflare-login")).toBeNull();
+  expect(app.layout("id:wizard-dns-token")).not.toBeNull();
+
+  await app.press("id:tab-settings");
+  await app.waitFor("域名解析服务");
+  await app.press("id:dns-toggle");
+  await app.waitFor("当前设备的系统 WebView 版本过旧（低于 Chrome 111），无法完成 Cloudflare 登录验证。请改用 Cloudflare API Token 配置 DNS。");
+  expect(app.layout("id:dns-oauth-login")).toBeNull();
+  expect(app.layout("id:dns-token")).not.toBeNull();
+});
+
+test("Cloudflare Turnstile failures switch to API Token with an actionable message", async () => {
+  const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
+    "servers.list": () => ({
+      servers: [{ id: "beta", host: "203.0.113.60", port: 22, user: "root", profile_fetched: false }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "dns.oauth_login": () => {
+      throw new Error("login.error.captcha.empty: Complete the Turnstile verification and try again");
+    },
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "cost.list": () => ({ entries: [], totals: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: {
+      params: { host: "ios-swift", mode: "tun", source_dir: "/repo", cloudflare_oauth: "1" },
+      handlers,
+    },
+  });
+  await app.waitFor("配置域名并连接");
+  await app.press("id:wizard-own-domain-toggle");
+  await app.waitFor("通过 Cloudflare 登录（免费 DNS）");
+  await app.press("id:wizard-cloudflare-login");
+  await app.waitFor("Cloudflare 登录未能完成：当前设备或网络无法通过 Cloudflare 的人机验证（Turnstile）。已切换到 API Token 方式；请在 My Profile → API Tokens 创建 Token 后粘贴（需要 Zone:Read 与 DNS:Edit 权限）。");
+  expect(app.texts().some((text) => text.includes("Turnstile") && text.includes("API Token"))).toBe(true);
+  expect(app.layout("id:wizard-dns-token")).not.toBeNull();
+});
+
 test("three-tab navigation supports switching between multiple servers", async () => {
   const calls: { name: string; data: unknown }[] = [];
   const handlers = {

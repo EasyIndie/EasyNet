@@ -151,7 +151,28 @@ export const wizardCustomDomain = signal(false);
 export const wizardRebuildConfirm = signal(false);
 export const wizardTokenFallback = signal(false);
 export const oauthAvailable = signal(String(params.cloudflare_oauth ?? "") === "1");
+export const oauthUnavailableReason = signal(String(params.cloudflare_oauth_reason ?? ""));
 export const qrCameraAvailable = signal(String(params.qr_camera ?? "1") !== "0");
+
+export function oauthUnavailableMessage(): string {
+  const reason = oauthUnavailableReason();
+  if (reason === "android_webview_legacy") {
+    return tr(
+      "当前设备的系统 WebView 版本过旧（低于 Chrome 111），无法完成 Cloudflare 登录验证。请改用 Cloudflare API Token 配置 DNS。",
+      "This device's system WebView is too old (older than Chrome 111) to complete Cloudflare sign-in verification. Use a Cloudflare API Token for DNS instead.",
+    );
+  }
+  if (reason === "ios_webkit_legacy") {
+    return tr(
+      "当前系统的 WebKit 内核版本过旧（iOS 低于 16.4），无法完成 Cloudflare 登录验证。请改用 Cloudflare API Token 配置 DNS。",
+      "This system's WebKit engine is too old (iOS below 16.4) to complete Cloudflare sign-in verification. Use a Cloudflare API Token for DNS instead.",
+    );
+  }
+  return tr(
+    "当前设备暂不支持 Cloudflare 登录授权。请改用 Cloudflare API Token 配置 DNS。",
+    "Cloudflare sign-in is not supported on this device. Use a Cloudflare API Token for DNS instead.",
+  );
+}
 export const progressStart = signal(0);
 export const progressNow = signal(0);
 export const LOG_SERVICE_OPTIONS = computed(() => [

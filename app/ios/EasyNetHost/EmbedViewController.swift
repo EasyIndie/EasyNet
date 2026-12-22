@@ -58,6 +58,13 @@ final class EmbedViewController: UIViewController {
     private lazy var cloudflareOAuth = CloudflareOAuth(anchorProvider: { [weak self] in
         self?.view.window
     })
+    private var cloudflareOAuthSupported: Bool {
+        if #available(iOS 16.4, *) { return true }
+        return false
+    }
+    private var cloudflareOAuthReason: String {
+        cloudflareOAuthSupported ? "" : "ios_webkit_legacy"
+    }
     private lazy var vpn: VPNControlling = {
         #if targetEnvironment(simulator)
         return MockVPNController(hostName: "ios-swift-sim")
@@ -86,7 +93,8 @@ final class EmbedViewController: UIViewController {
             "mode": "tun",
             "state_dir": core.stateDir,
             "source_dir": core.sourceDir,
-            "cloudflare_oauth": "1",
+            "cloudflare_oauth": cloudflareOAuthSupported ? "1" : "0",
+            "cloudflare_oauth_reason": cloudflareOAuthReason,
             "locale": Locale.preferredLanguages.first ?? Locale.current.identifier,
         ]
         vpn.onStatusChange = { [weak self] in
@@ -207,7 +215,8 @@ final class EmbedViewController: UIViewController {
                 "state_dir": self.core.stateDir,
                 "source_dir": self.core.sourceDir,
                 "locale": Locale.preferredLanguages.first ?? Locale.current.identifier,
-                "cloudflare_oauth": "1",
+                "cloudflare_oauth": self.cloudflareOAuthSupported ? "1" : "0",
+                "cloudflare_oauth_reason": self.cloudflareOAuthReason,
                 "vpn": self.vpnPayload(),
             ]
         }
