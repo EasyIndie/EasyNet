@@ -34,8 +34,11 @@ import io.nekohasekai.libbox.StringIterator
 import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
 import io.nekohasekai.libbox.WIFIState
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.io.File
+import org.json.JSONObject
 import java.net.Inet6Address
 import java.net.NetworkInterface as JavaNetworkInterface
 import io.nekohasekai.libbox.NetworkInterface as LibboxNetworkInterface
@@ -140,11 +143,12 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
             }
             val config = configFile.bufferedReader().use { it.readText() }
             Log.i(TAG, "config loaded (${config.length} bytes)")
+            val configWithDns = patchLocalDnsConfig(config)
             val server = CommandServer(this, this)
             Log.i(TAG, "command server created")
             server.start()
             Log.i(TAG, "command server started")
-            server.startOrReloadService(config, OverrideOptions())
+            server.startOrReloadService(configWithDns, OverrideOptions())
             Log.i(TAG, "startOrReloadService returned")
             commandServer = server
             active = tunPfd != null
@@ -355,6 +359,59 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
     }
 
     override fun localDNSTransport(): LocalDNSTransport? = null
+
+    /**
+     * Android has no /etc/resolv.conf for libbox's Go resolver. Replace any
+     * "local" DNS server entry with the physical network's DNS address so
+     * remote rule-sets resolve before TUN starts and split CN-domain DNS works.
+     */
+    private fun patchLocalDnsConfig(config: String): String {
+        val servers = physicalDnsServers()
+        val dnsServer = servers.firstOrNull { it is Inet4Address } ?: servers.firstOrNull() ?: return config
+        return try {
+            val root = JSONObject(config)
+            val dns = root.optJSONObject("dns") ?: return config
+            val dnsServers = dns.optJSONArray("servers") ?: return config
+            var changed = false
+            for (index in 0 until dnsServers.length()) {
+                val entry = dnsServers.optJSONObject(index) ?: continue
+                if (entry.optString("type") == "local") {
+                    entry.put("type", "udp")
+                    entry.put("server", dnsServer.hostAddress ?: return config)
+                    entry.put("server_port", 53)
+                    entry.remove("detour")
+                    entry.remove("domain_resolver")
+                    changed = true
+                }
+            }
+            if (changed) {
+                Log.i(TAG, "patched local DNS server -> ${dnsServer.hostAddress}")
+                root.toString()
+            } else {
+                config
+            }
+        } catch (_: Throwable) {
+            config
+        }
+    }
+
+    private fun physicalDnsServers(): List<InetAddress> {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return emptyList()
+        val seen = LinkedHashSet<String>()
+        val result = ArrayList<InetAddress>()
+        for (network in cm.allNetworks) {
+            val caps = cm.getNetworkCapabilities(network) ?: continue
+            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
+            val lp = cm.getLinkProperties(network) ?: continue
+            for (dns in lp.dnsServers) {
+                if (dns.isAnyLocalAddress || dns.isLoopbackAddress || dns.isLinkLocalAddress) continue
+                val host = dns.hostAddress ?: continue
+                if (seen.add(host)) result.add(dns)
+            }
+        }
+        return result
+    }
 
     override fun underNetworkExtension(): Boolean = false
 

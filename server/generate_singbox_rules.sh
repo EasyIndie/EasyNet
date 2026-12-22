@@ -249,6 +249,15 @@ main() {
         log_error "有规则集构建失败（其余已发布，旧文件未被删除）"
         exit 1
     fi
+    # 规则集发布后刷新订阅文件，使 /singbox 立即引用新的 rule_set。
+    # 这是显式 `easynet rules` / 脚本调用的后续步骤，不随部署自动执行。
+    if [ "$DRY_RUN" != "yes" ] && [ -f "${WEB_ROOT}/rules/manifest.json" ] \
+        && [ -f "${PROJECT_ROOT}/scripts/generate_subscription.sh" ]; then
+        EASYNET_SUBSCRIPTION_QUIET="${EASYNET_SUBSCRIPTION_QUIET:-true}" \
+            bash "${PROJECT_ROOT}/scripts/generate_subscription.sh" >/dev/null || {
+            log_warn "规则集已发布，但刷新订阅失败；请检查 metadata/.env 后重跑 easynet sub 或部署"
+        }
+    fi
     log_info "完成。订阅端会自动引用这些规则集；客户端在下次每日更新时拉取。"
 }
 

@@ -201,6 +201,15 @@ setup_file() {
     "$REPO_ROOT/app/macos/package.sh"
 }
 
+@test "Android libbox uses the physical DNS server for local DNS and rule-set bootstrap" {
+    local kt="$REPO_ROOT/app/android/src/com/easynet/android/EasyNetVpnService.kt"
+    grep -q 'patchLocalDnsConfig(config)' "$kt"
+    grep -q 'physicalDnsServers' "$kt"
+    grep -q 'entry.put("type", "udp")' "$kt"
+    grep -q 'entry.remove("domain_resolver")' "$kt"
+    ! grep -q 'localDNSTransport(): LocalDNSTransport = localDnsTransport' "$kt"
+}
+
 @test "macOS uses the shared Apple Network Extension instead of a root helper" {
   [ ! -e "$REPO_ROOT/app/macos/helper" ]
   [ ! -e "$REPO_ROOT/app/macos/install-helper.sh" ]

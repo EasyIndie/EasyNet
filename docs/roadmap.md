@@ -316,4 +316,13 @@ Rust 核心验证配对导入、错误密钥拒绝和重复导入。NSH 无头�
 
 限制：macOS 使用 0.10.0 宿主 + 0.10.1 UI，尚未用正式 0.10.1 签名 PKG 做干净安装/首次授权/连接验收；正式发布包三端复验仍待补。
 
+### 0.10.1 正式包干净安装与分流真机验收（2026-12-23）
+
+- **macOS 0.10.1 正式包**：原 0.9.0 app、旧 VPN 配置已移除，`EasyNet-0.10.1.pkg` 干净安装成功；host 与 `com.easynet.app.tunnel` System Extension 均为 0.10.1，签名/公证/stapler 校验通过，新扩展首次激活成功，真实连接出口匹配测试 VPS。
+- **新旧分流功能**（临时 `compat` VPS，临时 `sslip.io` 域名；测试完成后实例与临时本地状态已清理，生产 `ProxyVPN` 未触碰）：
+  - 规则集未发布时：`smart` 按预期降级为回退行为（无 `rule_set`，全部流量走代理）；
+  - 规则集发布后：macOS 与 PICO 4 上 `smart` 均实现 CN 域名/IP 直连（本地出口）、国外出口走 VPS、`cn-domains` 本地 DNS 分流、广告规则拒绝；`global` 全部走 VPS + 远端 DNS；`direct` 全部直连 + 本地 DNS；
+  - 发现并修复：`easynet rules` 构建成功后未刷新 `/singbox` 订阅；Android libbox 缺少本地 DNS 导致远程规则集与本地 DNS 失败（需在 0.10.2 发布包含修复的客户端与服务端脚本）。
+- 限制：PICO 4 使用 0.10.1 测试构建（含 Android 本地 DNS 修复），正式 0.10.1 APK 已在清理后重新安装；本机 SIP 开启导致旧 system extension 历史记录（0.9.0/0.10.0）无法用 `systemextensionsctl` 删除，新 0.10.1 扩展已激活；iPhone 本轮未复验分流。
+
 Phase 3 剩余工作拆分跟踪：#6 通用客户端增强、#7 BYOC 扩展与 TCO、#8 运维闭环与平台扩展、#9 商店正式发布。

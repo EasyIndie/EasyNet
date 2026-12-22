@@ -116,6 +116,13 @@ teardown() {
     jq -e '.http_clients[] | select(.tag == "ruleset") | .detour == "DIRECT"' "$WEB_ROOT/singbox" >/dev/null
 }
 
+@test "规则集构建成功后自动刷新 sing-box 订阅（立即引用 rule_set）" {
+    run grep -n 'generate_subscription.sh' "$PROJECT_ROOT/scripts/generate_singbox_rules.sh"
+    [ "$status" -eq 0 ]
+    run grep -n 'DRY_RUN.*yes' "$PROJECT_ROOT/scripts/generate_singbox_rules.sh"
+    [ "$status" -eq 0 ]
+}
+
 @test "规则集未发布时端点清单仍完整（发布后立即生效）" {
     run easynet_singbox_rules_endpoint_specs
     echo "$output" | grep -q '^rules/manifest.json|rules/manifest.json|application/json$'
