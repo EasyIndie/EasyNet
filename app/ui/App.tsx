@@ -368,6 +368,15 @@ function App() {
                     </View>
                   ) : null}
                   <PrimaryButton testID="open-advanced-existing" label={tr("我已有 VPS，手动添加", "I already have a VPS")} onPress={() => { wizardAdd.set(false); switchTab("servers"); }} disabled={currentBusy()} />
+                  {servers().length === 0 ? (
+                    <View style={{ gap: 8 }}>
+                      <PrimaryButton testID="first-run-backup-import" label={tr("导入备份和密钥", "Import backup and key")} onPress={importBackup} disabled={currentBusy()} busy={isBusyAction("backup-import")} />
+                      <Text class="text-muted-foreground" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
+                        {tr("先选加密备份 JSON，再选恢复密钥。导入只保存到本机。", "Choose the encrypted JSON backup, then its recovery key. Import saves a local copy only.")}
+                      </Text>
+                      <InlineNotice testID="first-run-backup-feedback" text={backupNotice()} error={backupNoticeError()} />
+                    </View>
+                  ) : null}
                 </Section>
               ) : null}
               {wizardStep() === "created" || (wizardStep() === "idle" && simpleResumable()) ? (
@@ -2875,7 +2884,7 @@ function App() {
               <Section icon={infoIcon} title={tr("关于 EasyNet", "About EasyNet")}>
                 <Row label={tr("模式", "Mode")} value={tr("本地优先 · 无 EasyNet 账号", "Local-first · no EasyNet account")} />
                 <Row label={tr("隐私", "Privacy")} value={tr("密钥与配置只保存在本机", "Keys and configs stay on this device")} />
-                <Row label={tr("版本", "Version")} value="0.10.0" />
+                <Row label={tr("版本", "Version")} value="0.10.1" />
               </Section>
             </>
           }
