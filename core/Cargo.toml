@@ -1,6 +1,6 @@
 [package]
 name = "easynet-core"
-version = "0.10.1"
+version = "0.10.2"
 edition = "2024"
 license = "MIT"
 description = "EasyNet local-first management core (Rust)"

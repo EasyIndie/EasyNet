@@ -7,9 +7,14 @@
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-23
+
 ### 修复
 - **构建分流规则集后 `/singbox` 订阅未立即引用规则集**：`server/generate_singbox_rules.sh` 发布规则集后自动刷新订阅文件，确保 App「构建分流规则集」和服务器上 `easynet rules` 完成后客户端重新拉取的配置立即包含 CN 域名/IP 直连与广告拦截规则。
 - **Android 智能分流启动失败 / 规则集无法下载**：libbox 在 Android 上没有可用的本地 DNS（Go resolver 尝试 `[::1]:53`），导致远程规则集初始化失败、`local` DNS 不可用；`EasyNetVpnService` 现在把配置里的 `local` DNS 替换为当前物理网络的 DNS 地址（保留原有 tag 与分流规则），并让 UDP socket 绕过 VPN。PICO 4 真机已验证 smart/global/direct 与 DNS 分流正常。
+
+### 验证
+- macOS 0.10.1 正式包已完成干净安装、System Extension 首次激活与真实连接；新旧分流（规则集缺失回退、smart/global/direct、CN DNS 分流、广告拒绝）已在 macOS 与 PICO 4 真机通过；临时 compat VPS 已销毁、生产实例未触碰。
 
 ## [0.10.1] - 2026-12-22
 
