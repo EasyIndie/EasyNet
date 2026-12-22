@@ -35,6 +35,27 @@ jobs:
           components: rustfmt, clippy
       - name: Check version consistency
         run: bash server/check_version_consistency.sh
+      - name: Install checksum-verified sing-box for engine tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          source server/core/pins.sh
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            Linux-X64) platform=linux-amd64; sha="$EASYNET_PIN_SINGBOX_SHA256_LINUX_AMD64" ;;
+            macOS-X64) platform=darwin-amd64; sha="$EASYNET_PIN_SINGBOX_SHA256_DARWIN_AMD64" ;;
+            macOS-ARM64)
+              platform=darwin-arm64
+              test "$EASYNET_PIN_SINGBOX_VERSION" = 1.14.2
+              sha=925c5382eca8492b0150f868a6db20b18290a38700e621724b3703fd453e032d
+              ;;
+            *) exit 1 ;;
+          esac
+          cd "$RUNNER_TEMP"
+          base="sing-box-$EASYNET_PIN_SINGBOX_VERSION-$platform"
+          curl --retry 3 -fsSL "https://github.com/SagerNet/sing-box/releases/download/v$EASYNET_PIN_SINGBOX_VERSION/$base.tar.gz" -o "$base.tar.gz"
+          echo "$sha  $base.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$base.tar.gz" "$base/sing-box"
+          echo "EASYNET_SINGBOX=$RUNNER_TEMP/$base/sing-box" >> "$GITHUB_ENV"
       - name: Format, lint and test core
         run: |
           cd core
