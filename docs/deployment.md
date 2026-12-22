@@ -426,6 +426,8 @@ EASYNET_UNINSTALL_MODULE=edge ./server/uninstall.sh
   确需反代时只能用 `EASYNET_EDGE_MASQUERADE_URL` 指向**自己拥有的**站点。
 - **手工替换**：直接改 `/var/www/html/index.html` 后，重部署不会覆盖它
   （状态哈希不一致即视为自定义内容）；删除该文件即恢复默认生成。
+- **更换域名**：旧的默认伪装站会按新域名重新生成（canonical、页头域名、品牌与文案随之更新）；
+  旧版本曾把域名变更后的默认页误判为手工页，当前版本会自动识别并迁移。
 - **Hysteria2 masquerade**：默认复用同一份静态站（`type: file`）。实测开启 `obfs: salamander`
   后，未经混淆的 QUIC 探针收不到任何响应，因此 UDP 侧的暴露面本就很小。
 - 已禁用发行版自带的 nginx 默认站点（否则未知 Host 会看到 "Welcome to nginx!" 欢迎页）。

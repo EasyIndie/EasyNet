@@ -77,6 +77,25 @@ assert_no_third_party_urls() {
     [ "$a" != "$b" ]
 }
 
+@test "更换域名后默认伪装站会按新域名重新生成" {
+    render "149-28-45-248.sslip.io"
+    grep -q 'rel="canonical" href="https://149-28-45-248.sslip.io/"' "$WEB_ROOT/index.html"
+    render "edge.jokerhub.cn"
+    grep -q 'rel="canonical" href="https://edge.jokerhub.cn/"' "$WEB_ROOT/index.html"
+    grep -q 'https://edge.jokerhub.cn/' "$WEB_ROOT/index.html"
+    ! grep -q '149-28-45-248.sslip.io' "$WEB_ROOT/index.html"
+    grep -q '^generated:' "$STATE_DIR/camouflage_site.state"
+}
+
+@test "旧版域名变更误标为 external:manual 的默认伪装站会重新生成" {
+    render "149-28-45-248.sslip.io"
+    printf 'external:manual\n' > "$STATE_DIR/camouflage_site.state"
+    render "edge.jokerhub.cn"
+    grep -q 'rel="canonical" href="https://edge.jokerhub.cn/"' "$WEB_ROOT/index.html"
+    ! grep -q '149-28-45-248.sslip.io' "$WEB_ROOT/index.html"
+    grep -q '^generated:' "$STATE_DIR/camouflage_site.state"
+}
+
 @test "手工替换的页面不会被重部署覆盖" {
     render "world.example.com"
     printf '<h1>my own page</h1>\n' > "$WEB_ROOT/index.html"

@@ -257,9 +257,30 @@ easynet_edge_site_file_hash() {
     fi
 }
 
+# 判断 index.html 是否仍是某域名生成的默认页（用于从旧版 external:manual 标记恢复：
+# 旧实现把“域名变更后的默认页”误记成了手工页面）。
+easynet_edge_site_is_generated_file() {
+    local file="$1" domain tmp file_hash render_hash
+    [ -f "$file" ] || return 1
+    domain="$(sed -n 's|.*<div class="top-note">\([^<]*\)</div>.*|\1|p' "$file" | head -n 1)"
+    case "$domain" in
+        ""|*[!A-Za-z0-9.-]*) return 1 ;;
+    esac
+    tmp="$(mktemp -d "${TMPDIR:-/tmp}/easynet-site-check.XXXXXX")" || return 1
+    if easynet_edge_site_render "$tmp" "$domain" >/dev/null 2>&1; then
+        file_hash="$(easynet_edge_site_file_hash "$file")"
+        render_hash="$(easynet_edge_site_file_hash "$tmp/index.html")"
+        rm -rf "$tmp"
+        [ "$file_hash" = "$render_hash" ]
+    else
+        rm -rf "$tmp"
+        return 1
+    fi
+}
+
 easynet_edge_site_install() {
     local web_root="$1" domain="$2" state_dir="$3" site_dir="${4:-}"
-    local marker="$state_dir/camouflage_site.state" seed expected recorded wanted
+    local marker="$state_dir/camouflage_site.state" seed expected recorded wanted current_hash previous_hash
 
     seed="$(easynet_edge_site_seed "$domain")"
     expected="generated:${seed}"
@@ -281,12 +302,32 @@ easynet_edge_site_install() {
 
     mkdir -p "$state_dir"
     recorded="$(cat "$marker" 2>/dev/null || true)"
+    current_hash=""
+    if [ -f "$web_root/index.html" ]; then
+        current_hash="$(easynet_edge_site_file_hash "$web_root/index.html")"
+    fi
     # 手工改过的 index.html 不能覆盖：只有当它仍然是我们上次生成的**那一份**
-    # （内容哈希与记录一致）时才重新生成。删除该文件即可恢复默认伪装站。
-    if [ -f "$web_root/index.html" ] && [ "$recorded" != "$expected:$(easynet_edge_site_file_hash "$web_root/index.html")" ]; then
-        log_info "检测到自定义 $web_root/index.html，保留不动（删除该文件可恢复默认伪装站）"
-        printf 'external:%s\n' "manual" > "$marker"
-        return 0
+    # （内容哈希与记录一致）时才重新生成；域名变更时旧的默认页也按新域名重绘。
+    # 删除该文件即可恢复默认伪装站。
+    if [ -f "$web_root/index.html" ] && [ "$recorded" != "$expected:$current_hash" ]; then
+        previous_hash=""
+        case "$recorded" in
+            generated:*:*)
+                previous_hash="${recorded##*:}"
+                ;;
+            external:manual)
+                # 兼容旧版本：域名变更时旧的默认页曾被误记为 external:manual。
+                if easynet_edge_site_is_generated_file "$web_root/index.html"; then
+                    previous_hash="$current_hash"
+                fi
+                ;;
+        esac
+        if [ -z "$previous_hash" ] || [ "$current_hash" != "$previous_hash" ]; then
+            log_info "检测到自定义 $web_root/index.html，保留不动（删除该文件可恢复默认伪装站）"
+            printf 'external:%s\n' "manual" > "$marker"
+            return 0
+        fi
+        log_info "域名已变更，按新域名重新生成默认伪装站"
     fi
 
     easynet_edge_site_render "$web_root" "$domain"
