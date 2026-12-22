@@ -171,7 +171,8 @@ final class EmbedViewController: UIViewController {
         let coreMethods = [
             "servers.list", "server.add", "server.remove", "server.probe",
             "server.trust", "server.check", "server.status", "server.logs", "server.verify",
-            "profile.fetch", "subscription.server_links",
+            "profile.fetch", "routing.set", "routing.status", "routing.enable",
+            "subscription.server_links",
             "profiles.list", "profiles.import", "profiles.refresh",
             "profiles.select_node", "profiles.delete", "profiles.export",
             "ssh.status", "ssh.import_key", "ssh.remove_key",

@@ -353,6 +353,7 @@ class MainActivity : Activity() {
         for (method in listOf(
             "servers.list", "server.add", "server.remove", "server.probe",
             "server.trust", "server.check", "server.status", "server.logs", "server.verify", "profile.fetch",
+            "routing.set", "routing.status", "routing.enable",
             "subscription.server_links",
             "profiles.list", "profiles.import", "profiles.refresh",
             "profiles.select_node", "profiles.delete", "profiles.export",

@@ -3,7 +3,7 @@ import type { VPN, ServersResult, ProbeResult, CheckResult, TextResult, SshStatu
 import * as _env from "./env";
 import * as _state from "./state";
 const { english, tr, delay, localizeMessage, friendlyError, errorText, nextAccountLabel, dnsCleanupSuffix } = _env;
-const { servers, selected, vpn, log, probe, findings, sourcePath, newName, newHost, newPort, newUser, logService, sshConfigured, sshPublicKey, connectNotice, connectNoticeError, serverNotice, serverNoticeError, deployNotice, deployNoticeError, backupNotice, backupNoticeError, logsNotice, logsNoticeError, sshNotice, sshNoticeError, cloudConfigured, cloudProvider, cloudAccounts, cloudAccountId, cloudAccountsEnabled, cloudAddOpen, dnsProvider, dnsAccounts, dnsAccountId, dnsAccountsEnabled, dnsAddOpen, cloudNotice, cloudNoticeError, cloudManagedNotice, cloudManagedNoticeError, cloudDestroyNotice, cloudDestroyNoticeError, cloudDestroyTarget, cloudAccountNotice, cloudAccountNoticeError, cloudKey, cloudPlans, cloudManaged, cloudName, cloudPlan, cloudRegion, cloudOs, cloudLabel, cloudPublicKey, cloudPending, cloudDestroyConfirm, cloudLogoutConfirm, dnsLogoutConfirm, dnsConfigured, dnsZones, dnsDomain, dnsToken, dnsHost, dnsIp, dnsPending, dnsNotice, dnsNoticeError, dnsAccountNotice, dnsAccountNoticeError, dnsTokenFallback, billing, billingError, billingSyncedAt, backups, backupPending, backupRestoreNotice, backupRestoreNoticeError, tab, wizardAdd, diagnosticsNotice, diagnosticsNoticeError, logsOpen, subscriptionLinks, subscriptionQr, subscriptionNotice, subscriptionNoticeError, subscriptionCopied, importedProfiles, profileUrl, profilesNotice, profilesNoticeError, profileNoticeTarget, profileExport, profileExportId, profileExportCopied, profileDeleteConfirm, wizardStep, wizardPlan, wizardRegion, wizardServerId, wizardHost, wizardDomain, wizardZone, wizardDnsToken, wizardOwnDomain, wizardCustomDomain, wizardRebuildConfirm, wizardTokenFallback, oauthAvailable, clearContextStatus, switchTab, applyServers, appendLog, flushDeployLog, resetDeployLogStream, deployLogWasStreamed, refreshSsh, refreshCloud, refreshDns, refreshBilling, refreshBackups, refresh, run, current, connected, vpnTransitioning, simpleResumable, simpleReadyServer, wizardManagedName, normalizeWizardDomain, deriveWizardSubdomain, normalizeWizardSubdomain, validWizardSubdomain, wizardSubdomainError, connectionProgressMessage, applyConnectSnapshot, dnsTargetServer, isTemporaryDomain, tempDomainForTarget, resetDnsNotice, cloudAccountPayload, dnsAccountPayload, selectedCloudAccountLabel, selectedDnsAccountLabel, verifyServerHealth, resetWizardState, selectServer } = _state;
+const { servers, selected, vpn, log, probe, findings, sourcePath, newName, newHost, newPort, newUser, logService, sshConfigured, sshPublicKey, connectNotice, connectNoticeError, serverNotice, serverNoticeError, routingNotice, routingNoticeError, deployNotice, deployNoticeError, backupNotice, backupNoticeError, logsNotice, logsNoticeError, sshNotice, sshNoticeError, cloudConfigured, cloudProvider, cloudAccounts, cloudAccountId, cloudAccountsEnabled, cloudAddOpen, dnsProvider, dnsAccounts, dnsAccountId, dnsAccountsEnabled, dnsAddOpen, cloudNotice, cloudNoticeError, cloudManagedNotice, cloudManagedNoticeError, cloudDestroyNotice, cloudDestroyNoticeError, cloudDestroyTarget, cloudAccountNotice, cloudAccountNoticeError, cloudKey, cloudPlans, cloudManaged, cloudName, cloudPlan, cloudRegion, cloudOs, cloudLabel, cloudPublicKey, cloudPending, cloudDestroyConfirm, cloudLogoutConfirm, dnsLogoutConfirm, dnsConfigured, dnsZones, dnsDomain, dnsToken, dnsHost, dnsIp, dnsPending, dnsNotice, dnsNoticeError, dnsAccountNotice, dnsAccountNoticeError, dnsTokenFallback, billing, billingError, billingSyncedAt, backups, backupPending, backupRestoreNotice, backupRestoreNoticeError, tab, wizardAdd, diagnosticsNotice, diagnosticsNoticeError, logsOpen, subscriptionLinks, subscriptionQr, subscriptionNotice, subscriptionNoticeError, subscriptionCopied, importedProfiles, profileUrl, profilesNotice, profilesNoticeError, profileNoticeTarget, profileExport, profileExportId, profileExportCopied, profileDeleteConfirm, wizardStep, wizardPlan, wizardRegion, wizardServerId, wizardHost, wizardDomain, wizardZone, wizardDnsToken, wizardOwnDomain, wizardCustomDomain, wizardRebuildConfirm, wizardTokenFallback, oauthAvailable, clearContextStatus, switchTab, applyServers, appendLog, flushDeployLog, resetDeployLogStream, deployLogWasStreamed, refreshSsh, refreshCloud, refreshDns, refreshBilling, refreshBackups, refresh, run, current, connected, vpnTransitioning, simpleResumable, simpleReadyServer, wizardManagedName, normalizeWizardDomain, deriveWizardSubdomain, normalizeWizardSubdomain, validWizardSubdomain, wizardSubdomainError, connectionProgressMessage, applyConnectSnapshot, dnsTargetServer, isTemporaryDomain, tempDomainForTarget, resetDnsNotice, cloudAccountPayload, dnsAccountPayload, selectedCloudAccountLabel, selectedDnsAccountLabel, verifyServerHealth, resetWizardState, selectServer } = _state;
 let subscriptionCopiedTimer: number | undefined;
 let profileExportCopiedTimer: number | undefined;
 
@@ -199,6 +199,50 @@ export const deployServer = (id: string) =>
     applyServers(result);
     deployNoticeError.set(false);
     deployNotice.set(localizeMessage(result.message ?? "deployed"));
+  });
+
+export const setRoutingMode = (id: string, mode: string) =>
+  run("routing-set", async () => {
+    const result = await host.call<ServersResult>("routing.set", { id, mode }, { timeout: 15000 });
+    applyServers(result);
+    routingNoticeError.set(false);
+    const label = mode === "global"
+      ? tr("已切换为全局代理", "Switched to global proxy")
+      : mode === "direct"
+        ? tr("已切换为直连", "Switched to direct")
+        : tr("已切换为智能分流", "Switched to smart split");
+    const connectedNow = vpn().status === "connected" && (vpn().server ?? "") === id;
+    routingNotice.set(connectedNow ? `${label}；${tr("重新连接后生效", "reconnect to apply")}` : label);
+  }, (text) => {
+    routingNotice.set(text);
+    routingNoticeError.set(true);
+  });
+
+export const checkRoutingRules = (id: string) =>
+  run("routing-status", async () => {
+    const result = await host.call<ServersResult>("routing.status", { id }, { timeout: 0 });
+    applyServers(result);
+    routingNoticeError.set(false);
+    routingNotice.set(result.rules_published
+      ? tr("分流规则集已发布", "Split rule set is published")
+      : tr("分流规则集尚未发布；智能分流会退化为全量代理，请构建规则集", "Split rule set is missing; smart split falls back to full proxy — build the rule set"));
+  }, (text) => {
+    routingNotice.set(text);
+    routingNoticeError.set(true);
+  });
+
+export const enableRoutingRules = (id: string) =>
+  run("routing-enable", async () => {
+    const result = await host.call<ServersResult>("routing.enable", { id }, { timeout: 0 });
+    applyServers(result);
+    routingNoticeError.set(false);
+    const connectedNow = vpn().status === "connected" && (vpn().server ?? "") === id;
+    routingNotice.set(connectedNow
+      ? tr("分流规则集已构建并刷新配置；重新连接后生效", "Split rule set built and profile refreshed; reconnect to apply")
+      : tr("分流规则集已构建并刷新配置", "Split rule set built and profile refreshed"));
+  }, (text) => {
+    routingNotice.set(text);
+    routingNoticeError.set(true);
   });
 
 export const statusServer = (id: string) =>

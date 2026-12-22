@@ -310,6 +310,9 @@ export function busyText(key: string): string {
     "trust": tr("信任主机密钥", "Trust host key"),
     "check": tr("预检查服务器", "Check server"),
     "fetch": tr("获取客户端配置", "Fetch profile"),
+    "routing-set": tr("保存分流模式", "Save routing mode"),
+    "routing-status": tr("检测分流规则集", "Check rule set"),
+    "routing-enable": tr("构建分流规则集", "Build rule set"),
     "deploy": tr("重新部署服务器", "Redeploy server"),
     "status": tr("加载服务状态", "Load status"),
     "logs": tr("加载日志", "Load logs"),
@@ -362,6 +365,7 @@ export const LONG_BUSY_KEYS = new Set([
   "wizard-dns",
   "dns-set",
   "dns-fallback-temp",
+  "routing-enable",
 ]);
 export function compactMiddle(value: string, max = 44): string {
   const text = value.trim();

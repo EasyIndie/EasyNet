@@ -16,6 +16,8 @@ export type ServerInfo = {
   domain?: string | null;
   provider?: string | null;
   dns_account?: string | null;
+  routing_mode?: string;
+  routing_rules?: string;
   country_code?: string | null;
   country?: string | null;
 };
@@ -26,6 +28,7 @@ export type ServersResult = {
   mode?: string;
   state_dir?: string;
   message?: string;
+  rules_published?: boolean;
   dns_cleanup?: { host?: string; removed?: number | null; error?: string | null } | null;
 };
 

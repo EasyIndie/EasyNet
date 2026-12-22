@@ -669,6 +669,7 @@ impl App {
             Options {
                 listen_port: port,
                 mode: Mode::Proxy,
+                ..Default::default()
             },
         )?;
         let run_path = profile.dir.join(format!("run-{}.json", engine.name()));

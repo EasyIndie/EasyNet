@@ -29,6 +29,8 @@ export const connectNotice = signal("");
 export const connectNoticeError = signal(false);
 export const serverNotice = signal("");
 export const serverNoticeError = signal(false);
+export const routingNotice = signal("");
+export const routingNoticeError = signal(false);
 export const deployNotice = signal("");
 export const deployNoticeError = signal(false);
 export const backupNotice = signal("");
@@ -104,6 +106,7 @@ export const dnsFallbackConfirm = signal(false);
 export const diagnosticsOpen = signal(false);
 export const serverDnsOpen = signal(false);
 export const deployOpen = signal(false);
+export const routingOpen = signal(false);
 export const removeOpen = signal(false);
 export const diagnosticsNotice = signal("");
 export const diagnosticsNoticeError = signal(false);
@@ -191,6 +194,9 @@ export function clearContextStatus() {
   connectNoticeError.set(false);
   serverNotice.set("");
   serverNoticeError.set(false);
+  routingNotice.set("");
+  routingNoticeError.set(false);
+  routingOpen.set(false);
   deployNotice.set("");
   deployNoticeError.set(false);
   backupNotice.set("");
@@ -632,6 +638,8 @@ export function actionErrorNotice(label: string, text: string) {
     cloudAccountNotice.set(text); cloudAccountNoticeError.set(true);
   } else if (label.startsWith("backup-")) {
     backupNotice.set(text); backupNoticeError.set(true);
+  } else if (label.startsWith("routing-")) {
+    routingNotice.set(text); routingNoticeError.set(true);
   } else if (label === "deploy") {
     deployNotice.set(text); deployNoticeError.set(true);
   } else if (label.startsWith("ssh-")) {

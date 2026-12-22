@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 
-type Server = { id: string; host: string; port: number; user: string; profile_fetched: boolean; domain?: string };
+type Server = { id: string; host: string; port: number; user: string; profile_fetched: boolean; domain?: string; routing_mode?: string; routing_rules?: string };
 
 const initialServer: Server = {
   id: "alpha",
@@ -59,6 +59,24 @@ function handlers(state: { servers: Server[]; deployed: boolean; sshKey: string;
         message: "fetched singbox, clash, sub",
         vpn: { status: "disconnected", mode: "tun" },
       };
+    },
+    "routing.set": (data: unknown) => {
+      state.calls.push({ name: "routing.set", data });
+      const input = data as { id: string; mode: string };
+      state.servers = state.servers.map((s) => (s.id === input.id ? { ...s, routing_mode: input.mode } : s));
+      return { servers: state.servers, message: `分流模式已保存为 ${input.mode}` };
+    },
+    "routing.status": (data: unknown) => {
+      state.calls.push({ name: "routing.status", data });
+      const input = data as { id: string };
+      state.servers = state.servers.map((s) => (s.id === input.id ? { ...s, routing_rules: "published" } : s));
+      return { servers: state.servers, rules_published: true, message: "分流规则集已发布" };
+    },
+    "routing.enable": (data: unknown) => {
+      state.calls.push({ name: "routing.enable", data });
+      const input = data as { id: string };
+      state.servers = state.servers.map((s) => (s.id === input.id ? { ...s, routing_rules: "published" } : s));
+      return { servers: state.servers, rules_published: true, message: "分流规则集已构建并刷新配置" };
     },
     "deploy.quick": (data: unknown) => {
       state.calls.push({ name: "deploy.quick", data });
@@ -225,6 +243,20 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   // VPN connect/disconnect from the Connect tab primary action.
   await app.press("id:tab-connect");
   await app.waitFor("服务器已就绪");
+  await app.waitFor("id:connect-routing-mode");
+  expect(app.layout("id:connect-routing-enable")).not.toBeNull();
+  await app.press("id:connect-routing-enable");
+  await app.waitFor("分流规则集已构建并刷新配置");
+  expect(state.calls.find((call) => call.name === "routing.enable")?.data).toEqual({ id: "alpha" });
+  await app.waitFor("id:connect-routing-check");
+  await app.press("id:connect-routing-check");
+  await app.waitUntil(() => state.calls.some((call) => call.name === "routing.status"));
+  expect(state.calls.find((call) => call.name === "routing.status")?.data).toEqual({ id: "alpha" });
+  await app.press("id:connect-routing-mode");
+  await app.waitFor("全局代理");
+  await app.press("text:全局代理");
+  await app.waitUntil(() => state.calls.some((call) => call.name === "routing.set"));
+  expect(state.calls.find((call) => call.name === "routing.set")?.data).toEqual({ id: "alpha", mode: "global" });
   await app.press("id:wizard-connect");
   await app.waitFor("已连接到 alpha（tun）");
   expect(app.texts().some((text) => text.includes("断开 VPN"))).toBe(true);
@@ -1246,7 +1278,7 @@ test("Cloudflare token permission errors never mention Vultr and explain require
   await app.waitFor("域名解析服务");
   await app.press("id:dns-toggle");
   await app.waitFor("CLOUDFLARE API TOKEN");
-  await app.type("id:dns-token", "cfut_invalid_permission_token");
+  await app.type("id:dns-token", "invalid-permission-token");
   await app.press("id:dns-auth-save");
   await app.waitFor("Cloudflare 拒绝了 API Token（错误 9109：Token 无效或缺少权限）。请在 Cloudflare 创建 Token 时同时添加 Zone:Read 与 DNS:Edit 权限（免费 DNS 权限即可，作用域选全部区域或目标域名），并完整粘贴后重试。");
   expect(app.texts().some((text) => text.includes("Vultr API Key") && text.includes("无效"))).toBe(false);

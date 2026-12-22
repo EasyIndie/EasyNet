@@ -13,7 +13,7 @@ use easynet_core::{
     backup,
     cloud::{self, CloudMeta, CreateRequest, Provider},
     costs, deploy, dns,
-    engine::{self, Mode, Options, Profile},
+    engine::{self, Mode, Options, Profile, RoutingMode},
     geo,
     inventory::{self, InventoryError, Privilege, Ssh, Target},
     profiles,
@@ -80,6 +80,9 @@ fn handle_call(
             value["message"] = json!(message);
             Ok(value)
         }
+        "routing.set" => routing_set(&dirs, &data),
+        "routing.status" => routing_status(&dirs, &data),
+        "routing.enable" => routing_enable(&dirs, &data),
         "subscription.server_links" => subscription_server_links(&dirs, &data),
         "profiles.list" => profiles_list(&dirs),
         "profiles.import" => profiles_import(&dirs, &data),
@@ -281,6 +284,93 @@ fn write_access_domains(dirs: &Dirs, domains: &BTreeMap<String, String>) -> Resu
         .map_err(|e| e.to_string())
 }
 
+fn routing_modes_path(dirs: &Dirs) -> PathBuf {
+    dirs.root.join("routing-modes.json")
+}
+
+fn read_routing_modes(dirs: &Dirs) -> BTreeMap<String, String> {
+    let Ok(store) = Store::open(dirs) else {
+        return BTreeMap::new();
+    };
+    let _ =
+        store.import_legacy::<BTreeMap<String, String>>("routing-modes", &routing_modes_path(dirs));
+    store
+        .get("routing-modes")
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+}
+
+fn write_routing_modes(dirs: &Dirs, modes: &BTreeMap<String, String>) -> Result<(), String> {
+    let store = Store::open(dirs).map_err(|e| e.to_string())?;
+    store.put("routing-modes", modes).map_err(|e| e.to_string())
+}
+
+fn routing_mode_from(modes: &BTreeMap<String, String>, id: &str) -> RoutingMode {
+    modes
+        .get(id)
+        .and_then(|value| RoutingMode::parse(value))
+        .unwrap_or_default()
+}
+
+fn routing_mode_for(dirs: &Dirs, id: &str) -> RoutingMode {
+    routing_mode_from(&read_routing_modes(dirs), id)
+}
+
+fn routing_rules_path(dirs: &Dirs) -> PathBuf {
+    dirs.root.join("routing-rules.json")
+}
+
+fn read_routing_rules(dirs: &Dirs) -> BTreeMap<String, String> {
+    let Ok(store) = Store::open(dirs) else {
+        return BTreeMap::new();
+    };
+    let _ =
+        store.import_legacy::<BTreeMap<String, String>>("routing-rules", &routing_rules_path(dirs));
+    store
+        .get("routing-rules")
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+}
+
+fn record_routing_rules(dirs: &Dirs, id: &str, published: bool) -> Result<(), String> {
+    let mut store = Store::open(dirs).map_err(|e| e.to_string())?;
+    store
+        .import_legacy::<BTreeMap<String, String>>("routing-rules", &routing_rules_path(dirs))
+        .map_err(|e| e.to_string())?;
+    store
+        .update::<BTreeMap<String, String>, ()>("routing-rules", |current| {
+            let mut rules = current.unwrap_or_default();
+            rules.insert(
+                id.to_string(),
+                if published { "published" } else { "missing" }.to_string(),
+            );
+            Ok((rules, ()))
+        })
+        .map_err(|e| e.to_string())
+}
+
+fn forget_routing_state(dirs: &Dirs, id: &str) {
+    let Ok(mut store) = Store::open(dirs) else {
+        return;
+    };
+    let _ =
+        store.import_legacy::<BTreeMap<String, String>>("routing-modes", &routing_modes_path(dirs));
+    let _ = store.update::<BTreeMap<String, String>, ()>("routing-modes", |current| {
+        let mut modes = current.unwrap_or_default();
+        modes.remove(id);
+        Ok((modes, ()))
+    });
+    let _ =
+        store.import_legacy::<BTreeMap<String, String>>("routing-rules", &routing_rules_path(dirs));
+    let _ = store.update::<BTreeMap<String, String>, ()>("routing-rules", |current| {
+        let mut rules = current.unwrap_or_default();
+        rules.remove(id);
+        Ok((rules, ()))
+    });
+}
+
 fn record_access_domain(dirs: &Dirs, id: &str, domain: &str) -> Result<(), String> {
     let domain = domain.trim();
     if domain.is_empty() {
@@ -410,6 +500,8 @@ fn servers_value(dirs: &Dirs) -> Result<Value, String> {
         .map(|target| target.ssh.host.clone())
         .collect();
     let locations = geo::lookup_hosts(dirs, &hosts);
+    let routing_modes = read_routing_modes(dirs);
+    let routing_rules = read_routing_rules(dirs);
     for target in &snapshot.targets {
         let profile = Profile::new(dirs.profile(&target.id));
         let mut domain = domains.get(&target.id).cloned();
@@ -435,6 +527,8 @@ fn servers_value(dirs: &Dirs) -> Result<Value, String> {
             "domain": domain,
             "provider": provider,
             "dns_account": server_dns_account(dirs, &target.id),
+            "routing_mode": routing_mode_from(&routing_modes, &target.id).as_str(),
+            "routing_rules": routing_rules.get(&target.id).cloned().unwrap_or_default(),
             "country_code": location.map(|item| item.country_code.clone()).unwrap_or_default(),
             "country": location.map(|item| item.country.clone()).unwrap_or_default(),
         }));
@@ -503,6 +597,7 @@ fn remove_server(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     .map_err(describe_inventory)?;
     forget_access_domain(dirs, &id);
     forget_server_dns_account(dirs, &id);
+    forget_routing_state(dirs, &id);
     servers_value(dirs)
 }
 
@@ -776,6 +871,29 @@ fn fetch_profile(dirs: &Dirs, id: &str) -> Result<String, String> {
     result
 }
 
+fn remote_env_web_root(client: &Client, sudo: bool) -> Result<String, String> {
+    let output = client
+        .output(&remote::as_root(
+            sudo,
+            &format!("cat {}/.env 2>/dev/null || true", deploy::INSTALL_DIR),
+        ))
+        .map_err(|e| e.to_string())?;
+    let env = deploy::parse_env(&output);
+    Ok(env.web_root())
+}
+
+fn remote_rules_published(client: &Client, sudo: bool, web_root: &str) -> Result<bool, String> {
+    let manifest = format!("{}/rules/manifest.json", web_root.trim_end_matches('/'));
+    let script = format!(
+        "if [ -s {} ]; then printf published; else printf missing; fi",
+        deploy::shell_quote(&manifest)
+    );
+    let output = client
+        .output(&remote::as_root(sudo, &script))
+        .map_err(|e| e.to_string())?;
+    Ok(String::from_utf8_lossy(&output).trim() == "published")
+}
+
 fn fetch_profile_with(client: &Client, dirs: &Dirs, target: &Target) -> Result<String, String> {
     let sudo = target.privilege.mode == "sudo";
     let output = client
@@ -822,7 +940,93 @@ fn fetch_profile_with(client: &Client, dirs: &Dirs, target: &Target) -> Result<S
             "no client configs found in {web_root} on the server; has deploy completed?"
         ));
     }
+    if let Ok(published) = remote_rules_published(client, sudo, &web_root) {
+        let _ = record_routing_rules(dirs, &target.id, published);
+    }
     Ok(format!("fetched {} into {}", got.join(", "), dir.display()))
+}
+
+fn routing_set(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let mode_raw = string_field(data, "mode")?;
+    let mode = RoutingMode::parse(&mode_raw)
+        .ok_or_else(|| "routing mode must be smart, global or direct".to_string())?;
+    let _ = target(dirs, &id)?;
+    let mut modes = read_routing_modes(dirs);
+    modes.insert(id.clone(), mode.as_str().to_string());
+    write_routing_modes(dirs, &modes)?;
+    let mut value = servers_value(dirs)?;
+    value["id"] = json!(id);
+    value["routing_mode"] = json!(mode.as_str());
+    value["message"] = json!(format!("分流模式已保存为 {}", mode.as_str()));
+    Ok(value)
+}
+
+fn routing_status(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let target = target(dirs, &id)?;
+    let client = dial(dirs, &target)?;
+    let sudo = target.privilege.mode == "sudo";
+    let web_root = remote_env_web_root(&client, sudo)?;
+    let published = remote_rules_published(&client, sudo, &web_root)?;
+    let _ = client.close();
+    record_routing_rules(dirs, &id, published)?;
+    let mut value = servers_value(dirs)?;
+    value["id"] = json!(id);
+    value["rules_published"] = json!(published);
+    value["message"] = json!(if published {
+        "分流规则集已发布"
+    } else {
+        "分流规则集尚未发布"
+    });
+    Ok(value)
+}
+
+fn routing_enable(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let target = target(dirs, &id)?;
+    let client = dial(dirs, &target)?;
+    let sudo = target.privilege.mode == "sudo";
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let code = client
+        .run(
+            &remote::as_root(sudo, &deploy::easynet_cmd(&["rules"])),
+            None,
+            &mut out,
+            &mut err,
+        )
+        .map_err(|e| e.to_string())?;
+    if code != 0 {
+        let _ = client.close();
+        let detail = String::from_utf8_lossy(&err);
+        let tail: String = detail
+            .trim()
+            .chars()
+            .rev()
+            .take(600)
+            .collect::<String>()
+            .chars()
+            .rev()
+            .collect();
+        return Err(format!("构建分流规则集失败（exit {code}）：{tail}"));
+    }
+    let web_root = remote_env_web_root(&client, sudo)?;
+    let published = remote_rules_published(&client, sudo, &web_root)?;
+    if !published {
+        let _ = client.close();
+        return Err("构建完成但未找到 rules/manifest.json".into());
+    }
+    record_routing_rules(dirs, &id, true)?;
+    let fetch_message = fetch_profile_with(&client, dirs, &target)?;
+    let _ = client.close();
+    let mut value = servers_value(dirs)?;
+    value["id"] = json!(id);
+    value["rules_published"] = json!(true);
+    value["message"] = json!(format!(
+        "分流规则集已构建，客户端配置已刷新（{fetch_message}）"
+    ));
+    Ok(value)
 }
 
 fn run_quiet(
@@ -1186,12 +1390,14 @@ fn prepare_vpn(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let _ = server_reachability(dirs, &id)?;
     let source =
         state::read_secret(&profile.path(engine::Format::SingBox)).map_err(|e| e.to_string())?;
+    let routing = routing_mode_for(dirs, &id);
     let config = engine::default_engine()
         .prepare(
             &source,
             Options {
                 listen_port: 17890,
                 mode: Mode::Tun,
+                routing,
             },
         )
         .map_err(|e| e.to_string())?;
@@ -2047,6 +2253,7 @@ fn remove_server_if_present(dirs: &Dirs, id: &str) -> Result<(), String> {
     }
     forget_access_domain(dirs, id);
     forget_server_dns_account(dirs, id);
+    forget_routing_state(dirs, id);
     Ok(())
 }
 
@@ -2805,6 +3012,59 @@ mod tests {
                 .unwrap();
         assert_eq!(missing["ok"], false);
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn routing_mode_is_persisted_validated_and_cleared_with_server() {
+        let base = fs::canonicalize(std::env::temp_dir()).unwrap();
+        let dir = base.join(format!("easynet-mobile-routing-{}", std::process::id()));
+        let path = dir.to_string_lossy().to_string();
+        let added: Value = serde_json::from_str(&call_json(
+            "server.add",
+            r#"{"id":"alpha","host":"127.0.0.1","port":1,"user":"root"}"#,
+            &path,
+        ))
+        .unwrap();
+        assert_eq!(added["ok"], true, "{added}");
+        let listed: Value = serde_json::from_str(&call_json("servers.list", "{}", &path)).unwrap();
+        assert_eq!(listed["result"]["servers"][0]["routing_mode"], "smart");
+
+        let changed: Value = serde_json::from_str(&call_json(
+            "routing.set",
+            r#"{"id":"alpha","mode":"global"}"#,
+            &path,
+        ))
+        .unwrap();
+        assert_eq!(changed["ok"], true, "{changed}");
+        assert_eq!(changed["result"]["servers"][0]["routing_mode"], "global");
+
+        let invalid: Value = serde_json::from_str(&call_json(
+            "routing.set",
+            r#"{"id":"alpha","mode":"bogus"}"#,
+            &path,
+        ))
+        .unwrap();
+        assert_eq!(invalid["ok"], false);
+        let unknown: Value = serde_json::from_str(&call_json(
+            "routing.set",
+            r#"{"id":"ghost","mode":"direct"}"#,
+            &path,
+        ))
+        .unwrap();
+        assert_eq!(unknown["ok"], false);
+
+        let removed: Value =
+            serde_json::from_str(&call_json("server.remove", r#"{"id":"alpha"}"#, &path)).unwrap();
+        assert_eq!(removed["ok"], true, "{removed}");
+        let _ = call_json(
+            "server.add",
+            r#"{"id":"alpha","host":"127.0.0.1","port":1,"user":"root"}"#,
+            &path,
+        );
+        let relisted: Value =
+            serde_json::from_str(&call_json("servers.list", "{}", &path)).unwrap();
+        assert_eq!(relisted["result"]["servers"][0]["routing_mode"], "smart");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

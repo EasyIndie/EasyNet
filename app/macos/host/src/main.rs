@@ -1058,6 +1058,9 @@ fn main() -> ExitCode {
         "server.logs",
         "server.verify",
         "profile.fetch",
+        "routing.set",
+        "routing.status",
+        "routing.enable",
         "subscription.server_links",
         "profiles.list",
         "profiles.import",
@@ -1099,6 +1102,7 @@ fn main() -> ExitCode {
                 "server.add"
                     | "server.remove"
                     | "profile.fetch"
+                    | "routing.set"
                     | "profiles.list"
                     | "profiles.import"
                     | "profiles.refresh"

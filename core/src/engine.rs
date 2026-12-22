@@ -68,6 +68,40 @@ pub enum Mode {
     Tun,
 }
 
+/// Per-device split-routing policy applied to self-hosted `/singbox`
+/// profiles. Imported third-party profiles keep their original route
+/// semantics and are not affected by this preference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RoutingMode {
+    /// Keep server-published split rules (CN direct, ads reject, private
+    /// direct) and route everything else through the proxy.
+    #[default]
+    Smart,
+    /// Send all traffic through the selected proxy; ignore split rule sets.
+    Global,
+    /// Bypass the proxy entirely.
+    Direct,
+}
+
+impl RoutingMode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Smart => "smart",
+            Self::Global => "global",
+            Self::Direct => "direct",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "smart" => Some(Self::Smart),
+            "global" => Some(Self::Global),
+            "direct" => Some(Self::Direct),
+            _ => None,
+        }
+    }
+}
+
 /// Tunes the runnable local config.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Options {
@@ -76,6 +110,8 @@ pub struct Options {
     pub listen_port: u16,
     /// Proxy mode (loopback mixed inbound) or system TUN mode.
     pub mode: Mode,
+    /// Split-routing policy for self-hosted profiles in TUN mode.
+    pub routing: RoutingMode,
 }
 
 impl Default for Options {
@@ -83,6 +119,7 @@ impl Default for Options {
         Self {
             listen_port: 0,
             mode: Mode::Proxy,
+            routing: RoutingMode::Smart,
         }
     }
 }
@@ -507,7 +544,7 @@ impl SingBox {
         serde_json::to_vec_pretty(&config).map_err(|error| EngineError::new(error.to_string()))
     }
 
-    fn prepare_tun(src: &[u8]) -> Result<Vec<u8>, EngineError> {
+    fn prepare_tun(src: &[u8], opts: Options) -> Result<Vec<u8>, EngineError> {
         let mut config: serde_json::Value = serde_json::from_slice(src)
             .map_err(|error| EngineError::new(format!("invalid sing-box config: {error}")))?;
         let object = config.as_object_mut().ok_or_else(|| {
@@ -608,6 +645,9 @@ impl SingBox {
         } else {
             None
         };
+        let routing = opts.routing;
+        let mut cn_domains_rule_set = false;
+        let mut dropped_rule_set = false;
         if let Some(route) = object.get_mut("route").and_then(|v| v.as_object_mut()) {
             if let Some(rules) = route.get_mut("rules").and_then(|v| v.as_array_mut()) {
                 for rule in rules.iter_mut() {
@@ -632,6 +672,43 @@ impl SingBox {
                         _ => {}
                     }
                 }
+            }
+            cn_domains_rule_set = route
+                .get("rule_set")
+                .and_then(serde_json::Value::as_array)
+                .map(|sets| {
+                    sets.iter().any(|set| {
+                        set.get("tag").and_then(serde_json::Value::as_str) == Some("cn-domains")
+                    })
+                })
+                .unwrap_or(false);
+            if routing != RoutingMode::Smart {
+                if let Some(rules) = route.get_mut("rules").and_then(|v| v.as_array_mut()) {
+                    rules.retain(|rule| {
+                        rule.get("action")
+                            .and_then(serde_json::Value::as_str)
+                            .map(|action| matches!(action, "sniff" | "hijack-dns"))
+                            .unwrap_or(false)
+                    });
+                }
+                if route.remove("rule_set").is_some() {
+                    dropped_rule_set = true;
+                }
+                route.remove("default_http_client");
+                let previous_final = route
+                    .get("final")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|tag| !tag.is_empty() && *tag != "DIRECT" && *tag != "REJECT")
+                    .map(str::to_string)
+                    .unwrap_or_else(|| "Proxy".into());
+                let final_tag = if routing == RoutingMode::Direct {
+                    direct_tag.clone()
+                } else {
+                    previous_final
+                };
+                route.insert("final".into(), serde_json::Value::String(final_tag));
+            }
+            if let Some(rules) = route.get_mut("rules").and_then(|v| v.as_array_mut()) {
                 if let Some(rule) = bypass_rule {
                     rules.insert(0, rule);
                 }
@@ -650,15 +727,24 @@ impl SingBox {
             let rules = bypass_rule
                 .map(|rule| serde_json::json!([rule]))
                 .unwrap_or_else(|| serde_json::json!([]));
+            let final_tag = if routing == RoutingMode::Direct {
+                direct_tag.as_str()
+            } else {
+                "Proxy"
+            };
             object.insert(
                 "route".into(),
                 serde_json::json!({
                     "auto_detect_interface": true,
                     "default_domain_resolver": "local",
-                    "final": "Proxy",
+                    "final": final_tag,
                     "rules": rules
                 }),
             );
+            dropped_rule_set = routing != RoutingMode::Smart;
+        }
+        if dropped_rule_set {
+            object.remove("http_clients");
         }
         let route_object = object
             .entry("route".to_string())
@@ -666,16 +752,39 @@ impl SingBox {
         if let Some(route_object) = route_object.as_object_mut() {
             ensure_tun_dns_hijack(route_object, "tun-in");
         }
-        object.insert(
-            "dns".into(),
-            serde_json::json!({
+        let dns = match routing {
+            RoutingMode::Direct => serde_json::json!({
+                "servers": [{"type": "local", "tag": "local"}],
+                "final": "local"
+            }),
+            RoutingMode::Smart => {
+                let mut rules = Vec::new();
+                if cn_domains_rule_set {
+                    rules.push(serde_json::json!({
+                        "rule_set": "cn-domains",
+                        "action": "route",
+                        "server": "local"
+                    }));
+                }
+                serde_json::json!({
+                    "servers": [
+                        {"type": "https", "tag": "remote", "server": "1.1.1.1", "detour": "Proxy"},
+                        {"type": "local", "tag": "local"}
+                    ],
+                    "rules": rules,
+                    "final": "remote"
+                })
+            }
+            RoutingMode::Global => serde_json::json!({
                 "servers": [
                     {"type": "https", "tag": "remote", "server": "1.1.1.1", "detour": "Proxy"},
                     {"type": "local", "tag": "local"}
                 ],
+                "rules": [],
                 "final": "remote"
             }),
-        );
+        };
+        object.insert("dns".into(), dns);
         serde_json::to_vec_pretty(&config).map_err(|error| EngineError::new(error.to_string()))
     }
 
@@ -975,7 +1084,7 @@ impl Engine for SingBox {
     fn prepare(&self, src: &[u8], opts: Options) -> Result<Vec<u8>, EngineError> {
         match opts.mode {
             Mode::Proxy => Self::prepare_proxy(src, opts),
-            Mode::Tun => Self::prepare_tun(src),
+            Mode::Tun => Self::prepare_tun(src, opts),
         }
     }
 
@@ -1109,6 +1218,7 @@ mod tests {
                 Options {
                     listen_port: 10808,
                     mode: Mode::Proxy,
+                    ..Default::default()
                 },
             )
             .unwrap();
@@ -1167,6 +1277,7 @@ mod tests {
                 Options {
                     listen_port: 17890,
                     mode: Mode::Tun,
+                    ..Default::default()
                 },
             )
             .unwrap();
@@ -1182,6 +1293,127 @@ mod tests {
         assert_eq!(rule["inbound"], "tun-in");
         assert_eq!(rule["domain"], serde_json::json!(["edge.example.com"]));
         assert_eq!(rule["ip_cidr"], serde_json::json!(["203.0.113.7/32"]));
+    }
+
+    const SPLIT_CONFIG: &str = r#"{
+  "log": {"level": "info"},
+  "inbounds": [{"type": "mixed", "tag": "mixed-in", "listen": "0.0.0.0", "listen_port": 7890}],
+  "outbounds": [
+    {"type": "selector", "tag": "Proxy", "outbounds": ["node", "DIRECT"]},
+    {"type": "socks", "tag": "node", "server": "203.0.113.10", "server_port": 1080},
+    {"type": "direct", "tag": "DIRECT"},
+    {"type": "block", "tag": "REJECT"}
+  ],
+  "route": {
+    "rules": [
+      {"inbound": "mixed-in", "action": "sniff"},
+      {"ip_is_private": true, "outbound": "DIRECT"},
+      {"rule_set": ["cn-domains"], "action": "route", "outbound": "DIRECT"},
+      {"rule_set": ["cn-ips"], "action": "route", "outbound": "DIRECT"},
+      {"rule_set": ["ads"], "action": "route", "outbound": "REJECT"}
+    ],
+    "rule_set": [
+      {"type": "remote", "tag": "cn-domains", "format": "binary", "url": "https://edge.example.com/rules/cn-domains.srs", "update_interval": "7d"},
+      {"type": "remote", "tag": "cn-ips", "format": "binary", "url": "https://edge.example.com/rules/cn-ips.srs", "update_interval": "7d"},
+      {"type": "remote", "tag": "ads", "format": "binary", "url": "https://edge.example.com/rules/ads.srs", "update_interval": "7d"}
+    ],
+    "default_http_client": "ruleset",
+    "final": "Proxy"
+  },
+  "http_clients": [{"tag": "ruleset", "detour": "DIRECT"}]
+}"#;
+
+    #[test]
+    fn prepare_tun_smart_keeps_split_rules_and_splits_cn_dns() {
+        let engine = get("sing-box").unwrap();
+        let out = engine
+            .prepare(
+                SPLIT_CONFIG.as_bytes(),
+                Options {
+                    mode: Mode::Tun,
+                    routing: RoutingMode::Smart,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let config: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(config["route"]["final"], "Proxy");
+        assert_eq!(config["route"]["rule_set"].as_array().unwrap().len(), 3);
+        let route_rules = config["route"]["rules"].as_array().unwrap();
+        assert!(
+            route_rules
+                .iter()
+                .any(|rule| rule["rule_set"] == serde_json::json!(["cn-domains"])
+                    && rule["outbound"] == "DIRECT")
+        );
+        assert!(
+            route_rules
+                .iter()
+                .any(|rule| rule["action"] == "sniff" && rule["inbound"] == "tun-in")
+        );
+        let dns_rules = config["dns"]["rules"].as_array().unwrap();
+        assert!(
+            dns_rules
+                .iter()
+                .any(|rule| rule["rule_set"] == "cn-domains" && rule["server"] == "local")
+        );
+        assert_eq!(config["dns"]["final"], "remote");
+
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("split.json");
+        fs::write(&path, out).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        engine.check(&path).unwrap();
+    }
+
+    #[test]
+    fn prepare_tun_global_removes_rule_sets_and_routes_everything_to_proxy() {
+        let engine = get("sing-box").unwrap();
+        let out = engine
+            .prepare(
+                SPLIT_CONFIG.as_bytes(),
+                Options {
+                    mode: Mode::Tun,
+                    routing: RoutingMode::Global,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let config: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(config["route"]["final"], "Proxy");
+        assert!(config["route"].get("rule_set").is_none());
+        assert!(config.get("http_clients").is_none());
+        let rules = config["route"]["rules"].as_array().unwrap();
+        assert!(!rules.iter().any(|rule| rule.get("rule_set").is_some()));
+        assert!(rules.iter().any(|rule| rule["action"] == "sniff"));
+        assert!(rules.iter().any(|rule| rule["action"] == "hijack-dns"));
+        assert!(rules.iter().any(|rule| rule["outbound"] == "DIRECT"
+            && rule["ip_cidr"] == serde_json::json!(["203.0.113.10/32"])));
+        assert_eq!(config["dns"]["final"], "remote");
+        assert!(config["dns"]["rules"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn prepare_tun_direct_uses_direct_final_and_local_dns() {
+        let engine = get("sing-box").unwrap();
+        let out = engine
+            .prepare(
+                SPLIT_CONFIG.as_bytes(),
+                Options {
+                    mode: Mode::Tun,
+                    routing: RoutingMode::Direct,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let config: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(config["route"]["final"], "DIRECT");
+        assert!(config["route"].get("rule_set").is_none());
+        assert_eq!(config["dns"]["final"], "local");
+        assert_eq!(config["dns"]["servers"].as_array().unwrap().len(), 1);
+        assert_eq!(config["dns"]["servers"][0]["tag"], "local");
+        let rules = config["route"]["rules"].as_array().unwrap();
+        assert!(!rules.iter().any(|rule| rule.get("rule_set").is_some()));
     }
 
     const REALISTIC_CONFIG: &str = r#"{
@@ -1215,6 +1447,7 @@ mod tests {
                     Options {
                         listen_port: 17890,
                         mode,
+                        ..Default::default()
                     },
                 )
                 .unwrap();
