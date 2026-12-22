@@ -283,7 +283,7 @@ App Store 商店截图/版本关联/价格/隐私问卷/审核测试服务器与
 
 ## Epic #1 补充验收（2026-12-22）
 
-操作与限制见[备份、迁移与运维](runbooks/recovery.md)及 [ADR-008](adr/ADR-008-encrypted-backups.md)。本节更新 v0.4 的备份格式说明。[0.10.0 已发布](https://github.com/EasyIndie/EasyNet/releases/tag/0.10.0)。macOS 与 iOS 均使用 Network Extension，macOS 安装器清理旧版特权隧道助手。
+操作与限制见[备份、迁移与运维](runbooks/recovery.md)及 [ADR-008](adr/ADR-008-encrypted-backups.md)。本节更新 v0.4 的备份格式说明。[0.10.1 已发布](https://github.com/EasyIndie/EasyNet/releases/tag/0.10.1)（新设备可直接导入加密备份和恢复密钥），[0.10.0 已发布](https://github.com/EasyIndie/EasyNet/releases/tag/0.10.0)。macOS 与 iOS 均使用 Network Extension，macOS 安装器清理旧版特权隧道助手。
 
 | 验收项 | 结果 | 证据或限制 |
 |---|---|---|
@@ -296,12 +296,24 @@ App Store 商店截图/版本关联/价格/隐私问卷/审核测试服务器与
 | 资源清理 | PASS | 同时最多一台临时实例，两台依次删除。复查实例、临时公钥及 DNS 测试记录均无残留 |
 | 云用量和账单 | PARTIAL | API 可访问，短时实例未产生可供对账的按日数据。按日用量与账户账单分别读取，以厂商为准 |
 | 云防火墙 | 只读 | 模拟接口验证组查询。暂缓切换，避免误封 SSH 和 VPN |
-| 三端回归 | PARTIAL | NSH 无头测试与 macOS cargo check 通过。未重新完成三端真机 VPN 验收 |
+| 三端回归 | PASS（测试构建） | 2026-12-22 在临时 compat VPS 完成三端真机 VPN 回归：iPhone SE 3（0.10.1 开发签名 Release 构建）、PICO 4（0.10.1 隔离测试包）与 macOS（0.10.0 宿主 + 0.10.1 UI）均完成订阅导入/刷新/导出/配置生成、真实连接出口匹配与断开；正式 0.10.1 签名安装包复验仍待补 |
 
-后续验收须覆盖厂商用量与账单显示一致性、不同发布版本间升级和三端真机。Windows、Linux 桌面宿主及可选管理 Agent 仍为独立扩展方向。
+后续验收须覆盖厂商用量与账单显示一致性、不同发布版本间升级和正式发布包三端真机复验。Windows、Linux 桌面宿主及可选管理 Agent 仍为独立扩展方向。
 
 ### App 恢复与费用入口补充
 
 三端已加入本机文件保存与配对导入、跨机恢复选择、原生 YAML 导出及受管实例流量查询。手工账本只保留 CLI 兼容，旧版自动记录月度标价已停用。操作步骤及 App 文件大小限制见[恢复手册](runbooks/recovery.md)。
 
-Rust 核心验证配对导入、错误密钥拒绝和重复导入。NSH 无头测试覆盖选择归档、导入导出、跨机确认和流量读取。macOS cargo check、iOS 模拟器 SDK Swift 类型检查及 Android Kotlin 编译通过。系统文件选择器、保存取消及真机 VPN 仍需在实际设备复验。
+Rust 核心验证配对导入、错误密钥拒绝和重复导入。NSH 无头测试覆盖选择归档、导入导出、跨机确认和流量读取。macOS cargo check、iOS 模拟器 SDK Swift 类型检查及 Android Kotlin 编译通过。
+
+### 0.10.1 三端 VPN 回归与后续拆分
+
+2026-12-22 使用临时 `compat` VPS（部署 0.10.1，测试后删除实例、DNS 记录和临时 SSH 密钥；生产 `ProxyVPN` 未触碰）完成：
+
+- iPhone SE 3（0.10.1 开发签名 Release 构建）：导入 4 节点（支持 3）、刷新、导出、生成 2799 bytes 配置、连接出口匹配、断开、删除订阅后剩余 0；
+- PICO 4（0.10.1 隔离测试包）：同样流程通过，连接出口匹配、断开并清理，测试包已移除；
+- macOS（0.10.0 公证宿主加载 0.10.1 UI，两版原生 VPN 代码一致）：首次系统扩展批准后连接出口匹配并断开，测试期间停用 Shadowrocket 后已恢复。
+
+限制：macOS 使用 0.10.0 宿主 + 0.10.1 UI，尚未用正式 0.10.1 签名 PKG 做干净安装/首次授权/连接验收；正式发布包三端复验仍待补。
+
+Phase 3 剩余工作拆分跟踪：#6 通用客户端增强、#7 BYOC 扩展与 TCO、#8 运维闭环与平台扩展、#9 商店正式发布。
