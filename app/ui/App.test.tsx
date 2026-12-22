@@ -2566,6 +2566,16 @@ test("adaptive layout switches shell modes and content widths across viewport cl
   expect(app.layout("id:landscape-bar")).toBeNull();
   fits(390);
 
+  await app.setViewport(360, 640);
+  await app.waitFor("EasyNet");
+  expect(app.layout("id:floating-tab-bar")).not.toBeNull();
+  fits(360);
+
+  await app.setViewport(430, 932);
+  await app.waitFor("EasyNet");
+  expect(app.layout("id:floating-tab-bar")).not.toBeNull();
+  fits(430);
+
   await app.setViewport(600, 800);
   await app.waitFor("EasyNet");
   expect(app.layout("id:landscape-bar")).not.toBeNull();
@@ -2590,6 +2600,12 @@ test("adaptive layout switches shell modes and content widths across viewport cl
   expect((app.layout("id:main-scroll")?.x ?? 0)).toBeGreaterThanOrEqual((sidebar820?.width ?? 0) - 1);
   fits(820);
 
+  await app.setViewport(1024, 768);
+  await app.waitFor("EasyNet");
+  expect(app.layout("id:sidebar")).not.toBeNull();
+  expect(app.layout("id:landscape-bar")).toBeNull();
+  fits(1024);
+
   await app.setViewport(1280, 720);
   await app.waitFor("EasyNet");
   await app.press("id:tab-settings");
@@ -2609,6 +2625,13 @@ test("adaptive layout switches shell modes and content widths across viewport cl
   const left = wide?.x ?? 0;
   expect(left).toBeGreaterThan((app.layout("id:sidebar")?.width ?? 0));
   fits(1600);
+
+  await app.setViewport(1920, 1080);
+  await app.waitFor("EasyNet");
+  const extraWide = app.layout("id:main-content");
+  expect((extraWide?.width ?? 0)).toBeLessThanOrEqual(1120);
+  expect((extraWide?.width ?? 0)).toBeGreaterThan(900);
+  fits(1920);
 });
 
 test("safe areas and enlarged text keep content within compact screens", async () => {

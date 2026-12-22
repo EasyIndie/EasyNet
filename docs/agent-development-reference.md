@@ -191,3 +191,39 @@ New protocols must declare `MODULE_CONFIG_DIR` in their manifest so the hub inde
   但**发版后必须 `easynet upgrade <tag>` 收敛**（避免生产长期领先于 release），收敛后验证
   `VERSION`、服务 active、订阅前缀不变。发布流程见 `CONTRIBUTING.md`，运行时体检见 `server/audit_runtime.sh`。
 - **协议排序规则 — 按抗 DPI 能力从高到低 (中心化函数)**：`MODULE_SECURITY_RANK` 值越低抗 DPI 越强。所有用户可见的协议排序必须调用 `discovery_list_modules_by_security()`（定义在 `core/discovery.sh`），不得自行实现排序逻辑。当前顺序：Xray+Reality(10) → Hysteria2(20) → Shadowsocks(40) → AmneziaWG(50)。`deploy.sh` 菜单、`profiles.sh`、`generate_subscription.sh` 均已使用。新增协议时填入对应的 rank 值使其自动插入正确位置。
+
+
+## NSH shared UI
+
+The client UI lives in `app/ui/` and is built with the locally installed NSH
+toolchain (`nsh --version`; currently `0.10.0`). The generated declarations in
+`app/ui/.nsh/types/**` and the package's actual behavior are authoritative for
+the API surface; consult official NSH coding/design guides, MCP, or installed
+skills when available rather than guessing from web React/CSS patterns.
+
+### Commands
+
+```sh
+cd app/ui
+nsh check              # type/compile check
+nsh test               # headless functional + layout tests
+```
+
+`App.test.tsx` includes the responsive matrix: compact phone (including
+320 safe-area + `fontScale`), 360/390/430, 600/768 top tabs, 820 sidebar,
+1024/1280 split layouts, 1600/1920 capped reading width. UI layout decisions
+belong in `app/ui/layout.ts`; screens consume `adaptiveLayout()`, `textSize()`,
+`safeAreaPadding()`, `SplitLayout`, and the existing components. See
+[docs/design/ux-ui/adaptive-layout.md](design/ux-ui/adaptive-layout.md).
+
+### Design and verification rules
+
+- Reuse existing components/tokens before creating a new component; keep
+  platform differences behind the layout/host boundary.
+- Cover loading, empty, error, disabled, offline and long-content states for
+  changed screens, not only the happy path.
+- Distinguish evidence levels: build/type check; headless tests/layout tree;
+  simulator/emulator or real device screenshots and interaction. Do not mark a
+  platform visually accepted without real rendering evidence.
+- Use the project's existing web/Android/iOS build scripts; do not add a new
+  UI framework, icon system, or styling system for a single screen.

@@ -55,6 +55,27 @@ docs/          roadmap, ADRs, deployment/client docs, runbooks
 - Timebox investigations (about one day). If something does not converge after
   two attempts, stop and bring the options to the user instead of adding tooling.
 
+## Shared NSH UI (`app/ui`)
+
+- Treat the installed NSH version (`nsh --version`; currently 0.10.0) and
+  `app/ui/.nsh/types/**` as the API contract. Check official NSH docs/MCP or
+  installed skills when available; do not infer NSH APIs from React, CSS,
+  SwiftUI or Flutter habits.
+- Keep business logic in `core/` / `core/mobile-bridge`; platform hosts stay thin.
+  Reuse existing shared primitives (`Section`, `DisclosureSection`, `PrimaryButton`,
+  `Field`, `SplitLayout`) and layout tokens in `app/ui/layout.ts`
+  (`adaptiveLayout`, `textSize`, `safeAreaPadding`, `formRowStyle`) instead of
+  adding platform branches, fixed widths, or a second visual system.
+- Before UI changes run `cd app/ui && nsh check && nsh test`. Layout changes must
+  add/update multi-viewport assertions in `App.test.tsx` (see
+  `docs/design/ux-ui/adaptive-layout.md`); prefer real device/window screenshots
+  or layout inspection when available. Headless tests are not real-device visual
+  acceptance: report PASS / FAIL / NOT TESTED / BLOCKED honestly and never claim
+  an unverified platform passed.
+- Prefer existing NSH capabilities over new dependencies or custom frameworks;
+  add an official/third-party package only when the installed NSH version and
+  target platform support it and the need is concrete.
+
 ## Invariants (do not break)
 
 - No real deployment domains, IPs, subscription paths or secrets in the repo;
