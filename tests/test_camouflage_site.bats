@@ -87,6 +87,21 @@ assert_no_third_party_urls() {
     grep -q '^generated:' "$STATE_DIR/camouflage_site.state"
 }
 
+@test "反复切换域名重新部署时默认伪装站每次都同步更新" {
+    render "one.example.com"
+    grep -q 'rel="canonical" href="https://one.example.com/"' "$WEB_ROOT/index.html"
+    render "two.example.net"
+    grep -q 'rel="canonical" href="https://two.example.net/"' "$WEB_ROOT/index.html"
+    ! grep -q 'one.example.com' "$WEB_ROOT/index.html" "$WEB_ROOT/404.html"
+    render "one.example.com"
+    grep -q 'rel="canonical" href="https://one.example.com/"' "$WEB_ROOT/index.html"
+    ! grep -q 'two.example.net' "$WEB_ROOT/index.html" "$WEB_ROOT/404.html"
+    render "three.example.org"
+    grep -q 'rel="canonical" href="https://three.example.org/"' "$WEB_ROOT/index.html"
+    ! grep -q 'one.example.com' "$WEB_ROOT/index.html" "$WEB_ROOT/404.html"
+    grep -q '^generated:' "$STATE_DIR/camouflage_site.state"
+}
+
 @test "旧版域名变更误标为 external:manual 的默认伪装站会重新生成" {
     render "149-28-45-248.sslip.io"
     printf 'external:manual\n' > "$STATE_DIR/camouflage_site.state"
