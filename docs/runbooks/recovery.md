@@ -65,4 +65,14 @@ easynet-controller cloud firewall target
 
 在服务器的“连接与检查”面板确认目标后可重启全部受管服务，或输入准确版本标签及可信发布包 SHA-256 执行升级。升级替换安装目录并保留 .env。先备份，完成后逐项检查服务状态。更新脚本不等于升级每个协议运行时。
 
-`easynet-controller logs target` 会遮盖常见的凭据、链接和私钥块。日志匹配无法识别所有机密，分享前仍需人工检查系统地址、域名与业务信息。
+从包含日志修复的构建开始（0.13.1 正式包尚未包含），以下命令读取一次后退出，可用于旧版服务器。
+
+```sh
+easynet-controller logs target        # 六个核心服务合计最近 40 条
+easynet-controller logs target hy2    # 指定服务最近 120 条
+easynet-controller logs target deploy # 最近 120 行部署日志
+```
+
+需要实时跟踪时，在服务器上使用 `easynet logs`，按 Ctrl-C 停止。分享日志前请注意，实时跟踪的原始输出没有客户端脱敏保护。
+
+客户端会遮盖常见的凭据、链接和私钥块。日志匹配无法识别所有机密，分享前仍需人工检查系统地址、域名与业务信息。

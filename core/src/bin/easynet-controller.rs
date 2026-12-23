@@ -33,7 +33,7 @@ Servers
 Deploy and operate (runs the EasyNet Bash tool on the server as root)
   deploy NAME --env FILE --profile compat|balanced|strict [--source DIR] [--yes]
   status NAME
-  logs NAME [SERVICE]
+  logs NAME [SERVICE]              脱敏日志快照，默认 40 行，指定服务或 deploy 时 120 行
   traffic NAME                     查看服务端网卡累计流量
   restart NAME SERVICE|all
   upgrade NAME --tag TAG --sha256 SHA 校验摘要、升级并自动回滚失败
@@ -1830,12 +1830,18 @@ impl App {
                 )));
             }
         }
+        let snippet = if cmd == "logs" {
+            easynet_core::operations::log_snapshot(extra.first().map(String::as_str))
+                .map_err(AppError::message)?
+        } else {
+            let mut command_args = vec![cmd];
+            command_args.extend(extra.iter().map(String::as_str));
+            deploy::easynet_cmd(&command_args)
+        };
         let target = self.server(&name)?;
         let client = self.dial(&target)?;
         let sudo = target.privilege.mode == "sudo";
-        let mut command_args: Vec<&str> = vec![cmd];
-        command_args.extend(extra.iter().map(String::as_str));
-        let command = remote::as_root(sudo, &deploy::easynet_cmd(&command_args));
+        let command = remote::as_root(sudo, &snippet);
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
         let code = client.run(&command, None, &mut stdout, &mut stderr)?;

@@ -11,10 +11,16 @@
 
 | 事项 | 已验证 | 后续 |
 | --- | --- | --- |
-| [#6 客户端](https://github.com/EasyIndie/EasyNet/issues/6) | 0.12.0 已验证 macOS 扩展与按需重连、iPhone 分流与 DNS、Android 按 App 分流。iOS 调试构建已直接执行 App Intents。 | 补测从快捷指令 App 调起正式签名版本，以及节点失效后的自动切换。 |
-| [#8 运维](https://github.com/EasyIndie/EasyNet/issues/8) | 0.13.1 隔离测试覆盖正常升级、安装失败、版本不符、服务异常、配置变更和丢失。 | 在明确授权的临时 VPS 复验升级、失败恢复和流量，核对导出的脱敏日志。Windows/Linux 延后，管理 Agent 与 SSH 救援不做。 |
+| [#6 客户端](https://github.com/EasyIndie/EasyNet/issues/6) | 0.12.0 已验证 macOS 扩展与按需重连、iPhone 分流与 DNS、Android 按 App 分流。iOS 调试构建已直接执行 App Intents。 | 本地双节点 Auto 切换通过。正式签名快捷指令、真实网络切换见 [#12](https://github.com/EasyIndie/EasyNet/issues/12)。 |
+| [#8 运维](https://github.com/EasyIndie/EasyNet/issues/8) | 0.13.1 隔离测试覆盖正常升级、安装失败、版本不符、服务异常、配置变更和丢失。 | 临时 VPS 升级、错误摘要回滚、流量通过。断连恢复和正式包导出见 [#12](https://github.com/EasyIndie/EasyNet/issues/12)。Windows/Linux 延至 [#11](https://github.com/EasyIndie/EasyNet/issues/11)，管理 Agent 与 SSH 救援不做。 |
 | [#9 商店](https://github.com/EasyIndie/EasyNet/issues/9) | Apple 和 Google 开发者账号均已开通。 | 验证 TestFlight 与 Google Play 内测安装，再完成商店资料和审核。 |
 | [#7 云管理](https://github.com/EasyIndie/EasyNet/issues/7) | Vultr 已支持实例管理、账单和用量查询。 | 真实成本对账、云防火墙变更、第二云厂商。 |
+
+### 2026-12-24 验收补充
+
+- 自建订阅的 `Proxy → Auto` 组合使用固定版本 sing-box 1.14.2 做本地回环测试。两个模拟 HTTP 节点使用 2 秒探测间隔，较快的 A 停用后新请求切到 B。正式配置间隔为 5 分钟。导入订阅的「测速并自动选择」是手动触发的 TCP 测速。
+- 临时 Ubuntu 24.04 VPS（compat）从 0.13.0 开始，错误 SHA-256 回滚至 0.13.0，正确摘要升级至 0.13.1。三次检查均为 6 个服务 active、配置哈希一致、权限 600、快照无残留。两次流量读取收发均增长。实例和临时 SSH 密钥已销毁。
+- 0.13.1 验收暴露 CLI 日志阻塞。修复后用本地模拟 SSH 服务验证默认、hy2、deploy 三条命令均脱敏并退出。NSH 测试验证传给 `file.save` 的文件名与脱敏正文，未操作系统文件选择器。
 
 下文按时间保留历史验收记录，早期的待办以本节为准。
 

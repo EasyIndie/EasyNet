@@ -1028,33 +1028,17 @@ fn logs_server(dirs: &Dirs, data: &Value) -> Result<Value, String> {
         .unwrap_or("")
         .trim()
         .to_string();
+    let snippet = if service.is_empty() || matches!(service.as_str(), "deploy" | "deploy-log") {
+        format!(
+            "{} 2>/dev/null || echo 'no deploy log yet'",
+            easynet_core::operations::log_snapshot(Some("deploy"))?
+        )
+    } else {
+        easynet_core::operations::log_snapshot(Some(&service))?
+    };
     let target = target(dirs, &id)?;
     let client = dial(dirs, &target)?;
     let sudo = target.privilege.mode == "sudo";
-    let snippet = if service.is_empty() || service == "deploy" {
-        "tail -n 120 /root/.easynet/logs/latest.log 2>/dev/null || echo 'no deploy log yet'"
-            .to_string()
-    } else {
-        let unit = match service.as_str() {
-            "xray" => "xray",
-            "hysteria2" => "hysteria-server",
-            "shadowsocks" => "shadowsocks-rust-server",
-            "wireguard" => "awg-quick@wg0",
-            "nginx" => "nginx",
-            "fail2ban" => "fail2ban",
-            other => other,
-        };
-        if unit.is_empty()
-            || unit.len() > 64
-            || !unit
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'@' | b'.' | b'_' | b'-'))
-        {
-            let _ = client.close();
-            return Err(format!("invalid service name {service:?}"));
-        }
-        format!("journalctl -u {} -n 120 --no-pager", remote::quote(unit))
-    };
     let out = client
         .output(&remote::as_root(sudo, &snippet))
         .map_err(|e| e.to_string())?;

@@ -127,7 +127,7 @@ function handlers(state: { servers: Server[]; deployed: boolean; sshKey: string;
     },
     "server.restart": (data: unknown) => { state.calls.push({ name: "server.restart", data }); return { text: "restarted" }; },
     "server.upgrade": (data: unknown) => { state.calls.push({ name: "server.upgrade", data }); return { text: "upgraded" }; },
-    "server.logs": () => ({ id: "alpha", text: "deploy log line" }),
+    "server.logs": () => ({ id: "alpha", text: "deploy log line\n[redacted]" }),
     "vpn.connect": (data: unknown) => {
       state.calls.push({ name: "vpn.connect", data });
       return { status: "connected", mode: "tun", server: "alpha", detail: "pid=1 mode=tun root=true" };
@@ -428,7 +428,9 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   await app.waitUntil(() => app.texts().some((text) => text.includes("deploy log line")));
   await app.press("id:logs-export");
   await app.waitUntil(() => app.texts().some((text) => text.includes("脱敏日志已导出")));
-  expect((state.calls.find(c => c.name === "file.save")?.data as { name?: string; text?: string })?.name).toBe("easynet-alpha-logs.txt");
+  const exported = state.calls.find(c => c.name === "file.save")?.data as { name?: string; text?: string };
+  expect(exported?.name).toBe("easynet-alpha-logs.txt");
+  expect(exported?.text).toBe("deploy log line\n[redacted]");
   await app.press("id:server-traffic");
   await app.waitFor("id:server-traffic-report");
   expect(app.texts().some((text) => text.includes("eth0"))).toBe(true);

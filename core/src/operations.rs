@@ -167,6 +167,38 @@ pub fn parse_shell_traffic(text: &str) -> Result<ServerTraffic, String> {
     })
 }
 
+/// SSH callers buffer until EOF, so never use the server's interactive logs command.
+/// None selects the core journal; the app defaults to the deployment log instead.
+pub fn log_snapshot(service: Option<&str>) -> Result<String, String> {
+    let Some(name) = service else {
+        return Ok("journalctl -u xray.service -u hysteria-server.service -u shadowsocks-rust-server.service -u awg-quick@wg0.service -u nginx.service -u fail2ban.service -n 40 --no-pager".into());
+    };
+    let unit = match name {
+        "deploy" | "deploy-log" => return Ok("tail -n 120 /root/.easynet/logs/latest.log".into()),
+        "xray" | "reality" | "xray-reality" => "xray.service",
+        "hysteria2" | "hysteria" | "hy2" => "hysteria-server.service",
+        "shadowsocks" | "ss" | "ss2022" => "shadowsocks-rust-server.service",
+        "wireguard" | "wg" | "amneziawg" | "awg" => "awg-quick@wg0.service",
+        "nginx" | "edge" => "nginx.service",
+        "fail2ban" | "f2b" => "fail2ban.service",
+        "singbox" | "sing-box" | "client" => "easynet-singbox.service",
+        _ if !name.is_empty()
+            && name.len() <= 64
+            && !name.starts_with('-')
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'@' | b'.' | b'_' | b'-')) =>
+        {
+            name
+        }
+        _ => return Err(format!("invalid service name {name:?}")),
+    };
+    Ok(format!(
+        "journalctl -u {} -n 120 --no-pager",
+        crate::remote::quote(unit)
+    ))
+}
+
 /// Omit complete lines instead of attempting to preserve parts of credentials.
 pub fn redact_logs(text: &str) -> String {
     let mut private = false;
@@ -320,6 +352,33 @@ fi
                 fs::read_to_string(project.join(".env")).unwrap(),
                 "original"
             );
+        }
+    }
+
+    #[test]
+    fn log_snapshots_are_finite_and_validate_units() {
+        let all = log_snapshot(None).unwrap();
+        assert_eq!(all.matches(" -u ").count(), 6);
+        assert!(all.ends_with("-n 40 --no-pager"));
+        for (alias, unit) in [
+            ("wg", "awg-quick@wg0.service"),
+            ("hy2", "hysteria-server.service"),
+            ("ss", "shadowsocks-rust-server.service"),
+            ("custom@a.service", "custom@a.service"),
+        ] {
+            let cmd = log_snapshot(Some(alias)).unwrap();
+            assert!(cmd.contains(unit));
+            assert!(cmd.ends_with("-n 120 --no-pager"));
+            assert!(!cmd.contains(" -f"));
+        }
+        for name in ["deploy", "deploy-log"] {
+            assert_eq!(
+                log_snapshot(Some(name)).unwrap(),
+                "tail -n 120 /root/.easynet/logs/latest.log"
+            );
+        }
+        for bad in ["", "--follow", "a;id", "a b", &"x".repeat(65)] {
+            assert!(log_snapshot(Some(bad)).is_err());
         }
     }
 

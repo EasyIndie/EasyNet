@@ -135,6 +135,8 @@ fn rejects_bad_input() {
     let output = run_cli(&root, "", &["logs", "a", "x;rm -rf /"]);
     assert!(!output.status.success());
     assert!(stderr(&output).contains("invalid service"));
+    let output = run_cli(&root, "", &["logs", "a", "--follow"]);
+    assert!(stderr(&output).contains("invalid service"));
     let output = run_cli(&root, "", &["connect", "a"]);
     assert!(!output.status.success());
     assert!(stderr(&output).contains("profile fetch a"));
