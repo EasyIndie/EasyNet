@@ -407,6 +407,10 @@ final class EmbedViewController: UIViewController, UIDocumentPickerDelegate {
         let dnsDomain = launchArgument("--easynet-dns-domain")
         let dnsHost = launchArgument("--easynet-dns-host")
         let dnsIp = launchArgument("--easynet-dns-ip")
+        let routingMode = launchArgument("--easynet-routing-mode")
+        let customRulesJSON = launchArgument("--easynet-custom-rules-json")
+        let dnsMode = launchArgument("--easynet-dns-mode")
+        let dnsUrl = launchArgument("--easynet-dns-url")
         Task { @MainActor in
             if let wizardMode {
                 do {
@@ -448,10 +452,12 @@ final class EmbedViewController: UIViewController, UIDocumentPickerDelegate {
                         NSLog("EASYNET_OPS error=\(error.localizedDescription)")
                     }
                 }
-                if let url = URL(string: "https://api.ipify.org") {
+                if let url = URL(string: "https://myip.ipip.net") {
                     let started = Date()
                     do {
-                        let (data, _) = try await URLSession.shared.data(from: url)
+                        var request = URLRequest(url: url)
+                        request.timeoutInterval = 12
+                        let (data, _) = try await URLSession.shared.data(for: request)
                         let ip = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                         NSLog("EASYNET_AUTOTEST https ip=\(ip) elapsed=\(Date().timeIntervalSince(started))")
                     } catch {
@@ -508,6 +514,23 @@ final class EmbedViewController: UIViewController, UIDocumentPickerDelegate {
                         NSLog("EASYNET_OPS backup_dns_error=\(error.localizedDescription)")
                     }
                 }
+                if let routingMode, !routingMode.isEmpty {
+                    let result = try await core.callAsync("routing.set", ["id": server, "mode": routingMode])
+                    NSLog("EASYNET_AUTOTEST routing_mode=\(result["message"] as? String ?? routingMode)")
+                }
+                if let customRulesJSON,
+                   let data = customRulesJSON.data(using: .utf8),
+                   let rules = try JSONSerialization.jsonObject(with: data) as? [[String: Any]]
+                {
+                    let result = try await core.callAsync("routing.set_rules", ["id": server, "rules": rules])
+                    NSLog("EASYNET_AUTOTEST custom_rules=\(rules.count) message=\(result["message"] as? String ?? "")")
+                }
+                if let dnsMode, !dnsMode.isEmpty {
+                    let result = try await core.callAsync("routing.set_dns", [
+                        "id": server, "mode": dnsMode, "remote_url": dnsUrl ?? "",
+                    ])
+                    NSLog("EASYNET_AUTOTEST dns=\(dnsMode) message=\(result["message"] as? String ?? "")")
+                }
                 let prepared = try await core.callAsync("vpn.prepare", ["id": server])
                 guard let config = prepared["config"] as? String, !config.isEmpty else {
                     throw NSError(domain: "EasyNet", code: 32, userInfo: [
@@ -515,6 +538,7 @@ final class EmbedViewController: UIViewController, UIDocumentPickerDelegate {
                     ])
                 }
                 let ruleSets = prepared["rule_sets"] as? [String: String] ?? [:]
+                NSLog("EASYNET_AUTOTEST prepared bytes=\(config.utf8.count) rule_sets=\(ruleSets.count) warnings=\((prepared["warnings"] as? [String])?.count ?? 0)")
                 _ = await vpn.start(config: config, server: server, ruleSets: ruleSets)
                 var connected = false
                 for _ in 0..<40 {
@@ -530,15 +554,33 @@ final class EmbedViewController: UIViewController, UIDocumentPickerDelegate {
                     if status == "error" { break }
                 }
                 if connected {
-                    if let url = URL(string: "https://api.ipify.org") {
+                    try await Task.sleep(nanoseconds: 2_500_000_000)
+                    let traffic = await vpn.traffic()
+                    NSLog("EASYNET_AUTOTEST traffic=\(traffic)")
+                    let odBefore = await vpn.onDemand()
+                    do {
+                        _ = try await vpn.setOnDemand(true)
+                        let odOn = await vpn.onDemand()
+                        _ = try await vpn.setOnDemand(false)
+                        let odOff = await vpn.onDemand()
+                        NSLog("EASYNET_AUTOTEST on_demand before=\(odBefore) on=\(odOn) off=\(odOff)")
+                    } catch {
+                        NSLog("EASYNET_AUTOTEST on_demand_error=\(error.localizedDescription)")
+                    }
+                    if let url = URL(string: "https://myip.ipip.net") {
                         do {
-                            let (data, _) = try await URLSession.shared.data(from: url)
+                            var request = URLRequest(url: url)
+                            request.timeoutInterval = 12
+                            let (data, _) = try await URLSession.shared.data(for: request)
                             let ip = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                             NSLog("EASYNET_AUTOTEST ip=\(ip)")
                         } catch {
                             NSLog("EASYNET_AUTOTEST http_error=\(error.localizedDescription)")
                         }
                     }
+                    try await Task.sleep(nanoseconds: 1_000_000_000)
+                    let traffic2 = await vpn.traffic()
+                    NSLog("EASYNET_AUTOTEST traffic_after=\(traffic2)")
                     _ = await vpn.stop()
                     try await Task.sleep(nanoseconds: 1_500_000_000)
                     let payload = vpn.refreshPayload()

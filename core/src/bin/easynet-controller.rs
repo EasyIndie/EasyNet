@@ -2077,6 +2077,28 @@ fn parse_networkserviceorder(output: &str) -> Vec<(String, String)> {
     services
 }
 
+fn parse_nwi_interfaces(output: &str) -> Vec<String> {
+    let mut interfaces = Vec::new();
+    for line in output.lines() {
+        let trimmed = line.trim();
+        let Some(name) = trimmed.split_whitespace().next() else {
+            continue;
+        };
+        if !trimmed.contains(": flags")
+            || !trimmed.contains("(IPv4")
+            || name.starts_with("utun")
+            || name.starts_with("lo")
+            || name.starts_with("bridge")
+        {
+            continue;
+        }
+        if !interfaces.iter().any(|item: &String| item == name) {
+            interfaces.push(name.to_string());
+        }
+    }
+    interfaces
+}
+
 fn parse_proxy_state(output: &str) -> ProxyState {
     let mut state = ProxyState::default();
     for line in output.lines() {
@@ -2138,14 +2160,27 @@ impl SystemProxyGuard {
         let interface = parse_default_interface(&String::from_utf8_lossy(&route.stdout));
         let order = run_networksetup(&["-listnetworkserviceorder"])?;
         let services = parse_networkserviceorder(&order);
-        let service = interface
-            .as_deref()
-            .and_then(|device| {
-                services
-                    .iter()
-                    .find(|(dev, _)| dev == device)
-                    .map(|(_, name)| name.clone())
-            })
+        let mut selected_service = interface.as_deref().and_then(|device| {
+            services
+                .iter()
+                .find(|(dev, _)| dev == device)
+                .map(|(_, name)| name.clone())
+        });
+        if selected_service.is_none() {
+            let nwi = Command::new("/usr/sbin/scutil")
+                .arg("--nwi")
+                .output()
+                .ok()
+                .map(|output| String::from_utf8_lossy(&output.stdout).to_string())
+                .unwrap_or_default();
+            for device in parse_nwi_interfaces(&nwi) {
+                if let Some((_, name)) = services.iter().find(|(dev, _)| *dev == device) {
+                    selected_service = Some(name.clone());
+                    break;
+                }
+            }
+        }
+        let service = selected_service
             .or_else(|| services.first().map(|(_, name)| name.clone()))
             .ok_or_else(|| {
                 AppError::message("cannot find an active macOS network service for system proxy")
@@ -2202,10 +2237,11 @@ impl SystemProxyGuard {
                 "https" => ("-setsecurewebproxy", "-setsecurewebproxystate"),
                 _ => ("-setsocksfirewallproxy", "-setsocksfirewallproxystate"),
             };
-            if state.enabled && !state.server.is_empty() && state.port > 0 {
+            if !state.server.is_empty() && state.port > 0 {
                 let port_text = state.port.to_string();
                 let _ = run_networksetup(&[set_flag, &service, &state.server, port_text.as_str()]);
-            } else {
+            }
+            if !state.enabled {
                 let _ = run_networksetup(&[state_flag, &service, "off"]);
             }
         }
@@ -2255,6 +2291,12 @@ mod system_proxy_tests {
             ("en7".to_string(), "USB 10/100/1000 LAN".to_string())
         );
         assert_eq!(services[1], ("en0".to_string(), "Wi-Fi".to_string()));
+    }
+
+    #[test]
+    fn parses_nwi_interfaces_skips_vpn_tunnels() {
+        let output = "Network information\n\nIPv4 network interface information\n   utun4 : flags      : 0x7 (IPv4,IPv6,DNS)\n   en0 : flags      : 0x5 (IPv4,DNS)\n   en6 : flags      : 0x2 (IPv6)\n";
+        assert_eq!(parse_nwi_interfaces(output), vec!["en0".to_string()]);
     }
 
     #[test]

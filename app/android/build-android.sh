@@ -54,7 +54,7 @@ NDK="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/28.1.13356709}"
 BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
 ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
 OUT="$ROOT/build"
-VERSION_NAME="${VERSION_NAME:-$(cat "$REPO_ROOT/VERSION" 2>/dev/null || echo 0.11.0)}"
+VERSION_NAME="${VERSION_NAME:-$(cat "$REPO_ROOT/VERSION" 2>/dev/null || echo 0.12.0)}"
 if [[ -z "${VERSION_CODE:-}" ]]; then
   if [[ "$VERSION_NAME" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
     VERSION_CODE=$((10#${BASH_REMATCH[1]} * 10000 + 10#${BASH_REMATCH[2]} * 100 + 10#${BASH_REMATCH[3]}))

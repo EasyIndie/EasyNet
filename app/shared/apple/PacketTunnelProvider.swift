@@ -24,6 +24,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider,
     private var networkSettings: NEPacketTunnelNetworkSettings?
     private var pathMonitor: NWPathMonitor?
     private var lastNetworkPath: String = ""
+    private var lastNetworkRefresh: TimeInterval = 0
 
     private static let maxLogBytes = 256 * 1024
     private static let logQueue = DispatchQueue(label: "com.easynet.app.tunnel.log", qos: .utility)
@@ -431,8 +432,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider,
         pathMonitor = monitor
         monitor.pathUpdateHandler = { [weak self] (path: Network.NWPath) in
             let description = self?.describe(path) ?? ""
+            let signature = self?.physicalNetworkSignature(path) ?? ""
             let previous = self?.lastNetworkPath ?? ""
-            self?.lastNetworkPath = description
+            self?.lastNetworkPath = signature
             listener.updateNetworkPath(description)
             if path.status != .unsatisfied, let iface = path.availableInterfaces.first {
                 listener.updateDefaultInterface(
@@ -445,9 +447,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider,
                 listener.updateDefaultInterface("", interfaceIndex: -1, isExpensive: false, isConstrained: false)
             }
             // Refresh the system resolver state (and libbox DNS cache) after a
-            // Wi-Fi/cellular handover; otherwise the local DNS server can keep
-            // using the previous network's resolver until reconnect.
-            if !previous.isEmpty, previous != description, path.status == .satisfied {
+            // physical Wi-Fi/cellular handover. Ignore tunnel interface changes
+            // caused by clearDNSCache() reasserting the network settings, or
+            // reasserting would retrigger itself in a loop.
+            if !previous.isEmpty, previous != signature, path.status == .satisfied {
+                let now = Date().timeIntervalSince1970
+                if now - (self?.lastNetworkRefresh ?? 0) < 5.0 {
+                    return
+                }
+                self?.lastNetworkRefresh = now
                 self?.extLog("network path changed, refreshing DNS settings")
                 DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.4) { [weak self] in
                     self?.clearDNSCache()
@@ -461,6 +469,22 @@ final class PacketTunnelProvider: NEPacketTunnelProvider,
         pathMonitor?.cancel()
         pathMonitor = nil
         lastNetworkPath = ""
+        lastNetworkRefresh = 0
+    }
+
+    private func physicalNetworkSignature(_ path: Network.NWPath) -> String {
+        let status: String
+        switch path.status {
+        case .satisfied: status = "satisfied"
+        case .unsatisfied: status = "unsatisfied"
+        case .requiresConnection: status = "requiresConnection"
+        @unknown default: status = "unknown"
+        }
+        let interfaces = path.availableInterfaces
+            .filter { $0.type == .wifi || $0.type == .cellular || $0.type == .wiredEthernet }
+            .map { "\($0.name)#\($0.index)/\($0.type)" }
+            .joined(separator: ",")
+        return "\(status) interfaces=\(interfaces)"
     }
 
     private func describe(_ path: Network.NWPath) -> String {

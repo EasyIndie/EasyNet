@@ -390,5 +390,17 @@ Rust 核心验证配对导入、错误密钥拒绝和重复导入。NSH 无头�
   - PICO 4 真机（临时 compat VPS；验收后实例、临时 SSH 密钥与状态已删除，生产实例未触碰）：流量统计 `available=true` 且累计上下行非零；按 App 分流设为仅代理 PICO 浏览器后，EasyNet 自身探测源地址回到物理 Wi-Fi，流量统计仅剩隧道控制流量；快捷方式 CONNECT / DISCONNECT 可启动 / 停止 libbox；Quick Settings Tile 与静态快捷方式已注册。测试后已恢复官方 0.11.0 APK（versionCode 1100）。
   - 未验证：iOS/macOS 按需连接与 App Intents 真机/Store 签名流程；`--system-proxy` 未在本机实际改写系统代理（仅解析与应用层单元测试）。
 
+### 0.12.0 发布前真机复验（2026-12-23）
+
+- **iPhone SE 3 真机 PASS**（0.12.0 开发签名 Debug 构建 + 临时 compat VPS，临时 VPS/SSH 密钥/状态/测试 App 已清理，生产实例未触碰）：
+  - 服务端发布 3 个规则集后，`vpn.prepare` 返回 3 个规则集，扩展日志 `materialized 3 rule set(s)`；
+  - 智能分流 + Fake-IP + 自定义 DoH `https://dns.google/dns-query` 连接成功；
+  - 自定义规则 `domain_suffix=myip.ipip.net → proxy` 覆盖内置 CN 直连，探测出口为临时 VPS；
+  - 流量统计 `available=1` 且累计上下行非零；按需连接 `on`/`off` 切换成功；断开清理正常；
+  - 真机发现并修复 iOS 网络路径监控与 `clearDNSCache()` 互相触发导致的状态抖动循环（忽略虚拟接口并加 5s 冷却）；
+  - iOS App Intents 已编译并确认二进制包含符号，未在快捷指令 App 中实际执行。
+- **macOS CLI 真机 PASS**：`connect --system-proxy` 实际修改 Wi-Fi 服务的 HTTP/HTTPS/SOCKS 代理为 `127.0.0.1:17891`，Ctrl-C 后恢复原值并关闭；默认路由为 VPN 隧道（Shadowrocket）时正确回退到物理 Wi-Fi 服务；补充 NWI 接口解析测试（4 项）。
+- **未完成**：macOS 宿主 0.12.0 Network Extension 整包的真机/签名安装验收（本机已有 Shadowrocket VPN，未切换网络）；发布工作流与 0.12.0 资产校验。
+
 
 Phase 3 剩余工作拆分跟踪：#6 通用客户端增强、#7 BYOC 扩展与 TCO、#8 运维闭环与平台扩展、#9 商店正式发布。

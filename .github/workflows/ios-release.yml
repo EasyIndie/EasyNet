@@ -10,7 +10,7 @@ on:
       version:
         description: "Version name for non-tag builds"
         type: string
-        default: "0.11.0"
+        default: "0.12.0"
       build_number:
         description: "Build number (defaults to workflow run number)"
         type: string
@@ -126,7 +126,7 @@ jobs:
           if [[ "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
             VERSION_NAME="${GITHUB_REF_NAME#v}"
           else
-            VERSION_NAME="${INPUTS_VERSION:-0.11.0}"
+            VERSION_NAME="${INPUTS_VERSION:-0.12.0}"
           fi
           BUILD_NUMBER="${INPUTS_BUILD_NUMBER:-${GITHUB_RUN_NUMBER:-1}}"
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"

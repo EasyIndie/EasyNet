@@ -222,7 +222,9 @@ setup_file() {
     grep -q 'unregisterNetworkCallback(callback)' "$kt"
     local swift="$REPO_ROOT/app/shared/apple/PacketTunnelProvider.swift"
     grep -q 'network path changed, refreshing DNS settings' "$swift"
-    grep -q 'previous != description' "$swift"
+    grep -q 'previous != signature' "$swift"
+    grep -q 'physicalNetworkSignature' "$swift"
+    grep -q 'lastNetworkRefresh' "$swift"
     grep -q 'clearDNSCache()' "$swift"
 }
 
