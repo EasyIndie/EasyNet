@@ -23,7 +23,11 @@
 - **macOS 修复**：按需连接状态读取与按需自动重连后的 App 状态刷新已修复并复验。
 
 ### 验证
-- 待临时 VPS 验收后补充。
+- **临时 VPS 升级/回滚验收 PASS**（临时 compat VPS 先安装 0.12.0，再升级到 0.13.0，完成后实例/SSH 密钥/临时状态已清理，生产实例未触碰）：
+  - 成功升级：`upgrade accept-ops --tag 0.13.0 --sha256 <pin>` 完成快照、SHA256 校验、安装、版本校验、`.env` 哈希不变校验、核心服务重启并确认全部 `active`（`VERSION=0.13.0`）。
+  - 失败回滚：使用错误 SHA 触发校验失败，自动恢复升级前快照；服务器版本保持 `0.13.0`、`.env` 哈希不变、回滚快照清理、核心服务全部 `active`。
+  - `traffic accept-ops` 输出 `interface/rx_bytes/tx_bytes/uptime_seconds`；`status` 输出凭据/地址行被 `[redacted]` 遮盖。
+- Core fmt/clippy/tests（97 项）、`app/cargo check`、NSH 47 项、Fast Bats 509 项通过（含升级/回滚与流量/脱敏静态测试、Bats 升级假安装回滚测试）。
 
 ## [0.12.0] - 2026-12-23
 

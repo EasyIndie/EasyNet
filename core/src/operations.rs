@@ -77,7 +77,7 @@ pub fn upgrade_command(tag: &str, sha: &str) -> Result<String, String> {
     // release installer, verifies version/config/services, and restores the
     // snapshot if any step fails.
     let script = format!(
-        r#"set -euo pipefail
+        r#"set -eu
 project="{install}"
 backup_root="/root/.easynet/upgrade-rollback"
 mkdir -p "$backup_root"
@@ -118,7 +118,7 @@ if [ -n "$failed" ]; then
   exit 1
 fi
 rm -rf "$backup"
-echo "升级完成: $tag"
+echo "升级完成: {tag}"
 bash "$project/scripts/easynet" status
 "#
     );

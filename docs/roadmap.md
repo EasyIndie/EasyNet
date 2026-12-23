@@ -435,4 +435,13 @@ Rust 核心验证配对导入、错误密钥拒绝和重复导入。NSH 无头�
   - 临时 VPS/SSH 密钥/状态与测试 App 已清理，生产实例未触碰。
 
 
+
+### 0.13.0 运维闭环（#8-A/B，2026-12-23）
+
+- **#8-A 验证升级与自动回滚**：客户端生成自包含升级脚本（不依赖旧版 `easynet` 脚本），升级前对 `/opt/easynet` 快照并记录 `.env` SHA-256；升级后校验版本、`.env`、重启并确认核心服务 active；失败自动回滚并重启旧版本。服务端 `easynet upgrade` 同步具备相同快照/验证/回滚逻辑；CLI 新增 `upgrade NAME --tag TAG --sha256 SHA`。
+- **#8-B 流量/使用量观测与脱敏日志导出**：新增 `server.traffic`（托管实例走云厂商按日流量；普通服务器走 `easynet traffic` 网卡计数器）；UI 新增流量/使用量展示与“导出脱敏日志”，CLI 新增 `traffic NAME`。
+- 临时 VPS 验收 PASS：0.12.0 → 0.13.0 校验/重启/服务 active/配置哈希一致；错误 SHA 触发自动回滚并恢复 0.13.0；`traffic` 解析正常；`status` 输出脱敏；资源已清理，生产未触碰。
+- 验证：Core 97 项、NSH 47 项、Fast Bats 509 项、`app/cargo check` 通过。
+
+
 Phase 3 剩余工作拆分跟踪：#6 通用客户端增强、#7 BYOC 扩展与 TCO、#8 运维闭环与平台扩展、#9 商店正式发布。
