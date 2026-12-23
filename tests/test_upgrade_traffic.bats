@@ -37,8 +37,17 @@ if [ "${EASYNET_FAKE_CHANGE_ENV:-0}" = "1" ]; then
 fi
 SCRIPT
     chmod 755 "$root/project/scripts/install.sh"
+    mkdir -p "$root/bin"
+    cat > "$root/bin/systemctl" <<'SCRIPT'
+#!/usr/bin/env bash
+if [ "${1:-}" = "show" ]; then echo "not-found"; exit 0; fi
+if [ "${1:-}" = "is-active" ]; then echo "active"; exit 0; fi
+exit 0
+SCRIPT
+    chmod 755 "$root/bin/systemctl"
 
     # Success path: version updated and services restarted.
+    export PATH="$root/bin:$PATH"
     export EASYNET_PROJECT_DIR="$root/project"
     export EASYNET_UPGRADE_BACKUP_ROOT="$root/backups"
     export EASYNET_RESTART_MARKER="$root/restart.log"

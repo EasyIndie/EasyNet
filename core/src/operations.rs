@@ -69,17 +69,61 @@ pub fn upgrade_command(tag: &str, sha: &str) -> Result<String, String> {
     {
         return Err("expected an exact release tag and 64-digit SHA-256".into());
     }
-    Ok(format!(
-        "cd {} && EASYNET_INSTALL_ONLY=true EASYNET_SKIP_SHA256=false EASYNET_TARBALL_SHA256={} bash scripts/easynet upgrade {} && test \"$(cat {}/VERSION)\" = {} && {}",
-        deploy::INSTALL_DIR,
-        sha.to_ascii_lowercase(),
-        tag,
-        deploy::INSTALL_DIR,
-        tag,
-        deploy::easynet_cmd(&["status"])
-    ))
+    let install = deploy::INSTALL_DIR;
+    let sha = sha.to_ascii_lowercase();
+    // This script is sent by the client and executed on the server, so it
+    // works even when the currently installed easynet script predates the
+    // rollback support. It snapshots the install tree, runs the pinned
+    // release installer, verifies version/config/services, and restores the
+    // snapshot if any step fails.
+    let script = format!(
+        r#"set -euo pipefail
+project="{install}"
+backup_root="/root/.easynet/upgrade-rollback"
+mkdir -p "$backup_root"
+backup="$backup_root/$(date +%Y%m%d-%H%M%S)-$$"
+cp -a "$project" "$backup"
+env_before=""
+if [ -f "$project/.env" ]; then env_before="$(sha256sum "$project/.env" | awk '{{print $1}}')"; fi
+tmp_dir="$(mktemp -d)"
+cp "$project/scripts/install.sh" "$tmp_dir/install.sh"
+failed=""
+EASYNET_VERSION="{tag}" EASYNET_INSTALL_ONLY=true EASYNET_SKIP_SHA256=false EASYNET_TARBALL_SHA256="{sha}" bash "$tmp_dir/install.sh" || failed="install"
+rm -rf "$tmp_dir"
+after="$(cat "$project/VERSION" 2>/dev/null || printf 'unknown')"
+if [ -z "$failed" ] && [ "$after" != "{tag}" ]; then failed="version_mismatch"; fi
+if [ -z "$failed" ] && [ -f "$project/.env" ]; then
+  env_after="$(sha256sum "$project/.env" | awk '{{print $1}}')"
+  [ "$env_after" = "$env_before" ] || failed="env_changed"
+fi
+if [ -z "$failed" ]; then bash "$project/scripts/easynet" restart all >/dev/null 2>&1 || failed="restart_failed"; fi
+if [ -z "$failed" ]; then
+  for unit in xray.service hysteria-server.service shadowsocks-rust-server.service awg-quick@wg0.service nginx.service fail2ban.service; do
+    if [ "$(systemctl show -p LoadState --value "$unit" 2>/dev/null || true)" = "loaded" ] && [ "$(systemctl is-active "$unit" 2>/dev/null || true)" != "active" ]; then
+      failed="service_inactive:$unit"
+      break
+    fi
+  done
+fi
+if [ -n "$failed" ]; then
+  echo "升级失败（$failed），回滚到升级前快照 ..." >&2
+  if rm -rf "$project" && cp -a "$backup" "$project"; then
+    bash "$project/scripts/easynet" restart all >/dev/null 2>&1 || true
+    after="$(cat "$project/VERSION" 2>/dev/null || printf 'unknown')"
+    echo "已回滚: $after"
+    rm -rf "$backup"
+  else
+    echo "自动回滚失败，升级前快照保留在: $backup" >&2
+  fi
+  exit 1
+fi
+rm -rf "$backup"
+echo "升级完成: $tag"
+bash "$project/scripts/easynet" status
+"#
+    );
+    Ok(script)
 }
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerTraffic {
     pub interface: String,
@@ -191,11 +235,11 @@ mod tests {
     #[test]
     fn pinned_release_only() {
         let pin = "a".repeat(64);
-        assert!(
-            upgrade_command("0.9.0", &pin)
-                .unwrap()
-                .contains("EASYNET_TARBALL_SHA256=")
-        );
+        let command = upgrade_command("0.9.0", &pin).unwrap();
+        assert!(command.contains("EASYNET_TARBALL_SHA256="));
+        assert!(command.contains("cp -a"));
+        assert!(command.contains("service_inactive"));
+        assert!(command.contains("已回滚"));
         assert!(upgrade_command("0.9.0;exit", &pin).is_err());
         assert!(upgrade_command("0.9.0", "").is_err());
     }
