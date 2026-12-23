@@ -1,7 +1,22 @@
 # EasyNet 路线图
 
-更新：2026-12-22。取代 `docs/planning/` 下的 G0–G6 计划与任务卡（保存在标签
+更新：2026-12-24。取代 `docs/planning/` 下的 G0–G6 计划与任务卡（保存在标签
 `archive/chatgpt-g0-2026-10-18`）。
+
+## 当前状态（2026-12-24）
+
+[0.13.1](https://github.com/EasyIndie/EasyNet/releases/tag/0.13.1) 修复客户端远程 Shell 兼容性、升级结果误报、失败时可能提前退出，以及原有 `.env` 丢失时未触发回滚的问题。0.13.0 标签未包含提交 `40f5ed7` 的两处脚本修复，之前临时 VPS 的记录不能替代 0.13.1 正式包验收。
+
+发布提交 `2dc8237` 的五个标签工作流均已通过，GitHub Release 共 14 个资产。服务端压缩包、APK、AAB、IPA 和 PKG 的 SHA-256 均匹配。APK 版本码 1301，IPA 主应用和 VPN 扩展均为 0.13.1（build 26），PKG 已验证签名、公证与 stapler。商店构建成功不代表已提交审核。
+
+| 事项 | 已验证 | 后续 |
+| --- | --- | --- |
+| [#6 客户端](https://github.com/EasyIndie/EasyNet/issues/6) | 0.12.0 已验证 macOS 扩展与按需重连、iPhone 分流与 DNS、Android 按 App 分流。iOS 调试构建已直接执行 App Intents。 | 补测从快捷指令 App 调起正式签名版本，以及节点失效后的自动切换。 |
+| [#8 运维](https://github.com/EasyIndie/EasyNet/issues/8) | 0.13.1 隔离测试覆盖正常升级、安装失败、版本不符、服务异常、配置变更和丢失。 | 在明确授权的临时 VPS 复验升级、失败恢复和流量，核对导出的脱敏日志。Windows/Linux 延后，管理 Agent 与 SSH 救援不做。 |
+| [#9 商店](https://github.com/EasyIndie/EasyNet/issues/9) | Apple 和 Google 开发者账号均已开通。 | 验证 TestFlight 与 Google Play 内测安装，再完成商店资料和审核。 |
+| [#7 云管理](https://github.com/EasyIndie/EasyNet/issues/7) | Vultr 已支持实例管理、账单和用量查询。 | 真实成本对账、云防火墙变更、第二云厂商。 |
+
+下文按时间保留历史验收记录，早期的待办以本节为准。
 
 ## 目标
 

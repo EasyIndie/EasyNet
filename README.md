@@ -6,7 +6,7 @@
   </picture>
 </p>
 
-# EasyNet — 境外 VPS 代理服务器部署方案
+# EasyNet — 自托管 VPN 客户端与 VPS 管理工具
 
 [![Tests](https://github.com/EasyIndie/EasyNet/actions/workflows/tests.yml/badge.svg)](https://github.com/EasyIndie/EasyNet/actions/workflows/tests.yml)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
@@ -14,7 +14,14 @@
 
 ## 项目概述
 
-一套完整的境外 VPS 部署方案，实现在受限网络环境下的稳定科学上网服务。支持 4 种主流协议，满足不同场景需求。
+EasyNet 让你在 macOS、iOS 和 Android 上连接自己的 VPS，也可以直接导入已有订阅。客户端通过 SSH 管理服务器，关闭客户端后，服务端仍可独立运行。
+
+| 你想做什么 | 从哪里开始 |
+| --- | --- |
+| 使用已有订阅 | 从 [GitHub Releases](https://github.com/EasyIndie/EasyNet/releases/latest) 获取 macOS 签名 PKG 或 Android APK，导入订阅链接或二维码。iOS 的安装与签名见[移动端发布说明](docs/mobile-release.md)。 |
+| 部署自己的 VPS | 参考[快速开始](#快速开始)或[部署指南](docs/deployment.md)。已有 VPS 可通过 SSH 管理，也支持通过 Vultr 创建实例。 |
+| 维护服务器 | 在服务器详情查看流量、导出脱敏日志，或按版本和 SHA-256 校验升级。使用客户端发起升级前，请先将客户端更新到 0.13.1 或更高版本。 |
+| 使用第三方客户端 | 参考[订阅与客户端说明](docs/clients.md)。 |
 
 ## 核心特性
 
@@ -208,13 +215,13 @@ EASYNET_UNINSTALL_MODULE=edge ./server/uninstall.sh
 - [部署说明](./docs/deployment.md) — 部署、协议选择、订阅承载、完整配置项清单
 - [客户端说明](./docs/clients.md) — 全平台客户端安装、导入与常见问题
 - [故障排查指南](./docs/troubleshooting-guide.md) — 分协议、分场景的排障流程
-- [架构评估报告](./docs/architecture-review.md) — 代码质量与架构改进建议
-- [安全审计报告](./docs/security-audit.md) — 协议抗 DPI 与实现层安全评估
-- [统一服务端方案分析](./docs/unified-backend-analysis.md) — sing-box / Xray-core 收敛可行性与趋势（结论：维持现状，优先评估 Xray-core）
-- [服务端演进路线图](./docs/server-roadmap.md) — 现状盘点 + 业内趋势 + 演进方向（近期加固 → xray-unified PoC → 长期触发器）
-- [统一跨平台客户端方案](./docs/unified-client-analysis.md) — Flutter + sing-box 核心的 7 平台方案（仅方案）
-- [第三轮全面审计（2026-09-27）](./docs/audit-round3.md) — 重置后复验 + 历史问题闭环核验（31 项）
-- [第二轮全面审计（2026-09-27）](./docs/audit-2026-09-27.md) — 重置后全新部署验收 + 安全/稳定/性能/客户端体验
+- [架构评估报告（历史归档）](https://github.com/EasyIndie/EasyNet/blob/08da5f40f093a59bb0dfb2c1fd6260b6f0e1e942/docs/architecture-review.md) — 代码质量与架构改进建议
+- [安全审计报告（历史归档）](https://github.com/EasyIndie/EasyNet/blob/08da5f40f093a59bb0dfb2c1fd6260b6f0e1e942/docs/security-audit.md) — 协议抗 DPI 与实现层安全评估
+- [统一服务端方案分析（历史归档）](https://github.com/EasyIndie/EasyNet/blob/08da5f40f093a59bb0dfb2c1fd6260b6f0e1e942/docs/unified-backend-analysis.md) — sing-box / Xray-core 收敛可行性与趋势（结论：维持现状，优先评估 Xray-core）
+- [服务端演进路线图（历史归档）](https://github.com/EasyIndie/EasyNet/blob/08da5f40f093a59bb0dfb2c1fd6260b6f0e1e942/docs/server-roadmap.md) — 现状盘点 + 业内趋势 + 演进方向（近期加固 → xray-unified PoC → 长期触发器）
+- [统一跨平台客户端方案（历史归档）](https://github.com/EasyIndie/EasyNet/blob/08da5f40f093a59bb0dfb2c1fd6260b6f0e1e942/docs/unified-client-analysis.md) — Flutter + sing-box 核心的 7 平台方案（仅方案）
+- [第三轮全面审计（2026-09-27）（历史归档）](https://github.com/EasyIndie/EasyNet/blob/08da5f40f093a59bb0dfb2c1fd6260b6f0e1e942/docs/audit-round3.md) — 重置后复验 + 历史问题闭环核验（31 项）
+- [第二轮全面审计（2026-09-27）（历史归档）](https://github.com/EasyIndie/EasyNet/blob/08da5f40f093a59bb0dfb2c1fd6260b6f0e1e942/docs/audit-2026-09-27.md) — 重置后全新部署验收 + 安全/稳定/性能/客户端体验
 - [SSH 加固](./server/security/harden_ssh.sh) — 部署默认应用（`EASYNET_HARDEN_SSH=false` 可关闭），部署成功后自动确认，失败保留 10 分钟自动回滚保险
 - [运维 Runbook](./docs/runbooks/) — [VPS 运行时审计](./docs/runbooks/vps-audit.md)、[SSH 加固手册](./docs/runbooks/ssh-hardening.md)、[监控告警配置](./docs/runbooks/monitoring.md)
 
