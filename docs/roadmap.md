@@ -414,4 +414,16 @@ Rust 核心验证配对导入、错误密钥拒绝和重复导入。NSH 无头�
 - Tag 工作流：Android / iOS / macOS / macOS App Store 发布成功；Tests tag 任务因旧 tag 已创建 Release 的竞态失败（资产由旧 tag 的 Tests 运行创建），已修复 `tests.yml` 使发布资产上传幂等（`358ea47`），后续 tag 不再复发。
 
 
+
+### macOS 0.12.0 真机复验（2026-12-23）
+
+- 安装 GitHub Release `EasyNet-0.12.0.pkg` 提取的 0.12.0 App（旧 0.10.1 备份为 `/Applications/EasyNet-0.10.1.app`），系统扩展激活为 `com.easynet.app.tunnel (0.12.0/23)`。
+- Release 宿主 `--selftest` 连接/断开临时 compat VPS 成功；真实 UI 连接后：
+  - 规则集状态检测为已发布；自定义规则 `domain_suffix=myip.ipip.net → proxy` 生效，出口为临时 VPS；
+  - 连接页实时速率与累计流量正常显示；
+  - 打开按需连接后系统写入 `OnDemandEnabled=true`；手动断开后系统按需自动重连成功；通过系统设置关闭按需连接。
+- 发现 2 个 macOS 宿主问题待修：按需连接开启后 App 仍显示“已关闭”（`ne_bridge` 的 `on_demand.enabled` 读取不准确）；按需自动重连后 App 状态未刷新（仍显示未连接）。
+- 临时 VPS、SSH 密钥、临时状态已清理，生产实例未触碰；验收后恢复 Shadowrocket 连接。
+
+
 Phase 3 剩余工作拆分跟踪：#6 通用客户端增强、#7 BYOC 扩展与 TCO、#8 运维闭环与平台扩展、#9 商店正式发布。
