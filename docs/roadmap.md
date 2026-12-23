@@ -422,7 +422,10 @@ Rust 核心验证配对导入、错误密钥拒绝和重复导入。NSH 无头�
   - 规则集状态检测为已发布；自定义规则 `domain_suffix=myip.ipip.net → proxy` 生效，出口为临时 VPS；
   - 连接页实时速率与累计流量正常显示；
   - 打开按需连接后系统写入 `OnDemandEnabled=true`；手动断开后系统按需自动重连成功；通过系统设置关闭按需连接。
-- 发现 2 个 macOS 宿主问题待修：按需连接开启后 App 仍显示“已关闭”（`ne_bridge` 的 `on_demand.enabled` 读取不准确）；按需自动重连后 App 状态未刷新（仍显示未连接）。
+- 发现 2 个 macOS 宿主问题并在后续修复复验通过：
+  1. 按需状态读取：`freshOnDemandEnabledLocked` 每次通过 `loadAllFromPreferences` 读取系统真实 `onDemandEnabled`；开启/关闭按需连接后 UI 状态即时正确，重启保持一致。
+  2. 按需自动重连后状态：`stopLocked` 不再强制写 disconnected，改为刷新 manager 实际连接状态并保留协议中的 server id；手动断开后系统按需自动重连，App 正确显示已连接与流量统计。
+  - 回归用开发宿主（复用已激活 0.12.0 扩展）复验：连接、按需开启/关闭、断开触发自动重连、UI 状态均通过；临时 VPS/SSH 密钥/临时状态已清理。
 - 临时 VPS、SSH 密钥、临时状态已清理，生产实例未触碰；验收后恢复 Shadowrocket 连接。
 
 

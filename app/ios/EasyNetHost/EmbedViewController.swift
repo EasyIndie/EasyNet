@@ -153,6 +153,30 @@ final class EmbedViewController: UIViewController, UIDocumentPickerDelegate {
         #endif
     }
 
+#if DEBUG
+    private func runIntentAutotest() async {
+        guard #available(iOS 16.0, *) else {
+            NSLog("EASYNET_INTENT unavailable")
+            return
+        }
+        do {
+            _ = try await EasyNetConnectIntent().perform()
+            NSLog("EASYNET_INTENT connect=ok")
+            try await Task.sleep(nanoseconds: 3_000_000_000)
+            let check = SystemVPNController(hostName: "intent-check")
+            let connected = check.refreshPayload()
+            NSLog("EASYNET_INTENT after_connect=\(connected)")
+            _ = try await EasyNetDisconnectIntent().perform()
+            NSLog("EASYNET_INTENT disconnect=ok")
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+            let stopped = check.refreshPayload()
+            NSLog("EASYNET_INTENT after_disconnect=\(stopped)")
+        } catch {
+            NSLog("EASYNET_INTENT error=\(error.localizedDescription)")
+        }
+    }
+#endif
+
     private func loadBundledUI() {
         if let url = Bundle.main.url(forResource: "bundle", withExtension: "nshc", subdirectory: "nsh") {
             do {
@@ -389,6 +413,23 @@ final class EmbedViewController: UIViewController, UIDocumentPickerDelegate {
     }
 
     private func runAutotestIfNeeded() {
+#if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--easynet-stop-only") {
+            Task { @MainActor in
+                let all = await SystemVPNController(hostName: "debug").stopAllVPNManagersForDebug()
+                let payload = await self.vpn.stop()
+                NSLog("EASYNET_STOP_ONLY all=\(all) payload=\(payload)")
+            }
+            return
+        }
+        if ProcessInfo.processInfo.arguments.contains("--easynet-intent-autotest") {
+            Task { @MainActor in
+                await self.runIntentAutotest()
+                NSLog("EASYNET_INTENT done")
+            }
+            return
+        }
+#endif
         if let subscriptionURL = launchArgument("--easynet-subscription-url") {
             Task { @MainActor in
                 await self.runSubscriptionAutotest(url: subscriptionURL)

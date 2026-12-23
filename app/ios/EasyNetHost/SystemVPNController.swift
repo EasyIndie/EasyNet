@@ -268,4 +268,31 @@ final class SystemVPNController: NSObject, VPNControlling, @unchecked Sendable {
             }
         }
     }
+
+#if DEBUG
+    func stopAllVPNManagersForDebug() async -> [String: Any] {
+        var results: [[String: Any]] = []
+        do {
+            let managers = try await NETunnelProviderManager.loadAllFromPreferences()
+            for manager in managers {
+                guard let proto = manager.protocolConfiguration as? NETunnelProviderProtocol,
+                      proto.providerBundleIdentifier == VPNTunnelContract.providerBundleID
+                else { continue }
+                let before = manager.connection.status.rawValue
+                manager.isOnDemandEnabled = false
+                manager.onDemandRules = nil
+                try? await manager.saveToPreferences()
+                manager.connection.stopVPNTunnel()
+                results.append([
+                    "server": proto.providerConfiguration?[VPNTunnelContract.serverKey] as? String ?? "",
+                    "before": before,
+                    "after": manager.connection.status.rawValue,
+                ])
+            }
+        } catch {
+            return ["error": error.localizedDescription]
+        }
+        return ["count": results.count, "managers": results]
+    }
+#endif
 }

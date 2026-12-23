@@ -87,6 +87,7 @@ static BOOL wait_semaphore(dispatch_semaphore_t sem, NSTimeInterval seconds) {
 @property (nonatomic, strong) EasyNetActivationWaiter *activationWaiter;
 @property (nonatomic, strong) id statusObserver;
 - (NSString *)trafficLocked;
+- (BOOL)freshOnDemandEnabledLocked;
 - (NSString *)onDemandLocked;
 - (NSString *)setOnDemandLocked:(BOOL)enabled;
 @end
@@ -409,9 +410,17 @@ static BOOL wait_semaphore(dispatch_semaphore_t sem, NSTimeInterval seconds) {
             }
         }
     }
-    self.serverID = nil;
-    self.status = @"disconnected";
-    self.detail = @"Packet Tunnel stopped";
+    if (self.manager) {
+        NETunnelProviderProtocol *proto = (NETunnelProviderProtocol *)self.manager.protocolConfiguration;
+        if ([proto isKindOfClass:[NETunnelProviderProtocol class]] &&
+            [proto.providerBundleIdentifier isEqualToString:kProviderBundleID] &&
+            [proto.providerConfiguration[@"server"] isKindOfClass:[NSString class]]) {
+            self.serverID = proto.providerConfiguration[@"server"];
+        }
+    }
+    // On-demand may reconnect immediately after stopVPNTunnel; report the
+    // actual connection state instead of forcing "disconnected".
+    [self refreshStatusLocked];
     return [self jsonLocked];
 }
 
@@ -452,10 +461,41 @@ static BOOL wait_semaphore(dispatch_semaphore_t sem, NSTimeInterval seconds) {
     return text.length > 0 ? text : unavailable;
 }
 
+- (BOOL)freshOnDemandEnabledLocked {
+    if (!self.manager) {
+        [self loadManagerLocked];
+    }
+    __block BOOL enabled = self.manager ? self.manager.isOnDemandEnabled : NO;
+    __block BOOL found = NO;
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    [NETunnelProviderManager loadAllFromPreferencesWithCompletionHandler:^(
+        NSArray<NETunnelProviderManager *> *managers,
+        NSError *error
+    ) {
+        if (!error) {
+            for (NETunnelProviderManager *manager in managers) {
+                NETunnelProviderProtocol *proto = (NETunnelProviderProtocol *)manager.protocolConfiguration;
+                if ([proto isKindOfClass:[NETunnelProviderProtocol class]] &&
+                    [proto.providerBundleIdentifier isEqualToString:kProviderBundleID]) {
+                    enabled = manager.isOnDemandEnabled;
+                    found = YES;
+                    break;
+                }
+            }
+        }
+        dispatch_semaphore_signal(sem);
+    }];
+    if (!wait_semaphore(sem, 5.0) || !found) {
+        return self.manager ? self.manager.isOnDemandEnabled : NO;
+    }
+    return enabled;
+}
+
 - (NSString *)onDemandJsonLocked {
+    BOOL enabled = [self freshOnDemandEnabledLocked];
     NSDictionary *payload = @{
         @"supported": @YES,
-        @"enabled": @(self.manager ? self.manager.isOnDemandEnabled : NO),
+        @"enabled": @(enabled),
     };
     NSData *data = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
     if (!data) {
