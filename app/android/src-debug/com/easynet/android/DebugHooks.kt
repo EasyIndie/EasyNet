@@ -5,6 +5,7 @@ import android.util.Log
 import android.content.Context
 import java.net.HttpURLConnection
 import java.net.URL
+import org.json.JSONArray
 import org.json.JSONObject
 
 private const val TAG = "EasyNetAndroid"
@@ -90,6 +91,40 @@ object DebugHooks {
                 } else {
                     CoreBridge.call("profile.fetch", mapOf("id" to server), stateDir)
                 }
+                val routingMode = intent?.getStringExtra("easynet_routing_mode")
+                if (!routingMode.isNullOrEmpty()) {
+                    CoreBridge.call("routing.set", mapOf("id" to server, "mode" to routingMode), stateDir)
+                    Log.i(TAG, "EASYNET_AUTOTEST routing_mode=$routingMode")
+                }
+                val rulesB64 = intent?.getStringExtra("easynet_custom_rules_base64")
+                val rulesRaw = if (!rulesB64.isNullOrEmpty()) {
+                    String(Base64.decode(rulesB64, Base64.DEFAULT), Charsets.UTF_8)
+                } else {
+                    intent?.getStringExtra("easynet_custom_rules")
+                }
+                if (!rulesRaw.isNullOrEmpty()) {
+                    val array = JSONArray(rulesRaw)
+                    val rules = (0 until array.length()).map { index ->
+                        val item = array.getJSONObject(index)
+                        mapOf(
+                            "kind" to item.getString("kind"),
+                            "value" to item.getString("value"),
+                            "action" to item.getString("action"),
+                        )
+                    }
+                    CoreBridge.call("routing.set_rules", mapOf("id" to server, "rules" to rules), stateDir)
+                    Log.i(TAG, "EASYNET_AUTOTEST custom_rules=${rules.size}")
+                }
+                val dnsMode = intent?.getStringExtra("easynet_dns_mode")
+                if (!dnsMode.isNullOrEmpty()) {
+                    val dnsUrl = intent?.getStringExtra("easynet_dns_url") ?: ""
+                    CoreBridge.call(
+                        "routing.set_dns",
+                        mapOf("id" to server, "mode" to dnsMode, "remote_url" to dnsUrl),
+                        stateDir,
+                    )
+                    Log.i(TAG, "EASYNET_AUTOTEST dns_mode=$dnsMode")
+                }
                 if (opsTest) {
                     try {
                         val before = CoreBridge.call("backup.list", mapOf("id" to server), stateDir)
@@ -142,6 +177,19 @@ object DebugHooks {
         mainHandler.postDelayed({ pollAutotest(attempt + 1) }, 500)
     }
 
+    private fun MainActivity.probeExtra(label: String, url: String) {
+        try {
+            val conn = URL(url).openConnection() as HttpURLConnection
+            conn.connectTimeout = 8000
+            conn.readTimeout = 8000
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+                .replace("\n", " ").replace("\r", " ").trim().take(80)
+            Log.i(TAG, "EASYNET_AUTOTEST probe_$label=$body")
+        } catch (error: Exception) {
+            Log.i(TAG, "EASYNET_AUTOTEST probe_${label}_error=${error.message}")
+        }
+    }
+
     private fun MainActivity.httpCheck() {
         try {
             val conn = URL("https://api.ipify.org").openConnection() as HttpURLConnection
@@ -151,6 +199,11 @@ object DebugHooks {
             Log.i(TAG, "EASYNET_AUTOTEST ip=$ip")
         } catch (error: Exception) {
             Log.e(TAG, "EASYNET_AUTOTEST http_error=$error")
+        }
+        if (intent?.getBooleanExtra("easynet_probe_extended", false) == true) {
+            probeExtra("cn", "https://myip.ipip.net")
+            probeExtra("ads", "https://ad.doubleclick.net")
+            probeExtra("baidu", "https://www.baidu.com")
         }
         mainHandler.post {
             controller.stop()
@@ -185,6 +238,17 @@ object DebugHooks {
                         "supported=${profile.optInt("supported_node_count")} warnings=${profile.optJSONArray("warnings")?.length() ?: 0}",
                 )
                 if (profileId.isEmpty()) throw IllegalStateException("no profile id")
+                if (intent?.getBooleanExtra("easynet_test_latency", false) == true) {
+                    val latency = CoreBridge.call(
+                        "profiles.test_latency",
+                        mapOf("id" to profileId, "apply" to true, "timeout_ms" to 2000),
+                        stateDir,
+                    )
+                    Log.i(
+                        TAG,
+                        "EASYNET_SUB_AUTOTEST latency selected=${latency.optString("selected_node_id")} fast=${latency.optString("fast_node_id")} count=${latency.optJSONArray("latencies")?.length() ?: 0} message=${latency.optString("message")}",
+                    )
+                }
                 val refreshed = CoreBridge.call("profiles.refresh", mapOf("id" to profileId), stateDir)
                 Log.i(TAG, "EASYNET_SUB_AUTOTEST refresh nodes=${refreshed.optJSONObject("profile")?.optInt("node_count") ?: 0}")
                 val exported = CoreBridge.call("profiles.export", mapOf("id" to profileId), stateDir)

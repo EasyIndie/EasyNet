@@ -358,4 +358,14 @@ Rust 核心验证配对导入、错误密钥拒绝和重复导入。NSH 无头�
 - 本地检查：Core fmt/clippy/tests（core 96、engine 14、mobile-bridge 17 等）、`app/cargo check`、NSH 47 项、Fast Bats 505 项通过；新增规则与 Fake-IP 配置均通过真实 `sing-box 1.14.4 check`。
 - 尚未真机复验：自定义规则与 DNS 模式的实际连接效果（含 Fake-IP 在 iOS/Android 的域名还原）；剩余 #6 项为按 App 分流、本地代理/系统代理、按需连接/快捷指令/自动化入口与流量统计。
 
+### #6 两批改动 PICO 4 真机验收（2026-12-23）
+
+使用当前 main 调试构建 + 临时 `compat` VPS（临时域名；验收后实例、DNS、SSH 密钥与测试状态全部删除，生产实例未触碰）：
+
+- **智能分流基线**：3 个规则集预取落盘并改写本地路径；`myip.ipip.net` 返回本地出口、`api.ipify.org` 返回临时 VPS、广告域名被拒绝、百度正常；默认接口保持 `wlan0`。
+- **自定义规则 + DNS/Fake-IP**：添加 `domain_suffix=ipip.net → proxy` 后，`myip.ipip.net` 改为返回 VPS 出口（覆盖内置 CN 直连）；DNS 设为 `fakeip` + 自定义 DoH `https://dns.google/dns-query` 后配置包含 `remote/fakeip/local` 服务器与 `query_type A/AAAA → fakeip` 规则，连接、国内外探测与广告拒绝均正常；DoH 地址通过 HTTPS 校验。
+- **规则集缓存**：第二次连接 nginx 仅收到 `manifest.json` 请求（未重复下载 `.srs`）；停止 nginx 后仍使用本地缓存规则集完成连接与分流探测。
+- **节点测速/自动选择**：导入 `/singbox` 订阅得到 3 个节点，测速并自动选择 `EasyNet-Reality`（233 ms），真实连接出口为 VPS，删除订阅后剩余 0。
+- PICO 4 已恢复正式 0.10.3 APK（versionCode 1003）；未复验项仍为 iOS/macOS 真机规则集落盘与 UI 交互、真实 WiFi/蜂窝切换。
+
 Phase 3 剩余工作拆分跟踪：#6 通用客户端增强、#7 BYOC 扩展与 TCO、#8 运维闭环与平台扩展、#9 商店正式发布。
