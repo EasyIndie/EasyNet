@@ -1128,6 +1128,7 @@ fn main() -> ExitCode {
         "server.trust",
         "server.check",
         "server.status",
+        "server.traffic",
         "server.restart",
         "server.upgrade",
         "server.logs",

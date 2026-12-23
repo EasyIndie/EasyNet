@@ -117,6 +117,14 @@ function handlers(state: { servers: Server[]; deployed: boolean; sshKey: string;
       };
     },
     "server.status": () => ({ id: "alpha", text: "xray active" }),
+    "server.traffic": (data: unknown) => {
+      state.calls.push({ name: "server.traffic", data });
+      return { id: "alpha", source: "server", interface: "eth0", rx_bytes: 1048576, tx_bytes: 2097152, uptime_seconds: 3660 };
+    },
+    "file.save": (data: unknown) => {
+      state.calls.push({ name: "file.save", data });
+      return { saved: true };
+    },
     "server.restart": (data: unknown) => { state.calls.push({ name: "server.restart", data }); return { text: "restarted" }; },
     "server.upgrade": (data: unknown) => { state.calls.push({ name: "server.upgrade", data }); return { text: "upgraded" }; },
     "server.logs": () => ({ id: "alpha", text: "deploy log line" }),
@@ -418,6 +426,13 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   await app.press("id:tab-servers");
   await app.waitFor("日志");
   await app.waitUntil(() => app.texts().some((text) => text.includes("deploy log line")));
+  await app.press("id:logs-export");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("脱敏日志已导出")));
+  expect((state.calls.find(c => c.name === "file.save")?.data as { name?: string; text?: string })?.name).toBe("easynet-alpha-logs.txt");
+  await app.press("id:server-traffic");
+  await app.waitFor("id:server-traffic-report");
+  expect(app.texts().some((text) => text.includes("eth0"))).toBe(true);
+  expect(state.calls.find(c => c.name === "server.traffic")?.data).toEqual({ id: "alpha" });
   await app.press("id:status-server");
   await app.waitFor("xray active");
   await app.press("id:restart-server");

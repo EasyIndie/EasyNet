@@ -460,7 +460,7 @@ class MainActivity : Activity() {
     private fun registerHandlers() {
         for (method in listOf(
             "servers.list", "server.add", "server.remove", "server.probe",
-            "server.trust", "server.check", "server.status", "server.restart", "server.upgrade", "server.logs", "server.verify", "profile.fetch",
+            "server.trust", "server.check", "server.status", "server.traffic", "server.restart", "server.upgrade", "server.logs", "server.verify", "profile.fetch",
             "routing.set", "routing.status", "routing.enable", "routing.set_rules", "routing.set_dns",
             "subscription.server_links",
             "profiles.list", "profiles.import", "profiles.refresh",

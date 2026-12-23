@@ -34,7 +34,9 @@ Deploy and operate (runs the EasyNet Bash tool on the server as root)
   deploy NAME --env FILE --profile compat|balanced|strict [--source DIR] [--yes]
   status NAME
   logs NAME [SERVICE]
+  traffic NAME                     查看服务端网卡累计流量
   restart NAME SERVICE|all
+  upgrade NAME --tag TAG --sha256 SHA 校验摘要、升级并自动回滚失败
 
 Client
   profile fetch NAME                fetch generated client configs
@@ -1761,16 +1763,63 @@ impl App {
         Ok(())
     }
 
+    fn upgrade(&self, args: &[String]) -> Result<(), AppError> {
+        let name = leading_name(args, "upgrade")?;
+        let mut tag = None;
+        let mut sha = None;
+        let mut index = 1;
+        while index < args.len() {
+            match args[index].as_str() {
+                "--tag" => tag = Some(next_value(args, &mut index, "--tag")?),
+                "--sha256" => sha = Some(next_value(args, &mut index, "--sha256")?),
+                other => return Err(usage(format!("upgrade: unknown argument {other}"))),
+            }
+            index += 1;
+        }
+        let (Some(tag), Some(sha)) = (tag, sha) else {
+            return Err(usage("upgrade NAME --tag TAG --sha256 SHA"));
+        };
+        let command =
+            easynet_core::operations::upgrade_command(&tag, &sha).map_err(AppError::message)?;
+        let target = self.server(&name)?;
+        let client = self.dial(&target)?;
+        let sudo = target.privilege.mode == "sudo";
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let code = client.run(
+            &remote::as_root(sudo, &command),
+            None,
+            &mut stdout,
+            &mut stderr,
+        )?;
+        let _ = client.close();
+        let mut text = String::from_utf8_lossy(&stdout).to_string();
+        let err = String::from_utf8_lossy(&stderr);
+        if !err.is_empty() {
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            text.push_str(&err);
+        }
+        let text = easynet_core::operations::redact_logs(&text);
+        print!("{text}");
+        if code != 0 {
+            return Err(AppError::message(format!("upgrade exited with {code}")));
+        }
+        Ok(())
+    }
+
     fn ops(&self, cmd: &str, args: &[String]) -> Result<(), AppError> {
         let name = leading_name(args, cmd)?;
         let extra = &args[1..];
         match cmd {
             "status" if extra.is_empty() => {}
             "logs" if extra.len() <= 1 => {}
+            "traffic" if extra.is_empty() => {}
             "restart" if extra.len() == 1 => {}
             _ => {
                 return Err(usage(
-                    "status NAME | logs NAME [SERVICE] | restart NAME SERVICE|all",
+                    "status NAME | logs NAME [SERVICE] | traffic NAME | restart NAME SERVICE|all",
                 ));
             }
         }
@@ -1933,7 +1982,9 @@ fn run(args: Vec<String>) -> Result<(), AppError> {
         ("deploy", "") => app.deploy(rest),
         ("status", "") => app.ops("status", rest),
         ("logs", "") => app.ops("logs", rest),
+        ("traffic", "") => app.ops("traffic", rest),
         ("restart", "") => app.ops("restart", rest),
+        ("upgrade", "") => app.upgrade(rest),
         ("profile", "hysteria2") => {
             use std::os::unix::fs::OpenOptionsExt;
             let [name, path] = rest else {

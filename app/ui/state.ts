@@ -103,6 +103,7 @@ export const backupSource = signal("");
 export const backupSources = signal<string[]>([]);
 export const backupArchive = signal("");
 export const trafficReport = signal("");
+export const serverTrafficReport = signal("");
 export const backupPending = signal(false);
 export const backupRestoreNotice = signal("");
 export const backupRestoreNoticeError = signal(false);

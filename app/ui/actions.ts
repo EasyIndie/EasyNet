@@ -1,5 +1,5 @@
 import { host, Picker } from "nsh";
-import type { VPN, DeviceInfo, ServersResult, ProbeResult, CheckResult, TextResult, SshStatus, SshResult, CloudPlan, CloudPlansResult, CloudResult, DnsStatus, DnsResult, SubscriptionLink, SubscriptionLinksResult, CustomRule, ImportedProfile, ProfileLatencyResult, ProfilesResult, ProfileExportResult } from "./types";
+import type { VPN, DeviceInfo, ServerTrafficResult, ServersResult, ProbeResult, CheckResult, TextResult, SshStatus, SshResult, CloudPlan, CloudPlansResult, CloudResult, DnsStatus, DnsResult, SubscriptionLink, SubscriptionLinksResult, CustomRule, ImportedProfile, ProfileLatencyResult, ProfilesResult, ProfileExportResult } from "./types";
 import * as _env from "./env";
 import * as _state from "./state";
 const { english, tr, delay, localizeMessage, friendlyError, errorText, nextAccountLabel, dnsCleanupSuffix } = _env;
@@ -928,6 +928,62 @@ export const createBackup = () =>
     await refreshBackups(id);
     backupNoticeError.set(false);
     backupNotice.set(result.message ?? tr("备份完成", "Backup completed"));
+  });
+
+function trafficSize(bytes?: number): string {
+  const value = Math.max(0, Number(bytes) || 0);
+  if (value < 1024) return `${Math.round(value)} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let amount = value / 1024;
+  let index = 0;
+  while (amount >= 1024 && index < units.length - 1) {
+    amount /= 1024;
+    index += 1;
+  }
+  return `${amount >= 100 ? amount.toFixed(0) : amount.toFixed(1)} ${units[index]}`;
+}
+
+export const loadServerTraffic = (id: string) =>
+  run("server-traffic", async () => {
+    _state.serverTrafficReport.set("");
+    const result = await host.call<ServerTrafficResult>("server.traffic", { id }, { timeout: 60000 });
+    let report = "";
+    if (result.source === "provider") {
+      report = (result.days ?? []).slice(-7).map((day) =>
+        `${day.date ?? ""}  ↓ ${trafficSize(day.incoming_bytes)}  ↑ ${trafficSize(day.outgoing_bytes)}`
+      ).join("\n") || tr("暂无流量数据", "No traffic data");
+    } else {
+      const uptime = Math.max(0, Number(result.uptime_seconds) || 0);
+      const hours = Math.floor(uptime / 3600);
+      const minutes = Math.floor((uptime % 3600) / 60);
+      report = tr(
+        `网卡 ${result.interface ?? "-"} · 本次启动累计\n接收 ${trafficSize(result.rx_bytes)}  发送 ${trafficSize(result.tx_bytes)}\n运行时长 ${hours} 小时 ${minutes} 分钟`,
+        `Interface ${result.interface ?? "-"} · since boot\nRX ${trafficSize(result.rx_bytes)}  TX ${trafficSize(result.tx_bytes)}\nUptime ${hours}h ${minutes}m`,
+      );
+    }
+    if (id === selected()) _state.serverTrafficReport.set(report);
+  }, (text) => _state.serverTrafficReport.set(text));
+
+export const exportLogs = (id: string) =>
+  run("logs-export", async () => {
+    const result = await host.call<TextResult>(
+      "server.logs",
+      { id, service: logService() },
+      { timeout: 0 },
+    );
+    log.set(result.text);
+    const saved = await host.call<{ saved?: boolean }>(
+      "file.save",
+      { name: `easynet-${id}-logs.txt`, text: result.text },
+      { timeout: 0 },
+    );
+    _state.logsNoticeError.set(false);
+    _state.logsNotice.set(saved.saved
+      ? tr("脱敏日志已导出（凭据已遮盖）", "Redacted logs exported")
+      : tr("已取消导出", "Export cancelled"));
+  }, (text) => {
+    _state.logsNotice.set(text);
+    _state.logsNoticeError.set(true);
   });
 
 export const loadTraffic = () => run("cloud-traffic", async () => {

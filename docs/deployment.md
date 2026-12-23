@@ -721,3 +721,16 @@ fail2ban 存活、订阅端点可达、Edge 证书 7 天到期预警；失败时
 - 建议每周跑一次（官方 geosite 每天更新）。客户端每天更新时会按 `manifest.json` 的 sha256
   判断是否需要重新下载，只有真的变化才重启 sing-box。
 
+
+## 运维闭环：验证升级、流量与日志导出（0.13.0）
+
+- **验证升级与自动回滚**：
+  - 客户端/CLI：`easynet-controller upgrade NAME --tag TAG --sha256 SHA`，或 App「服务器 → 升级服务端程序」。
+  - 服务端 `easynet upgrade <tag>` 在替换安装目录前创建快照并记录 `.env` SHA-256；升级后校验 `VERSION`、`.env` 未变、重启全部核心服务并确认已加载服务均为 `active`；任一步失败自动恢复旧目录与 `.env` 并重启旧版本，返回失败与回滚信息。
+  - 固定 SHA-256 仍由 `EASYNET_TARBALL_SHA256` 强制校验。
+- **流量/使用量观测**：
+  - CLI：`easynet-controller traffic NAME`；App 服务器详情「连接与检查 → 查看流量/使用量」。
+  - 托管实例（有云元数据）优先展示云厂商按日流量；普通服务器读取 `easynet traffic` 的默认网卡累计 rx/tx 与运行时长（当前启动周期）。
+- **脱敏日志导出**：
+  - App 日志面板「导出脱敏日志」会先经服务端/桥接 `redact_logs` 遮盖凭据、令牌、订阅路径与私钥块，再通过系统保存面板导出为文本文件。
+  - CLI `logs` / `status` 输出同样经过脱敏。

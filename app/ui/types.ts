@@ -79,6 +79,15 @@ export type ProbeResult = {
 export type Finding = { name: string; status: string; detail: string };
 export type CheckResult = { id: string; findings: Finding[]; blocking: boolean };
 export type TextResult = { id: string; text: string };
+export type ServerTrafficResult = {
+  id?: string;
+  source?: string;
+  interface?: string;
+  rx_bytes?: number;
+  tx_bytes?: number;
+  uptime_seconds?: number;
+  days?: { date?: string; incoming_bytes?: number; outgoing_bytes?: number }[];
+};
 export type SshStatus = { configured: boolean; detail?: string; keys?: string[] };
 export type SshResult = { message?: string };
 export type DeployLog = { server?: string; text?: string };

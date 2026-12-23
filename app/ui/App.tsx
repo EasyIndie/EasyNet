@@ -32,8 +32,8 @@ import { hostName, hostMode, servers, selected, vpn, traffic, device, deviceNoti
 import { badgeBorder, badgeText, badgeDot, Badge, PermissionHint, Row, sectionIconTint, Section, buttonBackground, buttonText, DisclosureSection, ListToggle, buttonSpinner, Spinner, PrimaryButton, ConfirmPanel, Field, SelectChevron, InlineNotice, ProgressCard, SplitLayout } from "./components";
 import { subscriptionFormatLabel, subscriptionFormatHint, qrRows, qrDarkRuns, qrRunCache, QR_RUN_CACHE_LIMIT, qrRowRuns, QrMatrixView, profileRiskLabel, profileRiskTone, profileRiskReason, profileFormatLabel } from "./profiles";
 import { Tabs, AppHeader, LandscapeBar, FloatingTabBar, Sidebar, WatchBar } from "./navigation";
-import { backupSource, backupSources, backupArchive, trafficReport, maintenance, upgradeTag, upgradeDigest } from "./state";
-import { exportDocument, importBackup, loadTraffic, setAppSplit, setOnDemand, performMaintenance, addServer, removeServer, setDiagnosticsNotice, diagnosticError, probeServer, trustServer, checkServer, fetchProfile, setRoutingMode, checkRoutingRules, enableRoutingRules, saveCustomRules, setRoutingDns, loadSubscriptionLinks, copySubscriptionLink, deployServer, statusServer, logsServer, connect, disconnect, toggleVpn, setProfileError, importProfileRequest, importProfile, scanProfile, connectProfile, disconnectProfile, refreshProfile, selectProfileNode, testProfileLatency, deleteProfile, toggleProfileExport, copyProfileExport, generateSshKey, removeSshKey, saveCloudKey, logoutCloud, logoutDns, selectCloudPlan, selectCloudAccount, selectDnsAccount, loadCloudPlans, createCloud, destroyCloud, saveDnsConfig, prepareDns, applyDns, fallbackToTempDomain, loadBackups, createBackup, restoreBackup, prepareWizard, createWizard, deployWizardAction, deployWizard, useTempDomainAndDeploy, loginCloudflare, handleWizardZone, handleWizardSubdomain, autoDnsAndDeploy, startAddWizard, startServerSetup, rebuildWizardServer, connectWizard } from "./actions";
+import { backupSource, backupSources, backupArchive, trafficReport, serverTrafficReport, maintenance, upgradeTag, upgradeDigest } from "./state";
+import { exportDocument, importBackup, loadTraffic, loadServerTraffic, exportLogs, setAppSplit, setOnDemand, performMaintenance, addServer, removeServer, setDiagnosticsNotice, diagnosticError, probeServer, trustServer, checkServer, fetchProfile, setRoutingMode, checkRoutingRules, enableRoutingRules, saveCustomRules, setRoutingDns, loadSubscriptionLinks, copySubscriptionLink, deployServer, statusServer, logsServer, connect, disconnect, toggleVpn, setProfileError, importProfileRequest, importProfile, scanProfile, connectProfile, disconnectProfile, refreshProfile, selectProfileNode, testProfileLatency, deleteProfile, toggleProfileExport, copyProfileExport, generateSshKey, removeSshKey, saveCloudKey, logoutCloud, logoutDns, selectCloudPlan, selectCloudAccount, selectDnsAccount, loadCloudPlans, createCloud, destroyCloud, saveDnsConfig, prepareDns, applyDns, fallbackToTempDomain, loadBackups, createBackup, restoreBackup, prepareWizard, createWizard, deployWizardAction, deployWizard, useTempDomainAndDeploy, loginCloudflare, handleWizardZone, handleWizardSubdomain, autoDnsAndDeploy, startAddWizard, startServerSetup, rebuildWizardServer, connectWizard } from "./actions";
 
 function profileBusy(id: string, action: string): boolean {
   return profileNoticeTarget() === id && busy() === action;
@@ -2253,6 +2253,12 @@ function App() {
                           {trafficReport() ? <Text style={{ fontSize: textSize(12) }}>{trafficReport()}</Text> : null}
                         </View>
                       ) : null}
+                      <PrimaryButton testID="server-traffic" label={tr("查看流量/使用量", "Server traffic / usage")} onPress={() => void loadServerTraffic(current()!.id)} busy={isBusyAction("server-traffic")} disabled={currentBusy()} />
+                      {serverTrafficReport() ? (
+                        <Text testID="server-traffic-report" class="text-foreground" style={{ fontSize: textSize(12), lineHeight: textSize(18) }}>
+                          {serverTrafficReport()}
+                        </Text>
+                      ) : null}
                       <PrimaryButton testID="status-server" label={tr("服务状态", "Status")} onPress={() => statusServer(current()!.id)} busy={isBusyAction("status")} disabled={currentBusy()} />
                       {maintenance() === "restart:" + current()!.id ? (
                         <ConfirmPanel testID="restart-confirm" title={tr("重启全部服务？", "Restart all services?")}
@@ -2267,7 +2273,7 @@ function App() {
                           <Field testID="upgrade-version" label={tr("发布标签", "Release tag")} value={upgradeTag()} onChange={upgradeTag.set} placeholder="0.9.0" />
                           <Field testID="upgrade-pin" label="easynet.tar.gz SHA-256" value={upgradeDigest()} onChange={upgradeDigest.set} placeholder={tr("输入可信发布摘要", "Trusted release digest")} />
                           <ConfirmPanel testID="upgrade-confirm" title={tr("升级服务端程序？", "Upgrade server software?")}
-                            message={current()!.id + tr(" 将替换安装目录并保留 .env，请先备份。", " will replace the install directory and keep .env. Back up first.")}
+                            message={current()!.id + tr(" 将校验版本/摘要、重启并验证服务；失败会自动回滚旧版本并保留 .env。", " verifies version/digest, restarts and checks services; a failed upgrade rolls back automatically and keeps .env.")}
                             confirmLabel={tr("校验并升级", "Verify and upgrade")} onConfirm={() => void performMaintenance(current()!.id, "upgrade")}
                             onCancel={() => maintenance.set("")} disabled={currentBusy()} />
                         </View>
@@ -2356,6 +2362,7 @@ function App() {
                       <Text class="text-muted-foreground" style={{ fontSize: textSize(12) }}>{tr("正在加载日志…", "Loading logs…")}</Text>
                     </View>
                   ) : null}
+                  <PrimaryButton testID="logs-export" label={tr("导出脱敏日志", "Export redacted logs")} onPress={() => void exportLogs(current()!.id)} busy={isBusyAction("logs-export")} disabled={currentBusy()} />
                 </View>
                 <InlineNotice testID="logs-feedback" text={logsNotice()} error={logsNoticeError()} />
                 {busy() === "logs" ? null : log() ? (
@@ -3345,7 +3352,7 @@ function App() {
               <Section icon={infoIcon} title={tr("关于 EasyNet", "About EasyNet")}>
                 <Row label={tr("模式", "Mode")} value={tr("本地优先 · 无 EasyNet 账号", "Local-first · no EasyNet account")} />
                 <Row label={tr("隐私", "Privacy")} value={tr("密钥与配置只保存在本机", "Keys and configs stay on this device")} />
-                <Row label={tr("版本", "Version")} value="0.12.0" />
+                <Row label={tr("版本", "Version")} value="0.13.0" />
               </Section>
             </>
           }

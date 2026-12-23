@@ -72,6 +72,7 @@ fn handle_call(
         "server.check" => check_server(&dirs, &data),
         "server.restart" | "server.upgrade" => maintain(&dirs, &data, method),
         "server.status" => status_server(&dirs, &data),
+        "server.traffic" => traffic_server(&dirs, &data),
         "server.logs" => logs_server(&dirs, &data),
         "server.verify" => verify_server(&dirs, &data),
         "profile.fetch" => {
@@ -953,12 +954,70 @@ fn maintain(dirs: &Dirs, data: &Value, method: &str) -> Result<Value, String> {
     };
     let target = target(dirs, &id)?;
     let client = dial(dirs, &target)?;
-    let output = client.output(&remote::as_root(target.privilege.mode == "sudo", &command));
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+    let code = client
+        .run(
+            &remote::as_root(target.privilege.mode == "sudo", &command),
+            None,
+            &mut stdout,
+            &mut stderr,
+        )
+        .map_err(|e| easynet_core::operations::redact_logs(&e.to_string()))?;
     let _ = client.close();
-    let out = output.map_err(|e| easynet_core::operations::redact_logs(&e.to_string()))?;
-    Ok(
-        json!({"id":id,"text":easynet_core::operations::redact_logs(&String::from_utf8_lossy(&out))}),
-    )
+    let mut combined = String::from_utf8_lossy(&stdout).to_string();
+    let err_text = String::from_utf8_lossy(&stderr);
+    if !err_text.is_empty() {
+        if !combined.is_empty() && !combined.ends_with('\n') {
+            combined.push('\n');
+        }
+        combined.push_str(&err_text);
+    }
+    let text = easynet_core::operations::redact_logs(&combined);
+    if code != 0 {
+        return Err(if text.trim().is_empty() {
+            format!("{method} exited with {code}")
+        } else {
+            text
+        });
+    }
+    Ok(json!({"id":id,"text":text}))
+}
+
+fn traffic_server(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let target = target(dirs, &id)?;
+    if let Ok(Some(meta)) = cloud::load_meta(dirs, &id)
+        && meta.server == id
+        && let Ok((_, _, provider)) = cloud_provider(
+            dirs,
+            &json!({"account": meta.account_id, "provider": meta.provider}),
+        )
+        && let Ok(Some(instance)) = provider.get_instance(&meta.instance_id)
+        && instance.id == meta.instance_id
+        && instance.label == meta.label
+        && instance.main_ip == meta.host
+    {
+        let days = provider
+            .traffic(&meta.instance_id)
+            .map_err(|e| e.to_string())?;
+        return Ok(json!({"id": id, "source": "provider", "days": days}));
+    }
+    let client = dial(dirs, &target)?;
+    let sudo = target.privilege.mode == "sudo";
+    let out = client
+        .output(&remote::as_root(sudo, &deploy::easynet_cmd(&["traffic"])))
+        .map_err(|e| e.to_string())?;
+    let _ = client.close();
+    let parsed = easynet_core::operations::parse_shell_traffic(&String::from_utf8_lossy(&out))?;
+    Ok(json!({
+        "id": id,
+        "source": "server",
+        "interface": parsed.interface,
+        "rx_bytes": parsed.rx_bytes,
+        "tx_bytes": parsed.tx_bytes,
+        "uptime_seconds": parsed.uptime_seconds,
+    }))
 }
 
 fn logs_server(dirs: &Dirs, data: &Value) -> Result<Value, String> {

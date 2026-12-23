@@ -7,6 +7,24 @@
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-23
+
+### 新增
+- **验证升级与自动回滚**（#8-A）：
+  - 服务端 `easynet upgrade` 升级前对安装目录创建快照并记录 `.env` SHA-256；
+  - 升级后校验 `VERSION`、`.env` 未被修改、重启全部核心服务并确认所有已加载服务 `active`；
+  - 任意一步失败自动恢复升级前快照与 `.env` 并重启旧版本服务，返回失败；
+  - 客户端/UI 升级确认文案说明校验、重启、服务检查与自动回滚，展示脱敏后的升级/回滚输出；
+  - CLI 新增 `easynet-controller upgrade NAME --tag TAG --sha256 SHA`。
+- **流量/使用量观测与脱敏日志导出**（#8-B）：
+  - CLI/bridge/UI 新增 `server.traffic`：托管实例优先读取云厂商按日流量，普通服务器经 SSH 读取 `easynet traffic` 的默认网卡累计 rx/tx 与运行时长；
+  - 服务端 `easynet traffic` 输出可解析的 `interface/rx_bytes/tx_bytes/uptime_seconds`；
+  - 日志面板新增“导出脱敏日志”，复用服务端日志脱敏后通过系统保存面板导出。
+- **macOS 修复**：按需连接状态读取与按需自动重连后的 App 状态刷新已修复并复验。
+
+### 验证
+- 待临时 VPS 验收后补充。
+
 ## [0.12.0] - 2026-12-23
 
 ### 新增

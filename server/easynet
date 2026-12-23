@@ -408,24 +408,90 @@ cmd_version() {
 # 走 release 资产升级（下载 + SHA256 校验 + staging 替换，自动保留 .env），
 # 也就是"一键安装"用的那条路径，避免再引入一条无人验证的升级通道。
 cmd_upgrade() {
-    local tag="${1:-latest}" tmp_dir before after
+    local tag="${1:-latest}" tmp_dir before after expected env_before env_after backup_root backup failed_reason unit project_dir
+    project_dir="${EASYNET_PROJECT_DIR:-}"
 
-    [ -f "${EASYNET_PROJECT_DIR:-}/scripts/install.sh" ] || {
-        log_error "找不到安装器: ${EASYNET_PROJECT_DIR:-}/scripts/install.sh"
+    [ -f "$project_dir/scripts/install.sh" ] || {
+        log_error "找不到安装器: $project_dir/scripts/install.sh"
         return 1
     }
     before="$(cmd_version 2>/dev/null || printf '未知')"
     printf '当前版本: %s → 目标: %s\n' "$before" "$tag"
 
+    backup_root="${EASYNET_UPGRADE_BACKUP_ROOT:-/root/.easynet/upgrade-rollback}"
+    mkdir -p "$backup_root" || {
+        log_error "无法创建升级回滚目录: $backup_root"
+        return 1
+    }
+    backup="$backup_root/$(date +%Y%m%d-%H%M%S)-$$"
+    cp -a "$project_dir" "$backup" || {
+        log_error "无法创建升级快照，拒绝升级"
+        return 1
+    }
+    env_before=""
+    if [ -f "$project_dir/.env" ]; then
+        env_before="$(sha256sum "$project_dir/.env" | awk '{print $1}')"
+    fi
+
     # 从临时目录执行：install.sh 会 rm -rf 安装目录，若从被删除的目录里读取脚本
     # 自身，bash 可能在后半段读到已被替换/删除的文件。
     tmp_dir="$(mktemp -d)"
-    trap 'rm -rf "${tmp_dir:-}"' RETURN
-    cp "${EASYNET_PROJECT_DIR:-}/scripts/install.sh" "$tmp_dir/install.sh"
-    EASYNET_VERSION="$tag" bash "$tmp_dir/install.sh" || return 1
+    cp "$project_dir/scripts/install.sh" "$tmp_dir/install.sh"
+    failed_reason=""
+    EASYNET_VERSION="$tag" EASYNET_INSTALL_ONLY=true bash "$tmp_dir/install.sh" || failed_reason="install"
+    rm -rf "$tmp_dir"
 
-    after="$(cat "${EASYNET_PROJECT_DIR:-}/VERSION" 2>/dev/null || printf '未知')"
-    printf '升级完成: %s → %s\n' "$before" "$after"
+    if [ -z "$failed_reason" ]; then
+        after="$(cat "$project_dir/VERSION" 2>/dev/null || printf '未知')"
+        expected="$tag"
+        if [ "$tag" = "latest" ]; then
+            expected="$after"
+        fi
+        if [ "$after" = "未知" ] || [ "$after" != "$expected" ]; then
+            failed_reason="version_mismatch"
+        fi
+    fi
+    if [ -z "$failed_reason" ] && [ -f "$project_dir/.env" ]; then
+        env_after="$(sha256sum "$project_dir/.env" | awk '{print $1}')"
+        [ "$env_after" = "$env_before" ] || failed_reason="env_changed"
+    fi
+    if [ -z "$failed_reason" ]; then
+        bash "$project_dir/scripts/easynet" restart all >/dev/null 2>&1 || failed_reason="restart_failed"
+    fi
+    if [ -z "$failed_reason" ]; then
+        for unit in $(core_services); do
+            if [ "$(systemctl is-active "$unit" 2>/dev/null || true)" != "active" ]; then
+                failed_reason="service_inactive:$unit"
+                break
+            fi
+        done
+    fi
+
+    if [ -n "$failed_reason" ]; then
+        log_error "升级失败（${failed_reason}），回滚到 ${before} ..."
+        if rm -rf "$project_dir" && cp -a "$backup" "$project_dir"; then
+            bash "$project_dir/scripts/easynet" restart all >/dev/null 2>&1 || true
+            after="$(cat "$project_dir/VERSION" 2>/dev/null || printf '未知')"
+            printf '已回滚: %s → %s\n' "$after" "$before"
+            rm -rf "$backup"
+        else
+            log_error "自动回滚失败，升级前快照保留在: $backup"
+        fi
+        return 1
+    fi
+    rm -rf "$backup"
+    after="$(cat "$project_dir/VERSION" 2>/dev/null || printf '未知')"
+    printf '升级完成: %s → %s（服务已重启并验证 active，配置保持一致）\n' "$before" "$after"
+}
+
+cmd_traffic() {
+    local iface rx tx uptime
+    iface="$(ip route show default 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i=="dev") {print $(i+1); exit}}' || true)"
+    [ -n "$iface" ] || iface="eth0"
+    rx="$(cat "/sys/class/net/${iface}/statistics/rx_bytes" 2>/dev/null || printf '0')"
+    tx="$(cat "/sys/class/net/${iface}/statistics/tx_bytes" 2>/dev/null || printf '0')"
+    uptime="$(cut -d. -f1 /proc/uptime 2>/dev/null || printf '0')"
+    printf 'interface=%s\nrx_bytes=%s\ntx_bytes=%s\nuptime_seconds=%s\n' "$iface" "$rx" "$tx" "$uptime"
 }
 
 cmd_update() {
@@ -462,6 +528,7 @@ main() {
         monitor) cmd_monitor "$@" ;;
         env) cmd_env ;;
         version | -v | --version) cmd_version ;;
+        traffic) cmd_traffic ;;
         update) cmd_update ;;
         upgrade) cmd_upgrade "$@" ;;
         *)

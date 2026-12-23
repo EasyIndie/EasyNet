@@ -1,0 +1,81 @@
+#!/usr/bin/env bats
+
+load test_helper
+
+setup() {
+    REPO_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
+}
+
+@test "upgrade snapshots files, verifies services and rolls back on config or version mismatch" {
+    local root="$BATS_TEST_TMPDIR/upgrade"
+    mkdir -p "$root/project/scripts" "$root/backups"
+    cp -R "$REPO_ROOT/server/core" "$root/project/scripts/core"
+    cat > "$root/project/scripts/easynet" <<'SCRIPT'
+#!/usr/bin/env bash
+set -euo pipefail
+if [ "${1:-}" = "restart" ]; then
+    printf '%s\n' "$*" >> "${EASYNET_RESTART_MARKER:?}"
+    exit 0
+fi
+SCRIPT
+    # Use the real update helper body from server/easynet with a direct call to
+    # cmd_upgrade so the test does not need systemd on macOS.
+    local source="$root/project/scripts/easynet-upgrader"
+    sed '/^main "\$@"$/d' "$REPO_ROOT/server/easynet" > "$source"
+    cat >> "$source" <<'APPEND'
+cmd_upgrade "$@"
+APPEND
+    printf '1.0.0\n' > "$root/project/VERSION"
+    printf 'KEEP=1\n' > "$root/project/.env"
+    chmod 600 "$root/project/.env"
+    cat > "$root/project/scripts/install.sh" <<'SCRIPT'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "${EASYNET_VERSION:-unknown}" > "${EASYNET_PROJECT_DIR:?}/VERSION"
+if [ "${EASYNET_FAKE_CHANGE_ENV:-0}" = "1" ]; then
+    printf 'KEEP=changed\n' > "${EASYNET_PROJECT_DIR:?}/.env"
+fi
+SCRIPT
+    chmod 755 "$root/project/scripts/install.sh"
+
+    # Success path: version updated and services restarted.
+    export EASYNET_PROJECT_DIR="$root/project"
+    export EASYNET_UPGRADE_BACKUP_ROOT="$root/backups"
+    export EASYNET_RESTART_MARKER="$root/restart.log"
+    run bash "$source" 1.2.3
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"升级完成"* ]]
+    [ "$(cat "$root/project/VERSION")" = "1.2.3" ]
+    [ "$(cat "$root/project/.env")" = "KEEP=1" ]
+    grep -q 'restart all' "$root/restart.log"
+
+    # Rollback path: install changes .env -> verification fails -> snapshot restored.
+    rm -f "$root/restart.log"
+    printf 'KEEP=fresh\n' > "$root/project/.env"
+    chmod 600 "$root/project/.env"
+    export EASYNET_FAKE_CHANGE_ENV=1
+    run bash "$source" 1.3.0
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"回滚"* ]]
+    [ "$(cat "$root/project/VERSION")" = "1.2.3" ]
+    [ "$(cat "$root/project/.env")" = "KEEP=fresh" ]
+    grep -q 'restart all' "$root/restart.log"
+}
+
+@test "server traffic command prints parseable counters and redaction is wired through UI/CLI" {
+    run bash "$REPO_ROOT/server/easynet" traffic
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"interface="* ]]
+    [[ "$output" == *"rx_bytes="* ]]
+    [[ "$output" == *"tx_bytes="* ]]
+    grep -q 'server.traffic' "$REPO_ROOT/core/mobile-bridge/src/lib.rs"
+    grep -q 'parse_shell_traffic' "$REPO_ROOT/core/src/operations.rs"
+    grep -q 'server.traffic' "$REPO_ROOT/app/ui/nsh.json"
+    grep -q 'loadServerTraffic' "$REPO_ROOT/app/ui/App.tsx"
+    grep -q 'logs-export' "$REPO_ROOT/app/ui/App.tsx"
+    grep -q 'redact_logs' "$REPO_ROOT/core/mobile-bridge/src/lib.rs"
+    grep -q 'upgrade NAME --tag TAG --sha256 SHA' "$REPO_ROOT/core/src/bin/easynet-controller.rs"
+    grep -q 'server.traffic' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
+    grep -q 'server.traffic' "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
+    grep -q 'server.traffic' "$REPO_ROOT/app/macos/host/src/main.rs"
+}

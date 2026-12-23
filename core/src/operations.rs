@@ -80,6 +80,47 @@ pub fn upgrade_command(tag: &str, sha: &str) -> Result<String, String> {
     ))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerTraffic {
+    pub interface: String,
+    pub rx_bytes: u64,
+    pub tx_bytes: u64,
+    pub uptime_seconds: u64,
+}
+
+pub fn parse_shell_traffic(text: &str) -> Result<ServerTraffic, String> {
+    let mut interface = String::new();
+    let mut rx_bytes = None;
+    let mut tx_bytes = None;
+    let mut uptime_seconds = None;
+    for line in text.lines() {
+        let Some((key, value)) = line.trim().split_once('=') else {
+            continue;
+        };
+        let value = value.trim();
+        match key.trim() {
+            "interface" => interface = value.to_string(),
+            "rx_bytes" => rx_bytes = value.parse::<u64>().ok(),
+            "tx_bytes" => tx_bytes = value.parse::<u64>().ok(),
+            "uptime_seconds" => uptime_seconds = value.parse::<u64>().ok(),
+            _ => {}
+        }
+    }
+    if interface.is_empty()
+        || !interface
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_' || b == b'-')
+    {
+        return Err("invalid traffic interface".into());
+    }
+    Ok(ServerTraffic {
+        interface,
+        rx_bytes: rx_bytes.ok_or_else(|| "missing rx_bytes".to_string())?,
+        tx_bytes: tx_bytes.ok_or_else(|| "missing tx_bytes".to_string())?,
+        uptime_seconds: uptime_seconds.unwrap_or(0),
+    })
+}
+
 /// Omit complete lines instead of attempting to preserve parts of credentials.
 pub fn redact_logs(text: &str) -> String {
     let mut private = false;
@@ -158,6 +199,20 @@ mod tests {
         assert!(upgrade_command("0.9.0;exit", &pin).is_err());
         assert!(upgrade_command("0.9.0", "").is_err());
     }
+    #[test]
+    fn parses_server_traffic() {
+        let parsed = parse_shell_traffic(
+            "interface=eth0\nrx_bytes=12345\ntx_bytes=67890\nuptime_seconds=3600\n",
+        )
+        .unwrap();
+        assert_eq!(parsed.interface, "eth0");
+        assert_eq!(parsed.rx_bytes, 12345);
+        assert_eq!(parsed.tx_bytes, 67890);
+        assert_eq!(parsed.uptime_seconds, 3600);
+        assert!(parse_shell_traffic("interface=eth0;rm -rf /\n").is_err());
+        assert!(parse_shell_traffic("interface=eth0\nrx_bytes=x\n").is_err());
+    }
+
     #[test]
     fn redacts_multiline() {
         assert_eq!(
