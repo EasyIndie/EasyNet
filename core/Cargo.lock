@@ -347,7 +347,7 @@ dependencies = [
 
 [[package]]
 name = "easynet-android-jni"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "easynet-mobile-bridge",
  "jni",
@@ -355,7 +355,7 @@ dependencies = [
 
 [[package]]
 name = "easynet-core"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "base64",
  "chacha20poly1305",
@@ -381,7 +381,7 @@ dependencies = [
 
 [[package]]
 name = "easynet-ios-ffi"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "easynet-mobile-bridge",
  "serde_json",
@@ -389,7 +389,7 @@ dependencies = [
 
 [[package]]
 name = "easynet-mobile-bridge"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "easynet-core",
  "serde_json",

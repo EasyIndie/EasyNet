@@ -32,6 +32,9 @@ APPEND
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "${EASYNET_VERSION:-unknown}" > "${EASYNET_PROJECT_DIR:?}/VERSION"
+if [ "${EASYNET_FAKE_CHANGE_ENV:-0}" = "remove" ]; then
+    rm -f "${EASYNET_PROJECT_DIR:?}/.env"
+fi
 if [ "${EASYNET_FAKE_CHANGE_ENV:-0}" = "1" ]; then
     printf 'KEEP=changed\n' > "${EASYNET_PROJECT_DIR:?}/.env"
 fi
@@ -69,6 +72,12 @@ SCRIPT
     [ "$(cat "$root/project/VERSION")" = "1.2.3" ]
     [ "$(cat "$root/project/.env")" = "KEEP=fresh" ]
     grep -q 'restart all' "$root/restart.log"
+    export EASYNET_FAKE_CHANGE_ENV=remove
+    run bash "$source" 1.3.1
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"env_missing"* ]]
+    [ "$(cat "$root/project/VERSION")" = "1.2.3" ]
+    [ "$(cat "$root/project/.env")" = "KEEP=fresh" ]
 }
 
 @test "server traffic command prints parseable counters and redaction is wired through UI/CLI" {

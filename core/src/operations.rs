@@ -92,7 +92,9 @@ EASYNET_VERSION="{tag}" EASYNET_INSTALL_ONLY=true EASYNET_SKIP_SHA256=false EASY
 rm -rf "$tmp_dir"
 after="$(cat "$project/VERSION" 2>/dev/null || printf 'unknown')"
 if [ -z "$failed" ] && [ "$after" != "{tag}" ]; then failed="version_mismatch"; fi
-if [ -z "$failed" ] && [ -f "$project/.env" ]; then
+if [ -z "$failed" ] && [ -n "$env_before" ] && [ ! -f "$project/.env" ]; then
+    failed="env_missing"
+elif [ -z "$failed" ] && [ -f "$project/.env" ]; then
   env_after="$(sha256sum "$project/.env" | awk '{{print $1}}')"
   [ "$env_after" = "$env_before" ] || failed="env_changed"
 fi
@@ -106,7 +108,7 @@ if [ -z "$failed" ]; then
   done
 fi
 if [ -n "$failed" ]; then
-  echo "升级失败（$failed），回滚到升级前快照 ..." >&2
+  echo "升级失败（${{failed}}），回滚到升级前快照 ..." >&2
   if rm -rf "$project" && cp -a "$backup" "$project"; then
     bash "$project/scripts/easynet" restart all >/dev/null 2>&1 || true
     after="$(cat "$project/VERSION" 2>/dev/null || printf 'unknown')"
@@ -232,6 +234,95 @@ mod tests {
         p["outbounds"][0]["tls"]["insecure"] = json!(true);
         assert!(hysteria_yaml(&serde_json::to_vec(&p).unwrap()).is_err());
     }
+    #[cfg(unix)]
+    #[test]
+    fn upgrade_runs_in_sh_and_restores_snapshot_on_failure() {
+        use std::{fs, os::unix::fs::PermissionsExt, process::Command};
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let project = root.join("project");
+        fs::create_dir_all(project.join("scripts")).unwrap();
+        fs::write(project.join("scripts/easynet"), "exit 0").unwrap();
+        fs::write(
+            project.join("scripts/install.sh"),
+            r#"
+echo "$EASYNET_VERSION" > "$TARGET/VERSION"
+case "$FAULT" in
+  install) exit 1 ;;
+  missing) rm "$TARGET/.env" ;;
+  changed) echo changed > "$TARGET/.env" ;;
+  version) echo unexpected > "$TARGET/VERSION" ;;
+esac
+"#,
+        )
+        .unwrap();
+        // macOS runners ship shasum instead of GNU sha256sum.
+        #[cfg(target_os = "macos")]
+        {
+            let checksum = root.join("sha256sum");
+            fs::write(&checksum, "#!/bin/sh\nexec /usr/bin/shasum -a 256 \"$@\"\n").unwrap();
+            fs::set_permissions(checksum, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let mock = root.join("systemctl");
+        fs::write(
+            &mock,
+            r#"#!/bin/sh
+if [ "$1" = show ]; then echo loaded
+elif [ "$FAULT" = inactive ]; then echo inactive
+else echo active
+fi
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(mock, fs::Permissions::from_mode(0o755)).unwrap();
+        let script = upgrade_command("1.2.3", &"a".repeat(64))
+            .unwrap()
+            .replace(deploy::INSTALL_DIR, project.to_str().unwrap())
+            .replace(
+                "/root/.easynet/upgrade-rollback",
+                root.join("backups").to_str().unwrap(),
+            );
+        assert!(script.contains(&format!("project=\"{}\"", project.display())));
+        for fault in ["", "missing", "changed", "version", "inactive", "install"] {
+            fs::write(project.join("VERSION"), "old").unwrap();
+            fs::write(project.join(".env"), "original").unwrap();
+            let result = Command::new("sh")
+                .arg("-c")
+                .arg(&script)
+                .env(
+                    "PATH",
+                    format!("{}:{}", root.display(), std::env::var("PATH").unwrap()),
+                )
+                .env("TARGET", &project)
+                .env("FAULT", fault)
+                .env_remove("tag")
+                .output()
+                .unwrap();
+            assert_eq!(
+                result.status.success(),
+                fault.is_empty(),
+                "{fault}: {result:?}"
+            );
+            let message = if fault.is_empty() {
+                "升级完成: 1.2.3"
+            } else {
+                "已回滚: old"
+            };
+            assert!(
+                String::from_utf8_lossy(&result.stdout).contains(message),
+                "{result:?}"
+            );
+            assert_eq!(
+                fs::read_to_string(project.join("VERSION")).unwrap().trim(),
+                if fault.is_empty() { "1.2.3" } else { "old" }
+            );
+            assert_eq!(
+                fs::read_to_string(project.join(".env")).unwrap(),
+                "original"
+            );
+        }
+    }
+
     #[test]
     fn pinned_release_only() {
         let pin = "a".repeat(64);

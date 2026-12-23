@@ -451,7 +451,9 @@ cmd_upgrade() {
             failed_reason="version_mismatch"
         fi
     fi
-    if [ -z "$failed_reason" ] && [ -f "$project_dir/.env" ]; then
+    if [ -z "$failed_reason" ] && [ -n "$env_before" ] && [ ! -f "$project_dir/.env" ]; then
+        failed_reason="env_missing"
+    elif [ -z "$failed_reason" ] && [ -f "$project_dir/.env" ]; then
         env_after="$(sha256sum "$project_dir/.env" | awk '{print $1}')"
         [ "$env_after" = "$env_before" ] || failed_reason="env_changed"
     fi
