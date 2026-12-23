@@ -444,4 +444,14 @@ Rust 核心验证配对导入、错误密钥拒绝和重复导入。NSH 无头�
 - 验证：Core 97 项、NSH 47 项、Fast Bats 509 项、`app/cargo check` 通过。
 
 
+
+### 0.13.0 已发布（2026-12-23）
+
+[0.13.0](https://github.com/EasyIndie/EasyNet/releases/tag/0.13.0) 已发布：#8-A 验证升级/自动回滚与 #8-B 流量观测/脱敏日志导出，并携带 macOS 按需状态修复与 iOS App Intents 调试验证钩子。
+
+- 发布资产 14 个全部校验通过：tarball/APK/AAB/IPA/PKG SHA-256 OK；PKG Developer ID 签名、公证与 stapler 校验通过，宿主与扩展均为 `0.13.0`；IPA `0.13.0` build 25；Android versionCode `1300`；PICO 4 已安装并启动正式 0.13.0 APK。
+- Tag 工作流 Tests / Android / iOS / macOS / macOS App Store 全部成功（macOS release 因 hosted runner 容量重跑一次）。
+- 临时 VPS 验收（0.12.0 → 0.13.0 升级、错误 SHA 自动回滚、traffic 输出、status 脱敏）通过，资源已清理，生产实例未触碰。
+
+
 Phase 3 剩余工作拆分跟踪：#6 通用客户端增强、#7 BYOC 扩展与 TCO、#8 运维闭环与平台扩展、#9 商店正式发布。
