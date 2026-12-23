@@ -28,12 +28,12 @@ import alertTriangleIcon from "./icons/alert-triangle.svg";
 import type { VPN, ServerInfo, ServersResult, ProbeResult, Finding, CheckResult, TextResult, SshStatus, SshResult, DeployLog, CloudStatus, CloudAccount, CloudAccountsResult, CloudPlan, CloudPlansResult, CloudManaged, CloudManagedResult, CloudResult, BillingItem, BillingHistoryEntry, BillingData, BackupItem, BackupListResult, DnsAccount, DnsStatus, DnsResult, QrMatrix, SubscriptionLink, SubscriptionLinksResult, ProfileNode, ImportedProfile, ProfilesResult, ProfileExportResult } from "./types";
 import { params, localeTag, english, tr, formRowStyle, formatUsd, formatSyncedTime, formatBillingUnit, formatBillingNumber, billingTypeLabel, billingItemDetail, localizeMessage, errorText, friendlyError, busyText, LONG_BUSY_KEYS, compactMiddle, countryLabel, withCountryFlag, compactWithFlag, language, setLanguage, vpnBadgeLabel, accountOptionTitle, nextAccountLabel, providerLabel, dnsCleanupSuffix } from "./env";
 import { adaptiveLayout, safeAreaPadding, textSize } from "./layout";
-import { hostName, hostMode, servers, selected, vpn, busy, log, probe, findings, sourcePath, newName, newHost, newPort, newUser, logService, sshConfigured, sshDetail, sshPublicKey, connectNotice, connectNoticeError, serverNotice, serverNoticeError, routingNotice, routingNoticeError, routingOpen, deployNotice, deployNoticeError, backupNotice, backupNoticeError, logsNotice, logsNoticeError, sshNotice, sshNoticeError, cloudConfigured, cloudProvider, cloudAccounts, cloudAccountId, cloudAccountsEnabled, cloudAddOpen, dnsProvider, dnsAccounts, dnsAccountId, dnsAccountsEnabled, dnsAddOpen, cloudNotice, cloudNoticeError, cloudManagedNotice, cloudManagedNoticeError, cloudDestroyNotice, cloudDestroyNoticeError, cloudDestroyTarget, cloudAccountNotice, cloudAccountNoticeError, cloudKey, cloudPlans, cloudManaged, cloudName, cloudPlan, cloudRegion, cloudOs, cloudLabel, cloudPublicKey, cloudPending, cloudDestroyConfirm, cloudLogoutConfirm, dnsLogoutConfirm, dnsConfigured, dnsZones, dnsDomain, dnsToken, dnsHost, dnsIp, dnsPending, dnsNotice, dnsNoticeError, dnsAccountNotice, dnsAccountNoticeError, dnsTokenFallback, dnsManualOpen, billing, billingError, billingLoading, billingSyncedAt, backups, backupPending, backupRestoreNotice, backupRestoreNoticeError, tab, wizardAdd, removeConfirm, addServerOpen, manualAddOpen, manualAdvancedOpen, sshOpen, sshRemoveConfirm, dnsFallbackConfirm, diagnosticsOpen, serverDnsOpen, deployOpen, removeOpen, diagnosticsNotice, diagnosticsNoticeError, logsOpen, backupsOpen, subscriptionLinksOpen, subscriptionLinks, subscriptionQr, subscriptionNotice, subscriptionNoticeError, subscriptionCopied, importedProfiles, profileLatencies, profileUrl, profilesNotice, profilesNoticeError, profileNoticeTarget, profileExport, profileExportId, profileExportCopied, profileDeleteConfirm, LOG_MIN_FONT_SIZE, LOG_MAX_FONT_SIZE, logFontSize, logManualSize, cloudOpen, dnsOpen, costOpen, byocAdvancedOpen, serversExpanded, plansExpanded, pendingExpanded, historyExpanded, backupsExpanded, managedExpanded, wizardStep, wizardPlan, wizardRegion, wizardServerId, wizardHost, wizardDomain, wizardZone, wizardDnsToken, wizardOwnDomain, wizardCustomDomain, wizardRebuildConfirm, wizardTokenFallback, oauthAvailable, oauthUnavailableMessage, qrCameraAvailable, progressStart, progressNow, LOG_SERVICE_OPTIONS, tabOrder, clearContextStatus, switchTab, startProgressTimer, stopProgressTimer, applyServers, LOG_MAX_CHARS, LOG_FLUSH_DELAY_MS, pendingDeployLog, pendingDeployLogTimer, boundLog, appendLog, queueDeployLog, flushDeployLog, refreshSsh, refreshCloud, refreshDns, refreshBilling, refreshBackups, refreshProfiles, refresh, actionErrorNotice, run, selectedServer, current, probeValue, vpnConnecting, vpnTransitioning, currentBusy, isBusyAction, waitElapsed, waitPhase, vpnStatusText, simpleResumable, simpleReadyServer, tempDomainPreview, wizardManagedName, normalizeWizardDomain, deriveWizardSubdomain, normalizeWizardSubdomain, validWizardSubdomain, wizardSubdomain, wizardSubdomainError, wizardDnsReady, connectionProgressMessage, applyConnectSnapshot, selectServer, visibleServers, dnsTargetServer, isTemporaryDomain, tempDomainForTarget, dnsHostOptions, activeDnsDomain, isActiveHostOption, isSelectedHostOption, resetDnsNotice, selectDnsZone, selectDnsTarget, cloudAccountPayload, dnsAccountPayload, selectedCloudAccountLabel, selectedDnsAccountLabel, cloudLogoutKey, cloudLogoutButtonLabel, dnsLogoutKey, dnsLogoutButtonLabel, logServiceLabel, serverHealthLabel, serverHealthTone, readyServerHealth, readyServerHealthDetail, selectedServerHealth, verifyServerHealth, scrollResetTick, serverConnectionState, otherConnectedServer, selectedConnection, selectedOtherServer, readyConnection, readyOtherServer } from "./state";
+import { hostName, hostMode, servers, selected, vpn, busy, log, probe, findings, sourcePath, newName, newHost, newPort, newUser, logService, sshConfigured, sshDetail, sshPublicKey, connectNotice, connectNoticeError, serverNotice, serverNoticeError, routingNotice, routingNoticeError, routingRuleKind, routingRuleValue, routingRuleAction, routingDnsDraft, routingOpen, deployNotice, deployNoticeError, backupNotice, backupNoticeError, logsNotice, logsNoticeError, sshNotice, sshNoticeError, cloudConfigured, cloudProvider, cloudAccounts, cloudAccountId, cloudAccountsEnabled, cloudAddOpen, dnsProvider, dnsAccounts, dnsAccountId, dnsAccountsEnabled, dnsAddOpen, cloudNotice, cloudNoticeError, cloudManagedNotice, cloudManagedNoticeError, cloudDestroyNotice, cloudDestroyNoticeError, cloudDestroyTarget, cloudAccountNotice, cloudAccountNoticeError, cloudKey, cloudPlans, cloudManaged, cloudName, cloudPlan, cloudRegion, cloudOs, cloudLabel, cloudPublicKey, cloudPending, cloudDestroyConfirm, cloudLogoutConfirm, dnsLogoutConfirm, dnsConfigured, dnsZones, dnsDomain, dnsToken, dnsHost, dnsIp, dnsPending, dnsNotice, dnsNoticeError, dnsAccountNotice, dnsAccountNoticeError, dnsTokenFallback, dnsManualOpen, billing, billingError, billingLoading, billingSyncedAt, backups, backupPending, backupRestoreNotice, backupRestoreNoticeError, tab, wizardAdd, removeConfirm, addServerOpen, manualAddOpen, manualAdvancedOpen, sshOpen, sshRemoveConfirm, dnsFallbackConfirm, diagnosticsOpen, serverDnsOpen, deployOpen, removeOpen, diagnosticsNotice, diagnosticsNoticeError, logsOpen, backupsOpen, subscriptionLinksOpen, subscriptionLinks, subscriptionQr, subscriptionNotice, subscriptionNoticeError, subscriptionCopied, importedProfiles, profileLatencies, profileUrl, profilesNotice, profilesNoticeError, profileNoticeTarget, profileExport, profileExportId, profileExportCopied, profileDeleteConfirm, LOG_MIN_FONT_SIZE, LOG_MAX_FONT_SIZE, logFontSize, logManualSize, cloudOpen, dnsOpen, costOpen, byocAdvancedOpen, serversExpanded, plansExpanded, pendingExpanded, historyExpanded, backupsExpanded, managedExpanded, wizardStep, wizardPlan, wizardRegion, wizardServerId, wizardHost, wizardDomain, wizardZone, wizardDnsToken, wizardOwnDomain, wizardCustomDomain, wizardRebuildConfirm, wizardTokenFallback, oauthAvailable, oauthUnavailableMessage, qrCameraAvailable, progressStart, progressNow, LOG_SERVICE_OPTIONS, tabOrder, clearContextStatus, switchTab, startProgressTimer, stopProgressTimer, applyServers, LOG_MAX_CHARS, LOG_FLUSH_DELAY_MS, pendingDeployLog, pendingDeployLogTimer, boundLog, appendLog, queueDeployLog, flushDeployLog, refreshSsh, refreshCloud, refreshDns, refreshBilling, refreshBackups, refreshProfiles, refresh, actionErrorNotice, run, selectedServer, current, probeValue, vpnConnecting, vpnTransitioning, currentBusy, isBusyAction, waitElapsed, waitPhase, vpnStatusText, simpleResumable, simpleReadyServer, tempDomainPreview, wizardManagedName, normalizeWizardDomain, deriveWizardSubdomain, normalizeWizardSubdomain, validWizardSubdomain, wizardSubdomain, wizardSubdomainError, wizardDnsReady, connectionProgressMessage, applyConnectSnapshot, selectServer, visibleServers, dnsTargetServer, isTemporaryDomain, tempDomainForTarget, dnsHostOptions, activeDnsDomain, isActiveHostOption, isSelectedHostOption, resetDnsNotice, selectDnsZone, selectDnsTarget, cloudAccountPayload, dnsAccountPayload, selectedCloudAccountLabel, selectedDnsAccountLabel, cloudLogoutKey, cloudLogoutButtonLabel, dnsLogoutKey, dnsLogoutButtonLabel, logServiceLabel, serverHealthLabel, serverHealthTone, readyServerHealth, readyServerHealthDetail, selectedServerHealth, verifyServerHealth, scrollResetTick, serverConnectionState, otherConnectedServer, selectedConnection, selectedOtherServer, readyConnection, readyOtherServer } from "./state";
 import { badgeBorder, badgeText, badgeDot, Badge, PermissionHint, Row, sectionIconTint, Section, buttonBackground, buttonText, DisclosureSection, ListToggle, buttonSpinner, Spinner, PrimaryButton, ConfirmPanel, Field, SelectChevron, InlineNotice, ProgressCard, SplitLayout } from "./components";
 import { subscriptionFormatLabel, subscriptionFormatHint, qrRows, qrDarkRuns, qrRunCache, QR_RUN_CACHE_LIMIT, qrRowRuns, QrMatrixView, profileRiskLabel, profileRiskTone, profileRiskReason, profileFormatLabel } from "./profiles";
 import { Tabs, AppHeader, LandscapeBar, FloatingTabBar, Sidebar, WatchBar } from "./navigation";
 import { backupSource, backupSources, backupArchive, trafficReport, maintenance, upgradeTag, upgradeDigest } from "./state";
-import { exportDocument, importBackup, loadTraffic, performMaintenance, addServer, removeServer, setDiagnosticsNotice, diagnosticError, probeServer, trustServer, checkServer, fetchProfile, setRoutingMode, checkRoutingRules, enableRoutingRules, loadSubscriptionLinks, copySubscriptionLink, deployServer, statusServer, logsServer, connect, disconnect, toggleVpn, setProfileError, importProfileRequest, importProfile, scanProfile, connectProfile, disconnectProfile, refreshProfile, selectProfileNode, testProfileLatency, deleteProfile, toggleProfileExport, copyProfileExport, generateSshKey, removeSshKey, saveCloudKey, logoutCloud, logoutDns, selectCloudPlan, selectCloudAccount, selectDnsAccount, loadCloudPlans, createCloud, destroyCloud, saveDnsConfig, prepareDns, applyDns, fallbackToTempDomain, loadBackups, createBackup, restoreBackup, prepareWizard, createWizard, deployWizardAction, deployWizard, useTempDomainAndDeploy, loginCloudflare, handleWizardZone, handleWizardSubdomain, autoDnsAndDeploy, startAddWizard, startServerSetup, rebuildWizardServer, connectWizard } from "./actions";
+import { exportDocument, importBackup, loadTraffic, performMaintenance, addServer, removeServer, setDiagnosticsNotice, diagnosticError, probeServer, trustServer, checkServer, fetchProfile, setRoutingMode, checkRoutingRules, enableRoutingRules, saveCustomRules, setRoutingDns, loadSubscriptionLinks, copySubscriptionLink, deployServer, statusServer, logsServer, connect, disconnect, toggleVpn, setProfileError, importProfileRequest, importProfile, scanProfile, connectProfile, disconnectProfile, refreshProfile, selectProfileNode, testProfileLatency, deleteProfile, toggleProfileExport, copyProfileExport, generateSshKey, removeSshKey, saveCloudKey, logoutCloud, logoutDns, selectCloudPlan, selectCloudAccount, selectDnsAccount, loadCloudPlans, createCloud, destroyCloud, saveDnsConfig, prepareDns, applyDns, fallbackToTempDomain, loadBackups, createBackup, restoreBackup, prepareWizard, createWizard, deployWizardAction, deployWizard, useTempDomainAndDeploy, loginCloudflare, handleWizardZone, handleWizardSubdomain, autoDnsAndDeploy, startAddWizard, startServerSetup, rebuildWizardServer, connectWizard } from "./actions";
 
 function profileBusy(id: string, action: string): boolean {
   return profileNoticeTarget() === id && busy() === action;
@@ -51,11 +51,70 @@ function routingModeHint(mode?: string | null): string {
   return tr("国内域名/IP 与私有地址直连，广告拦截，其余流量走代理。", "CN domains/IPs and private addresses stay direct, ads are blocked, and the rest goes through the proxy.");
 }
 
+const DEFAULT_DNS_URL = "https://1.1.1.1/dns-query";
+
+function dnsModeLabel(mode?: string | null): string {
+  if (mode === "remote") return tr("远程 DoH（经代理）", "Remote DoH (via proxy)");
+  if (mode === "local") return tr("本地 DNS", "Local DNS");
+  if (mode === "fakeip") return tr("Fake-IP", "Fake-IP");
+  return tr("自动（按分流模式）", "Auto (follow routing mode)");
+}
+
+function dnsModeHint(mode?: string | null): string {
+  if (mode === "remote") return tr("所有 DNS 查询都经代理发送到下方 DoH 地址。", "All DNS queries go through the proxy to the DoH URL below.");
+  if (mode === "local") return tr("所有 DNS 查询使用当前网络的本地 DNS；域名会暴露给本地网络。", "All DNS queries use the current network DNS; domains are visible to the local network.");
+  if (mode === "fakeip") return tr("非国内域名返回 Fake-IP 假地址，由代理还原真实域名；国内域名仍用本地 DNS。", "Non-CN domains receive Fake-IP addresses that the proxy maps back to domains; CN domains still use local DNS.");
+  return tr("智能分流下国内域名走本地 DNS，其余走 DoH；全局/直连按各自默认。", "Smart split resolves CN domains locally and the rest via DoH; global/direct use their defaults.");
+}
+
+function customRuleKindLabel(kind: string): string {
+  if (kind === "domain") return tr("精确域名", "Exact domain");
+  if (kind === "ip_cidr") return tr("IP/CIDR", "IP/CIDR");
+  return tr("域名后缀", "Domain suffix");
+}
+
+function customRuleActionLabel(action: string): string {
+  if (action === "direct") return tr("直连", "Direct");
+  if (action === "reject") return tr("拒绝", "Reject");
+  return tr("代理", "Proxy");
+}
+
+function customRuleActionTone(action: string): "success" | "danger" | "info" {
+  if (action === "direct") return "success";
+  if (action === "reject") return "danger";
+  return "info";
+}
+
 function RoutingControls(props: { server: ServerInfo; prefix: string }) {
   const server = props.server;
   const prefix = props.prefix;
   const mode = server.routing_mode || "smart";
   const rules = server.routing_rules || "";
+  const customRules = server.custom_rules ?? [];
+  const dnsMode = server.dns_mode || "auto";
+  const currentDnsUrl = () => {
+    const draft = routingDnsDraft();
+    return draft !== null ? draft.trim() : (server.dns_remote_url || DEFAULT_DNS_URL);
+  };
+  const dnsFieldValue = () => routingDnsDraft() ?? (server.dns_remote_url || DEFAULT_DNS_URL);
+  const addRule = () => {
+    const value = routingRuleValue().trim();
+    if (!value) {
+      routingNotice.set(tr("请输入要匹配的域名或 IP/CIDR", "Enter a domain or IP/CIDR to match"));
+      routingNoticeError.set(true);
+      return;
+    }
+    if (customRules.length >= 50) {
+      routingNotice.set(tr("自定义规则最多 50 条", "Up to 50 custom rules"));
+      routingNoticeError.set(true);
+      return;
+    }
+    const next = [
+      ...customRules,
+      { kind: routingRuleKind(), value, action: routingRuleAction() },
+    ];
+    void saveCustomRules(server.id, next, true);
+  };
   return (
     <View testID={`${prefix}-routing`} style={{ gap: 8, width: "100%" }}>
       <View style={{ gap: 4 }}>
@@ -141,6 +200,181 @@ function RoutingControls(props: { server: ServerInfo; prefix: string }) {
           )}
         </View>
       ) : null}
+      <View class="rounded-xl border border-border bg-muted" style={{ padding: 10, gap: 8 }}>
+        <Text class="text-foreground" style={{ fontSize: textSize(13), fontWeight: "600" }}>
+          {tr("DNS", "DNS")}
+        </Text>
+        <Select
+          testID={`${prefix}-dns-mode`}
+          items={[
+            { value: "auto", title: dnsModeLabel("auto") },
+            { value: "remote", title: dnsModeLabel("remote") },
+            { value: "local", title: dnsModeLabel("local") },
+            { value: "fakeip", title: dnsModeLabel("fakeip") },
+          ]}
+          value={dnsMode}
+          onChange={(event) => {
+            if (event.value) void setRoutingDns(server.id, event.value, currentDnsUrl());
+          }}
+          accessibilityLabel={tr("DNS 模式", "DNS mode")}
+          popupClass="rounded-2xl border border-border bg-card p-2"
+          popupStyle={{ boxShadow: "0 12px 36px rgba(0,0,0,0.24)" }}
+          backdropClass="bg-black/45"
+          listClass="p-2"
+          listStyle={{ gap: 4 }}
+          itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+          itemStyle={{ fontSize: textSize(15), lineHeight: textSize(20) }}
+          trigger={
+            <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 44, paddingLeft: 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <Text class="text-foreground" style={{ fontSize: textSize(14), fontWeight: "500", flexShrink: 1 }}>{dnsModeLabel(dnsMode)}</Text>
+              <SelectChevron />
+            </View>
+          }
+        />
+        <Text class="text-muted-foreground" style={{ fontSize: textSize(11), lineHeight: textSize(16) }}>
+          {dnsModeHint(dnsMode)}
+        </Text>
+        {dnsMode === "remote" || dnsMode === "fakeip" ? (
+          <>
+            <Field
+              testID={`${prefix}-dns-url`}
+              label={tr("DoH 地址（HTTPS）", "DoH URL (HTTPS)")}
+              value={dnsFieldValue()}
+              onChange={routingDnsDraft.set}
+              placeholder={DEFAULT_DNS_URL}
+              onSubmit={() => void setRoutingDns(server.id, dnsMode, currentDnsUrl())}
+            />
+            <PrimaryButton
+              testID={`${prefix}-dns-save`}
+              label={tr("保存 DNS 设置", "Save DNS")}
+              onPress={() => void setRoutingDns(server.id, dnsMode, currentDnsUrl())}
+              busy={isBusyAction("routing-dns")}
+              disabled={currentBusy()}
+            />
+          </>
+        ) : null}
+        <Text class="text-muted-foreground" style={{ fontSize: textSize(11), lineHeight: textSize(16) }}>
+          {tr("DNS 设置只保存在本机；连接中修改需重新连接后生效。", "DNS settings are stored on this device only; reconnect to apply while connected.")}
+        </Text>
+      </View>
+      <View class="rounded-xl border border-border bg-muted" style={{ padding: 10, gap: 8 }}>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+          <Text class="text-foreground" style={{ fontSize: textSize(13), fontWeight: "600" }}>
+            {tr("自定义分流规则", "Custom split rules")}
+          </Text>
+          <Badge label={String(customRules.length)} tone="muted" />
+        </View>
+        <Text class="text-muted-foreground" style={{ fontSize: textSize(11), lineHeight: textSize(16) }}>
+          {tr("仅保存在本机，不修改服务端规则集；优先于内置分流规则执行。", "Stored on this device only, does not modify server rule sets; evaluated before built-in rules.")}
+        </Text>
+        {customRules.length === 0 ? (
+          <Text testID={`${prefix}-custom-rules-empty`} class="text-muted-foreground" style={{ fontSize: textSize(12), lineHeight: textSize(17) }}>
+            {tr("暂无自定义规则", "No custom rules yet")}
+          </Text>
+        ) : (
+          <View testID={`${prefix}-custom-rules`} style={{ gap: 6 }}>
+            {customRules.map((rule, index) => (
+              <View
+                testID={`${prefix}-custom-rule-${index}`}
+                class="rounded-xl border border-border bg-background"
+                style={{ padding: 8, gap: 6 }}
+              >
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <Text class="text-foreground" style={{ fontSize: textSize(13), fontWeight: "600", flexShrink: 1 }}>
+                      {rule.value}
+                    </Text>
+                    <Text class="text-muted-foreground" style={{ fontSize: textSize(11) }}>
+                      {customRuleKindLabel(rule.kind)}
+                    </Text>
+                  </View>
+                  <Badge label={customRuleActionLabel(rule.action)} tone={customRuleActionTone(rule.action)} />
+                </View>
+                <PrimaryButton
+                  testID={`${prefix}-custom-rule-remove-${index}`}
+                  label={tr("删除规则", "Remove rule")}
+                  onPress={() => {
+                    if (!currentBusy()) {
+                      void saveCustomRules(server.id, customRules.filter((_, itemIndex) => itemIndex !== index));
+                    }
+                  }}
+                  disabled={currentBusy()}
+                  busy={isBusyAction("routing-rules")}
+                />
+              </View>
+            ))}
+          </View>
+        )}
+        <Select
+          testID={`${prefix}-rule-kind`}
+          items={[
+            { value: "domain_suffix", title: customRuleKindLabel("domain_suffix") },
+            { value: "domain", title: customRuleKindLabel("domain") },
+            { value: "ip_cidr", title: customRuleKindLabel("ip_cidr") },
+          ]}
+          value={routingRuleKind()}
+          onChange={(event) => {
+            if (event.value) routingRuleKind.set(event.value);
+          }}
+          accessibilityLabel={tr("规则类型", "Rule type")}
+          popupClass="rounded-2xl border border-border bg-card p-2"
+          popupStyle={{ boxShadow: "0 12px 36px rgba(0,0,0,0.24)" }}
+          backdropClass="bg-black/45"
+          listClass="p-2"
+          listStyle={{ gap: 4 }}
+          itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+          itemStyle={{ fontSize: textSize(15), lineHeight: textSize(20) }}
+          trigger={
+            <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 44, paddingLeft: 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <Text class="text-foreground" style={{ fontSize: textSize(14), fontWeight: "500", flexShrink: 1 }}>{customRuleKindLabel(routingRuleKind())}</Text>
+              <SelectChevron />
+            </View>
+          }
+        />
+        <Field
+          testID={`${prefix}-rule-value`}
+          label={tr("匹配内容", "Match value")}
+          value={routingRuleValue()}
+          onChange={routingRuleValue.set}
+          placeholder={routingRuleKind() === "ip_cidr" ? "203.0.113.0/24" : "example.com"}
+          onSubmit={addRule}
+          grow
+        />
+        <Select
+          testID={`${prefix}-rule-action`}
+          items={[
+            { value: "direct", title: customRuleActionLabel("direct") },
+            { value: "proxy", title: customRuleActionLabel("proxy") },
+            { value: "reject", title: customRuleActionLabel("reject") },
+          ]}
+          value={routingRuleAction()}
+          onChange={(event) => {
+            if (event.value) routingRuleAction.set(event.value);
+          }}
+          accessibilityLabel={tr("规则动作", "Rule action")}
+          popupClass="rounded-2xl border border-border bg-card p-2"
+          popupStyle={{ boxShadow: "0 12px 36px rgba(0,0,0,0.24)" }}
+          backdropClass="bg-black/45"
+          listClass="p-2"
+          listStyle={{ gap: 4 }}
+          itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+          itemStyle={{ fontSize: textSize(15), lineHeight: textSize(20) }}
+          trigger={
+            <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 44, paddingLeft: 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <Text class="text-foreground" style={{ fontSize: textSize(14), fontWeight: "500", flexShrink: 1 }}>{customRuleActionLabel(routingRuleAction())}</Text>
+              <SelectChevron />
+            </View>
+          }
+        />
+        <PrimaryButton
+          testID={`${prefix}-rule-add`}
+          label={tr("添加规则", "Add rule")}
+          tone="primary"
+          onPress={addRule}
+          busy={isBusyAction("routing-rules")}
+          disabled={currentBusy()}
+        />
+      </View>
       <InlineNotice testID={`${prefix}-routing-feedback`} text={routingNotice()} error={routingNoticeError()} />
     </View>
   );

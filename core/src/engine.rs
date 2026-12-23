@@ -16,6 +16,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use url::Url;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     SingBox,
@@ -102,8 +106,240 @@ impl RoutingMode {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoutingRuleKind {
+    Domain,
+    DomainSuffix,
+    IpCidr,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoutingAction {
+    Direct,
+    Proxy,
+    Reject,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomRule {
+    pub kind: RoutingRuleKind,
+    pub value: String,
+    pub action: RoutingAction,
+}
+
+fn normalize_domain(value: &str, suffix: bool) -> Result<String, String> {
+    let mut domain = value.trim().to_ascii_lowercase();
+    if suffix {
+        domain = domain.trim_start_matches('.').to_string();
+    }
+    domain = domain.trim_end_matches('.').to_string();
+    if domain.is_empty() || domain.len() > 253 {
+        return Err("域名长度必须为 1-253 个字符".into());
+    }
+    if !domain
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'.')
+    {
+        return Err("域名只能包含字母、数字、连字符和点".into());
+    }
+    for label in domain.split('.') {
+        if label.is_empty() || label.len() > 63 {
+            return Err("域名标签长度无效".into());
+        }
+        if label.starts_with('-') || label.ends_with('-') {
+            return Err("域名标签不能以连字符开头或结尾".into());
+        }
+    }
+    Ok(domain)
+}
+
+fn normalize_cidr(value: &str) -> Result<String, String> {
+    let raw = value.trim();
+    if raw.is_empty() || raw.len() > 64 {
+        return Err("CIDR 格式无效".into());
+    }
+    let (ip_text, prefix_text) = match raw.split_once('/') {
+        Some((ip, prefix)) => (ip, Some(prefix)),
+        None => (raw, None),
+    };
+    let ip: std::net::IpAddr = ip_text.parse().map_err(|_| "IP 地址格式无效".to_string())?;
+    let max_prefix = if ip.is_ipv4() { 32u8 } else { 128u8 };
+    let prefix = match prefix_text {
+        Some(text) => text
+            .parse::<u8>()
+            .map_err(|_| "CIDR 前缀长度无效".to_string())?,
+        None => max_prefix,
+    };
+    if prefix > max_prefix {
+        return Err(format!("CIDR 前缀不能超过 /{max_prefix}"));
+    }
+    Ok(format!("{ip}/{prefix}"))
+}
+
+impl CustomRule {
+    pub fn parse(kind: &str, value: &str, action: &str) -> Result<Self, String> {
+        let kind = match kind.trim().to_ascii_lowercase().as_str() {
+            "domain" => RoutingRuleKind::Domain,
+            "domain_suffix" => RoutingRuleKind::DomainSuffix,
+            "ip_cidr" => RoutingRuleKind::IpCidr,
+            _ => return Err("规则类型必须是 domain、domain_suffix 或 ip_cidr".into()),
+        };
+        let action = match action.trim().to_ascii_lowercase().as_str() {
+            "direct" => RoutingAction::Direct,
+            "proxy" => RoutingAction::Proxy,
+            "reject" => RoutingAction::Reject,
+            _ => return Err("规则动作必须是 direct、proxy 或 reject".into()),
+        };
+        let value = match kind {
+            RoutingRuleKind::Domain => normalize_domain(value, false)?,
+            RoutingRuleKind::DomainSuffix => normalize_domain(value, true)?,
+            RoutingRuleKind::IpCidr => normalize_cidr(value)?,
+        };
+        Ok(Self {
+            kind,
+            value,
+            action,
+        })
+    }
+
+    fn to_json_rule(&self, direct_tag: &str, proxy_tag: &str, reject_tag: &str) -> Value {
+        let tag = match self.action {
+            RoutingAction::Direct => direct_tag,
+            RoutingAction::Proxy => proxy_tag,
+            RoutingAction::Reject => reject_tag,
+        };
+        let mut rule = serde_json::Map::new();
+        let key = match self.kind {
+            RoutingRuleKind::Domain => "domain",
+            RoutingRuleKind::DomainSuffix => "domain_suffix",
+            RoutingRuleKind::IpCidr => "ip_cidr",
+        };
+        rule.insert(key.into(), serde_json::json!([self.value]));
+        rule.insert("outbound".into(), Value::String(tag.to_string()));
+        Value::Object(rule)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DnsMode {
+    #[default]
+    Auto,
+    Remote,
+    Local,
+    FakeIp,
+}
+
+impl DnsMode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Remote => "remote",
+            Self::Local => "local",
+            Self::FakeIp => "fakeip",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(Self::Auto),
+            "remote" => Some(Self::Remote),
+            "local" => Some(Self::Local),
+            "fakeip" => Some(Self::FakeIp),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DnsConfig {
+    pub mode: DnsMode,
+    pub remote_url: String,
+}
+
+pub const DEFAULT_DOH_URL: &str = "https://1.1.1.1/dns-query";
+
+impl Default for DnsConfig {
+    fn default() -> Self {
+        Self {
+            mode: DnsMode::Auto,
+            remote_url: DEFAULT_DOH_URL.into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DohEndpoint {
+    server: String,
+    port: u16,
+    path: String,
+}
+
+fn parse_doh_url(value: &str) -> Result<DohEndpoint, String> {
+    let raw = value.trim();
+    if raw.is_empty() || raw.len() > 512 {
+        return Err("DoH 地址长度无效".into());
+    }
+    let parsed = Url::parse(raw).map_err(|_| "DoH 地址格式无效".to_string())?;
+    if parsed.scheme() != "https" {
+        return Err("DoH 地址必须使用 HTTPS".into());
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("DoH 地址不能包含登录凭据".into());
+    }
+    if parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err("DoH 地址不能包含查询参数或片段".into());
+    }
+    let host = parsed
+        .host_str()
+        .map(str::trim)
+        .filter(|host| !host.is_empty())
+        .ok_or_else(|| "DoH 地址缺少主机名".to_string())?;
+    let path = match parsed.path() {
+        "" | "/" => "/dns-query".to_string(),
+        path => path.to_string(),
+    };
+    if path.contains(char::is_whitespace) || path.contains("..") {
+        return Err("DoH 路径无效".into());
+    }
+    Ok(DohEndpoint {
+        server: host.trim_matches(['[', ']']).to_string(),
+        port: parsed.port().unwrap_or(443),
+        path,
+    })
+}
+
+impl DnsConfig {
+    pub fn parse(mode: &str, remote_url: &str) -> Result<Self, String> {
+        let mode = DnsMode::parse(mode).ok_or_else(|| "DNS 模式无效".to_string())?;
+        let remote_url = if remote_url.trim().is_empty() {
+            DEFAULT_DOH_URL.to_string()
+        } else {
+            remote_url.trim().to_string()
+        };
+        parse_doh_url(&remote_url)?;
+        Ok(Self { mode, remote_url })
+    }
+
+    fn remote_server(&self, proxy_tag: &str) -> Result<Value, String> {
+        let endpoint = parse_doh_url(&self.remote_url)?;
+        let mut server = serde_json::Map::new();
+        server.insert("type".into(), Value::String("https".into()));
+        server.insert("tag".into(), Value::String("remote".into()));
+        server.insert("server".into(), Value::String(endpoint.server.clone()));
+        server.insert("server_port".into(), serde_json::json!(endpoint.port));
+        server.insert("path".into(), Value::String(endpoint.path));
+        server.insert("detour".into(), Value::String(proxy_tag.to_string()));
+        if endpoint.server.parse::<std::net::IpAddr>().is_err() {
+            server.insert("domain_resolver".into(), Value::String("local".into()));
+        }
+        Ok(Value::Object(server))
+    }
+}
+
 /// Tunes the runnable local config.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
     /// Local mixed (HTTP+SOCKS) proxy port for proxy mode; 0 keeps the
     /// server-generated port.
@@ -112,6 +348,10 @@ pub struct Options {
     pub mode: Mode,
     /// Split-routing policy for self-hosted profiles in TUN mode.
     pub routing: RoutingMode,
+    /// Per-device custom split rules (self-hosted profiles only).
+    pub custom_rules: Vec<CustomRule>,
+    /// Per-device DNS mode and custom DoH upstream (self-hosted TUN only).
+    pub dns: DnsConfig,
 }
 
 impl Default for Options {
@@ -120,6 +360,8 @@ impl Default for Options {
             listen_port: 0,
             mode: Mode::Proxy,
             routing: RoutingMode::Smart,
+            custom_rules: Vec::new(),
+            dns: DnsConfig::default(),
         }
     }
 }
@@ -649,6 +891,27 @@ impl SingBox {
             None
         };
         let routing = opts.routing;
+        let mut proxy_tag = "Proxy".to_string();
+        let mut reject_tag = "REJECT".to_string();
+        if let Some(outbounds) = object.get("outbounds").and_then(|v| v.as_array()) {
+            for outbound in outbounds {
+                let kind = outbound.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                let tag = outbound.get("tag").and_then(|v| v.as_str()).unwrap_or("");
+                if kind == "selector" && tag == "Proxy" {
+                    proxy_tag = tag.to_string();
+                } else if kind == "block" && !tag.is_empty() {
+                    reject_tag = tag.to_string();
+                }
+            }
+        }
+        if let Some(final_tag) = object
+            .get("route")
+            .and_then(|route| route.get("final"))
+            .and_then(|value| value.as_str())
+            .filter(|tag| !tag.is_empty() && *tag != "DIRECT" && *tag != "REJECT")
+        {
+            proxy_tag = final_tag.to_string();
+        }
         let mut cn_domains_rule_set = false;
         let mut dropped_rule_set = false;
         if let Some(route) = object.get_mut("route").and_then(|v| v.as_object_mut()) {
@@ -755,37 +1018,95 @@ impl SingBox {
         if let Some(route_object) = route_object.as_object_mut() {
             ensure_tun_dns_hijack(route_object, "tun-in");
         }
-        let dns = match routing {
-            RoutingMode::Direct => serde_json::json!({
-                "servers": [{"type": "local", "tag": "local"}],
-                "final": "local"
-            }),
-            RoutingMode::Smart => {
-                let mut rules = Vec::new();
-                if cn_domains_rule_set {
-                    rules.push(serde_json::json!({
-                        "rule_set": "cn-domains",
-                        "action": "route",
-                        "server": "local"
-                    }));
-                }
-                serde_json::json!({
-                    "servers": [
-                        {"type": "https", "tag": "remote", "server": "1.1.1.1", "detour": "Proxy"},
-                        {"type": "local", "tag": "local"}
-                    ],
-                    "rules": rules,
-                    "final": "remote"
-                })
+        if !opts.custom_rules.is_empty() {
+            let custom: Vec<Value> = opts
+                .custom_rules
+                .iter()
+                .map(|rule| rule.to_json_rule(&direct_tag, &proxy_tag, &reject_tag))
+                .collect();
+            if let Some(rules) = object
+                .get_mut("route")
+                .and_then(|route| route.get_mut("rules"))
+                .and_then(|rules| rules.as_array_mut())
+            {
+                let insert_at = rules
+                    .iter()
+                    .rposition(|rule| rule.get("action").and_then(|v| v.as_str()) == Some("sniff"))
+                    .map(|index| index + 1)
+                    .unwrap_or(rules.len());
+                rules.splice(insert_at..insert_at, custom);
             }
-            RoutingMode::Global => serde_json::json!({
-                "servers": [
-                    {"type": "https", "tag": "remote", "server": "1.1.1.1", "detour": "Proxy"},
-                    {"type": "local", "tag": "local"}
-                ],
-                "rules": [],
-                "final": "remote"
-            }),
+        }
+        let remote_dns = opts
+            .dns
+            .remote_server(&proxy_tag)
+            .map_err(EngineError::new)?;
+        let local_dns = serde_json::json!({"type": "local", "tag": "local"});
+        let dns = if routing == RoutingMode::Direct {
+            serde_json::json!({
+                "servers": [local_dns],
+                "final": "local"
+            })
+        } else {
+            match opts.dns.mode {
+                DnsMode::Local => serde_json::json!({
+                    "servers": [local_dns],
+                    "rules": [],
+                    "final": "local"
+                }),
+                DnsMode::Remote => serde_json::json!({
+                    "servers": [remote_dns, local_dns],
+                    "rules": [],
+                    "final": "remote"
+                }),
+                DnsMode::FakeIp => {
+                    let mut rules = Vec::new();
+                    if routing == RoutingMode::Smart && cn_domains_rule_set {
+                        rules.push(serde_json::json!({
+                            "rule_set": "cn-domains",
+                            "action": "route",
+                            "server": "local"
+                        }));
+                    }
+                    rules.push(serde_json::json!({
+                        "query_type": ["A", "AAAA"],
+                        "action": "route",
+                        "server": "fakeip"
+                    }));
+                    serde_json::json!({
+                        "servers": [
+                            remote_dns,
+                            {"type": "fakeip", "tag": "fakeip", "inet4_range": "198.18.0.0/15", "inet6_range": "fc00::/18"},
+                            local_dns
+                        ],
+                        "rules": rules,
+                        "final": "remote"
+                    })
+                }
+                DnsMode::Auto => match routing {
+                    RoutingMode::Smart => {
+                        let mut rules = Vec::new();
+                        if cn_domains_rule_set {
+                            rules.push(serde_json::json!({
+                                "rule_set": "cn-domains",
+                                "action": "route",
+                                "server": "local"
+                            }));
+                        }
+                        serde_json::json!({
+                            "servers": [remote_dns, local_dns],
+                            "rules": rules,
+                            "final": "remote"
+                        })
+                    }
+                    RoutingMode::Global => serde_json::json!({
+                        "servers": [remote_dns, local_dns],
+                        "rules": [],
+                        "final": "remote"
+                    }),
+                    RoutingMode::Direct => unreachable!(),
+                },
+            }
         };
         object.insert("dns".into(), dns);
         serde_json::to_vec_pretty(&config).map_err(|error| EngineError::new(error.to_string()))
@@ -1460,6 +1781,176 @@ mod tests {
         }
         fs::write(&path, b"{\"outbounds\":[{\"type\":\"nope\"}]}").unwrap();
         assert!(engine.check(&path).is_err());
+    }
+
+    #[test]
+    fn custom_rules_normalize_insert_after_sniff_and_override_modes() {
+        let custom = vec![
+            CustomRule::parse("domain_suffix", ".Example.COM", "direct").unwrap(),
+            CustomRule::parse("domain", "ads.example.com", "reject").unwrap(),
+            CustomRule::parse("ip_cidr", "203.0.113.7", "proxy").unwrap(),
+        ];
+        assert_eq!(custom[0].value, "example.com");
+        assert_eq!(custom[2].value, "203.0.113.7/32");
+        assert!(CustomRule::parse("domain", "bad domain", "direct").is_err());
+        assert!(CustomRule::parse("domain_suffix", "bad..example", "direct").is_err());
+        assert!(CustomRule::parse("ip_cidr", "203.0.113.7/33", "direct").is_err());
+        assert!(CustomRule::parse("domain", "example.com", "bogus").is_err());
+        let engine = get("sing-box").unwrap();
+        let out = engine
+            .prepare(
+                SPLIT_CONFIG.as_bytes(),
+                Options {
+                    mode: Mode::Tun,
+                    routing: RoutingMode::Smart,
+                    custom_rules: custom.clone(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let config: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("custom-rules.json");
+        fs::write(&path, &out).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        engine.check(&path).unwrap();
+        let rules = config["route"]["rules"].as_array().unwrap();
+        let sniff = rules
+            .iter()
+            .position(|rule| rule["action"] == "sniff")
+            .unwrap();
+        assert_eq!(
+            rules[sniff + 1]["domain_suffix"],
+            serde_json::json!(["example.com"])
+        );
+        assert_eq!(rules[sniff + 1]["outbound"], "DIRECT");
+        assert_eq!(
+            rules[sniff + 2]["domain"],
+            serde_json::json!(["ads.example.com"])
+        );
+        assert_eq!(rules[sniff + 2]["outbound"], "REJECT");
+        assert_eq!(
+            rules[sniff + 3]["ip_cidr"],
+            serde_json::json!(["203.0.113.7/32"])
+        );
+        assert_eq!(rules[sniff + 3]["outbound"], "Proxy");
+        let cn = rules
+            .iter()
+            .position(|rule| rule["rule_set"] == serde_json::json!(["cn-domains"]))
+            .unwrap();
+        assert!(cn > sniff + 3);
+
+        let global = engine
+            .prepare(
+                SPLIT_CONFIG.as_bytes(),
+                Options {
+                    mode: Mode::Tun,
+                    routing: RoutingMode::Global,
+                    custom_rules: vec![
+                        CustomRule::parse("domain", "direct.example", "direct").unwrap(),
+                    ],
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let global_config: serde_json::Value = serde_json::from_slice(&global).unwrap();
+        assert!(
+            global_config["route"]["rules"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(
+                    |rule| rule["domain"] == serde_json::json!(["direct.example"])
+                        && rule["outbound"] == "DIRECT"
+                )
+        );
+
+        let direct = engine
+            .prepare(
+                SPLIT_CONFIG.as_bytes(),
+                Options {
+                    mode: Mode::Tun,
+                    routing: RoutingMode::Direct,
+                    custom_rules: vec![
+                        CustomRule::parse("domain", "proxy.example", "proxy").unwrap(),
+                    ],
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let direct_config: serde_json::Value = serde_json::from_slice(&direct).unwrap();
+        assert_eq!(direct_config["route"]["final"], "DIRECT");
+        assert!(
+            direct_config["route"]["rules"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(
+                    |rule| rule["domain"] == serde_json::json!(["proxy.example"])
+                        && rule["outbound"] == "Proxy"
+                )
+        );
+    }
+
+    #[test]
+    fn prepare_tun_supports_dns_modes_and_custom_doh() {
+        let engine = get("sing-box").unwrap();
+        let smart = |dns: DnsConfig| {
+            let out = engine
+                .prepare(
+                    SPLIT_CONFIG.as_bytes(),
+                    Options {
+                        mode: Mode::Tun,
+                        routing: RoutingMode::Smart,
+                        dns,
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            serde_json::from_slice::<serde_json::Value>(&out).unwrap()
+        };
+        let auto = smart(DnsConfig::default());
+        assert_eq!(auto["dns"]["final"], "remote");
+        assert_eq!(auto["dns"]["servers"][0]["type"], "https");
+        assert_eq!(auto["dns"]["servers"][0]["server"], "1.1.1.1");
+        assert_eq!(auto["dns"]["servers"][0]["server_port"], 443);
+        assert_eq!(auto["dns"]["servers"][0]["detour"], "Proxy");
+        assert_eq!(auto["dns"]["rules"][0]["rule_set"], "cn-domains");
+
+        let remote = smart(DnsConfig::parse("remote", "https://dns.google/dns-query").unwrap());
+        assert_eq!(remote["dns"]["final"], "remote");
+        assert!(remote["dns"]["rules"].as_array().unwrap().is_empty());
+        assert_eq!(remote["dns"]["servers"][0]["server"], "dns.google");
+        assert_eq!(remote["dns"]["servers"][0]["path"], "/dns-query");
+        assert_eq!(remote["dns"]["servers"][0]["domain_resolver"], "local");
+
+        let local = smart(DnsConfig::parse("local", "").unwrap());
+        assert_eq!(local["dns"]["final"], "local");
+        assert_eq!(local["dns"]["servers"].as_array().unwrap().len(), 1);
+        assert_eq!(local["dns"]["servers"][0]["tag"], "local");
+        assert!(local["dns"]["rules"].as_array().unwrap().is_empty());
+
+        let fakeip = smart(DnsConfig::parse("fakeip", "").unwrap());
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("fakeip.json");
+        fs::write(&path, serde_json::to_vec(&fakeip).unwrap()).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        engine.check(&path).unwrap();
+        assert_eq!(fakeip["dns"]["final"], "remote");
+        let tags: Vec<_> = fakeip["dns"]["servers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|server| server["tag"].as_str().unwrap())
+            .collect();
+        assert_eq!(tags, vec!["remote", "fakeip", "local"]);
+        let dns_rules = fakeip["dns"]["rules"].as_array().unwrap();
+        assert_eq!(dns_rules[0]["rule_set"], "cn-domains");
+        assert_eq!(dns_rules[1]["query_type"], serde_json::json!(["A", "AAAA"]));
+        assert_eq!(dns_rules[1]["server"], "fakeip");
+        assert!(DnsConfig::parse("remote", "http://1.1.1.1/dns-query").is_err());
+        assert!(DnsConfig::parse("remote", "https://user:pass@dns.example/dns-query").is_err());
+        assert!(DnsConfig::parse("bogus", "").is_err());
     }
 
     #[test]

@@ -7,6 +7,7 @@ export type VPN = {
   helper_socket?: string;
 };
 
+export type CustomRule = { kind: string; value: string; action: string };
 export type ServerInfo = {
   id: string;
   host: string;
@@ -18,6 +19,9 @@ export type ServerInfo = {
   dns_account?: string | null;
   routing_mode?: string;
   routing_rules?: string;
+  custom_rules?: CustomRule[];
+  dns_mode?: string;
+  dns_remote_url?: string;
   country_code?: string | null;
   country?: string | null;
 };

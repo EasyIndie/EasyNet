@@ -202,7 +202,7 @@ final class EmbedViewController: UIViewController, UIDocumentPickerDelegate {
         let coreMethods = [
             "servers.list", "server.add", "server.remove", "server.probe",
             "server.trust", "server.check", "server.status", "server.restart", "server.upgrade", "server.logs", "server.verify",
-            "profile.fetch", "routing.set", "routing.status", "routing.enable",
+            "profile.fetch", "routing.set", "routing.status", "routing.enable", "routing.set_rules", "routing.set_dns",
             "subscription.server_links",
             "profiles.list", "profiles.import", "profiles.refresh",
             "profiles.select_node", "profiles.test_latency", "profiles.delete", "profiles.export",

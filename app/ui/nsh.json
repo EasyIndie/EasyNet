@@ -25,6 +25,8 @@
       "routing.set",
       "routing.status",
       "routing.enable",
+      "routing.set_rules",
+      "routing.set_dns",
       "subscription.server_links",
       "profiles.list",
       "profiles.import",

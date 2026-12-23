@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 
-type Server = { id: string; host: string; port: number; user: string; profile_fetched: boolean; domain?: string; routing_mode?: string; routing_rules?: string };
+type Server = { id: string; host: string; port: number; user: string; profile_fetched: boolean; domain?: string; routing_mode?: string; routing_rules?: string; custom_rules?: { kind: string; value: string; action: string }[]; dns_mode?: string; dns_remote_url?: string };
 
 const initialServer: Server = {
   id: "alpha",
@@ -77,6 +77,18 @@ function handlers(state: { servers: Server[]; deployed: boolean; sshKey: string;
       const input = data as { id: string };
       state.servers = state.servers.map((s) => (s.id === input.id ? { ...s, routing_rules: "published" } : s));
       return { servers: state.servers, rules_published: true, message: "分流规则集已构建并刷新配置" };
+    },
+    "routing.set_rules": (data: unknown) => {
+      state.calls.push({ name: "routing.set_rules", data });
+      const input = data as { id: string; rules: { kind: string; value: string; action: string }[] };
+      state.servers = state.servers.map((s) => (s.id === input.id ? { ...s, custom_rules: input.rules } : s));
+      return { servers: state.servers, custom_rules: input.rules, message: "自定义分流规则已保存（仅本机生效，不修改服务端规则集）" };
+    },
+    "routing.set_dns": (data: unknown) => {
+      state.calls.push({ name: "routing.set_dns", data });
+      const input = data as { id: string; mode: string; remote_url: string };
+      state.servers = state.servers.map((s) => (s.id === input.id ? { ...s, dns_mode: input.mode, dns_remote_url: input.remote_url } : s));
+      return { servers: state.servers, dns_mode: input.mode, dns_remote_url: input.remote_url, message: "DNS 设置已保存" };
     },
     "deploy.quick": (data: unknown) => {
       state.calls.push({ name: "deploy.quick", data });
@@ -258,6 +270,50 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   await app.press("text:全局代理");
   await app.waitUntil(() => state.calls.some((call) => call.name === "routing.set"));
   expect(state.calls.find((call) => call.name === "routing.set")?.data).toEqual({ id: "alpha", mode: "global" });
+
+  await app.scroll("id:main-scroll", 400);
+  await app.type("id:connect-rule-value", "example.org");
+  await app.press("id:connect-rule-add");
+  await app.waitUntil(() => state.calls.some((call) => call.name === "routing.set_rules"));
+  expect(state.calls.find((call) => call.name === "routing.set_rules")?.data).toEqual({
+    id: "alpha",
+    rules: [{ kind: "domain_suffix", value: "example.org", action: "proxy" }],
+  });
+  await app.waitFor("id:connect-custom-rules");
+  expect(app.value("id:connect-rule-value")).toBe("");
+  await app.press("id:connect-custom-rule-remove-0");
+  await app.waitUntil(() => state.calls.filter((call) => call.name === "routing.set_rules").length >= 2);
+  expect(state.calls.filter((call) => call.name === "routing.set_rules").at(-1)?.data).toEqual({ id: "alpha", rules: [] });
+
+  await app.press("id:connect-dns-mode");
+  await app.waitFor("远程 DoH（经代理）");
+  await app.press("text:远程 DoH（经代理）");
+  await app.waitUntil(() => state.calls.some((call) => call.name === "routing.set_dns"));
+  expect(state.calls.find((call) => call.name === "routing.set_dns")?.data).toEqual({
+    id: "alpha",
+    mode: "remote",
+    remote_url: "https://1.1.1.1/dns-query",
+  });
+  await app.waitFor("id:connect-dns-url");
+  await app.press("id:connect-dns-url-clear");
+  await app.waitUntil(() => app.value("id:connect-dns-url") === "");
+  await app.type("id:connect-dns-url", "https://dns.google/dns-query");
+  await app.press("id:connect-dns-save");
+  await app.waitUntil(() => state.calls.filter((call) => call.name === "routing.set_dns").length >= 2);
+  expect(state.calls.filter((call) => call.name === "routing.set_dns").at(-1)?.data).toEqual({
+    id: "alpha",
+    mode: "remote",
+    remote_url: "https://dns.google/dns-query",
+  });
+  await app.press("id:connect-dns-mode");
+  await app.waitFor("Fake-IP");
+  await app.press("text:Fake-IP");
+  await app.waitUntil(() => state.calls.filter((call) => call.name === "routing.set_dns").length >= 3);
+  expect(state.calls.filter((call) => call.name === "routing.set_dns").at(-1)?.data).toEqual({
+    id: "alpha",
+    mode: "fakeip",
+    remote_url: "https://dns.google/dns-query",
+  });
   await app.press("id:wizard-connect");
   await app.waitFor("已连接到 alpha（tun）");
   expect(app.texts().some((text) => text.includes("断开 VPN"))).toBe(true);

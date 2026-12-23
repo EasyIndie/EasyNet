@@ -351,4 +351,11 @@ Rust 核心验证配对导入、错误密钥拒绝和重复导入。NSH 无头�
 - **正式包**：PICO 4 已安装并启动正式 0.10.3 APK（versionCode 1003）；正式包真实连接未重复执行。
 - 未在真机复验：iOS 规则集落盘/连接（Swift 已编译通过，Rust/iOS FFI 由 workspace 检查覆盖）、节点测速 UI 交互、WiFi/蜂窝实际切换（Android 网络回调路径已通过 PICO 连接冒烟）。
 
+### 客户端增强第二批（#6，2026-12-23）
+
+- **自定义分流规则**：新增 bridge `routing.set_rules`，按域名后缀、精确域名、IP/CIDR 配置直连/代理/拒绝规则；规则仅保存本机，不改服务端规则集，在 `smart/global/direct` 中优先于内置规则执行（`sniff` 之后），UI 支持增删与类型/动作选择。
+- **DNS / DoH / Fake-IP**：新增 bridge `routing.set_dns`，按服务器保存 DNS 模式（自动 / 远程 DoH / 本地 / Fake-IP）和自定义 HTTPS DoH 地址；引擎生成对应 DNS 服务器与规则，Fake-IP 使用 `198.18.0.0/15` 与 `fc00::/18` 并将非国内 A/AAAA 指向 fakeip 服务器；Android 仍将 `local` DNS 替换为物理网络 DNS。DoH 地址校验仅允许 HTTPS、无凭据/查询参数/片段。
+- 本地检查：Core fmt/clippy/tests（core 96、engine 14、mobile-bridge 17 等）、`app/cargo check`、NSH 47 项、Fast Bats 505 项通过；新增规则与 Fake-IP 配置均通过真实 `sing-box 1.14.4 check`。
+- 尚未真机复验：自定义规则与 DNS 模式的实际连接效果（含 Fake-IP 在 iOS/Android 的域名还原）；剩余 #6 项为按 App 分流、本地代理/系统代理、按需连接/快捷指令/自动化入口与流量统计。
+
 Phase 3 剩余工作拆分跟踪：#6 通用客户端增强、#7 BYOC 扩展与 TCO、#8 运维闭环与平台扩展、#9 商店正式发布。

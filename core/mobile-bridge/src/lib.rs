@@ -13,7 +13,7 @@ use easynet_core::{
     backup,
     cloud::{self, CloudMeta, CreateRequest, Provider},
     deploy, dns,
-    engine::{self, Mode, Options, Profile, RoutingMode},
+    engine::{self, CustomRule, DnsConfig, Mode, Options, Profile, RoutingMode},
     geo,
     inventory::{self, InventoryError, Privilege, Ssh, Target},
     profiles,
@@ -84,6 +84,8 @@ fn handle_call(
         "routing.set" => routing_set(&dirs, &data),
         "routing.status" => routing_status(&dirs, &data),
         "routing.enable" => routing_enable(&dirs, &data),
+        "routing.set_rules" => routing_set_rules(&dirs, &data),
+        "routing.set_dns" => routing_set_dns(&dirs, &data),
         "subscription.server_links" => subscription_server_links(&dirs, &data),
         "profiles.list" => profiles_list(&dirs),
         "profiles.import" => profiles_import(&dirs, &data),
@@ -381,6 +383,49 @@ fn routing_rules_path(dirs: &Dirs) -> PathBuf {
     dirs.root.join("routing-rules.json")
 }
 
+fn custom_rules_path(dirs: &Dirs) -> PathBuf {
+    dirs.root.join("routing-custom-rules.json")
+}
+
+fn read_custom_rules(dirs: &Dirs) -> BTreeMap<String, Vec<CustomRule>> {
+    let Ok(store) = Store::open(dirs) else {
+        return BTreeMap::new();
+    };
+    let _ = store.import_legacy::<BTreeMap<String, Vec<CustomRule>>>(
+        "routing-custom-rules",
+        &custom_rules_path(dirs),
+    );
+    store
+        .get("routing-custom-rules")
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+}
+
+fn routing_dns_path(dirs: &Dirs) -> PathBuf {
+    dirs.root.join("routing-dns.json")
+}
+
+fn read_routing_dns(dirs: &Dirs) -> BTreeMap<String, Value> {
+    let Ok(store) = Store::open(dirs) else {
+        return BTreeMap::new();
+    };
+    let _ = store.import_legacy::<BTreeMap<String, Value>>("routing-dns", &routing_dns_path(dirs));
+    store.get("routing-dns").ok().flatten().unwrap_or_default()
+}
+
+fn dns_config_from_value(value: Option<&Value>) -> DnsConfig {
+    let Some(object) = value.and_then(Value::as_object) else {
+        return DnsConfig::default();
+    };
+    let mode = object.get("mode").and_then(Value::as_str).unwrap_or("auto");
+    let remote_url = object
+        .get("remote_url")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    DnsConfig::parse(mode, remote_url).unwrap_or_default()
+}
+
 fn read_routing_rules(dirs: &Dirs) -> BTreeMap<String, String> {
     let Ok(store) = Store::open(dirs) else {
         return BTreeMap::new();
@@ -428,6 +473,22 @@ fn forget_routing_state(dirs: &Dirs, id: &str) {
         let mut rules = current.unwrap_or_default();
         rules.remove(id);
         Ok((rules, ()))
+    });
+    let _ = store.import_legacy::<BTreeMap<String, Vec<CustomRule>>>(
+        "routing-custom-rules",
+        &custom_rules_path(dirs),
+    );
+    let _ =
+        store.update::<BTreeMap<String, Vec<CustomRule>>, ()>("routing-custom-rules", |current| {
+            let mut rules = current.unwrap_or_default();
+            rules.remove(id);
+            Ok((rules, ()))
+        });
+    let _ = store.import_legacy::<BTreeMap<String, Value>>("routing-dns", &routing_dns_path(dirs));
+    let _ = store.update::<BTreeMap<String, Value>, ()>("routing-dns", |current| {
+        let mut dns = current.unwrap_or_default();
+        dns.remove(id);
+        Ok((dns, ()))
     });
     let _ = std::fs::remove_dir_all(dirs.root.join("rules").join(id));
 }
@@ -563,6 +624,8 @@ fn servers_value(dirs: &Dirs) -> Result<Value, String> {
     let locations = geo::lookup_hosts(dirs, &hosts);
     let routing_modes = read_routing_modes(dirs);
     let routing_rules = read_routing_rules(dirs);
+    let custom_rules = read_custom_rules(dirs);
+    let routing_dns = read_routing_dns(dirs);
     for target in &snapshot.targets {
         let profile = Profile::new(dirs.profile(&target.id));
         let mut domain = domains.get(&target.id).cloned();
@@ -579,6 +642,7 @@ fn servers_value(dirs: &Dirs) -> Result<Value, String> {
             .map(|meta| meta.provider)
             .unwrap_or_else(|| "manual".to_string());
         let location = locations.get(&target.ssh.host);
+        let dns_config = dns_config_from_value(routing_dns.get(&target.id));
         servers.push(json!({
             "id": target.id,
             "host": target.ssh.host,
@@ -590,6 +654,9 @@ fn servers_value(dirs: &Dirs) -> Result<Value, String> {
             "dns_account": server_dns_account(dirs, &target.id),
             "routing_mode": routing_mode_from(&routing_modes, &target.id).as_str(),
             "routing_rules": routing_rules.get(&target.id).cloned().unwrap_or_default(),
+            "custom_rules": custom_rules.get(&target.id).cloned().unwrap_or_default(),
+            "dns_mode": dns_config.mode.as_str(),
+            "dns_remote_url": dns_config.remote_url,
             "country_code": location.map(|item| item.country_code.clone()).unwrap_or_default(),
             "country": location.map(|item| item.country.clone()).unwrap_or_default(),
         }));
@@ -1049,6 +1116,85 @@ fn routing_set(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     value["id"] = json!(id);
     value["routing_mode"] = json!(mode.as_str());
     value["message"] = json!(format!("分流模式已保存为 {}", mode.as_str()));
+    Ok(value)
+}
+
+fn routing_set_rules(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let _ = target(dirs, &id)?;
+    let items = data
+        .get("rules")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "rules must be an array".to_string())?;
+    if items.len() > 50 {
+        return Err("自定义规则最多 50 条".into());
+    }
+    let mut rules = Vec::with_capacity(items.len());
+    for item in items {
+        let kind = item
+            .get("kind")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "规则缺少 kind".to_string())?;
+        let value = item
+            .get("value")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "规则缺少 value".to_string())?;
+        let action = item
+            .get("action")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "规则缺少 action".to_string())?;
+        rules.push(CustomRule::parse(kind, value, action)?);
+    }
+    let mut store = Store::open(dirs).map_err(|e| e.to_string())?;
+    store
+        .import_legacy::<BTreeMap<String, Vec<CustomRule>>>(
+            "routing-custom-rules",
+            &custom_rules_path(dirs),
+        )
+        .map_err(|e| e.to_string())?;
+    store
+        .update::<BTreeMap<String, Vec<CustomRule>>, ()>("routing-custom-rules", |current| {
+            let mut map = current.unwrap_or_default();
+            if rules.is_empty() {
+                map.remove(&id);
+            } else {
+                map.insert(id.clone(), rules.clone());
+            }
+            Ok((map, ()))
+        })
+        .map_err(|e| e.to_string())?;
+    let mut value = servers_value(dirs)?;
+    value["id"] = json!(id);
+    value["custom_rules"] = json!(rules);
+    value["message"] = json!("自定义分流规则已保存（仅本机生效，不修改服务端规则集）");
+    Ok(value)
+}
+
+fn routing_set_dns(dirs: &Dirs, data: &Value) -> Result<Value, String> {
+    let id = string_field(data, "id")?;
+    let _ = target(dirs, &id)?;
+    let mode = string_field(data, "mode")?;
+    let remote_url = optional_string(data, "remote_url").unwrap_or_default();
+    let config = DnsConfig::parse(&mode, &remote_url)?;
+    let mut store = Store::open(dirs).map_err(|e| e.to_string())?;
+    store
+        .import_legacy::<BTreeMap<String, Value>>("routing-dns", &routing_dns_path(dirs))
+        .map_err(|e| e.to_string())?;
+    store
+        .update::<BTreeMap<String, Value>, ()>("routing-dns", |current| {
+            let mut map = current.unwrap_or_default();
+            map.insert(
+                id.clone(),
+                json!({"mode": config.mode.as_str(), "remote_url": config.remote_url}),
+            );
+            Ok((map, ()))
+        })
+        .map_err(|e| e.to_string())?;
+    let mut value = servers_value(dirs)?;
+    value["id"] = json!(id);
+    value["dns_mode"] = json!(config.mode.as_str());
+    value["dns_remote_url"] = json!(config.remote_url);
+    value["message"] = json!("DNS 设置已保存");
     Ok(value)
 }
 
@@ -1529,6 +1675,11 @@ fn prepare_vpn(dirs: &Dirs, data: &Value) -> Result<Value, String> {
     let source =
         state::read_secret(&profile.path(engine::Format::SingBox)).map_err(|e| e.to_string())?;
     let routing = routing_mode_for(dirs, &id);
+    let custom_rules = read_custom_rules(dirs)
+        .get(&target.id)
+        .cloned()
+        .unwrap_or_default();
+    let dns = dns_config_from_value(read_routing_dns(dirs).get(&target.id));
     let config = engine::default_engine()
         .prepare(
             &source,
@@ -1536,6 +1687,8 @@ fn prepare_vpn(dirs: &Dirs, data: &Value) -> Result<Value, String> {
                 listen_port: 17890,
                 mode: Mode::Tun,
                 routing,
+                custom_rules,
+                dns,
             },
         )
         .map_err(|e| e.to_string())?;
@@ -3166,6 +3319,97 @@ mod tests {
         let relisted: Value =
             serde_json::from_str(&call_json("servers.list", "{}", &path)).unwrap();
         assert_eq!(relisted["result"]["servers"][0]["routing_mode"], "smart");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn routing_custom_rules_and_dns_are_validated_persisted_and_cleared() {
+        let base = fs::canonicalize(std::env::temp_dir()).unwrap();
+        let dir = base.join(format!("easynet-mobile-custom-{}", std::process::id()));
+        let path = dir.to_string_lossy().to_string();
+        let added: Value = serde_json::from_str(&call_json(
+            "server.add",
+            r#"{"id":"alpha","host":"127.0.0.1","port":1,"user":"root"}"#,
+            &path,
+        ))
+        .unwrap();
+        assert_eq!(added["ok"], true, "{added}");
+        let listed: Value = serde_json::from_str(&call_json("servers.list", "{}", &path)).unwrap();
+        assert_eq!(listed["result"]["servers"][0]["dns_mode"], "auto");
+        assert_eq!(
+            listed["result"]["servers"][0]["dns_remote_url"],
+            "https://1.1.1.1/dns-query"
+        );
+        assert_eq!(listed["result"]["servers"][0]["custom_rules"], json!([]));
+
+        let saved: Value = serde_json::from_str(&call_json(
+            "routing.set_rules",
+            r#"{"id":"alpha","rules":[{"kind":"domain_suffix","value":".Example.COM","action":"direct"},{"kind":"ip_cidr","value":"203.0.113.7","action":"proxy"}]}"#,
+            &path,
+        ))
+        .unwrap();
+        assert_eq!(saved["ok"], true, "{saved}");
+        assert_eq!(
+            saved["result"]["custom_rules"],
+            json!([
+                {"kind":"domain_suffix","value":"example.com","action":"direct"},
+                {"kind":"ip_cidr","value":"203.0.113.7/32","action":"proxy"}
+            ])
+        );
+        let invalid: Value = serde_json::from_str(&call_json(
+            "routing.set_rules",
+            r#"{"id":"alpha","rules":[{"kind":"ip_cidr","value":"203.0.113.7/33","action":"direct"}]}"#,
+            &path,
+        ))
+        .unwrap();
+        assert_eq!(invalid["ok"], false);
+        let invalid_action: Value = serde_json::from_str(&call_json(
+            "routing.set_rules",
+            r#"{"id":"alpha","rules":[{"kind":"domain","value":"example.com","action":"bogus"}]}"#,
+            &path,
+        ))
+        .unwrap();
+        assert_eq!(invalid_action["ok"], false);
+
+        let dns: Value = serde_json::from_str(&call_json(
+            "routing.set_dns",
+            r#"{"id":"alpha","mode":"fakeip","remote_url":"https://dns.google/dns-query"}"#,
+            &path,
+        ))
+        .unwrap();
+        assert_eq!(dns["ok"], true, "{dns}");
+        assert_eq!(dns["result"]["dns_mode"], "fakeip");
+        assert_eq!(
+            dns["result"]["dns_remote_url"],
+            "https://dns.google/dns-query"
+        );
+        let bad_dns: Value = serde_json::from_str(&call_json(
+            "routing.set_dns",
+            r#"{"id":"alpha","mode":"remote","remote_url":"http://1.1.1.1/dns-query"}"#,
+            &path,
+        ))
+        .unwrap();
+        assert_eq!(bad_dns["ok"], false);
+        let bad_mode: Value = serde_json::from_str(&call_json(
+            "routing.set_dns",
+            r#"{"id":"alpha","mode":"bogus","remote_url":""}"#,
+            &path,
+        ))
+        .unwrap();
+        assert_eq!(bad_mode["ok"], false);
+
+        let cleared: Value =
+            serde_json::from_str(&call_json("server.remove", r#"{"id":"alpha"}"#, &path)).unwrap();
+        assert_eq!(cleared["ok"], true, "{cleared}");
+        let _ = call_json(
+            "server.add",
+            r#"{"id":"alpha","host":"127.0.0.1","port":1,"user":"root"}"#,
+            &path,
+        );
+        let relisted: Value =
+            serde_json::from_str(&call_json("servers.list", "{}", &path)).unwrap();
+        assert_eq!(relisted["result"]["servers"][0]["custom_rules"], json!([]));
+        assert_eq!(relisted["result"]["servers"][0]["dns_mode"], "auto");
         let _ = fs::remove_dir_all(&dir);
     }
 

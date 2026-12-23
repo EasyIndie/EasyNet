@@ -244,6 +244,25 @@ setup_file() {
     grep -q 'profile-latency-' "$REPO_ROOT/app/ui/App.tsx"
 }
 
+@test "custom split rules and DNS settings are shared across bridge, UI and hosts" {
+    grep -q 'routing.set_rules' "$REPO_ROOT/core/mobile-bridge/src/lib.rs"
+    grep -q 'routing.set_dns' "$REPO_ROOT/core/mobile-bridge/src/lib.rs"
+    grep -q 'CustomRule::parse' "$REPO_ROOT/core/mobile-bridge/src/lib.rs"
+    grep -q 'DnsConfig::parse' "$REPO_ROOT/core/mobile-bridge/src/lib.rs"
+    grep -q 'custom_rules' "$REPO_ROOT/core/mobile-bridge/src/lib.rs"
+    grep -q 'dns_mode' "$REPO_ROOT/core/mobile-bridge/src/lib.rs"
+    grep -q 'RoutingRuleKind' "$REPO_ROOT/core/src/engine.rs"
+    grep -q 'DnsMode::FakeIp' "$REPO_ROOT/core/src/engine.rs"
+    grep -q 'query_type' "$REPO_ROOT/core/src/engine.rs"
+    grep -q 'domain_resolver' "$REPO_ROOT/core/src/engine.rs"
+    grep -q 'routing.set_rules' "$REPO_ROOT/app/ui/nsh.json"
+    grep -q 'routing.set_dns' "$REPO_ROOT/app/ui/nsh.json"
+    grep -q 'saveCustomRules' "$REPO_ROOT/app/ui/App.tsx"
+    grep -q 'setRoutingDns' "$REPO_ROOT/app/ui/App.tsx"
+    grep -q -- '-rule-value' "$REPO_ROOT/app/ui/App.tsx"
+    grep -q -- '-dns-mode' "$REPO_ROOT/app/ui/App.tsx"
+}
+
 @test "macOS uses the shared Apple Network Extension instead of a root helper" {
   [ ! -e "$REPO_ROOT/app/macos/helper" ]
   [ ! -e "$REPO_ROOT/app/macos/install-helper.sh" ]

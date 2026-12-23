@@ -713,6 +713,7 @@ fail2ban 存活、订阅端点可达、Edge 证书 7 天到期预警；失败时
 > 想拿到分流规则就至少跑一次上面的脚本（或 `easynet rules`）。
 
 - **App 内操作**：EasyNet 连接页 / 服务器详情的「分流与规则」支持 `智能分流 / 全局代理 / 直连` 三种模式，并显示规则集发布状态；未发布时可点击「构建分流规则集」远程执行 `easynet rules` 并刷新客户端配置（仍是显式用户操作，不随部署自动执行）；`easynet rules` 成功后会刷新 `/singbox` 订阅以引用新发布的规则集；
+- 客户端自定义设置（仅本机、不修改服务端规则集）：自建服务器可按域名后缀/精确域名/IP-CIDR 添加直连/代理/拒绝规则；DNS 可选自动、远程 DoH（可填 HTTPS 地址）、本地或 Fake-IP（非国内域名返回 `198.18.0.0/15` 假地址，由代理还原域名）；
 - 类别清单：`server/core/singbox-rules.conf`（`tag|source|category|action`，加类别只改一行）；
 - 生成物：`rules/<tag>.srs` 与 `rules/manifest.json`（含每个文件的 sha256）——属构建产物，**不进版本库**；
 - 订阅里 `route.rule_set` 用 `remote` 指向这些文件；**客户端安装器会下载到本地并改写为 `local`**
