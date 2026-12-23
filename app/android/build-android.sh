@@ -268,6 +268,7 @@ if [[ "$BUILD_AAB" == true ]]; then
     -o "$OUT/proto.apk" \
     -I "$ANDROID_JAR" \
     -R "$OUT/resources.zip" \
+    --auto-add-overlay \
     --manifest "$MANIFEST" \
     -A "$OUT/assets" \
     --min-sdk-version 26 \
