@@ -659,7 +659,7 @@ dependencies = [
 
 [[package]]
 name = "easynet-core"
-version = "0.10.3"
+version = "0.11.0"
 dependencies = [
  "base64 0.22.1",
  "chacha20poly1305",
@@ -684,7 +684,7 @@ dependencies = [
 
 [[package]]
 name = "easynet-macos"
-version = "0.10.3"
+version = "0.11.0"
 dependencies = [
  "easynet-core",
  "easynet-mobile-bridge",
@@ -696,7 +696,7 @@ dependencies = [
 
 [[package]]
 name = "easynet-mobile-bridge"
-version = "0.10.3"
+version = "0.11.0"
 dependencies = [
  "easynet-core",
  "serde_json",

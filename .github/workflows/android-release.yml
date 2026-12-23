@@ -10,7 +10,7 @@ on:
       version:
         description: "Version name for non-tag builds"
         type: string
-        default: "0.10.3"
+        default: "0.11.0"
       release_tag:
         description: "Existing GitHub Release tag to attach the APK to (optional)"
         type: string
@@ -160,7 +160,7 @@ jobs:
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             VERSION_NAME="${GITHUB_REF_NAME#v}"
           else
-            VERSION_NAME="${INPUTS_VERSION:-0.10.3}"
+            VERSION_NAME="${INPUTS_VERSION:-0.11.0}"
           fi
           IFS=. read -r major minor patch <<< "$VERSION_NAME"
           VERSION_CODE=$((10#${major} * 10000 + 10#${minor} * 100 + 10#${patch}))

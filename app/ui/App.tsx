@@ -3138,7 +3138,7 @@ function App() {
               <Section icon={infoIcon} title={tr("关于 EasyNet", "About EasyNet")}>
                 <Row label={tr("模式", "Mode")} value={tr("本地优先 · 无 EasyNet 账号", "Local-first · no EasyNet account")} />
                 <Row label={tr("隐私", "Privacy")} value={tr("密钥与配置只保存在本机", "Keys and configs stay on this device")} />
-                <Row label={tr("版本", "Version")} value="0.10.3" />
+                <Row label={tr("版本", "Version")} value="0.11.0" />
               </Section>
             </>
           }
