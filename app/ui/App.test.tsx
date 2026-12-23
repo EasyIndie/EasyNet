@@ -110,6 +110,13 @@ function handlers(state: { servers: Server[]; deployed: boolean; sshKey: string;
       state.calls.push({ name: "vpn.disconnect", data: null });
       return { status: "disconnected", mode: "tun", server: null, detail: "" };
     },
+    "traffic.status": () => ({
+      available: true,
+      uplink: 1024,
+      downlink: 2048,
+      uplink_total: 1048576,
+      downlink_total: 2097152,
+    }),
     "ssh.status": () => ({
       configured: state.sshKey !== "",
       detail: state.sshKey !== "" ? "应用私钥：id_ed25519" : "未配置 SSH 私钥",
@@ -317,6 +324,9 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   await app.press("id:wizard-connect");
   await app.waitFor("已连接到 alpha（tun）");
   expect(app.texts().some((text) => text.includes("断开 VPN"))).toBe(true);
+  await app.waitUntil(() => app.texts().some((text) => text.includes("流量统计")));
+  expect(app.layout("id:connect-traffic")).not.toBeNull();
+  expect(app.texts().some((text) => text.includes("1.00 KB/s"))).toBe(true);
   expect(state.calls.find((call) => call.name === "vpn.connect")?.data).toEqual({ id: "alpha" });
   await app.press("id:wizard-connect");
   await app.waitFor("已断开连接");

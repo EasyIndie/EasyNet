@@ -6,13 +6,21 @@ import os
 
 final class PacketTunnelProvider: NEPacketTunnelProvider,
     LibboxPlatformInterfaceProtocol,
-    LibboxCommandServerHandlerProtocol
+    LibboxCommandServerHandlerProtocol,
+    LibboxCommandClientHandlerProtocol
 {
     private let log = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "com.easynet.apple.tunnel",
         category: "tunnel"
     )
     private var commandServer: LibboxCommandServer?
+    private var commandClient: LibboxCommandClient?
+    private let trafficLock = NSLock()
+    private var trafficAvailable = false
+    private var trafficUplink: Int64 = 0
+    private var trafficDownlink: Int64 = 0
+    private var trafficUplinkTotal: Int64 = 0
+    private var trafficDownlinkTotal: Int64 = 0
     private var networkSettings: NEPacketTunnelNetworkSettings?
     private var pathMonitor: NWPathMonitor?
     private var lastNetworkPath: String = ""
@@ -116,6 +124,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider,
             override.autoRedirect = false
             try server.startOrReloadService(effectiveConfig, options: override)
             commandServer = server
+            startTrafficClient()
             extLog("libbox started")
             completionHandler(nil)
         } catch {
@@ -184,6 +193,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider,
         with reason: NEProviderStopReason,
         completionHandler: @escaping () -> Void
     ) {
+        stopTrafficClient()
         try? commandServer?.closeService()
         commandServer?.close()
         commandServer = nil
@@ -195,7 +205,82 @@ final class PacketTunnelProvider: NEPacketTunnelProvider,
     }
 
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)?) {
+        if let request = String(data: messageData, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines), request == "traffic"
+        {
+            completionHandler?(trafficResponseData())
+            return
+        }
         completionHandler?(messageData)
+    }
+
+    private func startTrafficClient() {
+        stopTrafficClient()
+        let options = LibboxCommandClientOptions()
+        options.statusInterval = 1_000_000_000
+        options.addCommand(LibboxCommandStatus)
+        guard let client = LibboxNewCommandClient(self, options) else {
+            extLog("traffic client create failed")
+            return
+        }
+        commandClient = client
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            do {
+                try client.connect()
+                self?.extLog("traffic client connected")
+            } catch {
+                self?.extLog("traffic client failed: \(error)")
+            }
+        }
+    }
+
+    private func stopTrafficClient() {
+        try? commandClient?.disconnect()
+        commandClient = nil
+        trafficLock.lock()
+        trafficAvailable = false
+        trafficUplink = 0
+        trafficDownlink = 0
+        trafficUplinkTotal = 0
+        trafficDownlinkTotal = 0
+        trafficLock.unlock()
+    }
+
+    private func trafficResponseData() -> Data? {
+        trafficLock.lock()
+        let payload: [String: Any] = [
+            "available": trafficAvailable,
+            "uplink": NSNumber(value: trafficUplink),
+            "downlink": NSNumber(value: trafficDownlink),
+            "uplink_total": NSNumber(value: trafficUplinkTotal),
+            "downlink_total": NSNumber(value: trafficDownlinkTotal),
+        ]
+        trafficLock.unlock()
+        return try? JSONSerialization.data(withJSONObject: payload)
+    }
+
+    // MARK: - LibboxCommandClientHandler
+
+    func clearLogs() {}
+    func connected() {}
+    func disconnected(_ message: String?) {}
+    func initializeClashMode(_ modeList: LibboxStringIteratorProtocol?, currentMode: String?) {}
+    func setDefaultLogLevel(_ level: Int32) {}
+    func updateClashMode(_ newMode: String?) {}
+    func write(_ events: LibboxConnectionEvents?) {}
+    func writeGroups(_ message: LibboxOutboundGroupIteratorProtocol?) {}
+    func writeLogs(_ messageList: LibboxLogIteratorProtocol?) {}
+    func writeOutbounds(_ message: LibboxOutboundGroupItemIteratorProtocol?) {}
+
+    func writeStatus(_ message: LibboxStatusMessage?) {
+        guard let message else { return }
+        trafficLock.lock()
+        trafficAvailable = message.trafficAvailable
+        trafficUplink = message.uplink
+        trafficDownlink = message.downlink
+        trafficUplinkTotal = message.uplinkTotal
+        trafficDownlinkTotal = message.downlinkTotal
+        trafficLock.unlock()
     }
 
     override func sleep() async {

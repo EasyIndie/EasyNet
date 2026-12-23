@@ -1,3 +1,11 @@
+export type TrafficStatus = {
+  available?: boolean;
+  uplink?: number;
+  downlink?: number;
+  uplink_total?: number;
+  downlink_total?: number;
+};
+
 export type VPN = {
   status: string;
   mode?: string;

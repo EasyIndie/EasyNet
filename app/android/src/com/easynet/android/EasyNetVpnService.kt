@@ -18,15 +18,22 @@ import android.util.Base64
 import android.util.Log
 import io.nekohasekai.libbox.BridgeOptions
 import io.nekohasekai.libbox.BridgeSession
+import io.nekohasekai.libbox.CommandClient
+import io.nekohasekai.libbox.CommandClientHandler
+import io.nekohasekai.libbox.CommandClientOptions
 import io.nekohasekai.libbox.CommandServer
 import io.nekohasekai.libbox.CommandServerHandler
+import io.nekohasekai.libbox.ConnectionEvents
 import io.nekohasekai.libbox.ConnectionOwner
 import io.nekohasekai.libbox.InterfaceUpdateListener
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.LocalDNSTransport
+import io.nekohasekai.libbox.LogIterator
 import io.nekohasekai.libbox.NeighborUpdateListener
 import io.nekohasekai.libbox.NetworkInterfaceIterator
 import io.nekohasekai.libbox.Notification
+import io.nekohasekai.libbox.OutboundGroupItemIterator
+import io.nekohasekai.libbox.OutboundGroupIterator
 import io.nekohasekai.libbox.OverrideOptions
 import io.nekohasekai.libbox.PlatformInterface
 import io.nekohasekai.libbox.PlatformUser
@@ -34,6 +41,7 @@ import io.nekohasekai.libbox.RoutePrefix
 import io.nekohasekai.libbox.RoutePrefixIterator
 import io.nekohasekai.libbox.ShellSession
 import io.nekohasekai.libbox.SetupOptions
+import io.nekohasekai.libbox.StatusMessage
 import io.nekohasekai.libbox.StringIterator
 import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
@@ -58,6 +66,7 @@ import io.nekohasekai.libbox.NetworkInterface as LibboxNetworkInterface
  */
 class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     private var commandServer: CommandServer? = null
+    private var commandClient: CommandClient? = null
     private var tunPfd: ParcelFileDescriptor? = null
     private var defaultListener: InterfaceUpdateListener? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -166,6 +175,7 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
             currentDnsSignature = dnsSignature(physicalDns)
             active = tunPfd != null
             lastError = if (active) "" else "libbox started without opening TUN"
+            startTrafficClient()
             Log.i(TAG, "libbox started active=$active")
         } catch (e: Exception) {
             active = false
@@ -178,6 +188,7 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
     }
 
     private fun stopBox() {
+        stopTrafficClient()
         runCatching { commandServer?.closeService() }
         runCatching { commandServer?.close() }
         commandServer = null
@@ -185,6 +196,60 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
         active = false
         lastError = ""
         Log.i(TAG, "libbox stopped")
+    }
+
+    private fun stopTrafficClient() {
+        runCatching { commandClient?.disconnect() }
+        commandClient = null
+        synchronized(trafficLock) { trafficHandler = null }
+    }
+
+    private fun startTrafficClient() {
+        stopTrafficClient()
+        val handler = TrafficHandler()
+        val options = CommandClientOptions().apply {
+            statusInterval = 1_000_000_000L
+            addCommand(Libbox.CommandStatus)
+        }
+        val client = runCatching { Libbox.newCommandClient(handler, options) }.getOrNull() ?: return
+        synchronized(trafficLock) { trafficHandler = handler }
+        commandClient = client
+        Thread({
+            try {
+                client.connect()
+                Log.i(TAG, "traffic client connected")
+            } catch (e: Exception) {
+                Log.w(TAG, "traffic client failed: ${e.message}")
+            }
+        }, "EasyNetTrafficClient").start()
+    }
+
+    private class TrafficHandler : CommandClientHandler {
+        @Volatile var available = false
+        @Volatile var uplink = 0L
+        @Volatile var downlink = 0L
+        @Volatile var uplinkTotal = 0L
+        @Volatile var downlinkTotal = 0L
+
+        override fun writeStatus(message: StatusMessage?) {
+            if (message == null) return
+            available = message.getTrafficAvailable()
+            uplink = message.getUplink()
+            downlink = message.getDownlink()
+            uplinkTotal = message.getUplinkTotal()
+            downlinkTotal = message.getDownlinkTotal()
+        }
+
+        override fun clearLogs() {}
+        override fun connected() {}
+        override fun disconnected(message: String?) {}
+        override fun initializeClashMode(modeList: StringIterator?, currentMode: String?) {}
+        override fun setDefaultLogLevel(level: Int) {}
+        override fun updateClashMode(newMode: String?) {}
+        override fun writeConnectionEvents(events: ConnectionEvents?) {}
+        override fun writeGroups(message: OutboundGroupIterator?) {}
+        override fun writeLogs(messageList: LogIterator?) {}
+        override fun writeOutbounds(message: OutboundGroupItemIterator?) {}
     }
 
     private fun closeTun() {
@@ -675,5 +740,30 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
 
         @Volatile
         var lastError: String = ""
+
+        private val trafficLock = Any()
+
+        @Volatile
+        private var trafficHandler: TrafficHandler? = null
+
+        fun trafficSnapshot(): Map<String, Any?> {
+            val handler = synchronized(trafficLock) { trafficHandler }
+            if (!active || handler == null) {
+                return mapOf(
+                    "available" to false,
+                    "uplink" to 0L,
+                    "downlink" to 0L,
+                    "uplink_total" to 0L,
+                    "downlink_total" to 0L,
+                )
+            }
+            return mapOf(
+                "available" to handler.available,
+                "uplink" to handler.uplink,
+                "downlink" to handler.downlink,
+                "uplink_total" to handler.uplinkTotal,
+                "downlink_total" to handler.downlinkTotal,
+            )
+        }
     }
 }

@@ -22,6 +22,7 @@ protocol VPNControlling: AnyObject {
     func refreshPayload() -> [String: Any]
     func start(config: String, server: String, ruleSets: [String: String]) async -> [String: Any]
     func stop() async -> [String: Any]
+    func traffic() async -> [String: Any]
 }
 
 /// Simulator-only controller so the NSH embedding can be previewed without a
@@ -65,5 +66,9 @@ final class MockVPNController: VPNControlling {
         detail = "Mock tunnel stopped"
         onStatusChange?()
         return refreshPayload()
+    }
+
+    func traffic() async -> [String: Any] {
+        ["available": false, "uplink": 0, "downlink": 0, "uplink_total": 0, "downlink_total": 0]
     }
 }

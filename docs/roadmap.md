@@ -372,4 +372,12 @@ Rust 核心验证配对导入、错误密钥拒绝和重复导入。NSH 无头�
 
 [0.11.0 已发布](https://github.com/EasyIndie/EasyNet/releases/tag/0.11.0)，汇总 #6 两批客户端增强：节点延迟测速/自动选择、Android/iOS 网络切换 DNS 刷新、规则集本地预取缓存与离线回退、自定义分流规则、DNS/DoH/Fake-IP 模式；PICO 4 真机验收通过。Tag 触发的 Tests、Android、iOS、macOS 与 macOS App Store Release 工作流均成功。发布资产 SHA-256、PKG 签名/公证/stapler、版本与 iOS build 21 已本地校验；发布说明来自 CHANGELOG。PICO 4 已安装并启动正式 0.11.0 APK（versionCode 1100）。
 
+
+### 客户端增强第三批：流量统计（#6，2026-12-23）
+
+- 新增共享 UI `TrafficSummary` 与 `traffic.status` 宿主接口；连接后在连接页每秒展示实时速率与累计上下行流量，断开清空。
+- Android `EasyNetVpnService` 创建 libbox `CommandClient` 订阅 `CommandStatus` 状态；macOS/iOS `PacketTunnelProvider` 通过 `CommandClient` 接收 `StatusMessage` 并在 `handleAppMessage("traffic")` 返回，宿主通过 `sendProviderMessage` 查询。
+- 本地验证：Android debug APK 构建成功、iOS Swift 编译成功、`app/cargo check` 通过、NSH 47 项通过、Bats 通过。尚未做流量统计真机复验。
+- 剩余 #6 项：按需连接 / 快捷指令/自动化入口、按 App 分流、本地代理/系统代理模式。
+
 Phase 3 剩余工作拆分跟踪：#6 通用客户端增强、#7 BYOC 扩展与 TCO、#8 运维闭环与平台扩展、#9 商店正式发布。

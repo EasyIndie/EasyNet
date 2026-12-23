@@ -319,6 +319,10 @@ final class EmbedViewController: UIViewController, UIDocumentPickerDelegate {
             self.appView.send("vpn.status", payload)
             return payload
         }
+        appView.handle("traffic.status") { [weak self] _ in
+            guard let self else { return nil }
+            return await self.vpn.traffic()
+        }
         appView.handle("bridge.ready") { data in
             let host = (data as? [String: Any])?["host"] as? String ?? "unknown"
             NSLog("EasyNetNSH bridge.ready from \(host)")

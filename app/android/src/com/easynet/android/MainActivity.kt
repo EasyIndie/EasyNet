@@ -496,6 +496,9 @@ class MainActivity : Activity() {
             }
             reply.resolve(vpnPayload())
         }
+        nsh.handle("traffic.status") { _, reply ->
+            reply.resolve(EasyNetVpnService.trafficSnapshot())
+        }
         nsh.handle("vpn.connect") { data, reply -> connectVpn(data, reply) }
         nsh.handle("vpn.disconnect") { _, reply ->
             mainHandler.post {

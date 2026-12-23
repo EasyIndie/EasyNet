@@ -7,6 +7,9 @@
 
 ## [Unreleased]
 
+### 新增
+- **流量统计**：连接页在 VPN 连接时每秒刷新实时速率与累计上下行流量，断开后清空；Android 通过 libbox `CommandClient` 订阅状态，macOS/iOS 扩展通过 `handleAppMessage` 返回 `LibboxStatusMessage` 流量数据，共享 UI 使用统一 `traffic.status` 宿主接口。
+
 ## [0.11.0] - 2026-12-23
 
 ### 新增

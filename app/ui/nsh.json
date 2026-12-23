@@ -38,6 +38,7 @@
       "qr.scan",
       "clipboard.write",
       "vpn.status",
+      "traffic.status",
       "vpn.connect",
       "vpn.disconnect",
       "ssh.status",

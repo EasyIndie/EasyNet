@@ -86,6 +86,7 @@ static BOOL wait_semaphore(dispatch_semaphore_t sem, NSTimeInterval seconds) {
 @property (nonatomic, assign) BOOL extensionReady;
 @property (nonatomic, strong) EasyNetActivationWaiter *activationWaiter;
 @property (nonatomic, strong) id statusObserver;
+- (NSString *)trafficLocked;
 @end
 
 @implementation EasyNetNE
@@ -411,6 +412,38 @@ static BOOL wait_semaphore(dispatch_semaphore_t sem, NSTimeInterval seconds) {
     return [self jsonLocked];
 }
 
+- (NSString *)trafficLocked {
+    NSString *unavailable = @"{\"available\":false,\"uplink\":0,\"downlink\":0,\"uplink_total\":0,\"downlink_total\":0}";
+    if (!self.manager || self.manager.connection.status != NEVPNStatusConnected) {
+        return unavailable;
+    }
+    id connection = self.manager.connection;
+    if (![connection isKindOfClass:[NETunnelProviderSession class]]) {
+        return unavailable;
+    }
+    NETunnelProviderSession *session = (NETunnelProviderSession *)connection;
+    __block NSData *responseData = nil;
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    NSError *sendError = nil;
+    BOOL sent = [session sendProviderMessage:[@"traffic" dataUsingEncoding:NSUTF8StringEncoding]
+                                 returnError:&sendError
+                             responseHandler:^(NSData * _Nullable response) {
+                                 responseData = response;
+                                 dispatch_semaphore_signal(sem);
+                             }];
+    if (!sent) {
+        return unavailable;
+    }
+    if (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC))) != 0) {
+        return unavailable;
+    }
+    if (!responseData) {
+        return unavailable;
+    }
+    NSString *text = [[NSString alloc] initWithData:responseData encoding:NSUTF8StringEncoding];
+    return text.length > 0 ? text : unavailable;
+}
+
 @end
 
 static char *copy_string(NSString *string) {
@@ -451,6 +484,14 @@ char *easynet_ne_start(const char *config, const char *server, const char *rule_
     __block NSString *json = nil;
     dispatch_sync(ne_queue(), ^{
         json = [[EasyNetNE shared] startLocked:configString server:serverString ruleSets:ruleSets];
+    });
+    return copy_string(json);
+}
+
+char *easynet_ne_traffic(void) {
+    __block NSString *json = nil;
+    dispatch_sync(ne_queue(), ^{
+        json = [[EasyNetNE shared] trafficLocked];
     });
     return copy_string(json);
 }

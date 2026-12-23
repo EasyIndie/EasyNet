@@ -1,7 +1,7 @@
 import { computed, host, platform, signal } from "nsh";
 import { adaptiveLayout } from "./layout";
 import { Haptics } from "nsh/mobile";
-import type { VPN, ServerInfo, ServersResult, ProbeResult, Finding, CheckResult, TextResult, SshStatus, SshResult, DeployLog, CloudStatus, CloudAccount, CloudAccountsResult, CloudPlan, CloudPlansResult, CloudManaged, CloudManagedResult, CloudResult, BillingItem, BillingHistoryEntry, BillingData, BackupItem, BackupListResult, DnsAccount, DnsStatus, DnsResult, QrMatrix, SubscriptionLink, SubscriptionLinksResult, ProfileNode, NodeLatency, ImportedProfile, ProfilesResult, ProfileExportResult, ServerVerifyResult } from "./types";
+import type { TrafficStatus, VPN, ServerInfo, ServersResult, ProbeResult, Finding, CheckResult, TextResult, SshStatus, SshResult, DeployLog, CloudStatus, CloudAccount, CloudAccountsResult, CloudPlan, CloudPlansResult, CloudManaged, CloudManagedResult, CloudResult, BillingItem, BillingHistoryEntry, BillingData, BackupItem, BackupListResult, DnsAccount, DnsStatus, DnsResult, QrMatrix, SubscriptionLink, SubscriptionLinksResult, ProfileNode, NodeLatency, ImportedProfile, ProfilesResult, ProfileExportResult, ServerVerifyResult } from "./types";
 import * as _env from "./env";
 const { params, localeTag, english, tr, isAndroid, isAppleMobile, cardRadius, controlRadius, androidCard, compactForm, formRowStyle, formatUsd, formatSyncedTime, formatBillingUnit, formatBillingNumber, billingTypeLabel, billingItemDetail, localizeMessage, errorText, friendlyError, busyText, LONG_BUSY_KEYS, compactMiddle, vpnBadgeLabel, accountOptionTitle, nextAccountLabel, providerLabel, dnsCleanupSuffix } = _env;
 
@@ -10,6 +10,7 @@ export const hostMode = signal(String(params.mode ?? "tun"));
 export const servers = signal<ServerInfo[]>([]);
 export const selected = signal("");
 export const vpn = signal<VPN>({ status: "disconnected" });
+export const traffic = signal<TrafficStatus>({});
 export const busy = signal("");
 export const log = signal("");
 export const probe = signal<ProbeResult | null>(null);

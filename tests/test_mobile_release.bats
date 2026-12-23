@@ -263,6 +263,21 @@ setup_file() {
     grep -q -- '-dns-mode' "$REPO_ROOT/app/ui/App.tsx"
 }
 
+@test "traffic stats are wired through libbox status and every host" {
+    grep -q 'traffic.status' "$REPO_ROOT/app/ui/nsh.json"
+    grep -q 'traffic.status' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
+    grep -q 'traffic.status' "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
+    grep -q 'traffic.status' "$REPO_ROOT/app/macos/host/src/main.rs"
+    grep -q 'CommandClient' "$REPO_ROOT/app/android/src/com/easynet/android/EasyNetVpnService.kt"
+    grep -q 'Libbox.CommandStatus' "$REPO_ROOT/app/android/src/com/easynet/android/EasyNetVpnService.kt"
+    grep -q 'LibboxCommandClientHandlerProtocol' "$REPO_ROOT/app/shared/apple/PacketTunnelProvider.swift"
+    grep -q 'LibboxCommandStatus' "$REPO_ROOT/app/shared/apple/PacketTunnelProvider.swift"
+    grep -q 'sendProviderMessage' "$REPO_ROOT/app/macos/host/ne_bridge.m"
+    grep -q 'easynet_ne_traffic' "$REPO_ROOT/app/macos/host/src/main.rs"
+    grep -q 'TrafficSummary' "$REPO_ROOT/app/ui/App.tsx"
+    grep -q 'formatTrafficRate' "$REPO_ROOT/app/ui/App.tsx"
+}
+
 @test "macOS uses the shared Apple Network Extension instead of a root helper" {
   [ ! -e "$REPO_ROOT/app/macos/helper" ]
   [ ! -e "$REPO_ROOT/app/macos/install-helper.sh" ]

@@ -170,4 +170,35 @@ final class SystemVPNController: NSObject, VPNControlling, @unchecked Sendable {
         detail = "stopVPNTunnel called"
         return refreshPayload()
     }
+
+    func traffic() async -> [String: Any] {
+        let unavailable: [String: Any] = [
+            "available": false,
+            "uplink": 0,
+            "downlink": 0,
+            "uplink_total": 0,
+            "downlink_total": 0,
+        ]
+        guard let manager,
+              let session = manager.connection as? NETunnelProviderSession,
+              status == VPNTunnelContract.connected
+        else {
+            return unavailable
+        }
+        return await withCheckedContinuation { continuation in
+            do {
+                try session.sendProviderMessage(Data("traffic".utf8)) { response in
+                    if let response,
+                       let object = try? JSONSerialization.jsonObject(with: response) as? [String: Any]
+                    {
+                        continuation.resume(returning: object)
+                    } else {
+                        continuation.resume(returning: unavailable)
+                    }
+                }
+            } catch {
+                continuation.resume(returning: unavailable)
+            }
+        }
+    }
 }

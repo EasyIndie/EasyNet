@@ -34,6 +34,7 @@ unsafe extern "C" {
     fn easynet_qr_scan() -> *mut c_char;
     fn easynet_ne_initialize();
     fn easynet_ne_payload() -> *mut c_char;
+    fn easynet_ne_traffic() -> *mut c_char;
     fn easynet_ne_start(config: *const c_char, server: *const c_char, rule_sets: *const c_char) -> *mut c_char;
     fn easynet_ne_stop() -> *mut c_char;
     fn easynet_ne_free(value: *mut c_char);
@@ -77,6 +78,10 @@ fn take_json(pointer: *mut c_char) -> Value {
 
 fn ne_payload() -> Value {
     ne_value(unsafe { easynet_ne_payload() })
+}
+
+fn ne_traffic() -> Value {
+    ne_value(unsafe { easynet_ne_traffic() })
 }
 
 fn ne_start(config: &str, server: &str, rule_sets_json: &str) -> Value {
@@ -1228,6 +1233,13 @@ fn main() -> ExitCode {
                 let payload = state.vpn_payload();
                 let _ = events.send("vpn.status", payload.clone());
                 call.resolve(payload);
+            });
+        });
+    }
+    {
+        host.handle("traffic.status", move |call| {
+            thread::spawn(move || {
+                call.resolve(ne_traffic());
             });
         });
     }
