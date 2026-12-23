@@ -429,4 +429,10 @@ Rust 核心验证配对导入、错误密钥拒绝和重复导入。NSH 无头�
 - 临时 VPS、SSH 密钥、临时状态已清理，生产实例未触碰；验收后恢复 Shadowrocket 连接。
 
 
+- **iPhone SE 3 App Intents 实际运行验证 PASS**：调试构建 `--easynet-intent-autotest` 依次执行 `EasyNetConnectIntent().perform()` 与 `EasyNetDisconnectIntent().perform()`：
+  - `EASYNET_INTENT connect=ok`，扩展状态随后进入 `connected`；
+  - `EASYNET_INTENT disconnect=ok`，扩展状态回到 `disconnected`，`intent-check` 宿主读到 `status=disconnected / server=accept-intent2`；
+  - 临时 VPS/SSH 密钥/状态与测试 App 已清理，生产实例未触碰。
+
+
 Phase 3 剩余工作拆分跟踪：#6 通用客户端增强、#7 BYOC 扩展与 TCO、#8 运维闭环与平台扩展、#9 商店正式发布。
