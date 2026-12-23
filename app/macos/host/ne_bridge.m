@@ -87,6 +87,8 @@ static BOOL wait_semaphore(dispatch_semaphore_t sem, NSTimeInterval seconds) {
 @property (nonatomic, strong) EasyNetActivationWaiter *activationWaiter;
 @property (nonatomic, strong) id statusObserver;
 - (NSString *)trafficLocked;
+- (NSString *)onDemandLocked;
+- (NSString *)setOnDemandLocked:(BOOL)enabled;
 @end
 
 @implementation EasyNetNE
@@ -360,9 +362,15 @@ static BOOL wait_semaphore(dispatch_semaphore_t sem, NSTimeInterval seconds) {
         @"server": server ?: @"",
         @"ruleSets": ruleSets ?: @{},
     };
+    BOOL onDemandEnabled = self.manager.isOnDemandEnabled;
+    NSArray<NEOnDemandRule *> *onDemandRules = self.manager.onDemandRules;
     self.manager.protocolConfiguration = proto;
     self.manager.localizedDescription = @"EasyNet";
     self.manager.enabled = YES;
+    self.manager.onDemandEnabled = onDemandEnabled;
+    if (onDemandEnabled) {
+        self.manager.onDemandRules = onDemandRules.count > 0 ? onDemandRules : @[[NEOnDemandRuleConnect new]];
+    }
     if (![self saveAndLoadLocked]) {
         return [self jsonLocked];
     }
@@ -444,6 +452,43 @@ static BOOL wait_semaphore(dispatch_semaphore_t sem, NSTimeInterval seconds) {
     return text.length > 0 ? text : unavailable;
 }
 
+- (NSString *)onDemandJsonLocked {
+    NSDictionary *payload = @{
+        @"supported": @YES,
+        @"enabled": @(self.manager ? self.manager.isOnDemandEnabled : NO),
+    };
+    NSData *data = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
+    if (!data) {
+        return @"{\"supported\":true,\"enabled\":false}";
+    }
+    return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+}
+
+- (NSString *)onDemandLocked {
+    if (!self.manager) {
+        [self loadManagerLocked];
+    }
+    return [self onDemandJsonLocked];
+}
+
+- (NSString *)setOnDemandLocked:(BOOL)enabled {
+    if (!self.manager) {
+        [self loadManagerLocked];
+    }
+    NETunnelProviderProtocol *proto = (NETunnelProviderProtocol *)self.manager.protocolConfiguration;
+    if (!self.manager ||
+        ![proto isKindOfClass:[NETunnelProviderProtocol class]] ||
+        ![proto.providerBundleIdentifier isEqualToString:kProviderBundleID]) {
+        return @"{\"supported\":true,\"enabled\":false,\"error\":\"connect once first to save VPN configuration\"}";
+    }
+    self.manager.onDemandEnabled = enabled;
+    self.manager.onDemandRules = enabled ? @[[NEOnDemandRuleConnect new]] : nil;
+    if (![self saveAndLoadLocked]) {
+        return @"{\"supported\":true,\"enabled\":false,\"error\":\"cannot save VPN preferences\"}";
+    }
+    return [self onDemandJsonLocked];
+}
+
 @end
 
 static char *copy_string(NSString *string) {
@@ -492,6 +537,22 @@ char *easynet_ne_traffic(void) {
     __block NSString *json = nil;
     dispatch_sync(ne_queue(), ^{
         json = [[EasyNetNE shared] trafficLocked];
+    });
+    return copy_string(json);
+}
+
+char *easynet_ne_on_demand(void) {
+    __block NSString *json = nil;
+    dispatch_sync(ne_queue(), ^{
+        json = [[EasyNetNE shared] onDemandLocked];
+    });
+    return copy_string(json);
+}
+
+char *easynet_ne_set_on_demand(int enabled) {
+    __block NSString *json = nil;
+    dispatch_sync(ne_queue(), ^{
+        json = [[EasyNetNE shared] setOnDemandLocked:enabled ? YES : NO];
     });
     return copy_string(json);
 }

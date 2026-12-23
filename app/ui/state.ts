@@ -1,7 +1,7 @@
 import { computed, host, platform, signal } from "nsh";
 import { adaptiveLayout } from "./layout";
 import { Haptics } from "nsh/mobile";
-import type { TrafficStatus, VPN, ServerInfo, ServersResult, ProbeResult, Finding, CheckResult, TextResult, SshStatus, SshResult, DeployLog, CloudStatus, CloudAccount, CloudAccountsResult, CloudPlan, CloudPlansResult, CloudManaged, CloudManagedResult, CloudResult, BillingItem, BillingHistoryEntry, BillingData, BackupItem, BackupListResult, DnsAccount, DnsStatus, DnsResult, QrMatrix, SubscriptionLink, SubscriptionLinksResult, ProfileNode, NodeLatency, ImportedProfile, ProfilesResult, ProfileExportResult, ServerVerifyResult } from "./types";
+import type { DeviceInfo, TrafficStatus, VPN, ServerInfo, ServersResult, ProbeResult, Finding, CheckResult, TextResult, SshStatus, SshResult, DeployLog, CloudStatus, CloudAccount, CloudAccountsResult, CloudPlan, CloudPlansResult, CloudManaged, CloudManagedResult, CloudResult, BillingItem, BillingHistoryEntry, BillingData, BackupItem, BackupListResult, DnsAccount, DnsStatus, DnsResult, QrMatrix, SubscriptionLink, SubscriptionLinksResult, ProfileNode, NodeLatency, ImportedProfile, ProfilesResult, ProfileExportResult, ServerVerifyResult } from "./types";
 import * as _env from "./env";
 const { params, localeTag, english, tr, isAndroid, isAppleMobile, cardRadius, controlRadius, androidCard, compactForm, formRowStyle, formatUsd, formatSyncedTime, formatBillingUnit, formatBillingNumber, billingTypeLabel, billingItemDetail, localizeMessage, errorText, friendlyError, busyText, LONG_BUSY_KEYS, compactMiddle, vpnBadgeLabel, accountOptionTitle, nextAccountLabel, providerLabel, dnsCleanupSuffix } = _env;
 
@@ -11,6 +11,10 @@ export const servers = signal<ServerInfo[]>([]);
 export const selected = signal("");
 export const vpn = signal<VPN>({ status: "disconnected" });
 export const traffic = signal<TrafficStatus>({});
+export const device = signal<DeviceInfo>({});
+export const deviceNotice = signal("");
+export const deviceNoticeError = signal(false);
+export const appSplitSearch = signal("");
 export const busy = signal("");
 export const log = signal("");
 export const probe = signal<ProbeResult | null>(null);
@@ -639,11 +643,20 @@ export function serverHealthTone(id: string, profileFetched: boolean): "success"
   return "muted";
 }
 
+export async function refreshDevice() {
+  try {
+    const result = await host.call<DeviceInfo>("vpn.device", null, { timeout: 15000 });
+    device.set(result ?? {});
+  } catch {
+    device.set({});
+  }
+}
+
 export async function refresh() {
   try {
     const result = await host.call<ServersResult>("servers.list", null, { timeout: 15000 });
     applyServers(result);
-    await Promise.all([refreshSsh(), refreshCloud(), refreshDns(), refreshProfiles()]);
+    await Promise.all([refreshSsh(), refreshCloud(), refreshDns(), refreshProfiles(), refreshDevice()]);
     for (const server of result.servers ?? []) {
       if (server.profile_fetched) void verifyServerHealth(server.id);
     }

@@ -327,6 +327,7 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
                 } catch (_: PackageManager.NameNotFoundException) {
                 }
             }
+            applyAppSplit(builder)
         }
 
         runCatching { tunPfd?.close() }
@@ -335,6 +336,23 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
         tunPfd = pfd
         Log.i(TAG, "TUN established fd=${pfd.fd}")
         return pfd.fd
+    }
+
+    private fun applyAppSplit(builder: Builder) {
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        val mode = prefs.getString(KEY_APP_SPLIT_MODE, "off") ?: "off"
+        val packages = prefs.getStringSet(KEY_APP_SPLIT_PACKAGES, emptySet())?.toList().orEmpty()
+        if (mode == "off" || packages.isEmpty()) return
+        for (pkg in packages) {
+            runCatching {
+                if (mode == "only") {
+                    builder.addAllowedApplication(pkg)
+                } else if (mode == "exclude") {
+                    builder.addDisallowedApplication(pkg)
+                }
+            }.onFailure { Log.w(TAG, "app split skip $pkg: ${it.message}") }
+        }
+        Log.i(TAG, "app split applied mode=$mode packages=${packages.size}")
     }
 
     override fun findConnectionOwner(
@@ -731,6 +749,13 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
         private const val NOTIFICATION_ID = 4201
         const val ACTION_START = "com.easynet.android.action.START"
         const val ACTION_STOP = "com.easynet.android.action.STOP"
+        const val ACTION_CONNECT = "com.easynet.android.action.CONNECT"
+        const val ACTION_DISCONNECT = "com.easynet.android.action.DISCONNECT"
+        const val ACTION_TOGGLE = "com.easynet.android.action.TOGGLE"
+        const val PREFS_NAME = "easynet"
+        const val KEY_LAST_SERVER = "last_server"
+        const val KEY_APP_SPLIT_MODE = "app_split_mode"
+        const val KEY_APP_SPLIT_PACKAGES = "app_split_packages"
 
         @Volatile
         var active: Boolean = false

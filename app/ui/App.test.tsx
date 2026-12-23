@@ -11,7 +11,25 @@ const initialServer: Server = {
   domain: "edge.example.com",
 };
 
-function handlers(state: { servers: Server[]; deployed: boolean; sshKey: string; calls: { name: string; data: unknown }[] }) {
+function handlers(state: { servers: Server[]; deployed: boolean; sshKey: string; calls: { name: string; data: unknown }[]; device?: { platform?: string; app_split?: { supported?: boolean; mode?: string; packages?: string[]; apps?: { id: string; label: string }[] }; on_demand?: { supported?: boolean; enabled?: boolean }; shortcuts?: { supported?: boolean; mode?: string }; proxy?: { supported?: boolean; mode?: string; hint?: string } } }) {
+  const deviceState = () => {
+    state.device = state.device ?? {
+      platform: "android",
+      app_split: {
+        supported: true,
+        mode: "off",
+        packages: [],
+        apps: [
+          { id: "com.example.chat", label: "Chat" },
+          { id: "com.example.bank", label: "Bank" },
+        ],
+      },
+      on_demand: { supported: true, enabled: false },
+      shortcuts: { supported: true, mode: "tile" },
+      proxy: { supported: false, mode: "cli", hint: "cli" },
+    };
+    return state.device;
+  };
   return {
     "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
     "servers.list": () => ({
@@ -109,6 +127,21 @@ function handlers(state: { servers: Server[]; deployed: boolean; sshKey: string;
     "vpn.disconnect": () => {
       state.calls.push({ name: "vpn.disconnect", data: null });
       return { status: "disconnected", mode: "tun", server: null, detail: "" };
+    },
+    "vpn.device": () => deviceState(),
+    "vpn.set_app_split": (data: unknown) => {
+      state.calls.push({ name: "vpn.set_app_split", data });
+      const input = data as { mode: string; packages: string[] };
+      const device = deviceState();
+      device.app_split = { ...device.app_split, mode: input.mode, packages: input.packages };
+      return device;
+    },
+    "vpn.set_on_demand": (data: unknown) => {
+      state.calls.push({ name: "vpn.set_on_demand", data });
+      const input = data as { enabled: boolean };
+      const device = deviceState();
+      device.on_demand = { ...device.on_demand, enabled: input.enabled };
+      return device;
     },
     "traffic.status": () => ({
       available: true,
@@ -292,6 +325,28 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   await app.waitUntil(() => state.calls.filter((call) => call.name === "routing.set_rules").length >= 2);
   expect(state.calls.filter((call) => call.name === "routing.set_rules").at(-1)?.data).toEqual({ id: "alpha", rules: [] });
 
+  await app.scroll("id:main-scroll", 400);
+  await app.waitFor("id:connect-app-split-mode");
+  await app.press("id:connect-app-split-mode");
+  await app.waitFor("仅代理所选应用");
+  await app.press("text:仅代理所选应用");
+  await app.waitUntil(() => state.calls.some((call) => call.name === "vpn.set_app_split"));
+  expect(state.calls.find((call) => call.name === "vpn.set_app_split")?.data).toEqual({
+    mode: "only",
+    packages: [],
+  });
+  await app.waitFor("id:connect-app-split-search");
+  await app.type("id:connect-app-split-search", "chat");
+  await app.waitFor("id:connect-app-split-app-com.example.chat");
+  await app.press("id:connect-app-split-app-com.example.chat");
+  await app.waitUntil(() => state.calls.filter((call) => call.name === "vpn.set_app_split").length >= 2);
+  expect(state.calls.filter((call) => call.name === "vpn.set_app_split").at(-1)?.data).toEqual({
+    mode: "only",
+    packages: ["com.example.chat"],
+  });
+  await app.press("id:connect-on-demand-toggle");
+  await app.waitUntil(() => state.calls.some((call) => call.name === "vpn.set_on_demand"));
+  expect(state.calls.find((call) => call.name === "vpn.set_on_demand")?.data).toEqual({ enabled: true });
   await app.press("id:connect-dns-mode");
   await app.waitFor("远程 DoH（经代理）");
   await app.press("text:远程 DoH（经代理）");

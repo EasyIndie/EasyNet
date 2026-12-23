@@ -1,3 +1,25 @@
+export type DeviceApp = { id: string; label: string };
+
+export type AppSplitInfo = {
+  supported?: boolean;
+  reason?: string;
+  mode?: string;
+  packages?: string[];
+  apps?: DeviceApp[];
+};
+
+export type OnDemandInfo = { supported?: boolean; enabled?: boolean; reason?: string };
+export type ShortcutInfo = { supported?: boolean; mode?: string; reason?: string };
+export type ProxyInfo = { supported?: boolean; mode?: string; hint?: string };
+
+export type DeviceInfo = {
+  platform?: string;
+  app_split?: AppSplitInfo;
+  on_demand?: OnDemandInfo;
+  shortcuts?: ShortcutInfo;
+  proxy?: ProxyInfo;
+};
+
 export type TrafficStatus = {
   available?: boolean;
   uplink?: number;

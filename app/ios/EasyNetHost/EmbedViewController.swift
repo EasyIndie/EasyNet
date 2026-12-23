@@ -177,6 +177,17 @@ final class EmbedViewController: UIViewController, UIDocumentPickerDelegate {
         return map
     }
 
+    private func devicePayload() async -> [String: Any] {
+        let onDemand = await vpn.onDemand()
+        return [
+            "platform": "ios",
+            "app_split": ["supported": false, "reason": "ios_managed_only"],
+            "on_demand": onDemand,
+            "shortcuts": ["supported": true, "mode": "shortcuts"],
+            "proxy": ["supported": false, "mode": "cli", "hint": "desktop_cli_only"],
+        ]
+    }
+
     private func callCore(_ method: String, _ data: Any?) async throws -> Any? {
         let args = data as? [String: Any] ?? [:]
         let result: [String: Any]
@@ -322,6 +333,25 @@ final class EmbedViewController: UIViewController, UIDocumentPickerDelegate {
         appView.handle("traffic.status") { [weak self] _ in
             guard let self else { return nil }
             return await self.vpn.traffic()
+        }
+        appView.handle("vpn.device") { [weak self] _ in
+            guard let self else { return nil }
+            return await self.devicePayload()
+        }
+        appView.handle("vpn.set_app_split") { _ in
+            throw NSError(domain: "EasyNet", code: 52, userInfo: [
+                NSLocalizedDescriptionKey: "iOS 不支持按 App 分流；需使用托管配置或按需连接",
+            ])
+        }
+        appView.handle("vpn.set_on_demand") { [weak self] data in
+            guard let self else { return nil }
+            guard let enabled = (data as? [String: Any])?["enabled"] as? Bool else {
+                throw NSError(domain: "EasyNet", code: 53, userInfo: [
+                    NSLocalizedDescriptionKey: "missing enabled flag",
+                ])
+            }
+            _ = try await self.vpn.setOnDemand(enabled)
+            return await self.devicePayload()
         }
         appView.handle("bridge.ready") { data in
             let host = (data as? [String: Any])?["host"] as? String ?? "unknown"

@@ -1,5 +1,5 @@
 import { host, Picker } from "nsh";
-import type { VPN, ServersResult, ProbeResult, CheckResult, TextResult, SshStatus, SshResult, CloudPlan, CloudPlansResult, CloudResult, DnsStatus, DnsResult, SubscriptionLink, SubscriptionLinksResult, CustomRule, ImportedProfile, ProfileLatencyResult, ProfilesResult, ProfileExportResult } from "./types";
+import type { VPN, DeviceInfo, ServersResult, ProbeResult, CheckResult, TextResult, SshStatus, SshResult, CloudPlan, CloudPlansResult, CloudResult, DnsStatus, DnsResult, SubscriptionLink, SubscriptionLinksResult, CustomRule, ImportedProfile, ProfileLatencyResult, ProfilesResult, ProfileExportResult } from "./types";
 import * as _env from "./env";
 import * as _state from "./state";
 const { english, tr, delay, localizeMessage, friendlyError, errorText, nextAccountLabel, dnsCleanupSuffix } = _env;
@@ -277,6 +277,33 @@ export const setRoutingDns = (id: string, mode: string, remoteUrl: string) =>
   }, (text) => {
     routingNotice.set(text);
     routingNoticeError.set(true);
+  });
+
+export const setAppSplit = (mode: string, packages: string[]) =>
+  run("device-app-split", async () => {
+    const result = await host.call<DeviceInfo>("vpn.set_app_split", { mode, packages }, { timeout: 15000 });
+    _state.device.set(result);
+    _state.deviceNoticeError.set(false);
+    const connectedNow = vpn().status === "connected";
+    _state.deviceNotice.set(connectedNow
+      ? tr("按 App 分流已保存；重新连接后生效", "Per-app split saved; reconnect to apply")
+      : tr("按 App 分流已保存", "Per-app split saved"));
+  }, (text) => {
+    _state.deviceNotice.set(text);
+    _state.deviceNoticeError.set(true);
+  });
+
+export const setOnDemand = (enabled: boolean) =>
+  run("device-on-demand", async () => {
+    const result = await host.call<DeviceInfo>("vpn.set_on_demand", { enabled }, { timeout: 15000 });
+    _state.device.set(result);
+    _state.deviceNoticeError.set(false);
+    _state.deviceNotice.set(enabled
+      ? tr("按需连接已开启；系统会在 VPN 断开时自动重连", "On-demand enabled; the system reconnects when the VPN drops")
+      : tr("按需连接已关闭", "On-demand disabled"));
+  }, (text) => {
+    _state.deviceNotice.set(text);
+    _state.deviceNoticeError.set(true);
   });
 
 export const performMaintenance = (id: string, operation: "restart" | "upgrade") =>

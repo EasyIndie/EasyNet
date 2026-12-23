@@ -379,5 +379,16 @@ Rust 核心验证配对导入、错误密钥拒绝和重复导入。NSH 无头�
 - Android `EasyNetVpnService` 创建 libbox `CommandClient` 订阅 `CommandStatus` 状态；macOS/iOS `PacketTunnelProvider` 通过 `CommandClient` 接收 `StatusMessage` 并在 `handleAppMessage("traffic")` 返回，宿主通过 `sendProviderMessage` 查询。
 - 本地验证：Android debug APK 构建成功、iOS Swift 编译成功、`app/cargo check` 通过、NSH 47 项通过、Bats 通过。尚未做流量统计真机复验。
 - 剩余 #6 项：按需连接 / 快捷指令/自动化入口、按 App 分流、本地代理/系统代理模式。
+### 客户端增强第四批：设备级设置、自动化与代理模式（#6，2026-12-23）
+
+- 共享 UI 新增 `DeviceControls` 与 `vpn.device` / `vpn.set_app_split` / `vpn.set_on_demand` 宿主接口，三端实现能力说明与操作。
+- 按 App 分流：Android 在 `VpnService.Builder` 中按本机选择应用调用 `addAllowedApplication` / `addDisallowedApplication`，持久化到应用偏好；iOS/macOS 受系统限制不支持普通应用按 App 分流（UI 说明需托管配置）。
+- 按需连接与快捷入口：iOS/macOS 使用 Network Extension `NEOnDemandRuleConnect` 持久化按需设置；iOS 新增 App Intents 快捷指令（连接/断开）；Android 新增 Quick Settings Tile 与静态应用快捷方式（连接/断开最近服务器）。
+- 本地/系统代理：桌面 CLI `connect --system-proxy` 在 macOS 上设置 HTTP/HTTPS/SOCKS 系统代理并在退出时还原，`--port` 本地代理模式保持；移动端仅说明系统限制。
+- 验证：
+  - 本地：Android debug APK、iOS Swift（含 App Intents）、`app/cargo check`、NSH 47 项、Core fmt/clippy/tests（含 CLI 系统代理解析测试）与 Fast Bats 通过。
+  - PICO 4 真机（临时 compat VPS；验收后实例、临时 SSH 密钥与状态已删除，生产实例未触碰）：流量统计 `available=true` 且累计上下行非零；按 App 分流设为仅代理 PICO 浏览器后，EasyNet 自身探测源地址回到物理 Wi-Fi，流量统计仅剩隧道控制流量；快捷方式 CONNECT / DISCONNECT 可启动 / 停止 libbox；Quick Settings Tile 与静态快捷方式已注册。测试后已恢复官方 0.11.0 APK（versionCode 1100）。
+  - 未验证：iOS/macOS 按需连接与 App Intents 真机/Store 签名流程；`--system-proxy` 未在本机实际改写系统代理（仅解析与应用层单元测试）。
+
 
 Phase 3 剩余工作拆分跟踪：#6 通用客户端增强、#7 BYOC 扩展与 TCO、#8 运维闭环与平台扩展、#9 商店正式发布。

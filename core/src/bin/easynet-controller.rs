@@ -6,6 +6,7 @@ use std::fmt;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -38,7 +39,7 @@ Deploy and operate (runs the EasyNet Bash tool on the server as root)
 Client
   profile fetch NAME                fetch generated client configs
   profile hysteria2 NAME NEW_FILE   export private native client YAML offline
-  connect NAME [--engine sing-box] [--port 7890]
+  connect NAME [--engine sing-box] [--port 7890] [--system-proxy]
 
 Operations (v0.4)
   backup create NAME
@@ -645,6 +646,7 @@ impl App {
         let name = leading_name(args, "connect")?;
         let mut engine_name = engine::DEFAULT.to_string();
         let mut port: u16 = 7890;
+        let mut system_proxy = false;
         let mut index = 1;
         while index < args.len() {
             match args[index].as_str() {
@@ -654,12 +656,15 @@ impl App {
                         .parse()
                         .map_err(|_| usage("connect: invalid port"))?
                 }
+                "--system-proxy" => system_proxy = true,
                 other => return Err(usage(format!("connect: unknown argument {other}"))),
             }
             index += 1;
         }
         if port == 0 {
-            return Err(usage("connect NAME [--engine sing-box] [--port 7890]"));
+            return Err(usage(
+                "connect NAME [--engine sing-box] [--port 7890] [--system-proxy]",
+            ));
         }
         self.server(&name)?;
         let engine = engine::get(&engine_name)?;
@@ -682,6 +687,16 @@ impl App {
         let run_path = profile.dir.join(format!("run-{}.json", engine.name()));
         state::write_private(&run_path, &config)?;
         engine.check(&run_path)?;
+        let mut proxy_guard = if system_proxy {
+            let guard = SystemProxyGuard::enable(port)?;
+            println!(
+                "system proxy enabled on {} -> 127.0.0.1:{port} (restored on exit)",
+                guard.service
+            );
+            Some(guard)
+        } else {
+            None
+        };
         println!(
             "{} running: HTTP/SOCKS5 proxy on 127.0.0.1:{port} (Ctrl-C to stop)",
             engine.name()
@@ -699,7 +714,12 @@ impl App {
         });
         let mut stdout = io::stdout();
         let mut stderr = io::stderr();
-        engine.run(&run_path, &mut stdout, &mut stderr, &cancel)?;
+        let run_result = engine.run(&run_path, &mut stdout, &mut stderr, &cancel);
+        if let Some(mut guard) = proxy_guard.take() {
+            guard.restore();
+            println!("system proxy restored on {}", guard.service);
+        }
+        run_result?;
         Ok(())
     }
 
@@ -2008,6 +2028,196 @@ fn install_signal_handlers() {
     }
 }
 
+const NETWORKSETUP: &str = "/usr/sbin/networksetup";
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+struct ProxyState {
+    enabled: bool,
+    server: String,
+    port: u16,
+}
+
+fn parse_default_interface(output: &str) -> Option<String> {
+    output.lines().find_map(|line| {
+        let rest = line.trim().strip_prefix("interface:")?;
+        let name = rest.trim();
+        (!name.is_empty()).then(|| name.to_string())
+    })
+}
+
+fn parse_networkserviceorder(output: &str) -> Vec<(String, String)> {
+    let mut services = Vec::new();
+    let mut current: Option<String> = None;
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.split_once(") ").map(|(_, rest)| rest)
+            && trimmed.starts_with('(')
+            && !trimmed.contains("Hardware Port:")
+        {
+            let name = rest.trim();
+            if trimmed.starts_with("(*") || name.is_empty() || name.starts_with('*') {
+                current = None;
+            } else {
+                current = Some(name.to_string());
+            }
+            continue;
+        }
+        if let Some(service) = current.as_deref()
+            && trimmed.contains("Hardware Port:")
+            && let Some(device) = trimmed
+                .split(',')
+                .find_map(|part| part.trim().strip_prefix("Device:"))
+                .map(|device| device.trim().trim_end_matches(')').trim())
+                .filter(|device| !device.is_empty())
+        {
+            services.push((device.to_string(), service.to_string()));
+            current = None;
+        }
+    }
+    services
+}
+
+fn parse_proxy_state(output: &str) -> ProxyState {
+    let mut state = ProxyState::default();
+    for line in output.lines() {
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        let value = value.trim();
+        match key.trim() {
+            "Enabled" => state.enabled = value.eq_ignore_ascii_case("yes"),
+            "Server" => state.server = value.to_string(),
+            "Port" => state.port = value.parse().unwrap_or(0),
+            _ => {}
+        }
+    }
+    state
+}
+
+fn run_networksetup(args: &[&str]) -> Result<String, AppError> {
+    let output = Command::new(NETWORKSETUP)
+        .args(args)
+        .output()
+        .map_err(|error| AppError::message(format!("failed to run networksetup: {error}")))?;
+    if !output.status.success() {
+        let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let message = if detail.is_empty() { stdout } else { detail };
+        return Err(AppError::message(format!(
+            "networksetup {} failed: {}",
+            args.join(" "),
+            if message.is_empty() {
+                "unknown error"
+            } else {
+                &message
+            }
+        )));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).to_string())
+}
+
+struct SystemProxyGuard {
+    service: String,
+    previous: Vec<(&'static str, ProxyState)>,
+    active: bool,
+}
+
+impl SystemProxyGuard {
+    fn enable(port: u16) -> Result<Self, AppError> {
+        if !cfg!(target_os = "macos") {
+            return Err(usage(
+                "connect --system-proxy is supported on macOS only; local proxy mode still works with --port",
+            ));
+        }
+        let route = Command::new("/sbin/route")
+            .args(["-n", "get", "default"])
+            .output()
+            .map_err(|error| {
+                AppError::message(format!("failed to inspect default route: {error}"))
+            })?;
+        let interface = parse_default_interface(&String::from_utf8_lossy(&route.stdout));
+        let order = run_networksetup(&["-listnetworkserviceorder"])?;
+        let services = parse_networkserviceorder(&order);
+        let service = interface
+            .as_deref()
+            .and_then(|device| {
+                services
+                    .iter()
+                    .find(|(dev, _)| dev == device)
+                    .map(|(_, name)| name.clone())
+            })
+            .or_else(|| services.first().map(|(_, name)| name.clone()))
+            .ok_or_else(|| {
+                AppError::message("cannot find an active macOS network service for system proxy")
+            })?;
+        let kinds: [(&'static str, &'static str, &'static str, &'static str); 3] = [
+            ("-getwebproxy", "-setwebproxy", "-setwebproxystate", "web"),
+            (
+                "-getsecurewebproxy",
+                "-setsecurewebproxy",
+                "-setsecurewebproxystate",
+                "https",
+            ),
+            (
+                "-getsocksfirewallproxy",
+                "-setsocksfirewallproxy",
+                "-setsocksfirewallproxystate",
+                "socks",
+            ),
+        ];
+        let mut previous = Vec::new();
+        for (get_flag, _, _, label) in kinds {
+            let output = run_networksetup(&[get_flag, &service])?;
+            previous.push((label, parse_proxy_state(&output)));
+        }
+        let mut guard = Self {
+            service: service.clone(),
+            previous,
+            active: false,
+        };
+        let port_text = port.to_string();
+        for (_, set_flag, _, _) in kinds {
+            if let Err(error) =
+                run_networksetup(&[set_flag, &service, "127.0.0.1", port_text.as_str()])
+            {
+                guard.restore();
+                return Err(AppError::message(format!(
+                    "{error}；如提示权限不足，请在系统设置中允许或手动配置 HTTP/SOCKS 代理为 127.0.0.1:{port}"
+                )));
+            }
+        }
+        guard.active = true;
+        Ok(guard)
+    }
+
+    fn restore(&mut self) {
+        if !self.active {
+            return;
+        }
+        self.active = false;
+        let service = self.service.clone();
+        for (label, state) in &self.previous {
+            let (set_flag, state_flag) = match *label {
+                "web" => ("-setwebproxy", "-setwebproxystate"),
+                "https" => ("-setsecurewebproxy", "-setsecurewebproxystate"),
+                _ => ("-setsocksfirewallproxy", "-setsocksfirewallproxystate"),
+            };
+            if state.enabled && !state.server.is_empty() && state.port > 0 {
+                let port_text = state.port.to_string();
+                let _ = run_networksetup(&[set_flag, &service, &state.server, port_text.as_str()]);
+            } else {
+                let _ = run_networksetup(&[state_flag, &service, "off"]);
+            }
+        }
+    }
+}
+
+impl Drop for SystemProxyGuard {
+    fn drop(&mut self) {
+        self.restore();
+    }
+}
+
 fn main() {
     install_signal_handlers();
     let args: Vec<String> = env::args().skip(1).collect();
@@ -2021,5 +2231,42 @@ fn main() {
             eprintln!("error: {message}");
             std::process::exit(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod system_proxy_tests {
+    use super::*;
+
+    #[test]
+    fn parses_default_interface() {
+        let output = "   route to: default\ninterface: en0\n    gateway: 192.168.0.1\n";
+        assert_eq!(parse_default_interface(output).as_deref(), Some("en0"));
+        assert_eq!(parse_default_interface("no interface"), None);
+    }
+
+    #[test]
+    fn parses_network_service_order() {
+        let output = "An asterisk (*) denotes that a network service is disabled.\n(1) USB 10/100/1000 LAN\n(Hardware Port: USB 10/100/1000 LAN, Device: en7)\n\n(2) Wi-Fi\n(Hardware Port: Wi-Fi, Device: en0)\n\n(*) Disabled Service\n(Hardware Port: Ethernet, Device: en9)\n";
+        let services = parse_networkserviceorder(output);
+        assert_eq!(services.len(), 2);
+        assert_eq!(
+            services[0],
+            ("en7".to_string(), "USB 10/100/1000 LAN".to_string())
+        );
+        assert_eq!(services[1], ("en0".to_string(), "Wi-Fi".to_string()));
+    }
+
+    #[test]
+    fn parses_proxy_state_output() {
+        let state = parse_proxy_state(
+            "Enabled: Yes\nServer: 127.0.0.1\nPort: 7890\nAuthenticated Proxy Enabled: 0\n",
+        );
+        assert!(state.enabled);
+        assert_eq!(state.server, "127.0.0.1");
+        assert_eq!(state.port, 7890);
+        let off = parse_proxy_state("Enabled: No\nServer: \nPort: 0\n");
+        assert!(!off.enabled);
+        assert_eq!(off.port, 0);
     }
 }

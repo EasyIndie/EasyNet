@@ -9,6 +9,15 @@
 
 ### 新增
 - **流量统计**：连接页在 VPN 连接时每秒刷新实时速率与累计上下行流量，断开后清空；Android 通过 libbox `CommandClient` 订阅状态，macOS/iOS 扩展通过 `handleAppMessage` 返回 `LibboxStatusMessage` 流量数据，共享 UI 使用统一 `traffic.status` 宿主接口。
+- **设备级设置与自动化入口**：
+  - 共享 UI 新增设备级设置卡片：Android 支持按 App 分流（仅代理所选应用 / 排除所选应用，应用列表可搜索，重新连接生效）；iOS/macOS 说明系统限制。
+  - iOS/macOS 支持按需连接（Network Extension `NEOnDemandRuleConnect`），重新连接保留按需设置；iOS 提供“连接 EasyNet / 断开 EasyNet”快捷指令 App Intents。
+  - Android 新增快捷设置磁贴（QS Tile）与长按应用图标快捷方式（连接 / 断开最近服务器），保存最近服务器配置。
+  - 桌面 CLI `easynet-controller connect` 新增 `--system-proxy`（macOS 自动选择当前网络服务，设置 HTTP/HTTPS/SOCKS 系统代理并在退出时还原原设置）；`--port` 本地代理模式继续可用，移动端系统不支持系统代理。
+
+### 验证
+- PICO 4 真机（临时 compat VPS，测试后实例/SSH 密钥/临时状态已清理，生产实例未触碰）：流量统计返回 `available=true` 且累计上下行非零；按 App 分流设为仅代理 PICO 浏览器后，EasyNet 自身探测源地址回到物理 Wi-Fi 且流量统计仅剩隧道控制流量，关闭时恢复 VPS 出口；快捷方式 CONNECT/DISCONNECT 可启动/停止 libbox，Quick Settings Tile 与静态快捷方式已注册。
+- 共享 UI 47 项、Android debug APK、iOS Swift（含 App Intents）、`app/cargo check`、Core fmt/clippy/tests（含 CLI 系统代理解析 3 项）与 Fast Bats 全量通过；`--system-proxy` 仅做解析单元测试，未在本机实际修改系统代理；iOS/macOS 按需连接与 App Intents 已编译验证，未做真机/Store 签名复验。
 
 ## [0.11.0] - 2026-12-23
 

@@ -35,6 +35,8 @@ unsafe extern "C" {
     fn easynet_ne_initialize();
     fn easynet_ne_payload() -> *mut c_char;
     fn easynet_ne_traffic() -> *mut c_char;
+    fn easynet_ne_on_demand() -> *mut c_char;
+    fn easynet_ne_set_on_demand(enabled: c_int) -> *mut c_char;
     fn easynet_ne_start(config: *const c_char, server: *const c_char, rule_sets: *const c_char) -> *mut c_char;
     fn easynet_ne_stop() -> *mut c_char;
     fn easynet_ne_free(value: *mut c_char);
@@ -82,6 +84,28 @@ fn ne_payload() -> Value {
 
 fn ne_traffic() -> Value {
     ne_value(unsafe { easynet_ne_traffic() })
+}
+
+fn ne_on_demand() -> Value {
+    ne_value(unsafe { easynet_ne_on_demand() })
+}
+
+fn ne_set_on_demand(enabled: bool) -> Value {
+    ne_value(unsafe { easynet_ne_set_on_demand(if enabled { 1 } else { 0 }) })
+}
+
+fn macos_device_payload(on_demand: &Value) -> Value {
+    let enabled = on_demand
+        .get("enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    json!({
+        "platform": "macos",
+        "app_split": {"supported": false, "reason": "macos_managed_only"},
+        "on_demand": {"supported": true, "enabled": enabled},
+        "shortcuts": {"supported": false, "mode": "menu_bar"},
+        "proxy": {"supported": false, "mode": "cli", "hint": "desktop_cli_only"},
+    })
 }
 
 fn ne_start(config: &str, server: &str, rule_sets_json: &str) -> Value {
@@ -1240,6 +1264,36 @@ fn main() -> ExitCode {
         host.handle("traffic.status", move |call| {
             thread::spawn(move || {
                 call.resolve(ne_traffic());
+            });
+        });
+    }
+    {
+        host.handle("vpn.device", move |call| {
+            thread::spawn(move || {
+                let on_demand = ne_on_demand();
+                call.resolve(macos_device_payload(&on_demand));
+            });
+        });
+    }
+    {
+        host.handle("vpn.set_app_split", move |call| {
+            call.reject("macOS 不支持按 App 分流；需使用托管配置".to_string());
+        });
+    }
+    {
+        host.handle("vpn.set_on_demand", move |call| {
+            let enabled = call
+                .data()
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            thread::spawn(move || {
+                let result = ne_set_on_demand(enabled);
+                if let Some(error) = result.get("error").and_then(Value::as_str) {
+                    call.reject(error.to_string());
+                    return;
+                }
+                call.resolve(macos_device_payload(&result));
             });
         });
     }

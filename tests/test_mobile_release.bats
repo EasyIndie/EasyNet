@@ -278,6 +278,30 @@ setup_file() {
     grep -q 'formatTrafficRate' "$REPO_ROOT/app/ui/App.tsx"
 }
 
+@test "device controls cover per-app split, on-demand, shortcuts and system proxy" {
+    grep -q '"vpn.device"' "$REPO_ROOT/app/ui/nsh.json"
+    grep -q '"vpn.set_app_split"' "$REPO_ROOT/app/ui/nsh.json"
+    grep -q '"vpn.set_on_demand"' "$REPO_ROOT/app/ui/nsh.json"
+    grep -q 'DeviceControls' "$REPO_ROOT/app/ui/App.tsx"
+    grep -q 'setAppSplit' "$REPO_ROOT/app/ui/actions.ts"
+    grep -q 'setOnDemand' "$REPO_ROOT/app/ui/actions.ts"
+    grep -q 'addAllowedApplication' "$REPO_ROOT/app/android/src/com/easynet/android/EasyNetVpnService.kt"
+    grep -q 'addDisallowedApplication' "$REPO_ROOT/app/android/src/com/easynet/android/EasyNetVpnService.kt"
+    grep -q 'applyAppSplit' "$REPO_ROOT/app/android/src/com/easynet/android/EasyNetVpnService.kt"
+    grep -q 'EasyNetTileService' "$REPO_ROOT/app/android/AndroidManifest.xml"
+    grep -q 'android.app.shortcuts' "$REPO_ROOT/app/android/AndroidManifest.xml"
+    grep -q 'ACTION_TOGGLE' "$REPO_ROOT/app/android/src/com/easynet/android/EasyNetTileService.kt"
+    [ -f "$REPO_ROOT/app/android/res/xml/shortcuts.xml" ]
+    grep -q 'NEOnDemandRuleConnect' "$REPO_ROOT/app/ios/EasyNetHost/SystemVPNController.swift"
+    grep -q 'setOnDemand' "$REPO_ROOT/app/ios/EasyNetHost/SystemVPNController.swift"
+    grep -q 'AppIntent' "$REPO_ROOT/app/ios/EasyNetHost/EasyNetIntents.swift"
+    grep -q 'EasyNetConnectIntent' "$REPO_ROOT/app/ios/EasyNetHost/EasyNetIntents.swift"
+    grep -q 'NEOnDemandRuleConnect' "$REPO_ROOT/app/macos/host/ne_bridge.m"
+    grep -q 'easynet_ne_set_on_demand' "$REPO_ROOT/app/macos/host/src/main.rs"
+    grep -q -- '--system-proxy' "$REPO_ROOT/core/src/bin/easynet-controller.rs"
+    grep -q 'SystemProxyGuard' "$REPO_ROOT/core/src/bin/easynet-controller.rs"
+}
+
 @test "macOS uses the shared Apple Network Extension instead of a root helper" {
   [ ! -e "$REPO_ROOT/app/macos/helper" ]
   [ ! -e "$REPO_ROOT/app/macos/install-helper.sh" ]

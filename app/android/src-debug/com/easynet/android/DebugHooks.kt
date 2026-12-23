@@ -153,6 +153,23 @@ object DebugHooks {
                     openFileOutput("vpn-rules.json", Context.MODE_PRIVATE).use { output ->
                         output.write(ruleSets.toByteArray(Charsets.UTF_8))
                     }
+                    val devicePrefs = getSharedPreferences(EasyNetVpnService.PREFS_NAME, Context.MODE_PRIVATE)
+                    devicePrefs.edit().putString(EasyNetVpnService.KEY_LAST_SERVER, server).apply()
+                    val splitMode = intent?.getStringExtra("easynet_app_split_mode")
+                    if (!splitMode.isNullOrEmpty()) {
+                        val splitPackages = intent
+                            ?.getStringExtra("easynet_app_split_packages")
+                            ?.split(",")
+                            ?.map { it.trim() }
+                            ?.filter { it.isNotEmpty() }
+                            ?.toSet()
+                            ?: emptySet()
+                        devicePrefs.edit()
+                            .putString(EasyNetVpnService.KEY_APP_SPLIT_MODE, splitMode)
+                            .putStringSet(EasyNetVpnService.KEY_APP_SPLIT_PACKAGES, splitPackages)
+                            .apply()
+                        Log.i(TAG, "EASYNET_AUTOTEST app_split mode=$splitMode packages=$splitPackages")
+                    }
                     activeServer = server
                     controller.start()
                     pollAutotest(0)
@@ -205,6 +222,17 @@ object DebugHooks {
             probeExtra("ads", "https://ad.doubleclick.net")
             probeExtra("baidu", "https://www.baidu.com")
         }
+        try {
+            Thread.sleep(2500)
+        } catch (_: InterruptedException) {
+        }
+        Log.i(TAG, "EASYNET_AUTOTEST traffic=${EasyNetVpnService.trafficSnapshot()}")
+        val devicePrefs = getSharedPreferences(EasyNetVpnService.PREFS_NAME, Context.MODE_PRIVATE)
+        Log.i(
+            TAG,
+            "EASYNET_AUTOTEST device split_mode=${devicePrefs.getString(EasyNetVpnService.KEY_APP_SPLIT_MODE, "off")} " +
+                "packages=${devicePrefs.getStringSet(EasyNetVpnService.KEY_APP_SPLIT_PACKAGES, emptySet())}",
+        )
         mainHandler.post {
             controller.stop()
             activeServer = null

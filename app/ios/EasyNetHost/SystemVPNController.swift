@@ -10,6 +10,7 @@ final class SystemVPNController: NSObject, VPNControlling, @unchecked Sendable {
     private(set) var serverID: String?
     private var manager: NETunnelProviderManager?
     private var observer: NSObjectProtocol?
+    private var loadTask: Task<Void, Never>?
 
     init(hostName: String) {
         self.hostName = hostName
@@ -21,13 +22,17 @@ final class SystemVPNController: NSObject, VPNControlling, @unchecked Sendable {
         ) { [weak self] _ in
             self?.refreshFromManager()
         }
-        Task { [weak self] in
+        loadTask = Task { [weak self] in
             guard let controller = self else { return }
             await controller.loadManager()
             await MainActor.run {
                 controller.refreshFromManager()
             }
         }
+    }
+
+    private func ensureLoaded() async {
+        await loadTask?.value
     }
 
     deinit {
@@ -115,8 +120,11 @@ final class SystemVPNController: NSObject, VPNControlling, @unchecked Sendable {
     }
 
     func start(config: String, server: String, ruleSets: [String: String]) async -> [String: Any] {
+        await ensureLoaded()
         do {
             let manager = try await ensureManager()
+            let onDemandEnabled = manager.isOnDemandEnabled
+            let onDemandRules = manager.onDemandRules
             // Only one tunnel can be active: when switching servers (or
             // reconnecting), stop the previous tunnel and wait for it to go
             // down before installing the new configuration.
@@ -148,6 +156,12 @@ final class SystemVPNController: NSObject, VPNControlling, @unchecked Sendable {
             manager.protocolConfiguration = proto
             manager.localizedDescription = "EasyNet"
             manager.isEnabled = true
+            manager.isOnDemandEnabled = onDemandEnabled
+            if onDemandEnabled {
+                manager.onDemandRules = (onDemandRules?.isEmpty == false)
+                    ? onDemandRules
+                    : [NEOnDemandRuleConnect()]
+            }
             try await manager.saveToPreferences()
             try await manager.loadFromPreferences()
             self.manager = manager
@@ -165,10 +179,63 @@ final class SystemVPNController: NSObject, VPNControlling, @unchecked Sendable {
     }
 
     func stop() async -> [String: Any] {
+        await ensureLoaded()
         manager?.connection.stopVPNTunnel()
         serverID = nil
         detail = "stopVPNTunnel called"
         return refreshPayload()
+    }
+
+    func onDemand() async -> [String: Any] {
+        await ensureLoaded()
+        let enabled = manager?.isOnDemandEnabled ?? false
+        return ["supported": true, "enabled": enabled]
+    }
+
+    func setOnDemand(_ enabled: Bool) async throws -> [String: Any] {
+        await ensureLoaded()
+        guard let manager,
+              let proto = manager.protocolConfiguration as? NETunnelProviderProtocol,
+              proto.providerBundleIdentifier == VPNTunnelContract.providerBundleID
+        else {
+            throw NSError(domain: "EasyNet", code: 21, userInfo: [
+                NSLocalizedDescriptionKey: "请先连接一次以保存 VPN 配置，然后开启按需连接",
+            ])
+        }
+        manager.isOnDemandEnabled = enabled
+        manager.onDemandRules = enabled ? [NEOnDemandRuleConnect()] : nil
+        try await manager.saveToPreferences()
+        try await manager.loadFromPreferences()
+        self.manager = manager
+        return ["supported": true, "enabled": manager.isOnDemandEnabled]
+    }
+
+    func connectLast() async throws -> [String: Any] {
+        await ensureLoaded()
+        guard let server = serverID, !server.isEmpty else {
+            throw NSError(domain: "EasyNet", code: 30, userInfo: [
+                NSLocalizedDescriptionKey: "请先在 EasyNet 中连接一次，再使用快捷指令",
+            ])
+        }
+        let prepared = try await CoreBridge.shared.callAsync("vpn.prepare", ["id": server])
+        guard let config = prepared["config"] as? String, !config.isEmpty else {
+            throw NSError(domain: "EasyNet", code: 31, userInfo: [
+                NSLocalizedDescriptionKey: "EasyNet core returned an empty VPN config",
+            ])
+        }
+        let ruleSets = prepared["rule_sets"] as? [String: String] ?? [:]
+        let payload = await start(config: config, server: server, ruleSets: ruleSets)
+        if (payload[VPNTunnelContract.statusKey] as? String) == VPNTunnelContract.error {
+            throw NSError(domain: "EasyNet", code: 32, userInfo: [
+                NSLocalizedDescriptionKey: payload[VPNTunnelContract.detailKey] as? String ?? "无法连接 EasyNet",
+            ])
+        }
+        return payload
+    }
+
+    func disconnectStored() async -> [String: Any] {
+        await ensureLoaded()
+        return await stop()
     }
 
     func traffic() async -> [String: Any] {

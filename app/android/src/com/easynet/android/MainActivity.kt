@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.hardware.Camera
 import android.hardware.camera2.CameraManager
 import android.net.Uri
@@ -75,6 +76,9 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         controller = AndroidVPNController(this)
+        if (EasyNetVpnService.active || EasyNetVpnService.starting) {
+            activeServer = prefs().getString(EasyNetVpnService.KEY_LAST_SERVER, null)
+        }
         CoreBridge.initialize(applicationContext, stateDir)
         extractScripts()
         nsh = NshView(this).apply {
@@ -104,6 +108,69 @@ class MainActivity : Activity() {
             Log.e(TAG, "failed to load assets/nsh/bundle.nshc")
         }
         DebugHooks.onCreated(this)
+        handleShortcutIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShortcutIntent(intent)
+    }
+
+    private fun prefs() = getSharedPreferences(EasyNetVpnService.PREFS_NAME, MODE_PRIVATE)
+
+    private var cachedApps: List<Map<String, String>>? = null
+
+    private fun installedApps(): List<Map<String, String>> {
+        cachedApps?.let { return it }
+        val apps = runCatching {
+            packageManager.getInstalledApplications(0).mapNotNull { info ->
+                if (info.packageName == packageName) return@mapNotNull null
+                val system = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+                if (system && packageManager.getLaunchIntentForPackage(info.packageName) == null) {
+                    return@mapNotNull null
+                }
+                val label = runCatching { info.loadLabel(packageManager).toString() }.getOrNull()
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: info.packageName
+                mapOf("id" to info.packageName, "label" to label)
+            }.sortedBy { it["label"]?.lowercase() ?: "" }
+        }.getOrDefault(emptyList())
+        cachedApps = apps
+        return apps
+    }
+
+    private fun devicePayload(): Map<String, Any?> {
+        val prefs = prefs()
+        val mode = prefs.getString(EasyNetVpnService.KEY_APP_SPLIT_MODE, "off") ?: "off"
+        val packages = prefs.getStringSet(EasyNetVpnService.KEY_APP_SPLIT_PACKAGES, emptySet())
+            ?.toList()
+            ?.sorted()
+            ?: emptyList()
+        return mapOf(
+            "platform" to "android",
+            "app_split" to mapOf(
+                "supported" to true,
+                "mode" to mode,
+                "packages" to packages,
+                "apps" to installedApps(),
+            ),
+            "on_demand" to mapOf(
+                "supported" to false,
+                "enabled" to false,
+                "reason" to "android_no_system_on_demand",
+            ),
+            "shortcuts" to mapOf(
+                "supported" to true,
+                "mode" to "tile",
+            ),
+            "proxy" to mapOf(
+                "supported" to false,
+                "mode" to "cli",
+                "hint" to "desktop_cli_only",
+            ),
+        )
     }
 
     private fun extractScripts() {
@@ -276,6 +343,10 @@ class MainActivity : Activity() {
             reply.reject("missing server id")
             return
         }
+        startVpnForId(id, reply)
+    }
+
+    private fun startVpnForId(id: String, reply: NshHostReply?) {
         coreExecutor.execute {
             try {
                 val result = CoreBridge.call("vpn.prepare", mapOf("id" to id), stateDir)
@@ -288,15 +359,47 @@ class MainActivity : Activity() {
                     openFileOutput("vpn-rules.json", MODE_PRIVATE).use { output ->
                         output.write(ruleSets.toByteArray(Charsets.UTF_8))
                     }
+                    prefs().edit().putString(EasyNetVpnService.KEY_LAST_SERVER, id).apply()
                     activeServer = id
                     controller.start()
                     scheduleRefresh(8)
-                    reply.resolve(vpnPayload())
+                    reply?.resolve(vpnPayload())
                 }
             } catch (error: Throwable) {
-                resolveError(reply, error)
+                if (reply != null) {
+                    resolveError(reply, error)
+                } else {
+                    Log.e(TAG, "shortcut VPN start failed: ${error.message}")
+                }
             }
         }
+    }
+
+    private fun stopVpn() {
+        mainHandler.post {
+            controller.stop()
+            activeServer = null
+            scheduleRefresh(3)
+        }
+    }
+
+    private fun handleShortcutIntent(intent: Intent?) {
+        when (intent?.action) {
+            EasyNetVpnService.ACTION_CONNECT -> {
+                val id = prefs().getString(EasyNetVpnService.KEY_LAST_SERVER, "").orEmpty()
+                if (id.isNotEmpty()) startVpnForId(id, null)
+            }
+            EasyNetVpnService.ACTION_DISCONNECT -> stopVpn()
+            EasyNetVpnService.ACTION_TOGGLE -> {
+                if (EasyNetVpnService.active || EasyNetVpnService.starting) {
+                    stopVpn()
+                } else {
+                    val id = prefs().getString(EasyNetVpnService.KEY_LAST_SERVER, "").orEmpty()
+                    if (id.isNotEmpty()) startVpnForId(id, null)
+                }
+            }
+        }
+        intent?.action = null
     }
 
     private fun hasCamera(): Boolean {
@@ -498,6 +601,32 @@ class MainActivity : Activity() {
         }
         nsh.handle("traffic.status") { _, reply ->
             reply.resolve(EasyNetVpnService.trafficSnapshot())
+        }
+        nsh.handle("vpn.device") { _, reply ->
+            reply.resolve(devicePayload())
+        }
+        nsh.handle("vpn.set_app_split") { data, reply ->
+            val args = data as? Map<*, *> ?: emptyMap<String, Any?>()
+            val mode = args["mode"]?.toString()?.takeIf { it in setOf("off", "only", "exclude") }
+            if (mode == null) {
+                reply.reject("invalid app split mode")
+                return@handle
+            }
+            val packages = (args["packages"] as? List<*>)
+                ?.mapNotNull { it?.toString() }
+                ?.filter { Regex("^[A-Za-z0-9_.]+$").matches(it) }
+                ?.distinct()
+                ?.take(200)
+                ?: emptyList()
+            prefs().edit()
+                .putString(EasyNetVpnService.KEY_APP_SPLIT_MODE, mode)
+                .putStringSet(EasyNetVpnService.KEY_APP_SPLIT_PACKAGES, packages.toSet())
+                .apply()
+            Log.i(TAG, "app split saved mode=$mode packages=${packages.size}")
+            reply.resolve(devicePayload())
+        }
+        nsh.handle("vpn.set_on_demand") { _, reply ->
+            reply.reject("Android 不支持系统按需连接；请使用快捷设置磁贴或应用快捷方式")
         }
         nsh.handle("vpn.connect") { data, reply -> connectVpn(data, reply) }
         nsh.handle("vpn.disconnect") { _, reply ->

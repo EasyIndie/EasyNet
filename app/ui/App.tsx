@@ -28,12 +28,12 @@ import alertTriangleIcon from "./icons/alert-triangle.svg";
 import type { TrafficStatus, VPN, ServerInfo, ServersResult, ProbeResult, Finding, CheckResult, TextResult, SshStatus, SshResult, DeployLog, CloudStatus, CloudAccount, CloudAccountsResult, CloudPlan, CloudPlansResult, CloudManaged, CloudManagedResult, CloudResult, BillingItem, BillingHistoryEntry, BillingData, BackupItem, BackupListResult, DnsAccount, DnsStatus, DnsResult, QrMatrix, SubscriptionLink, SubscriptionLinksResult, ProfileNode, ImportedProfile, ProfilesResult, ProfileExportResult } from "./types";
 import { params, localeTag, english, tr, formRowStyle, formatUsd, formatSyncedTime, formatBillingUnit, formatBillingNumber, billingTypeLabel, billingItemDetail, localizeMessage, errorText, friendlyError, busyText, LONG_BUSY_KEYS, compactMiddle, countryLabel, withCountryFlag, compactWithFlag, language, setLanguage, vpnBadgeLabel, accountOptionTitle, nextAccountLabel, providerLabel, dnsCleanupSuffix } from "./env";
 import { adaptiveLayout, safeAreaPadding, textSize } from "./layout";
-import { hostName, hostMode, servers, selected, vpn, traffic, busy, log, probe, findings, sourcePath, newName, newHost, newPort, newUser, logService, sshConfigured, sshDetail, sshPublicKey, connectNotice, connectNoticeError, serverNotice, serverNoticeError, routingNotice, routingNoticeError, routingRuleKind, routingRuleValue, routingRuleAction, routingDnsDraft, routingOpen, deployNotice, deployNoticeError, backupNotice, backupNoticeError, logsNotice, logsNoticeError, sshNotice, sshNoticeError, cloudConfigured, cloudProvider, cloudAccounts, cloudAccountId, cloudAccountsEnabled, cloudAddOpen, dnsProvider, dnsAccounts, dnsAccountId, dnsAccountsEnabled, dnsAddOpen, cloudNotice, cloudNoticeError, cloudManagedNotice, cloudManagedNoticeError, cloudDestroyNotice, cloudDestroyNoticeError, cloudDestroyTarget, cloudAccountNotice, cloudAccountNoticeError, cloudKey, cloudPlans, cloudManaged, cloudName, cloudPlan, cloudRegion, cloudOs, cloudLabel, cloudPublicKey, cloudPending, cloudDestroyConfirm, cloudLogoutConfirm, dnsLogoutConfirm, dnsConfigured, dnsZones, dnsDomain, dnsToken, dnsHost, dnsIp, dnsPending, dnsNotice, dnsNoticeError, dnsAccountNotice, dnsAccountNoticeError, dnsTokenFallback, dnsManualOpen, billing, billingError, billingLoading, billingSyncedAt, backups, backupPending, backupRestoreNotice, backupRestoreNoticeError, tab, wizardAdd, removeConfirm, addServerOpen, manualAddOpen, manualAdvancedOpen, sshOpen, sshRemoveConfirm, dnsFallbackConfirm, diagnosticsOpen, serverDnsOpen, deployOpen, removeOpen, diagnosticsNotice, diagnosticsNoticeError, logsOpen, backupsOpen, subscriptionLinksOpen, subscriptionLinks, subscriptionQr, subscriptionNotice, subscriptionNoticeError, subscriptionCopied, importedProfiles, profileLatencies, profileUrl, profilesNotice, profilesNoticeError, profileNoticeTarget, profileExport, profileExportId, profileExportCopied, profileDeleteConfirm, LOG_MIN_FONT_SIZE, LOG_MAX_FONT_SIZE, logFontSize, logManualSize, cloudOpen, dnsOpen, costOpen, byocAdvancedOpen, serversExpanded, plansExpanded, pendingExpanded, historyExpanded, backupsExpanded, managedExpanded, wizardStep, wizardPlan, wizardRegion, wizardServerId, wizardHost, wizardDomain, wizardZone, wizardDnsToken, wizardOwnDomain, wizardCustomDomain, wizardRebuildConfirm, wizardTokenFallback, oauthAvailable, oauthUnavailableMessage, qrCameraAvailable, progressStart, progressNow, LOG_SERVICE_OPTIONS, tabOrder, clearContextStatus, switchTab, startProgressTimer, stopProgressTimer, applyServers, LOG_MAX_CHARS, LOG_FLUSH_DELAY_MS, pendingDeployLog, pendingDeployLogTimer, boundLog, appendLog, queueDeployLog, flushDeployLog, refreshSsh, refreshCloud, refreshDns, refreshBilling, refreshBackups, refreshProfiles, refresh, actionErrorNotice, run, selectedServer, current, probeValue, vpnConnecting, vpnTransitioning, currentBusy, isBusyAction, waitElapsed, waitPhase, vpnStatusText, simpleResumable, simpleReadyServer, tempDomainPreview, wizardManagedName, normalizeWizardDomain, deriveWizardSubdomain, normalizeWizardSubdomain, validWizardSubdomain, wizardSubdomain, wizardSubdomainError, wizardDnsReady, connectionProgressMessage, applyConnectSnapshot, selectServer, visibleServers, dnsTargetServer, isTemporaryDomain, tempDomainForTarget, dnsHostOptions, activeDnsDomain, isActiveHostOption, isSelectedHostOption, resetDnsNotice, selectDnsZone, selectDnsTarget, cloudAccountPayload, dnsAccountPayload, selectedCloudAccountLabel, selectedDnsAccountLabel, cloudLogoutKey, cloudLogoutButtonLabel, dnsLogoutKey, dnsLogoutButtonLabel, logServiceLabel, serverHealthLabel, serverHealthTone, readyServerHealth, readyServerHealthDetail, selectedServerHealth, verifyServerHealth, scrollResetTick, serverConnectionState, otherConnectedServer, selectedConnection, selectedOtherServer, readyConnection, readyOtherServer } from "./state";
+import { hostName, hostMode, servers, selected, vpn, traffic, device, deviceNotice, deviceNoticeError, appSplitSearch, busy, log, probe, findings, sourcePath, newName, newHost, newPort, newUser, logService, sshConfigured, sshDetail, sshPublicKey, connectNotice, connectNoticeError, serverNotice, serverNoticeError, routingNotice, routingNoticeError, routingRuleKind, routingRuleValue, routingRuleAction, routingDnsDraft, routingOpen, deployNotice, deployNoticeError, backupNotice, backupNoticeError, logsNotice, logsNoticeError, sshNotice, sshNoticeError, cloudConfigured, cloudProvider, cloudAccounts, cloudAccountId, cloudAccountsEnabled, cloudAddOpen, dnsProvider, dnsAccounts, dnsAccountId, dnsAccountsEnabled, dnsAddOpen, cloudNotice, cloudNoticeError, cloudManagedNotice, cloudManagedNoticeError, cloudDestroyNotice, cloudDestroyNoticeError, cloudDestroyTarget, cloudAccountNotice, cloudAccountNoticeError, cloudKey, cloudPlans, cloudManaged, cloudName, cloudPlan, cloudRegion, cloudOs, cloudLabel, cloudPublicKey, cloudPending, cloudDestroyConfirm, cloudLogoutConfirm, dnsLogoutConfirm, dnsConfigured, dnsZones, dnsDomain, dnsToken, dnsHost, dnsIp, dnsPending, dnsNotice, dnsNoticeError, dnsAccountNotice, dnsAccountNoticeError, dnsTokenFallback, dnsManualOpen, billing, billingError, billingLoading, billingSyncedAt, backups, backupPending, backupRestoreNotice, backupRestoreNoticeError, tab, wizardAdd, removeConfirm, addServerOpen, manualAddOpen, manualAdvancedOpen, sshOpen, sshRemoveConfirm, dnsFallbackConfirm, diagnosticsOpen, serverDnsOpen, deployOpen, removeOpen, diagnosticsNotice, diagnosticsNoticeError, logsOpen, backupsOpen, subscriptionLinksOpen, subscriptionLinks, subscriptionQr, subscriptionNotice, subscriptionNoticeError, subscriptionCopied, importedProfiles, profileLatencies, profileUrl, profilesNotice, profilesNoticeError, profileNoticeTarget, profileExport, profileExportId, profileExportCopied, profileDeleteConfirm, LOG_MIN_FONT_SIZE, LOG_MAX_FONT_SIZE, logFontSize, logManualSize, cloudOpen, dnsOpen, costOpen, byocAdvancedOpen, serversExpanded, plansExpanded, pendingExpanded, historyExpanded, backupsExpanded, managedExpanded, wizardStep, wizardPlan, wizardRegion, wizardServerId, wizardHost, wizardDomain, wizardZone, wizardDnsToken, wizardOwnDomain, wizardCustomDomain, wizardRebuildConfirm, wizardTokenFallback, oauthAvailable, oauthUnavailableMessage, qrCameraAvailable, progressStart, progressNow, LOG_SERVICE_OPTIONS, tabOrder, clearContextStatus, switchTab, startProgressTimer, stopProgressTimer, applyServers, LOG_MAX_CHARS, LOG_FLUSH_DELAY_MS, pendingDeployLog, pendingDeployLogTimer, boundLog, appendLog, queueDeployLog, flushDeployLog, refreshSsh, refreshCloud, refreshDns, refreshBilling, refreshBackups, refreshProfiles, refresh, actionErrorNotice, run, selectedServer, current, probeValue, vpnConnecting, vpnTransitioning, currentBusy, isBusyAction, waitElapsed, waitPhase, vpnStatusText, simpleResumable, simpleReadyServer, tempDomainPreview, wizardManagedName, normalizeWizardDomain, deriveWizardSubdomain, normalizeWizardSubdomain, validWizardSubdomain, wizardSubdomain, wizardSubdomainError, wizardDnsReady, connectionProgressMessage, applyConnectSnapshot, selectServer, visibleServers, dnsTargetServer, isTemporaryDomain, tempDomainForTarget, dnsHostOptions, activeDnsDomain, isActiveHostOption, isSelectedHostOption, resetDnsNotice, selectDnsZone, selectDnsTarget, cloudAccountPayload, dnsAccountPayload, selectedCloudAccountLabel, selectedDnsAccountLabel, cloudLogoutKey, cloudLogoutButtonLabel, dnsLogoutKey, dnsLogoutButtonLabel, logServiceLabel, serverHealthLabel, serverHealthTone, readyServerHealth, readyServerHealthDetail, selectedServerHealth, verifyServerHealth, scrollResetTick, serverConnectionState, otherConnectedServer, selectedConnection, selectedOtherServer, readyConnection, readyOtherServer } from "./state";
 import { badgeBorder, badgeText, badgeDot, Badge, PermissionHint, Row, sectionIconTint, Section, buttonBackground, buttonText, DisclosureSection, ListToggle, buttonSpinner, Spinner, PrimaryButton, ConfirmPanel, Field, SelectChevron, InlineNotice, ProgressCard, SplitLayout } from "./components";
 import { subscriptionFormatLabel, subscriptionFormatHint, qrRows, qrDarkRuns, qrRunCache, QR_RUN_CACHE_LIMIT, qrRowRuns, QrMatrixView, profileRiskLabel, profileRiskTone, profileRiskReason, profileFormatLabel } from "./profiles";
 import { Tabs, AppHeader, LandscapeBar, FloatingTabBar, Sidebar, WatchBar } from "./navigation";
 import { backupSource, backupSources, backupArchive, trafficReport, maintenance, upgradeTag, upgradeDigest } from "./state";
-import { exportDocument, importBackup, loadTraffic, performMaintenance, addServer, removeServer, setDiagnosticsNotice, diagnosticError, probeServer, trustServer, checkServer, fetchProfile, setRoutingMode, checkRoutingRules, enableRoutingRules, saveCustomRules, setRoutingDns, loadSubscriptionLinks, copySubscriptionLink, deployServer, statusServer, logsServer, connect, disconnect, toggleVpn, setProfileError, importProfileRequest, importProfile, scanProfile, connectProfile, disconnectProfile, refreshProfile, selectProfileNode, testProfileLatency, deleteProfile, toggleProfileExport, copyProfileExport, generateSshKey, removeSshKey, saveCloudKey, logoutCloud, logoutDns, selectCloudPlan, selectCloudAccount, selectDnsAccount, loadCloudPlans, createCloud, destroyCloud, saveDnsConfig, prepareDns, applyDns, fallbackToTempDomain, loadBackups, createBackup, restoreBackup, prepareWizard, createWizard, deployWizardAction, deployWizard, useTempDomainAndDeploy, loginCloudflare, handleWizardZone, handleWizardSubdomain, autoDnsAndDeploy, startAddWizard, startServerSetup, rebuildWizardServer, connectWizard } from "./actions";
+import { exportDocument, importBackup, loadTraffic, setAppSplit, setOnDemand, performMaintenance, addServer, removeServer, setDiagnosticsNotice, diagnosticError, probeServer, trustServer, checkServer, fetchProfile, setRoutingMode, checkRoutingRules, enableRoutingRules, saveCustomRules, setRoutingDns, loadSubscriptionLinks, copySubscriptionLink, deployServer, statusServer, logsServer, connect, disconnect, toggleVpn, setProfileError, importProfileRequest, importProfile, scanProfile, connectProfile, disconnectProfile, refreshProfile, selectProfileNode, testProfileLatency, deleteProfile, toggleProfileExport, copyProfileExport, generateSshKey, removeSshKey, saveCloudKey, logoutCloud, logoutDns, selectCloudPlan, selectCloudAccount, selectDnsAccount, loadCloudPlans, createCloud, destroyCloud, saveDnsConfig, prepareDns, applyDns, fallbackToTempDomain, loadBackups, createBackup, restoreBackup, prepareWizard, createWizard, deployWizardAction, deployWizard, useTempDomainAndDeploy, loginCloudflare, handleWizardZone, handleWizardSubdomain, autoDnsAndDeploy, startAddWizard, startServerSetup, rebuildWizardServer, connectWizard } from "./actions";
 
 function profileBusy(id: string, action: string): boolean {
   return profileNoticeTarget() === id && busy() === action;
@@ -83,6 +83,139 @@ function customRuleActionTone(action: string): "success" | "danger" | "info" {
   if (action === "direct") return "success";
   if (action === "reject") return "danger";
   return "info";
+}
+
+function DeviceControls(props: { prefix: string }) {
+  const prefix = props.prefix;
+  const togglePackage = (id: string) => {
+    const info = device().app_split;
+    const current = info?.packages ?? [];
+    const next = current.includes(id) ? current.filter((item) => item !== id) : [...current, id];
+    void setAppSplit(info?.mode || "off", next);
+  };
+  const filteredApps = () => {
+    const query = appSplitSearch().trim().toLowerCase();
+    const apps = device().app_split?.apps ?? [];
+    if (!query) return apps;
+    return apps.filter((app) => app.label.toLowerCase().includes(query) || app.id.toLowerCase().includes(query));
+  };
+  return (
+    <View testID={`${prefix}-device`} class="rounded-xl border border-border bg-muted" style={{ padding: 10, gap: 8, width: "100%" }}>
+      <Text class="text-foreground" style={{ fontSize: textSize(13), fontWeight: "600" }}>
+        {tr("设备级设置", "Device settings")}
+      </Text>
+      {device().app_split?.supported ? (
+        <View style={{ gap: 6, width: "100%" }}>
+          <Text class="text-muted-foreground" style={{ fontSize: textSize(12), fontWeight: "600" }}>
+            {tr("按 App 分流", "Per-app split")}
+          </Text>
+          <Select
+            testID={`${prefix}-app-split-mode`}
+            items={[
+              { value: "off", title: tr("关闭", "Off") },
+              { value: "only", title: tr("仅代理所选应用", "Proxy selected apps only") },
+              { value: "exclude", title: tr("排除所选应用", "Exclude selected apps") },
+            ]}
+            value={device().app_split?.mode || "off"}
+            onChange={(event) => {
+              if (event.value) void setAppSplit(event.value, device().app_split?.packages ?? []);
+            }}
+            accessibilityLabel={tr("按 App 分流模式", "Per-app split mode")}
+            popupClass="rounded-2xl border border-border bg-card p-2"
+            popupStyle={{ boxShadow: "0 12px 36px rgba(0,0,0,0.24)" }}
+            backdropClass="bg-black/45"
+            listClass="p-2"
+            listStyle={{ gap: 4 }}
+            itemClass="flex min-h-12 items-center rounded-xl px-4 text-foreground active:bg-muted selected:bg-muted selected:font-semibold"
+            itemStyle={{ fontSize: textSize(15), lineHeight: textSize(20) }}
+            trigger={
+              <View class="rounded-xl border border-input bg-background active:bg-muted" style={{ minHeight: 44, paddingLeft: 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <Text class="text-foreground" style={{ fontSize: textSize(14), fontWeight: "500", flexShrink: 1 }}>
+                  {(device().app_split?.mode || "off") === "only" ? tr("仅代理所选应用", "Proxy selected apps only") : (device().app_split?.mode || "off") === "exclude" ? tr("排除所选应用", "Exclude selected apps") : tr("关闭", "Off")}
+                </Text>
+                <SelectChevron />
+              </View>
+            }
+          />
+          <Text class="text-muted-foreground" style={{ fontSize: textSize(11), lineHeight: textSize(16) }}>
+            {tr("仅 Android 支持；选择应用后需重新连接生效。", "Android only; reconnect to apply after choosing apps.")}
+          </Text>
+          {(device().app_split?.mode || "off") !== "off" ? (
+            <>
+              <Field
+                testID={`${prefix}-app-split-search`}
+                label={tr("搜索应用", "Search apps")}
+                value={appSplitSearch()}
+                onChange={appSplitSearch.set}
+                placeholder={tr("应用名称或包名", "App name or package")}
+                grow
+              />
+              <Text testID={`${prefix}-app-split-count`} class="text-muted-foreground" style={{ fontSize: textSize(11) }}>
+                {tr(`已选择 ${(device().app_split?.packages ?? []).length} 个应用`, `${(device().app_split?.packages ?? []).length} app(s) selected`)}
+              </Text>
+              {(device().app_split?.mode || "off") === "only" && (device().app_split?.packages ?? []).length === 0 ? (
+                <Text class="text-warning" style={{ fontSize: textSize(11), lineHeight: textSize(16) }}>
+                  {tr("尚未选择应用时不会限制任何应用。", "No restriction is applied until you select an app.")}
+                </Text>
+              ) : null}
+              {filteredApps().map((app) => (
+                <View key={app.id} style={{ flexDirection: "row", alignItems: "center", gap: 8, width: "100%" }}>
+                  <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                    <Text class="text-foreground" style={{ fontSize: textSize(13) }}>{app.label}</Text>
+                    <Text class="text-muted-foreground" style={{ fontSize: textSize(10) }}>{app.id}</Text>
+                  </View>
+                  <PrimaryButton
+                    testID={`${prefix}-app-split-app-${app.id}`}
+                    label={(device().app_split?.packages ?? []).includes(app.id) ? tr("已选", "Selected") : tr("选择", "Select")}
+                    tone={(device().app_split?.packages ?? []).includes(app.id) ? "primary" : "secondary"}
+                    onPress={() => togglePackage(app.id)}
+                    busy={isBusyAction("device-app-split")}
+                    disabled={currentBusy()}
+                  />
+                </View>
+              ))}
+            </>
+          ) : null}
+        </View>
+      ) : (
+        <Text testID={`${prefix}-app-split-note`} class="text-muted-foreground" style={{ fontSize: textSize(11), lineHeight: textSize(16) }}>
+          {tr("按 App 分流目前仅 Android 支持；iOS/macOS 受系统限制，需使用托管配置。", "Per-app split is supported on Android only; iOS/macOS require managed configuration.")}
+        </Text>
+      )}
+      {device().on_demand?.supported ? (
+        <View style={{ gap: 6, width: "100%" }}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <Text class="text-muted-foreground" style={{ fontSize: textSize(12), fontWeight: "600" }}>
+              {tr("按需连接", "On-demand")}
+            </Text>
+            <Badge label={device().on_demand?.enabled ? tr("已开启", "On") : tr("已关闭", "Off")} tone={device().on_demand?.enabled ? "success" : "muted"} />
+          </View>
+          <PrimaryButton
+            testID={`${prefix}-on-demand-toggle`}
+            label={device().on_demand?.enabled ? tr("关闭按需连接", "Disable on-demand") : tr("开启按需连接", "Enable on-demand")}
+            tone={device().on_demand?.enabled ? "secondary" : "primary"}
+            onPress={() => void setOnDemand(!device().on_demand?.enabled)}
+            busy={isBusyAction("device-on-demand")}
+            disabled={currentBusy()}
+          />
+          <Text class="text-muted-foreground" style={{ fontSize: textSize(11), lineHeight: textSize(16) }}>
+            {tr("开启后系统会在 VPN 断开时自动重连；请先连接一次保存配置。", "When enabled, the system reconnects when the VPN drops; connect once first to save the configuration.")}
+          </Text>
+        </View>
+      ) : (
+        <Text testID={`${prefix}-on-demand-note`} class="text-muted-foreground" style={{ fontSize: textSize(11), lineHeight: textSize(16) }}>
+          {tr("按需连接仅 iOS/macOS 支持；Android 可使用快捷设置磁贴或长按应用图标快捷连接/断开。", "On-demand is available on iOS/macOS; Android can use the Quick Settings tile or app shortcuts.")}
+        </Text>
+      )}
+      <Text testID={`${prefix}-shortcuts-note`} class="text-muted-foreground" style={{ fontSize: textSize(11), lineHeight: textSize(16) }}>
+        {tr("快捷入口：iOS 快捷指令；Android 快捷设置磁贴与应用长按快捷方式。", "Quick entry: iOS Shortcuts; Android Quick Settings tile and app shortcuts.")}
+      </Text>
+      <Text testID={`${prefix}-proxy-note`} class="text-muted-foreground" style={{ fontSize: textSize(11), lineHeight: textSize(16) }}>
+        {tr("本地/系统代理模式：桌面 CLI 运行 easynet-controller connect <名称> --port 7890 [--system-proxy]（macOS 可自动设置并还原系统代理）；移动端系统不支持系统代理。", "Local/system proxy: use desktop CLI easynet-controller connect <name> --port 7890 [--system-proxy] (macOS sets and restores system proxy); mobile systems do not allow system proxy.")}
+      </Text>
+      <InlineNotice testID={`${prefix}-device-feedback`} text={deviceNotice()} error={deviceNoticeError()} />
+    </View>
+  );
 }
 
 function RoutingControls(props: { server: ServerInfo; prefix: string }) {
@@ -375,6 +508,7 @@ function RoutingControls(props: { server: ServerInfo; prefix: string }) {
           disabled={currentBusy()}
         />
       </View>
+      <DeviceControls prefix={prefix} />
       <InlineNotice testID={`${prefix}-routing-feedback`} text={routingNotice()} error={routingNoticeError()} />
     </View>
   );
