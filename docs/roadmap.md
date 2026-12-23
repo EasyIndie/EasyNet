@@ -403,4 +403,15 @@ Rust 核心验证配对导入、错误密钥拒绝和重复导入。NSH 无头�
 - **未完成**：macOS 宿主 0.12.0 Network Extension 整包的真机/签名安装验收（本机已有 Shadowrocket VPN，未切换网络）；发布工作流与 0.12.0 资产校验。
 
 
+
+### 0.12.0 已发布（2026-12-23）
+
+[0.12.0](https://github.com/EasyIndie/EasyNet/releases/tag/0.12.0) 汇总流量统计、按 App 分流、按需连接/快捷指令/自动化入口、本地系统代理模式及 iOS 网络路径抖动修复。
+
+- iPhone SE 3 真机验收 PASS（开发签名 Debug 构建 + 临时 compat VPS，已清理测试资源）：规则集落盘、Fake-IP + DoH、自定义规则覆盖 CN 直连并走 VPS 出口、流量统计、按需连接开关、断开清理。
+- macOS CLI `connect --system-proxy` 真机验证 PASS（Wi-Fi 服务代理设置与 Ctrl-C 还原）；macOS 宿主 0.12.0 Network Extension 整包真机安装仍待本机无活动 VPN 时验收。
+- 发布资产 14 个全部校验通过：tarball/APK/AAB/IPA/PKG SHA-256 OK；PKG  Developer ID 签名、公证与 stapler 校验通过，宿主与扩展版本 0.12.0；IPA 0.12.0 build 23，包含 App Intents 符号；Android versionCode 1200；PICO 4 已安装并启动正式 0.12.0 APK。
+- Tag 工作流：Android / iOS / macOS / macOS App Store 发布成功；Tests tag 任务因旧 tag 已创建 Release 的竞态失败（资产由旧 tag 的 Tests 运行创建），已修复 `tests.yml` 使发布资产上传幂等（`358ea47`），后续 tag 不再复发。
+
+
 Phase 3 剩余工作拆分跟踪：#6 通用客户端增强、#7 BYOC 扩展与 TCO、#8 运维闭环与平台扩展、#9 商店正式发布。
