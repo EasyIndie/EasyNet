@@ -1,6 +1,6 @@
 # Google Play 上架与审核材料（EasyNet Connect）
 
-开发者账号已开通。Google Cloud 发布服务账号已创建，Play 应用记录、包名可用性和测试轨道权限仍需在 Play Console 确认。未配置 GitHub 发布凭据时，工作流跳过 Play 上传。
+开发者账号已开通。Google Cloud 发布服务账号已创建，用户已创建 Play 应用。首次上传前仍需核对包名、签名及测试轨道权限。未配置 GitHub 发布凭据时，工作流跳过 Play 上传。
 
 - 应用名称：`EasyNet Connect`
 - 包名：`com.easynet.app`
@@ -185,10 +185,10 @@ subscription URL. A temporary review VPS and SSH key can be provided on request.
 
 ## 上传与审核流程
 
-1. 在 Play Console 创建应用：
+1. 核对 Play Console 中已创建的应用：
    - 应用名 `EasyNet Connect`，默认语言 `en-US`，类型 App，免费（或由负责人确认价格）
    - 包名 `com.easynet.app`（首次上传 AAB 后不可更改）
-2. 按 ADR-009 导入现有应用签名密钥，核对证书与独立上传密钥，完成构建配置拆分。
+2. 按 ADR-009 导入现有应用签名密钥，核对应用签名证书并登记独立上传证书。
 3. 核对新 AAB 的包名和签名，在 Internal testing track
    创建 release 并上传；添加内部测试员并安装验证（Android 8.0+，arm64-v8a）。
 4. 在 Store presence 填写商品详情、上传图标/Feature graphic/截图、填写隐私政策与支持 URL。
@@ -214,7 +214,7 @@ gh workflow run android-release.yml --ref main -f ref=main -f version="$(cat VER
 
 ## 仍需用户/外部完成
 
-- 创建应用记录并上传第一个 AAB（Play Console 需人工接受协议/
+- 核对应用记录并上传第一个 AAB（Play Console 需人工接受协议/
   完成付款资料/开发者资料）。
 - 填写 Play Console 要求的开发者联系邮箱/网站（不要把个人邮箱写入仓库）。
 - 确认售价（建议免费；当前无内购）与销售地区（中国大陆区是否分发需按合规要求决定）。
