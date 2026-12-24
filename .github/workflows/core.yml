@@ -191,7 +191,7 @@ jobs:
           workspaces: core
           cache-bin: false
           save-if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
-          key: android-arm64-ndk28.1
+          key: android-arm64-ndk27.3
       - name: Cache Android vendor artifacts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
