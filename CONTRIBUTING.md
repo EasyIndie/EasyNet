@@ -392,3 +392,7 @@ Core 的范围由 `tools/ci_scope.py` 计算。PR 对比共同祖先与分支最
 按需执行 `gh workflow run core.yml --ref main -f scope=linux`。scope 可选 all（默认）、linux、macos、android、ios、ui、audit。macos 仅运行宿主 cargo check，签名、扩展打包和真机验收仍需单独验证。Rust 依赖缓存按任务、目标和工具链区分，仅 main 的可信运行写入。用 `python3 tools/ci_timing.py <运行编号>` 对比排队和执行耗时。
 
 Tests 仍检查两个 Ubuntu 版本，配置生成集成测试在各自的测试环境中执行。ShellCheck 和脚本权限只检查一次。真实客户端校验和密钥历史扫描仍是发布前置条件。
+
+iOS 模拟器保留 Xcode 27。main 的 Core 推送或手动运行发生失败时，只有所有未通过且未跳过的任务均为 Apple 任务、没有获得运行器且 GitHub 注明分配失败，才自动重试失败任务一次。编译失败、用户取消、PR 和签名发布不参与自动重试。
+
+Android 检查与发布共用 `tools/prepare_android_ci.sh`，仅供 Ubuntu CI 使用。复用现有命令行工具，按需安装 Android 36、Build Tools 36.0.0 和 NDK 28.1.13356709，下载依赖与安装 SDK 并行。第三方包均校验 SHA-256，任一子任务失败会阻止构建。

@@ -24,7 +24,7 @@ class ScopeTests(unittest.TestCase):
             self.assertEqual(select([path]), set(expected.split()), path)
         self.assertEqual(select(['app/ui/a', 'app/ios/b']), {'ui', 'ios'})
         self.assertEqual(select(['.github/workflows/core.yml']), ALL)
-        self.assertEqual(outputs({'macos'})['systems'], '["macos-15"]')
+        self.assertEqual(outputs({'macos'})['systems'], '["macos-26-intel"]')
 
     def test_manual_and_weekly(self):
         self.assertEqual(plan('schedule', {}), {'app_audit', 'core_audit'})
@@ -32,6 +32,9 @@ class ScopeTests(unittest.TestCase):
         jobs = plan('workflow_dispatch', {'inputs': {'scope': 'linux'}})
         self.assertEqual(outputs(jobs)['systems'], '["ubuntu-24.04"]')
         self.assertEqual(outputs(jobs)['rust'], 'true')
+        arm = plan('workflow_dispatch', {'inputs': {'scope': 'macos-arm64'}})
+        self.assertEqual(outputs(arm)['systems'], '["macos-15"]')
+        self.assertEqual(select(['tools/prepare_android_ci.sh']), {'android'})
 
     @patch('ci_scope.subprocess.run')
     def test_diff(self, run):

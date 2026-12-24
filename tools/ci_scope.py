@@ -27,7 +27,7 @@ def select(paths):
                 jobs.update(('rust', 'macos', 'ios', 'android'))
         elif path.startswith('app/ui/'):
             jobs.add('ui')
-        elif path.startswith('app/android/'):
+        elif path.startswith('app/android/') or path == 'tools/prepare_android_ci.sh':
             jobs.add('android')
         elif path.startswith('app/ios/'):
             jobs.add('ios')
@@ -64,6 +64,7 @@ def plan(event, payload):
         scope = 'audit' if event == 'schedule' else payload.get('inputs', {}).get('scope', 'all')
         return {
             'all': ALL, 'linux': {'rust', 'linux_only'}, 'macos': {'macos'},
+            'macos-arm64': {'macos', 'arm64'},
             'ui': {'ui'}, 'ios': {'ios'}, 'android': {'android'},
             'audit': {'core_audit', 'app_audit'},
         }[scope]
@@ -73,7 +74,8 @@ def plan(event, payload):
 
 def outputs(jobs):
     result = {job: str(job in jobs).lower() for job in sorted(ALL)}
-    systems = ['ubuntu-24.04', 'macos-15'] if 'rust' in jobs else ['macos-15']
+    mac = 'macos-15' if 'arm64' in jobs else 'macos-26-intel'
+    systems = ['ubuntu-24.04', mac] if 'rust' in jobs else [mac]
     result['systems'] = json.dumps(['ubuntu-24.04'] if 'linux_only' in jobs else systems)
     return result
 

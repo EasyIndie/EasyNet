@@ -204,8 +204,9 @@ setup_file() {
   grep -Fq 'platforms/android-36/android.jar' "$android/build-android.sh"
   [ "$(grep -Fc -- '--target-sdk-version 36' "$android/build-android.sh")" -eq 2 ]
   ! grep -Fq -- '--target-sdk-version 35' "$android/build-android.sh"
-  grep -Fq 'platforms;android-36' "$REPO_ROOT/.github/workflows/android-release.yml"
-  grep -Fq 'platforms;android-36' "$REPO_ROOT/.github/workflows/core.yml"
+  grep -Fq 'platforms;android-36' "$REPO_ROOT/tools/prepare_android_ci.sh"
+  grep -Fq 'bash tools/prepare_android_ci.sh release' "$REPO_ROOT/.github/workflows/android-release.yml"
+  grep -Fq 'bash tools/prepare_android_ci.sh debug' "$REPO_ROOT/.github/workflows/core.yml"
   grep -Fq 'Android SDK platform 36' "$REPO_ROOT/docs/mobile-release.md"
 }
 

@@ -51,6 +51,9 @@ class LibboxTests(unittest.TestCase):
                 self.assertNotRegex(path.read_text(), r'setup-go@|build-libbox|gomobile', path.name)
         for platform in libbox.SHA:
             command = f'python3 tools/libbox.py {platform}'
+            if platform == 'android':
+                self.assertIn(command, (libbox.ROOT / 'tools/prepare_android_ci.sh').read_text())
+                continue
             self.assertIn(command, (workflows / f'{platform}-release.yml').read_text())
             for name in (['core'] if platform != 'macos' else ['macos-appstore', 'notarize-preview']):
                 self.assertIn(command, (workflows / f'{name}.yml').read_text())

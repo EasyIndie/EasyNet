@@ -47,85 +47,21 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-
-      - name: Install Android platform, build-tools and NDK
+      - name: Detect Android command-line tools
+        id: sdk
         run: |
-          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "ndk;28.1.13356709"
-
+          if ! command -v sdkmanager >/dev/null; then
+            echo "missing=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        if: steps.sdk.outputs.missing == 'true'
       - name: Set up Rust Android target
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
           targets: aarch64-linux-android
-
-
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config unzip zip curl ca-certificates perl make
-
-      - name: Prepare Android vendor artifacts
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUNNER_TEMP: ${{ runner.temp }}
-        run: |
-          set -euo pipefail
-          VENDOR="$RUNNER_TEMP/easynet-android-vendor"
-          mkdir -p "$VENDOR/nsh-cli" "$VENDOR/android" "$VENDOR/kotlin"
-
-          curl -fsSL --retry 3 \
-            https://github.com/longbridge/nsh/releases/download/v0.10.0/nsh-linux-x86_64.tar.gz \
-            -o "$VENDOR/nsh-linux-x86_64.tar.gz"
-          printf '%s  %s\n' \
-            e3cf02629ba3efc781f76a60a29b7a85d89c5fba700dc868f346136f987e7f01 \
-            "$VENDOR/nsh-linux-x86_64.tar.gz" | sha256sum --check --strict
-          tar -xzf "$VENDOR/nsh-linux-x86_64.tar.gz" -C "$VENDOR/nsh-cli"
-          test -x "$VENDOR/nsh-cli/nsh/bin/nsh"
-
-          curl -fsSL --retry 3 \
-            https://github.com/longbridge/nsh/releases/download/v0.10.0/nsh-embed-android.zip \
-            -o "$VENDOR/nsh-embed-android.zip"
-          printf '%s  %s\n' \
-            d9d15c5fa2893718b47f308d44467ffa748c3b20a48a2e730219576ea9372db8 \
-            "$VENDOR/nsh-embed-android.zip" | sha256sum --check --strict
-          unzip -q "$VENDOR/nsh-embed-android.zip" -d "$VENDOR/android"
-
-          curl -fsSL --retry 3 \
-            https://github.com/JetBrains/kotlin/releases/download/v2.5.0/kotlin-compiler-2.5.0.zip \
-            -o "$VENDOR/kotlin-compiler-2.5.0.zip"
-          printf '%s  %s\n' \
-            eed3e0c994d7588d27f74e80c5623a97118006d78ed2c5bb756af97903815a27 \
-            "$VENDOR/kotlin-compiler-2.5.0.zip" | sha256sum --check --strict
-          unzip -q "$VENDOR/kotlin-compiler-2.5.0.zip" -d "$VENDOR/kotlin"
-
-          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          [[ -d "$ANDROID_HOME" ]] || { echo "ANDROID_HOME is not set" >&2; exit 1; }
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.1.13356709"
-          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
-          [[ -x "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" ]] || {
-            echo "missing NDK 28.1 at $ANDROID_NDK_HOME" >&2
-            exit 1
-          }
-          python3 tools/libbox.py android --dest "$VENDOR/android"
-
-          curl -fsSL --retry 3 \
-            https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar \
-            -o "$VENDOR/bundletool-all-1.18.3.jar"
-          printf '%s  %s\n' \
-            a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29 \
-            "$VENDOR/bundletool-all-1.18.3.jar" | sha256sum --check --strict
-
-          mkdir -p "$VENDOR/zxing"
-          curl -fsSL --retry 3 \
-            https://repo1.maven.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar \
-            -o "$VENDOR/zxing/core-3.5.3.jar"
-          printf '%s  %s\n' \
-            8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82 \
-            "$VENDOR/zxing/core-3.5.3.jar" | sha256sum --check --strict
-
+      - name: Prepare Android SDK and verified dependencies
+        run: bash tools/prepare_android_ci.sh release
       - name: Build and sign release APK + AAB
         id: build
         env:
