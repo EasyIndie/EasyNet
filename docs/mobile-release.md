@@ -9,7 +9,7 @@
 
 | 平台 | 内测渠道 | 当前证据与限制 |
 | --- | --- | --- |
-| iOS、macOS | [TestFlight 内部测试](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/) | [构建清单](https://github.com/EasyIndie/EasyNet/actions/runs/51597892458)显示 0.9.1 的 iOS 14 号、macOS 15 号构建处理有效。尚未核实测试组、到期状态和安装。仅限有适当权限的团队成员，最多 100 人，单个构建最多 90 天。 |
+| iOS、macOS | [TestFlight 内部测试](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/) | 0.13.6 的 [iOS 27](https://github.com/EasyIndie/EasyNet/actions/runs/51598501943) 和 [macOS 28](https://github.com/EasyIndie/EasyNet/actions/runs/51598512031) 已上传，[ASC 回读](https://github.com/EasyIndie/EasyNet/actions/runs/51600793392)均为 VALID。尚未核实测试组、到期状态和安装。仅限有适当权限的团队成员，最多 100 人，单个构建最多 90 天。 |
 | Android | [Google Play 内部测试](https://support.google.com/googleplay/android-developer/answer/9845334) | 已发布 0.13.6（1306），最多 100 人。维护受邀账号清单。正式版地区设置不会限制内部测试。 |
 
 - 禁止将 TestFlight 邀请作为付费权益。按 [Apple 2.2](https://developer.apple.com/app-store/review/guidelines/#beta-testing) 保留公开发布目标，测试也需符合审核指南。不要为普通用户授予后台权限。
