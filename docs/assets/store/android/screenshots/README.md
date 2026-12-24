@@ -22,5 +22,7 @@ adb exec-out screencap -p > 01-connect.png
 # adb shell pm revoke com.easynet.app android.permission.CAMERA
 ```
 
+中文界面截图已保存在 `zh-CN/` 同名四张（`0.13.5 / 1305`，1080×2400，RGB PNG，无 alpha）。
+
 如果模拟器 headless 截图空白，请使用带窗口的模拟器、真机或 Play Console 的
 “Capture screenshots”功能；不要使用设计稿或伪造界面代替真实截图。

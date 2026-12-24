@@ -77,7 +77,7 @@ EasyNet Connect 不提供托管服务器、网络节点或有偿网络服务，�
 |---|---|---|
 | 应用图标 | 512×512 PNG，32-bit | `docs/assets/store/android/icon-512.png`（已生成） |
 | Feature graphic | 1024×500 PNG/JPG，无 alpha | `docs/assets/store/android/feature-graphic-1024x500.png`（已生成） |
-| 手机截图 | 2–8 张（建议 4 张），最短边 ≥320px、最长边 ≤3840px；展示真实应用界面 | 已采集 4 张（1080×2400）：`docs/assets/store/android/screenshots/01-connect.png`、`02-profiles.png`、`03-servers.png`、`04-settings.png` |
+| 手机截图 | 2–8 张（建议 4 张），最短边 ≥320px、最长边 ≤3840px；展示真实应用界面 | 已采集英文 4 张（1080×2400）：`docs/assets/store/android/screenshots/01-connect.png`、`02-profiles.png`、`03-servers.png`、`04-settings.png`；中文 4 张：`docs/assets/store/android/screenshots/zh-CN/` |
 | 平板截图（可选） | 7"/10" 横竖屏 | 可暂不提供 |
 | Promo video | 可选 YouTube 链接 | 无 |
 | 商店文案 | 英文/中文 | 见本文 |
