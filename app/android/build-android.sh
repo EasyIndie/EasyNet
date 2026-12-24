@@ -272,6 +272,7 @@ else
   KEYSTORE="$HOME/.android/debug.keystore"
   if [[ ! -f "$KEYSTORE" ]]; then
     echo "==> creating debug keystore"
+    mkdir -p "$HOME/.android"
     "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$KEYSTORE" \
       -storepass android -alias androiddebugkey -keypass android \
       -keyalg RSA -keysize 2048 -validity 10000 \
