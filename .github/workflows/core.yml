@@ -192,11 +192,6 @@ jobs:
           cache-bin: false
           save-if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
           key: android-arm64-ndk27.3
-      - name: Cache Android vendor artifacts
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ${{ runner.temp }}/easynet-android-vendor
-          key: android-vendor-${{ runner.os }}-${{ hashFiles('tools/prepare_android_ci.sh', 'tools/libbox.py') }}
       - name: Prepare Android SDK and verified dependencies
         env:
           GH_TOKEN: ${{ github.token }}
