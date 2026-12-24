@@ -32,12 +32,12 @@ Requirements:
 
 EasyNet Connect does not provide hosted servers, network nodes or a managed network service. It does not collect analytics, advertising data or account information."""
 
-WHATS_NEW = """EasyNet 0.9.1
-- Unified iOS and macOS experience with shared Network Extension and consistent app identifiers.
-- macOS menu bar with live status, server/node toggles and country flags.
-- macOS distribution through GitHub Release (notarized PKG) and Mac App Store.
-- Cloudflare OAuth and deployment log streaming across iOS, macOS and Android.
-- Safer subscription import under local TUN proxy and improved Android VPN status handling.
+WHATS_NEW = """EasyNet 0.13.6
+- Import HTTPS subscriptions or scan QR codes on iOS, macOS and Android, with strict protocol and certificate checks.
+- Connect to your own server using sing-box, with smart/global/direct routing, custom rules, DNS/DoH/Fake-IP and reusable local rule-set cache.
+- Live traffic statistics, per-app split guidance, on-demand connection, iOS App Intents and Android Quick Settings shortcuts.
+- Verified upgrades with automatic rollback, redacted log export, encrypted backups and recovery, and traffic/cost visibility.
+- Android 0.13.6 uses the system document picker for QR images and no longer requests gallery or storage permissions.
 - Bug fixes and performance improvements."""
 
 KEYWORDS = "VPS,SSH,server,self-hosted,deploy,backup,DNS,cloud,manager,ops"
@@ -45,6 +45,15 @@ PROMO = "Local-first manager for your own VPS: deploy, connect, manage backups, 
 SUPPORT_URL = "https://easynet.jokerhub.cn/support.html"
 MARKETING_URL = "https://easynet.jokerhub.cn/"
 PRIVACY_URL = "https://easynet.jokerhub.cn/privacy.html"
+REVIEW_NOTES = (
+    "EasyNet Connect is a local-first VPS management app. There is no app account or hosted "
+    "service; all credentials and tunnel configurations stay on the device. To evaluate: "
+    "1) Generate the built-in SSH key in Settings and add its public key to a VPS you control. "
+    "2) Add the server, trust its host key, and deploy. 3) Fetch the profile and connect with "
+    "the built-in tunnel. Optional cloud/DNS and subscription features require the reviewer's "
+    "own credentials or an HTTPS subscription URL. A temporary review VPS and SSH key can be "
+    "provided on request."
+)
 
 
 def get_client():
@@ -118,7 +127,12 @@ def inspect(client: Client, app_id: str, version: str):
             print("  version loc:", json.dumps({"id": loc["id"], **loc["attributes"]}, sort_keys=True))
         try:
             detail = client.request("GET", f"/appStoreVersions/{item['id']}/appStoreReviewDetail")
-            print("  review detail:", json.dumps(detail.get("data", {}), sort_keys=True))
+            data = detail.get("data") or {}
+            attrs = dict(data.get("attributes") or {})
+            for key in ("contactEmail", "contactPhone", "contactFirstName", "contactLastName"):
+                if attrs.get(key):
+                    attrs[key] = "<present>"
+            print("  review detail:", json.dumps({"id": data.get("id"), "attributes": attrs}, sort_keys=True))
         except SystemExit as error:
             print("  review detail error:", error)
         try:
@@ -206,6 +220,7 @@ def sync(client: Client, app_id: str, version: str):
             "promotionalText": PROMO,
             "supportUrl": SUPPORT_URL,
             "marketingUrl": MARKETING_URL,
+            "whatsNew": WHATS_NEW,
         }
         if existing:
             client.request(
@@ -297,6 +312,137 @@ def attach_build(client: Client, app_id: str, platform: str, version: str, build
 
 
 
+def prepare_release(client: Client, app_id: str, version: str, build_number: str = ""):
+    versions = client.get_all(f"/apps/{app_id}/appStoreVersions", {"limit": 50})
+    for platform in ("IOS", "MAC_OS"):
+        matching = [
+            v for v in versions
+            if v.get("attributes", {}).get("platform") == platform
+            and v.get("attributes", {}).get("versionString") == version
+        ]
+        if matching:
+            item = matching[0]
+            print(f"{platform}: version {version} already exists id={item['id']}")
+        else:
+            draft = next(
+                (
+                    v for v in versions
+                    if v.get("attributes", {}).get("platform") == platform
+                    and v.get("attributes", {}).get("appStoreState") == "PREPARE_FOR_SUBMISSION"
+                ),
+                None,
+            )
+            if draft is None:
+                raise SystemExit(f"{platform}: no editable draft version found and {version} is missing")
+            try:
+                updated = client.request(
+                    "PATCH",
+                    f"/appStoreVersions/{draft['id']}",
+                    body={
+                        "data": {
+                            "type": "appStoreVersions",
+                            "id": draft["id"],
+                            "attributes": {"versionString": version, "copyright": "2026 EasyIndie"},
+                        }
+                    },
+                )
+                item = updated.get("data") or {**draft, "id": draft["id"]}
+                print(f"{platform}: updated draft {draft['attributes'].get('versionString')} -> {version}")
+            except SystemExit as error:
+                print(f"{platform}: rename failed ({error}); creating new version")
+                created = client.request(
+                    "POST",
+                    "/appStoreVersions",
+                    body={
+                        "data": {
+                            "type": "appStoreVersions",
+                            "attributes": {
+                                "platform": platform,
+                                "versionString": version,
+                                "copyright": "2026 EasyIndie",
+                            },
+                            "relationships": {"app": {"data": {"type": "apps", "id": app_id}}},
+                        }
+                    },
+                )
+                item = created["data"]
+                try:
+                    client.request("DELETE", f"/appStoreVersions/{draft['id']}")
+                    print(f"{platform}: removed old draft {draft['attributes'].get('versionString')}")
+                except SystemExit as delete_error:
+                    print(f"{platform}: could not remove old draft ({delete_error})")
+            versions.append(item)
+        attach_build(client, app_id, platform, version, build_number)
+    sync(client, app_id, version)
+
+    versions = client.get_all(f"/apps/{app_id}/appStoreVersions", {"limit": 50})
+    platform_versions = {}
+    for platform in ("IOS", "MAC_OS"):
+        match = next(
+            (
+                v for v in versions
+                if v.get("attributes", {}).get("platform") == platform
+                and v.get("attributes", {}).get("versionString") == version
+            ),
+            None,
+        )
+        if match:
+            platform_versions[platform] = match["id"]
+    details = {}
+    for platform, version_id in platform_versions.items():
+        detail = client.request("GET", f"/appStoreVersions/{version_id}/appStoreReviewDetail")
+        data = detail.get("data") or {}
+        details[platform] = data
+    contact = {}
+    for source in ("IOS", "MAC_OS"):
+        attrs = (details.get(source) or {}).get("attributes") or {}
+        for key in ("contactEmail", "contactPhone", "contactFirstName", "contactLastName"):
+            if attrs.get(key) and key not in contact:
+                contact[key] = attrs[key]
+    missing = [
+        key for key in ("contactEmail", "contactPhone", "contactFirstName", "contactLastName")
+        if key not in contact
+    ]
+    if missing:
+        raise SystemExit(f"review contact fields missing in App Store Connect: {', '.join(missing)}")
+    for platform, version_id in platform_versions.items():
+        data = details.get(platform) or {}
+        attrs = {
+            **contact,
+            "demoAccountRequired": False,
+            "notes": REVIEW_NOTES,
+        }
+        if data.get("id"):
+            client.request(
+                "PATCH",
+                f"/appStoreReviewDetails/{data['id']}",
+                body={
+                    "data": {
+                        "type": "appStoreReviewDetails",
+                        "id": data["id"],
+                        "attributes": attrs,
+                    }
+                },
+            )
+        else:
+            client.request(
+                "POST",
+                "/appStoreReviewDetails",
+                body={
+                    "data": {
+                        "type": "appStoreReviewDetails",
+                        "attributes": attrs,
+                        "relationships": {
+                            "appStoreVersion": {
+                                "data": {"type": "appStoreVersions", "id": version_id}
+                            }
+                        },
+                    }
+                },
+            )
+        print(f"{platform}: review contact fields present and notes updated")
+
+
 def exclude_china(client: Client, app_id: str, territory: str = "CHN"):
     import base64
 
@@ -338,7 +484,7 @@ def availability_v2(client: Client, app_id: str):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["inspect", "sync", "builds", "attach-build", "availability", "exclude-china"])
+    parser.add_argument("action", choices=["inspect", "sync", "builds", "attach-build", "prepare-release", "availability", "exclude-china"])
     parser.add_argument("--version", default=os.environ.get("VERSION_NAME", "0.9.1"))
     parser.add_argument("--build-number", default="")
     args = parser.parse_args()
@@ -358,6 +504,8 @@ def main():
                 attach_build(client, app["id"], platform, args.version, args.build_number)
             except SystemExit as error:
                 print(f"skip {platform}: {error}")
+    elif args.action == "prepare-release":
+        prepare_release(client, app["id"], args.version, args.build_number)
     else:
         sync(client, app["id"], args.version)
 
