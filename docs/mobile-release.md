@@ -133,9 +133,17 @@ workflow：`.github/workflows/android-release.yml`
   为服务账号授予该应用只读和测试发布权限，将 JSON Key 保存到 GitHub secret。
 - 商店资料：512×512 高分辨率图标、1024×500 Feature Graphic、手机截图、Data safety、
   隐私政策 URL（可发布 `PRIVACY.md`）。
-- **务必离线备份上传 keystore**：`~/.easynet/android-release/release.keystore` 与
-  `credentials.env`；丢失后将无法对已安装的 Play 版本做原地升级（除非启用/使用 Play
-  App Signing 的上传密钥轮换流程）。
+### Android 双渠道签名
+
+按 [ADR-009](adr/ADR-009-android-signing.md) 配置。当前脚本和 CI 仍用同一把密钥签 APK 与 AAB。首次上传前完成以下准备。
+
+1. 核实 Play 应用为 `com.easynet.app`。验证现有应用签名库 `~/.easynet/android-release/release.keystore` 和口令均有可恢复的离线备份，证书指纹与 ADR 一致。不要将私钥、口令或导出包提交到仓库。
+2. 在 [Play App Signing](https://support.google.com/googleplay/android-developer/answer/9842756) 中选择从 Java 密钥库导入现有密钥。使用该应用页面提供的 PEPK 工具和加密参数，在受信任设备上生成加密副本。确认授权后仅向该应用提交加密副本。若已生成其他应用签名证书，暂停上传并核查。
+3. 新建独立的上传密钥，向 Play 注册其公开证书，按控制台提示完成首次绑定。先拆分构建输入再上传：APK 保持原签名，AAB 使用已登记的上传密钥。切勿直接替换现有整组 Android Secrets，否则 GitHub APK 也会换签。Play 服务账号仅负责 API 鉴权。
+4. 验证 Play 后台的应用签名证书及 Play 下发的 APK 均与 ADR 一致。用 `apksigner verify --print-certs FILE.apk` 检查 APK，用 `keytool -printcert -jarfile FILE.aab` 对照上传证书。比较时忽略冒号和大小写。证书不符时停止分发。
+5. 同一版本两渠道用同一提交与 versionCode，不同版本全局递增。用有测试资格的账号在同一设备上完成 GitHub APK N → Play 内部测试 N+1 → GitHub APK N+2。全程不卸载、不清数据，每步确认包名、签名、版本、测试配置保留和 VPN 重连。记录系统的更新确认提示。仅在测试设备使用虚拟数据。
+
+[跨商店更新条件](https://developer.android.com/google/play/app-updates)包括设备兼容性和 Play 分发资格。不要用 [Internal App Sharing](https://support.google.com/googleplay/android-developer/answer/9844679) 代替内部测试轨道，它会重新签名。
 
 ## 真机调试自动化（仅 Debug 构建）
 

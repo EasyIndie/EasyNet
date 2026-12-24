@@ -5,8 +5,7 @@
 - 应用名称：`EasyNet Connect`
 - 包名：`com.easynet.app`
 - 首次上传使用包名迁移后构建、签名并验证的 AAB。0.13.1 及更早 GitHub Release 使用旧包名，不可作为新应用的首包。版本和 versionCode 以 AAB 清单为准。
-- 签名：上传密钥 `~/.easynet/android-release/release.keystore`（已离线备份，不入库）；
-  建议在 Play Console 启用 Play App Signing
+- 签名：按[双渠道签名流程](mobile-release.md#android-双渠道签名)导入现有应用签名密钥，并单独配置 AAB 上传密钥。
 - 默认语言：`en-US`；建议补充 `zh-CN` 本地化
 - 分类：Tools（工具）
 - 隐私政策：https://easynet.jokerhub.cn/privacy.html
@@ -171,7 +170,7 @@ subscription URL. A temporary review VPS and SSH key can be provided on request.
 - Target audience：18+
 - TV/Chromebook/ Wear：仅手机/平板；非 Android TV、非 Wear
 - Advertising ID：否
-- Play App Signing：启用（上传密钥已备份）
+- Play App Signing：待配置并核对应用签名证书
 
 ## 权限与隐私对应表
 
@@ -189,7 +188,7 @@ subscription URL. A temporary review VPS and SSH key can be provided on request.
 1. 在 Play Console 创建应用：
    - 应用名 `EasyNet Connect`，默认语言 `en-US`，类型 App，免费（或由负责人确认价格）
    - 包名 `com.easynet.app`（首次上传 AAB 后不可更改）
-2. 启用 Play App Signing（保留上传密钥与凭据离线备份）。
+2. 按 ADR-009 导入现有应用签名密钥，核对证书与独立上传密钥，完成构建配置拆分。
 3. 核对新 AAB 的包名和签名，在 Internal testing track
    创建 release 并上传；添加内部测试员并安装验证（Android 8.0+，arm64-v8a）。
 4. 在 Store presence 填写商品详情、上传图标/Feature graphic/截图、填写隐私政策与支持 URL。
