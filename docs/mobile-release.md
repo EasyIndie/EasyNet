@@ -3,12 +3,25 @@
 本文记录 iOS / Android 正式发布所需的构建命令、CI workflow、签名材料和商店前置条件。
 凭据只通过本地环境变量或 GitHub Secrets 提供，禁止写入仓库或提交到 git。
 
+## 当前分发范围（2026-12-24）
+
+保留个人开发者账号，仅做真实内测。暂停正式上架、外部 Beta 送审和收费。以下正式发布步骤仅供后续参考。内测通过不代表满足 VPN 正式分发资格，见[账号要求](store-pro.md)。
+
+| 平台 | 内测渠道 | 当前证据与限制 |
+| --- | --- | --- |
+| iOS、macOS | [TestFlight 内部测试](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/) | [构建清单](https://github.com/EasyIndie/EasyNet/actions/runs/51597892458)显示 0.9.1 的 iOS 14 号、macOS 15 号构建处理有效。尚未核实测试组、到期状态和安装。仅限有适当权限的团队成员，最多 100 人，单个构建最多 90 天。 |
+| Android | [Google Play 内部测试](https://support.google.com/googleplay/android-developer/answer/9845334) | 已发布 0.13.6（1306），最多 100 人。维护受邀账号清单。正式版地区设置不会限制内部测试。 |
+
+- 禁止将 TestFlight 邀请作为付费权益。按 [Apple 2.2](https://developer.apple.com/app-store/review/guidelines/#beta-testing) 保留公开发布目标，测试也需符合审核指南。不要为普通用户授予后台权限。
+- 上传新 Apple 构建前检查测试组自动分发配置。当前 iOS 上传命令是常规上传，不保证构建标记为 TestFlight Internal Only。不要将上传、分组、邀请与送审混为一步。
+- 无浏览器查询 Apple 构建可执行 `gh workflow run apple-store-metadata.yml --ref main -f action=builds`。Play 只读查询见[商店检查](store-pro.md)。不要使用版本标签触发内测。
+
 ## 版本与构建号
 
 - iOS：`VERSION_NAME`（`MARKETING_VERSION`）与 `BUILD_NUMBER`（`CURRENT_PROJECT_VERSION`）
   通过环境变量传给 `app/ios/build-ios.sh` / `release-ios.sh`；同一版本每次上传 TestFlight
-  必须使用递增的 build number。当前默认版本 `0.10.0`。
-- Android：`VERSION_NAME` 与 `VERSION_CODE` 控制 APK/AAB manifest；默认版本 `0.10.0`，
+  必须使用递增的 build number。当前项目版本见 `VERSION`。
+- Android：`VERSION_NAME` 与 `VERSION_CODE` 控制 APK/AAB manifest；项目版本见 `VERSION`，
   versionCode 由构建脚本和 workflow 统一按 `major*10000 + minor*100 + patch` 计算
   （`0.9.0` → `900`，`0.10.0` → `1000`），确保本地与 CI 产物一致。
 - tag 触发时使用 tag 名（去掉前导 `v`）作为版本名。
