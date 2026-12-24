@@ -16,6 +16,20 @@
 - 上传新 Apple 构建前检查测试组自动分发配置。当前 iOS 上传命令是常规上传，不保证构建标记为 TestFlight Internal Only。不要将上传、分组、邀请与送审混为一步。
 - 无浏览器查询 Apple 构建可执行 `gh workflow run apple-store-metadata.yml --ref main -f action=builds`。Play 只读查询见[商店检查](store-pro.md)。不要使用版本标签触发内测。
 
+### 三端内测命令
+
+在仓库根目录先运行 `git fetch origin main`，核对版本和提交。以下命令默认只打印计划。构建号 29 仅作示例，执行前查询 ASC，选择两端均未占用的递增编号。
+
+```sh
+python3 tools/internal_beta.py ios macos android --build 29
+python3 tools/internal_beta.py ios macos --build 29 --upload-testflight
+python3 tools/internal_beta.py android
+```
+
+确认后在所选命令末尾加 `--dispatch` 才会启动 CI。只为 Apple 上传设置 `--upload-testflight`。Android 的 `build_only` 保护进入远端 main 前，工具拒绝执行包含 Android 的计划。此模式生成签名 APK/AAB，不访问 Play、不覆盖内测轨道。Android 的独立发布流程仍按原有设置运行。
+
+各平台独立启动。若中途失败，先查已启动的任务，仅重试缺失的平台。工作流结束后再查询 ASC 构建列表，分别检查平台、版本、构建号、处理结果与过期时间。VALID 不代表已邀请测试人员。切勿用 attach-build 检查 TestFlight，它会修改正式版关联。
+
 ## 版本与构建号
 
 - iOS：`VERSION_NAME`（`MARKETING_VERSION`）与 `BUILD_NUMBER`（`CURRENT_PROJECT_VERSION`）

@@ -246,7 +246,8 @@ def build_summary(client: Client, build):
         "build": attrs.get("version", ""),
         "state": attrs.get("processingState", ""),
         "uploaded": attrs.get("uploadedDate", ""),
-        "expired": attrs.get("expired", False),
+        "expired": attrs.get("expired"),
+        "expiration": attrs.get("expirationDate"),
     }
 
 
@@ -255,7 +256,7 @@ def list_builds(client: Client, app_id: str):
     for build in builds:
         info = build_summary(client, build)
         print(
-            f"build {info['id']} | platform {info['platform']} | marketing {info['marketing']} | build {info['build']} | state {info['state']} | uploaded {info['uploaded']}"
+            f"build {info['id']} | platform {info['platform']} | marketing {info['marketing']} | build {info['build']} | state {info['state']} | uploaded {info['uploaded']} | expired {info['expired']} | expires {info['expiration']}"
         )
 
 
