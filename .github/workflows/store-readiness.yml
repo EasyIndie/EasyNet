@@ -1,0 +1,46 @@
+name: Store readiness (read only)
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Validate metadata and run offline tests
+        run: |
+          python3 tools/store_readiness.py
+          python3 tools/test_store_readiness.py
+      - name: Check Play generated APK availability
+        env:
+          SERVICE_KEY: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -eu
+          umask 077
+          PLAY_JSON="$(mktemp)"
+          export PLAY_JSON
+          trap 'rm -f "$PLAY_JSON"' EXIT
+          printf '%s' "$SERVICE_KEY" > "$PLAY_JSON"
+          python3 tools/store_readiness.py --play
+      - name: Check Apple drafts without printing review contacts
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        env:
+          KEY: ${{ secrets.APPLE_ASC_API_KEY }}
+          ASC_KEY_ID: ${{ secrets.APPLE_ASC_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+        run: |
+          set -eu
+          umask 077
+          ASC_KEY_PATH="$(mktemp)"
+          export ASC_KEY_PATH
+          trap 'rm -f "$ASC_KEY_PATH"' EXIT
+          if [[ "$KEY" == *"BEGIN PRIVATE KEY"* ]]; then
+            printf '%s\n' "$KEY" > "$ASC_KEY_PATH"
+          else
+            printf '%s' "$KEY" | base64 --decode > "$ASC_KEY_PATH"
+          fi
+          python3 tools/store_readiness.py --apple

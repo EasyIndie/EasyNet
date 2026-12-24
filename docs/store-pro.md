@@ -26,3 +26,21 @@
 - Play 用 ruby tools/play_version_exists.rb com.easynet.app 1306 "$PLAY_JSON" 查询版本。一次性商品用 [list](https://developers.google.com/android-publisher/api-ref/rest/v3/monetization.onetimeproducts/list) 读取。HTTP 204 记录为无返回内容。禁止将错误视为不存在。
 - ASC 可用 gh workflow run asc-metadata.yml --ref main -f task=check-store。检查每一项输出，脚本容许部分命令失败。避免用公开 CI 输出含私人审核资料的原始响应。
 - 商店素材在本地校验。Play 的 [edits.commit](https://developers.google.com/android-publisher/api-ref/rest/v3/edits/commit) 不能保证只存草稿。不要在有人编辑 Console 时并发创建 edit。当前禁止提交、发布、激活商品、创建标签或运行上传工作流。
+
+### 只读检查与本地导出
+
+从仓库根目录运行。默认不联网。导出目录必须尚不存在，文件按 fastlane supply 元数据布局组织，不运行 supply。
+
+```sh
+python3 tools/store_readiness.py
+python3 tools/store_readiness.py --export "$HOME/Downloads/EasyNet-store-$(cat VERSION)"
+python3 tools/store_readiness.py --play   # PLAY_JSON 指向服务账号 JSON
+python3 tools/store_readiness.py --apple  # ASC_KEY_PATH、ASC_KEY_ID、ASC_ISSUER_ID
+python3 tools/test_store_readiness.py
+```
+
+- 本地检查文案长度、PNG 文件头、尺寸、体积及截图数量，不检查图片内容。优先修正文案源文件，不直接维护导出副本。
+- Play 只查询 VERSION 对应的 generatedApks，不能据此判断轨道、审核或 Console 草稿状态。没有创建 edit 或执行 commit。
+- Apple 读取 EasyNet 的 iOS 和 macOS 待提交版本，检查关联构建、审核联系人字段、描述与支持链接。仅报告缺失字段名。无待提交版本也会提示缺项，不代表现有发布异常。
+- 退出码 0 表示所选检查通过，1 表示远端缺项，2 表示检查失败。通过也不代表账号资格和合规声明已完成。
+- 工作流进入 main 后手动运行 `gh workflow run store-readiness.yml --ref main`。Linux 任务沿用现有 Secrets。没有发布步骤。不要用发布工作流代替这一检查。
