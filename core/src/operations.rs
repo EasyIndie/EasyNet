@@ -78,6 +78,7 @@ pub fn upgrade_command(tag: &str, sha: &str) -> Result<String, String> {
     // snapshot if any step fails.
     let script = format!(
         r#"set -eu
+trap '' PIPE
 project="{install}"
 backup_root="/root/.easynet/upgrade-rollback"
 backup=""
@@ -105,15 +106,15 @@ rollback() {{
   if [ "$finished" = 1 ]; then return 0; fi
   finished=1
   stop_install
-  echo "升级失败（$1），回滚到升级前快照 ..." >&2
+  echo "升级失败（$1），回滚到升级前快照 ..." >&2 || true
   if rm -rf "$project" && cp -a "$backup" "$project"; then
     bash "$project/scripts/easynet" restart all >/dev/null 2>&1 || true
     after="$(cat "$project/VERSION" 2>/dev/null || printf 'unknown')"
-    echo "已回滚: $after"
+    echo "已回滚: $after" || true
     rm -rf "$backup"
     backup=""
   else
-    echo "自动回滚失败，升级前快照保留在: $backup" >&2
+    echo "自动回滚失败，升级前快照保留在: $backup" >&2 || true
   fi
 }}
 
@@ -190,8 +191,8 @@ trap '' HUP INT TERM
 rm -rf "$backup"
 backup=""
 trap - EXIT HUP INT TERM
-echo "升级完成: {tag}"
-bash "$project/scripts/easynet" status
+echo "升级完成: {tag}" || true
+bash "$project/scripts/easynet" status || true
 "#
     );
     Ok(script)
@@ -523,6 +524,34 @@ fi
                 "original"
             );
         }
+
+        // A dropped SSH session closes stdout/stderr before rollback runs.
+        fs::write(project.join("VERSION"), "old").unwrap();
+        fs::write(project.join(".env"), "original").unwrap();
+        fs::write(project.join("scripts/easynet"), "exit 0").unwrap();
+        let result = Command::new("sh")
+            .arg("-c")
+            .arg("exec 1>&- 2>&-; exec sh -c \"$1\"")
+            .arg("_")
+            .arg(&script)
+            .env(
+                "PATH",
+                format!("{}:{}", root.display(), std::env::var("PATH").unwrap()),
+            )
+            .env("TARGET", &project)
+            .env("FAULT", "changed")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert_eq!(
+            fs::read_to_string(project.join("VERSION")).unwrap().trim(),
+            "old"
+        );
+        assert_eq!(
+            fs::read_to_string(project.join(".env")).unwrap(),
+            "original"
+        );
+        assert!(root.join("backups").read_dir().unwrap().next().is_none());
     }
 
     #[test]

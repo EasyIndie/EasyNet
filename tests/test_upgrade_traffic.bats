@@ -222,3 +222,53 @@ SCRIPT
     [ "$(cat "$snapshots/.env")" = "KEEP=1" ]
     [ ! -e "$root/project" ]
 }
+
+@test "upgrade rolls back when the SSH output pipe closes" {
+    local root="$BATS_TEST_TMPDIR/upgrade-closed-pipe"
+    mkdir -p "$root/project/scripts" "$root/backups"
+    cp -R "$REPO_ROOT/server/core" "$root/project/scripts/core"
+    cat > "$root/project/scripts/easynet" <<'SCRIPT'
+#!/usr/bin/env bash
+set -euo pipefail
+if [ "${1:-}" = "restart" ]; then
+    printf '%s\n' "$*" >> "${EASYNET_RESTART_MARKER:?}"
+    exit 0
+fi
+SCRIPT
+    local source="$root/project/scripts/easynet-upgrader"
+    sed '/^main "\$@"$/d' "$REPO_ROOT/server/easynet" > "$source"
+    cat >> "$source" <<'APPEND'
+cmd_upgrade "$@"
+APPEND
+    printf '1.0.0\n' > "$root/project/VERSION"
+    printf 'KEEP=1\n' > "$root/project/.env"
+    chmod 600 "$root/project/.env"
+    cat > "$root/project/scripts/install.sh" <<'SCRIPT'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "${EASYNET_VERSION:-unknown}" > "${EASYNET_PROJECT_DIR:?}/VERSION"
+printf 'KEEP=changed\n' > "${EASYNET_PROJECT_DIR:?}/.env"
+printf 'installing %s\n' "${EASYNET_VERSION:-unknown}"
+SCRIPT
+    chmod 755 "$root/project/scripts/install.sh"
+    mkdir -p "$root/bin"
+    cat > "$root/bin/systemctl" <<'SCRIPT'
+#!/usr/bin/env bash
+if [ "${1:-}" = "show" ]; then echo "not-found"; exit 0; fi
+if [ "${1:-}" = "is-active" ]; then echo "active"; exit 0; fi
+exit 0
+SCRIPT
+    chmod 755 "$root/bin/systemctl"
+
+    export PATH="$root/bin:$PATH"
+    export EASYNET_PROJECT_DIR="$root/project"
+    export EASYNET_UPGRADE_BACKUP_ROOT="$root/backups"
+    export EASYNET_RESTART_MARKER="$root/restart.log"
+    local rc=0
+    bash -c 'bash "$1" 1.2.3 2>&1 | { IFS= read -r _ || true; }; exit "${PIPESTATUS[0]}"' _ "$source" || rc=$?
+    [ "$rc" -ne 0 ]
+    [ "$(cat "$root/project/VERSION")" = "1.0.0" ]
+    [ "$(cat "$root/project/.env")" = "KEEP=1" ]
+    grep -q 'restart all' "$root/restart.log"
+    [ -z "$(find "$root/backups" -mindepth 1 -print -quit)" ]
+}

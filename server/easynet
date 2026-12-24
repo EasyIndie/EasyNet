@@ -424,22 +424,22 @@ _upgrade_stop_install() {
 
 _upgrade_rollback() {
     local reason="$1" after
-    trap '' HUP INT TERM
+    trap '' HUP INT TERM PIPE
     if [ "${_EASYNET_UPGRADE_FINISHED:-1}" = 1 ]; then
         return 0
     fi
     _EASYNET_UPGRADE_FINISHED=1
     _upgrade_stop_install
-    log_error "升级失败（${reason}），回滚到升级前快照 ..."
+    log_error "升级失败（${reason}），回滚到升级前快照 ..." || true
     if rm -rf "$_EASYNET_UPGRADE_PROJECT" &&
         cp -a "$_EASYNET_UPGRADE_BACKUP" "$_EASYNET_UPGRADE_PROJECT"; then
         bash "$_EASYNET_UPGRADE_PROJECT/scripts/easynet" restart all >/dev/null 2>&1 || true
         after="$(cat "$_EASYNET_UPGRADE_PROJECT/VERSION" 2>/dev/null || printf '未知')"
-        printf '已回滚: %s\n' "$after"
+        printf '已回滚: %s\n' "$after" || true
         rm -rf "$_EASYNET_UPGRADE_BACKUP"
         _EASYNET_UPGRADE_BACKUP=""
     else
-        log_error "自动回滚失败，升级前快照保留在: $_EASYNET_UPGRADE_BACKUP"
+        log_error "自动回滚失败，升级前快照保留在: $_EASYNET_UPGRADE_BACKUP" || true
     fi
 }
 
@@ -464,6 +464,7 @@ _upgrade_exit() {
 
 cmd_upgrade() {
     local tag="${1:-latest}" tmp_dir before after expected env_before env_after backup_root backup failed_reason unit project_dir
+    trap '' PIPE
     project_dir="${EASYNET_PROJECT_DIR:-}"
 
     [ -f "$project_dir/scripts/install.sh" ] || {
@@ -560,7 +561,7 @@ cmd_upgrade() {
     _EASYNET_UPGRADE_BACKUP=""
     trap - EXIT HUP INT TERM
     after="$(cat "$project_dir/VERSION" 2>/dev/null || printf '未知')"
-    printf '升级完成: %s → %s（服务已重启并验证 active，配置保持一致）\n' "$before" "$after"
+    printf '升级完成: %s → %s（服务已重启并验证 active，配置保持一致）\n' "$before" "$after" || true
 }
 
 cmd_traffic() {
