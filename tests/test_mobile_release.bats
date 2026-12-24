@@ -356,8 +356,10 @@ setup_file() {
   [ -f "$REPO_ROOT/app/shared/apple/VPNTunnelContract.swift" ]
   [ -f "$REPO_ROOT/app/shared/apple/cloudflare_oauth_policy.m" ]
   [ -f "$REPO_ROOT/app/shared/apple/CloudflareOAuthPolicy.swift" ]
-  ! grep -rq 'com.easynet.macos' "$REPO_ROOT/app" "$REPO_ROOT/.github/workflows" --exclude-dir=build-device --exclude-dir=.cache
-  ! grep -rq 'com.easynet.ios' "$REPO_ROOT/app" "$REPO_ROOT/.github/workflows" --exclude-dir=build-device --exclude-dir=.cache
+  # Inspect sources once. A search error must not count as "no matches".
+  run rg --hidden --no-config --no-ignore-global --no-ignore-parent -n -F \
+    -e 'com.easynet.macos' -e 'com.easynet.ios' "$REPO_ROOT/app" "$REPO_ROOT/.github/workflows"
+  [ "$status" -eq 1 ]
   grep -q 'LEGACY_SERVICES' "$REPO_ROOT/core/src/state.rs"
   grep -q 'package="com.easynet.app"' "$REPO_ROOT/app/android/AndroidManifest.xml"
   grep -q '<string>com.easynet.app</string>' "$REPO_ROOT/app/macos/package.sh"

@@ -10,6 +10,10 @@ on:
     branches:
       - main
 
+concurrency:
+  group: tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
 permissions:
   contents: read
 
@@ -26,6 +30,10 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Test release planning and offline store metadata
+        if: matrix.os == 'ubuntu-24.04'
+        run: python3 -m unittest discover -s tools -p 'test_*.py'
 
       - name: Cache shellcheck
         id: cache-shellcheck
@@ -62,6 +70,7 @@ jobs:
           while IFS= read -r file; do
             mode=$(git ls-files --stage "$file" | awk '{print $1}')
             [ "$mode" = "100755" ] && continue
+            # shellcheck disable=SC2016  # Match the literal source guard.
             if grep -qE 'BASH_SOURCE\[0\].*==.*\$0' "$file" 2>/dev/null; then
               echo "FAIL: $file has entrypoint guard but is not executable (mode=$mode)"
               fail=1

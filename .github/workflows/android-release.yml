@@ -60,10 +60,6 @@ jobs:
           toolchain: stable
           targets: aarch64-linux-android
 
-      - name: Set up Go for libbox
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: '1.26.10'
 
       - name: Install build dependencies
         run: |
@@ -78,6 +74,12 @@ jobs:
           path: ~/.cache/easynet/libbox.aar
           key: libbox-arm64-v8a-singbox-v1.14.2
 
+      - name: Set up Go for libbox
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.cache-libbox.outputs.cache-hit != 'true'
+        with:
+          go-version: '1.26.10'
+          cache: false
       - name: Prepare Android vendor artifacts
         env:
           GH_TOKEN: ${{ github.token }}

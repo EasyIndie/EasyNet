@@ -51,10 +51,6 @@ jobs:
           toolchain: stable
           targets: aarch64-apple-ios
 
-      - name: Set up Go for libbox
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: '1.26.10'
 
       - name: Install XcodeGen and NSH
         run: |
@@ -68,6 +64,12 @@ jobs:
           path: ~/.cache/easynet/Libbox.xcframework
           key: libbox-ios-singbox-v1.14.2-gomobile-v0.1.12-minimal-v1
 
+      - name: Set up Go for libbox
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.cache-libbox.outputs.cache-hit != 'true'
+        with:
+          go-version: '1.26.10'
+          cache: false
       - name: Prepare iOS vendor artifacts
         env:
           RUNNER_TEMP: ${{ runner.temp }}
@@ -145,7 +147,11 @@ jobs:
           security set-keychain-settings -lut 21600 "$KEYCHAIN"
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
           security default-keychain -d user -s "$KEYCHAIN"
-          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          keychains=("$KEYCHAIN")
+          while IFS= read -r path; do
+            [[ -z "$path" ]] || keychains+=("$path")
+          done < <(security list-keychains -d user | sed -E 's/^[[:space:]]*"//; s/"$//')
+          security list-keychains -d user -s "${keychains[@]}"
           printf '%s' "$CERT_B64" | base64 -D > "$RUNNER_TEMP/signing.p12"
           security import "$RUNNER_TEMP/signing.p12" -k "$KEYCHAIN" \
             -P "$CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
@@ -189,8 +195,9 @@ jobs:
           install_profile "$APPLE_PROFILE_APP_BASE64" app
           install_profile "$APPLE_PROFILE_TUNNEL_BASE64" tunnel
 
-          export EASYNET_APP_PROFILE_SPECIFIER="$(security cms -D -i "$RUNNER_TEMP/app.mobileprovision" 2>/dev/null | plutil -extract UUID raw -)"
-          export EASYNET_TUNNEL_PROFILE_SPECIFIER="$(security cms -D -i "$RUNNER_TEMP/tunnel.mobileprovision" 2>/dev/null | plutil -extract UUID raw -)"
+          EASYNET_APP_PROFILE_SPECIFIER="$(security cms -D -i "$RUNNER_TEMP/app.mobileprovision" 2>/dev/null | plutil -extract UUID raw -)"
+          EASYNET_TUNNEL_PROFILE_SPECIFIER="$(security cms -D -i "$RUNNER_TEMP/tunnel.mobileprovision" 2>/dev/null | plutil -extract UUID raw -)"
+          export EASYNET_APP_PROFILE_SPECIFIER EASYNET_TUNNEL_PROFILE_SPECIFIER
           test -n "$EASYNET_APP_PROFILE_SPECIFIER"
           test -n "$EASYNET_TUNNEL_PROFILE_SPECIFIER"
           export VERSION_NAME BUILD_NUMBER

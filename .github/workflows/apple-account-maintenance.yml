@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       apply_cleanup:
-        description: "Revoke duplicate API-created Apple Development certs and delete old com.easynet.ios bundle IDs"
+        description: "Revoke duplicate API-created Apple Development certs and delete retired iOS bundle IDs"
         type: boolean
         default: false
       prune_developer_id:
