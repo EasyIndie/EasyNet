@@ -80,16 +80,88 @@ pub fn upgrade_command(tag: &str, sha: &str) -> Result<String, String> {
         r#"set -eu
 project="{install}"
 backup_root="/root/.easynet/upgrade-rollback"
+backup=""
+tmp_dir=""
+install_pid=""
+snapshot_ready=0
+finished=0
+failed=""
+
+stop_install() {{
+  if [ -n "$install_pid" ] && kill -0 "$install_pid" 2>/dev/null; then
+    kill -TERM -- "-$install_pid" 2>/dev/null || kill -TERM "$install_pid" 2>/dev/null || true
+    tries=0
+    while kill -0 "$install_pid" 2>/dev/null && [ "$tries" -lt 20 ]; do
+      sleep 0.1
+      tries=$((tries + 1))
+    done
+    kill -KILL -- "-$install_pid" 2>/dev/null || kill -KILL "$install_pid" 2>/dev/null || true
+  fi
+  install_pid=""
+}}
+
+rollback() {{
+  trap '' HUP INT TERM
+  if [ "$finished" = 1 ]; then return 0; fi
+  finished=1
+  stop_install
+  echo "升级失败（$1），回滚到升级前快照 ..." >&2
+  if rm -rf "$project" && cp -a "$backup" "$project"; then
+    bash "$project/scripts/easynet" restart all >/dev/null 2>&1 || true
+    after="$(cat "$project/VERSION" 2>/dev/null || printf 'unknown')"
+    echo "已回滚: $after"
+    rm -rf "$backup"
+    backup=""
+  else
+    echo "自动回滚失败，升级前快照保留在: $backup" >&2
+  fi
+}}
+
+on_exit() {{
+  status=$?
+  trap '' HUP INT TERM
+  if [ "$status" -ne 0 ] && [ "$finished" = 0 ]; then
+    stop_install
+    if [ "$snapshot_ready" = 1 ]; then
+      rollback interrupted
+    elif [ -n "$backup" ]; then
+      rm -rf "$backup"
+      backup=""
+    fi
+    finished=1
+  fi
+  if [ -n "$tmp_dir" ]; then rm -rf "$tmp_dir"; fi
+}}
+
+trap on_exit EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 mkdir -p "$backup_root"
 backup="$backup_root/$(date +%Y%m%d-%H%M%S)-$$"
-cp -a "$project" "$backup"
+if ! cp -a "$project" "$backup"; then
+  rm -rf "$backup"
+  backup=""
+  finished=1
+  exit 1
+fi
+snapshot_ready=1
 env_before=""
 if [ -f "$project/.env" ]; then env_before="$(sha256sum "$project/.env" | awk '{{print $1}}')"; fi
 tmp_dir="$(mktemp -d)"
 cp "$project/scripts/install.sh" "$tmp_dir/install.sh"
 failed=""
-EASYNET_VERSION="{tag}" EASYNET_INSTALL_ONLY=true EASYNET_SKIP_SHA256=false EASYNET_TARBALL_SHA256="{sha}" bash "$tmp_dir/install.sh" || failed="install"
+if command -v setsid >/dev/null 2>&1; then
+  EASYNET_VERSION="{tag}" EASYNET_INSTALL_ONLY=true EASYNET_SKIP_SHA256=false EASYNET_TARBALL_SHA256="{sha}" setsid bash "$tmp_dir/install.sh" &
+else
+  EASYNET_VERSION="{tag}" EASYNET_INSTALL_ONLY=true EASYNET_SKIP_SHA256=false EASYNET_TARBALL_SHA256="{sha}" bash "$tmp_dir/install.sh" &
+fi
+install_pid=$!
+if ! wait "$install_pid"; then failed="install"; fi
+install_pid=""
 rm -rf "$tmp_dir"
+tmp_dir=""
 after="$(cat "$project/VERSION" 2>/dev/null || printf 'unknown')"
 if [ -z "$failed" ] && [ "$after" != "{tag}" ]; then failed="version_mismatch"; fi
 if [ -z "$failed" ] && [ -n "$env_before" ] && [ ! -f "$project/.env" ]; then
@@ -108,18 +180,16 @@ if [ -z "$failed" ]; then
   done
 fi
 if [ -n "$failed" ]; then
-  echo "升级失败（${{failed}}），回滚到升级前快照 ..." >&2
-  if rm -rf "$project" && cp -a "$backup" "$project"; then
-    bash "$project/scripts/easynet" restart all >/dev/null 2>&1 || true
-    after="$(cat "$project/VERSION" 2>/dev/null || printf 'unknown')"
-    echo "已回滚: $after"
-    rm -rf "$backup"
-  else
-    echo "自动回滚失败，升级前快照保留在: $backup" >&2
-  fi
+  rollback "$failed"
+  finished=1
+  trap - EXIT HUP INT TERM
   exit 1
 fi
+finished=1
+trap '' HUP INT TERM
 rm -rf "$backup"
+backup=""
+trap - EXIT HUP INT TERM
 echo "升级完成: {tag}"
 bash "$project/scripts/easynet" status
 "#
@@ -266,6 +336,106 @@ mod tests {
         p["outbounds"][0]["tls"]["insecure"] = json!(true);
         assert!(hysteria_yaml(&serde_json::to_vec(&p).unwrap()).is_err());
     }
+    #[cfg(unix)]
+    #[test]
+    fn upgrade_script_rolls_back_when_interrupted() {
+        use std::time::{Duration, Instant};
+        use std::{
+            fs,
+            os::unix::fs::PermissionsExt,
+            process::{Command, Stdio},
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let project = root.join("project");
+        let backups = root.join("backups");
+        fs::create_dir_all(project.join("scripts")).unwrap();
+        let restart = root.join("restart.log");
+        fs::write(
+            project.join("scripts/easynet"),
+            format!(
+                "#!/bin/sh\nif [ \"$1\" = restart ]; then echo restart > \"{}\"; fi\n",
+                restart.display()
+            ),
+        )
+        .unwrap();
+        let started = root.join("install.started");
+        fs::write(
+            project.join("scripts/install.sh"),
+            format!(
+                r#"#!/bin/sh
+echo partial > "$TARGET/VERSION"
+echo broken > "$TARGET/.env"
+echo started > "{}"
+exec sleep 30
+"#,
+                started.display()
+            ),
+        )
+        .unwrap();
+        #[cfg(target_os = "macos")]
+        {
+            let checksum = root.join("sha256sum");
+            fs::write(&checksum, "#!/bin/sh\nexec /usr/bin/shasum -a 256 \"$@\"\n").unwrap();
+            fs::set_permissions(checksum, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        fs::write(project.join("VERSION"), "old").unwrap();
+        fs::write(project.join(".env"), "original").unwrap();
+        let script = upgrade_command("1.2.3", &"a".repeat(64))
+            .unwrap()
+            .replace(deploy::INSTALL_DIR, project.to_str().unwrap())
+            .replace("/root/.easynet/upgrade-rollback", backups.to_str().unwrap());
+        let child = Command::new("sh")
+            .arg("-c")
+            .arg(&script)
+            .env(
+                "PATH",
+                format!("{}:{}", root.display(), std::env::var("PATH").unwrap()),
+            )
+            .env("TARGET", &project)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !started.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        assert!(started.exists(), "install did not start");
+        assert_eq!(
+            fs::read_to_string(project.join("VERSION")).unwrap(),
+            "partial\n"
+        );
+        assert!(
+            Command::new("/bin/kill")
+                .args(["-HUP", &child.id().to_string()])
+                .status()
+                .unwrap()
+                .success()
+        );
+        let output = child.wait_with_output().unwrap();
+        let combined = format!(
+            "status={:?}\nstdout={}\nstderr={}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(!output.status.success(), "{combined}");
+        assert_eq!(
+            fs::read_to_string(project.join("VERSION")).unwrap(),
+            "old",
+            "{combined}"
+        );
+        assert_eq!(
+            fs::read_to_string(project.join(".env")).unwrap(),
+            "original",
+            "{combined}"
+        );
+        assert!(restart.exists(), "{combined}");
+        assert!(combined.contains("已回滚"), "{combined}");
+        assert!(!backups.exists() || fs::read_dir(&backups).unwrap().next().is_none());
+    }
+
     #[cfg(unix)]
     #[test]
     fn upgrade_runs_in_sh_and_restores_snapshot_on_failure() {

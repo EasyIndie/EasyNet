@@ -106,5 +106,11 @@
 - 仍待人工/外部完成：
   - App Review 联系人电话/邮箱（ASC App Review Information）；
   - App Privacy 问卷（Data Not Collected；需在 App Store Connect 网页填写，公开 API 不提供）；
-  - 提交 App Store 审核（需人工确认后执行；建议先准备临时审核测试 VPS 和专用 SSH Key）；
-  - Google Play 开发者验证及 Play 上传凭据（`GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` 未配置），材料见 `docs/play-store-listing.md`。
+  - 提交 App Store 审核（需人工确认后执行；建议先准备临时审核测试 VPS 和专用 SSH Key）。
+
+## 当前状态（2026-12-24 只读核查）
+
+- TestFlight 最新有效构建：iOS `0.13.6` build `27`、macOS `0.13.6` build `28`，状态均为 `VALID`，到期时间 `2027-03-24`。尚未核实测试组邀请、到期提醒与真机安装。
+- App Store 待提交草稿仍为 iOS/macOS `0.9.1`：本地化与构建已关联，只缺 App Review 联系人字段（`contactEmail`、`contactPhone`、`contactFirstName`、`contactLastName`）。
+- Android Play 内部测试 `0.13.6`（versionCode `1306`）的 generated APK 可查询；本地 Play 元数据 18 个文件校验通过。
+- 当前分发范围仅为个人开发者账号真实内测，暂停正式上架、外部 Beta 送审和收费。App Privacy 问卷与审核联系人仍需在 App Store Connect 网页人工填写；Google Play 凭据与内部测试上传已配置，正式上架前仍需完成全部 App content 申报与商店资料核对。

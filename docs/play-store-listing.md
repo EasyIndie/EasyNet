@@ -223,6 +223,7 @@ gh workflow run android-release.yml --ref main -f ref=main -f version="$(cat VER
 
 ## 2026-12-24 上架核查
 
+- 只读检查 `store-readiness`：本地 18 个 Play 元数据文件校验通过；versionCode `1306` 的 generated APK 可查询；Apple `0.9.1` 草稿仅缺审核联系人字段。
 - 隐私政策已发布，线上 HTML 与 gh-pages 提交 `cf634ab` 一致。
 - Play API 回读仅 internal 有版本（1306），其余轨道为空。随后在 Console 保存了中英文文案、图标、置顶大图及各 4 张手机截图草稿。已保存隐私政策、工具分类、无广告、非政府、无金融及健康功能声明。未送审。
 

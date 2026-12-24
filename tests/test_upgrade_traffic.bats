@@ -97,3 +97,68 @@ SCRIPT
     grep -q 'server.traffic' "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
     grep -q 'server.traffic' "$REPO_ROOT/app/macos/host/src/main.rs"
 }
+
+@test "upgrade rolls back and removes snapshot when SSH disconnects mid-install" {
+    local root="$BATS_TEST_TMPDIR/upgrade-signal"
+    mkdir -p "$root/project/scripts" "$root/backups"
+    cp -R "$REPO_ROOT/server/core" "$root/project/scripts/core"
+    cat > "$root/project/scripts/easynet" <<'SCRIPT'
+#!/usr/bin/env bash
+set -euo pipefail
+if [ "${1:-}" = "restart" ]; then
+    printf '%s\n' "$*" >> "${EASYNET_RESTART_MARKER:?}"
+    exit 0
+fi
+SCRIPT
+    local source="$root/project/scripts/easynet-upgrader"
+    sed '/^main "\$@"$/d' "$REPO_ROOT/server/easynet" > "$source"
+    cat >> "$source" <<'APPEND'
+cmd_upgrade "$@"
+APPEND
+    printf '1.0.0\n' > "$root/project/VERSION"
+    printf 'KEEP=1\n' > "$root/project/.env"
+    chmod 600 "$root/project/.env"
+    cat > "$root/project/scripts/install.sh" <<'SCRIPT'
+#!/usr/bin/env bash
+set -euo pipefail
+if [ "${EASYNET_FAKE_HANG:-0}" = "1" ]; then
+    printf 'partial\n' > "${EASYNET_PROJECT_DIR:?}/VERSION"
+    printf 'KEEP=broken\n' > "${EASYNET_PROJECT_DIR:?}/.env"
+    printf 'started\n' > "${EASYNET_HANG_MARKER:?}"
+    exec sleep 30
+fi
+printf '%s\n' "${EASYNET_VERSION:-unknown}" > "${EASYNET_PROJECT_DIR:?}/VERSION"
+SCRIPT
+    chmod 755 "$root/project/scripts/install.sh"
+    mkdir -p "$root/bin"
+    cat > "$root/bin/systemctl" <<'SCRIPT'
+#!/usr/bin/env bash
+if [ "${1:-}" = "show" ]; then echo "not-found"; exit 0; fi
+if [ "${1:-}" = "is-active" ]; then echo "active"; exit 0; fi
+exit 0
+SCRIPT
+    chmod 755 "$root/bin/systemctl"
+
+    export PATH="$root/bin:$PATH"
+    export EASYNET_PROJECT_DIR="$root/project"
+    export EASYNET_UPGRADE_BACKUP_ROOT="$root/backups"
+    export EASYNET_RESTART_MARKER="$root/restart.log"
+    export EASYNET_HANG_MARKER="$root/hang.marker"
+    EASYNET_FAKE_HANG=1 bash "$source" 1.2.3 >"$root/output.log" 2>&1 &
+    local pid=$!
+    for _ in $(seq 1 100); do
+        [[ -f "$root/hang.marker" ]] && break
+        sleep 0.05
+    done
+    [ -f "$root/hang.marker" ]
+    [ "$(cat "$root/project/VERSION")" = "partial" ]
+    kill -HUP "$pid"
+    local rc=0
+    wait "$pid" || rc=$?
+    [ "$rc" -ne 0 ]
+    grep -q '回滚' "$root/output.log"
+    [ "$(cat "$root/project/VERSION")" = "1.0.0" ]
+    [ "$(cat "$root/project/.env")" = "KEEP=1" ]
+    grep -q 'restart all' "$root/restart.log"
+    [ -z "$(find "$root/backups" -mindepth 1 -print -quit)" ]
+}

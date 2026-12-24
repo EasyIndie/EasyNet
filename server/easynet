@@ -407,6 +407,61 @@ cmd_version() {
 # release 安装的机器没有 .git，`update`（git pull）不适用：这里复用官方安装器
 # 走 release 资产升级（下载 + SHA256 校验 + staging 替换，自动保留 .env），
 # 也就是"一键安装"用的那条路径，避免再引入一条无人验证的升级通道。
+_upgrade_stop_install() {
+    if [ -n "${_EASYNET_UPGRADE_INSTALL_PID:-}" ] && kill -0 "$_EASYNET_UPGRADE_INSTALL_PID" 2>/dev/null; then
+        kill -TERM -- "-$_EASYNET_UPGRADE_INSTALL_PID" 2>/dev/null ||
+            kill -TERM "$_EASYNET_UPGRADE_INSTALL_PID" 2>/dev/null || true
+        local tries=0
+        while kill -0 "$_EASYNET_UPGRADE_INSTALL_PID" 2>/dev/null && [ "$tries" -lt 20 ]; do
+            sleep 0.1
+            tries=$((tries + 1))
+        done
+        kill -KILL -- "-$_EASYNET_UPGRADE_INSTALL_PID" 2>/dev/null ||
+            kill -KILL "$_EASYNET_UPGRADE_INSTALL_PID" 2>/dev/null || true
+    fi
+    _EASYNET_UPGRADE_INSTALL_PID=""
+}
+
+_upgrade_rollback() {
+    local reason="$1" after
+    trap '' HUP INT TERM
+    if [ "${_EASYNET_UPGRADE_FINISHED:-1}" = 1 ]; then
+        return 0
+    fi
+    _EASYNET_UPGRADE_FINISHED=1
+    _upgrade_stop_install
+    log_error "升级失败（${reason}），回滚到升级前快照 ..."
+    if rm -rf "$_EASYNET_UPGRADE_PROJECT" &&
+        cp -a "$_EASYNET_UPGRADE_BACKUP" "$_EASYNET_UPGRADE_PROJECT"; then
+        bash "$_EASYNET_UPGRADE_PROJECT/scripts/easynet" restart all >/dev/null 2>&1 || true
+        after="$(cat "$_EASYNET_UPGRADE_PROJECT/VERSION" 2>/dev/null || printf '未知')"
+        printf '已回滚: %s\n' "$after"
+        rm -rf "$_EASYNET_UPGRADE_BACKUP"
+        _EASYNET_UPGRADE_BACKUP=""
+    else
+        log_error "自动回滚失败，升级前快照保留在: $_EASYNET_UPGRADE_BACKUP"
+    fi
+}
+
+_upgrade_exit() {
+    local status=$?
+    trap '' HUP INT TERM
+    if [ "$status" -ne 0 ] && [ "${_EASYNET_UPGRADE_FINISHED:-1}" = 0 ]; then
+        _upgrade_stop_install
+        if [ "${_EASYNET_UPGRADE_SNAPSHOT_READY:-0}" = 1 ]; then
+            _upgrade_rollback interrupted
+        elif [ -n "${_EASYNET_UPGRADE_BACKUP:-}" ]; then
+            rm -rf "$_EASYNET_UPGRADE_BACKUP"
+            _EASYNET_UPGRADE_BACKUP=""
+        fi
+        _EASYNET_UPGRADE_FINISHED=1
+    fi
+    if [ -n "${_EASYNET_UPGRADE_TMP:-}" ]; then
+        rm -rf "$_EASYNET_UPGRADE_TMP"
+        _EASYNET_UPGRADE_TMP=""
+    fi
+}
+
 cmd_upgrade() {
     local tag="${1:-latest}" tmp_dir before after expected env_before env_after backup_root backup failed_reason unit project_dir
     project_dir="${EASYNET_PROJECT_DIR:-}"
@@ -424,10 +479,25 @@ cmd_upgrade() {
         return 1
     }
     backup="$backup_root/$(date +%Y%m%d-%H%M%S)-$$"
-    cp -a "$project_dir" "$backup" || {
+    _EASYNET_UPGRADE_PROJECT="$project_dir"
+    _EASYNET_UPGRADE_BACKUP="$backup"
+    _EASYNET_UPGRADE_SNAPSHOT_READY=0
+    _EASYNET_UPGRADE_FINISHED=0
+    _EASYNET_UPGRADE_INSTALL_PID=""
+    _EASYNET_UPGRADE_TMP=""
+    trap '_upgrade_exit' EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    if ! cp -a "$project_dir" "$backup"; then
+        rm -rf "$backup"
+        _EASYNET_UPGRADE_BACKUP=""
+        _EASYNET_UPGRADE_FINISHED=1
+        trap - EXIT HUP INT TERM
         log_error "无法创建升级快照，拒绝升级"
         return 1
-    }
+    fi
+    _EASYNET_UPGRADE_SNAPSHOT_READY=1
     env_before=""
     if [ -f "$project_dir/.env" ]; then
         env_before="$(sha256sum "$project_dir/.env" | awk '{print $1}')"
@@ -436,10 +506,19 @@ cmd_upgrade() {
     # 从临时目录执行：install.sh 会 rm -rf 安装目录，若从被删除的目录里读取脚本
     # 自身，bash 可能在后半段读到已被替换/删除的文件。
     tmp_dir="$(mktemp -d)"
+    _EASYNET_UPGRADE_TMP="$tmp_dir"
     cp "$project_dir/scripts/install.sh" "$tmp_dir/install.sh"
     failed_reason=""
-    EASYNET_VERSION="$tag" EASYNET_INSTALL_ONLY=true bash "$tmp_dir/install.sh" || failed_reason="install"
+    if command -v setsid >/dev/null 2>&1; then
+        EASYNET_VERSION="$tag" EASYNET_INSTALL_ONLY=true setsid bash "$tmp_dir/install.sh" &
+    else
+        EASYNET_VERSION="$tag" EASYNET_INSTALL_ONLY=true bash "$tmp_dir/install.sh" &
+    fi
+    _EASYNET_UPGRADE_INSTALL_PID=$!
+    if ! wait "$_EASYNET_UPGRADE_INSTALL_PID"; then failed_reason="install"; fi
+    _EASYNET_UPGRADE_INSTALL_PID=""
     rm -rf "$tmp_dir"
+    _EASYNET_UPGRADE_TMP=""
 
     if [ -z "$failed_reason" ]; then
         after="$(cat "$project_dir/VERSION" 2>/dev/null || printf '未知')"
@@ -470,18 +549,16 @@ cmd_upgrade() {
     fi
 
     if [ -n "$failed_reason" ]; then
-        log_error "升级失败（${failed_reason}），回滚到 ${before} ..."
-        if rm -rf "$project_dir" && cp -a "$backup" "$project_dir"; then
-            bash "$project_dir/scripts/easynet" restart all >/dev/null 2>&1 || true
-            after="$(cat "$project_dir/VERSION" 2>/dev/null || printf '未知')"
-            printf '已回滚: %s → %s\n' "$after" "$before"
-            rm -rf "$backup"
-        else
-            log_error "自动回滚失败，升级前快照保留在: $backup"
-        fi
+        _upgrade_rollback "$failed_reason"
+        _EASYNET_UPGRADE_FINISHED=1
+        trap - EXIT HUP INT TERM
         return 1
     fi
+    _EASYNET_UPGRADE_FINISHED=1
+    trap '' HUP INT TERM
     rm -rf "$backup"
+    _EASYNET_UPGRADE_BACKUP=""
+    trap - EXIT HUP INT TERM
     after="$(cat "$project_dir/VERSION" 2>/dev/null || printf '未知')"
     printf '升级完成: %s → %s（服务已重启并验证 active，配置保持一致）\n' "$before" "$after"
 }

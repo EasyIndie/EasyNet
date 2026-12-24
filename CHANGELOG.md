@@ -8,6 +8,7 @@
 ## [Unreleased]
 
 - Android、iOS 和 macOS 默认下载并校验预编译 libbox，常规构建无需安装 Go。
+- 服务端 `easynet upgrade` 和客户端远程升级在安装中断或 SSH 断连时停止安装子进程、自动回滚并清理升级快照。
 
 ## [0.13.6] - 候选版（Play 内部测试）
 
