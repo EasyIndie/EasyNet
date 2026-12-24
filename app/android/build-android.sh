@@ -5,7 +5,7 @@ set -euo pipefail
 # - shared NSH TSX UI from app/ui
 # - Rust core JNI library (core/android-jni, arm64-v8a)
 # - Kotlin host + existing NSH/libbox AARs
-# Requires Android SDK (platform android-35, build-tools 36.0.0), NDK 28.1,
+# Requires Android SDK (platform android-36, build-tools 36.0.0), NDK 28.1,
 # JDK 17, rust target aarch64-linux-android, and the NSH/libbox/Kotlin vendor
 # artifacts (defaults to the spike vendor directory or env overrides).
 #
@@ -53,10 +53,10 @@ KOTLINC="${KOTLINC:-$VENDOR/kotlin/kotlinc/bin/kotlinc}"
 KOTLIN_STDLIB="${KOTLIN_STDLIB:-$VENDOR/kotlin/kotlinc/lib/kotlin-stdlib.jar}"
 NDK="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/28.1.13356709}"
 BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
-ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
 OUT="$ROOT/build"
 APP_ID=com.easynet.app
-VERSION_NAME="${VERSION_NAME:-$(cat "$REPO_ROOT/VERSION" 2>/dev/null || echo 0.13.1)}"
+VERSION_NAME="${VERSION_NAME:-$(cat "$REPO_ROOT/VERSION" 2>/dev/null || echo 0.13.2)}"
 if [[ -z "${VERSION_CODE:-}" ]]; then
   if [[ "$VERSION_NAME" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
     VERSION_CODE=$((10#${BASH_REMATCH[1]} * 10000 + 10#${BASH_REMATCH[2]} * 100 + 10#${BASH_REMATCH[3]}))
@@ -223,7 +223,7 @@ fi
   --manifest "$MANIFEST" \
   -A "$OUT/assets" \
   --min-sdk-version 26 \
-  --target-sdk-version 35 \
+  --target-sdk-version 36 \
   --version-code "$VERSION_CODE" \
   --version-name "$VERSION_NAME"
 
@@ -293,7 +293,7 @@ if [[ "$BUILD_AAB" == true ]]; then
     --manifest "$MANIFEST" \
     -A "$OUT/assets" \
     --min-sdk-version 26 \
-    --target-sdk-version 35 \
+    --target-sdk-version 36 \
     --version-code "$VERSION_CODE" \
     --version-name "$VERSION_NAME"
   rm -rf "$OUT/module" "$OUT/proto"

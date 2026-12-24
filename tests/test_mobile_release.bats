@@ -193,6 +193,17 @@ setup_file() {
   grep -q 'release-ios.sh --build' "$REPO_ROOT/.github/workflows/ios-release.yml"
 }
 
+@test "Android targets API 36 required by Google Play" {
+  local android="$REPO_ROOT/app/android"
+  grep -Fq 'android:targetSdkVersion="36"' "$android/AndroidManifest.xml"
+  grep -Fq 'platforms/android-36/android.jar' "$android/build-android.sh"
+  [ "$(grep -Fc -- '--target-sdk-version 36' "$android/build-android.sh")" -eq 2 ]
+  ! grep -Fq -- '--target-sdk-version 35' "$android/build-android.sh"
+  grep -Fq 'platforms;android-36' "$REPO_ROOT/.github/workflows/android-release.yml"
+  grep -Fq 'platforms;android-36' "$REPO_ROOT/.github/workflows/core.yml"
+  grep -Fq 'Android SDK platform 36' "$REPO_ROOT/docs/mobile-release.md"
+}
+
 @test "mobile release scripts pass shell syntax checks" {
   bash -n "$REPO_ROOT/app/ios/build-ios.sh" \
     "$REPO_ROOT/app/ios/release-ios.sh" \

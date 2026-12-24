@@ -105,7 +105,7 @@ Apple 主应用 ID 不变，扩展继续用 `com.easynet.app.tunnel`。同名不
 
 ### 本地构建
 
-要求：Android SDK platform 35、build-tools 36.0.0、NDK `28.1.13356709`、JDK 17、Rust
+要求：Android SDK platform 36、build-tools 36.0.0、NDK `28.1.13356709`、JDK 17、Rust
 `aarch64-linux-android`；`--aab` 还需要 bundletool 1.18.3 jar（默认
 `$HOME/.easynet/bundletool-all-1.18.3.jar`，可用 `BUNDLETOOL_JAR` 覆盖）。
 

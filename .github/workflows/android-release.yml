@@ -10,7 +10,7 @@ on:
       version:
         description: "Version name for non-tag builds"
         type: string
-        default: "0.13.1"
+        default: "0.13.2"
       release_tag:
         description: "Existing GitHub Release tag to attach the APK to (optional)"
         type: string
@@ -48,7 +48,7 @@ jobs:
 
       - name: Install Android platform, build-tools and NDK
         run: |
-          sdkmanager --install "platforms;android-35" "build-tools;36.0.0" "ndk;28.1.13356709"
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "ndk;28.1.13356709"
 
       - name: Set up Rust Android target
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
