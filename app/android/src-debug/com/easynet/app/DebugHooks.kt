@@ -1,4 +1,4 @@
-package com.easynet.android
+package com.easynet.app
 
 import android.util.Base64
 import android.util.Log

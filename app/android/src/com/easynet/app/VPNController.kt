@@ -1,4 +1,4 @@
-package com.easynet.android
+package com.easynet.app
 
 import android.app.Activity
 import android.content.Intent
@@ -6,7 +6,7 @@ import android.net.VpnService
 
 /** Shared contract between the Kotlin host and its VpnService shell. */
 object VPNTunnelContract {
-    const val serviceClass = "com.easynet.android.EasyNetVpnService"
+    const val serviceClass = "com.easynet.app.EasyNetVpnService"
     const val connected = "connected"
     const val disconnected = "disconnected"
     const val authorizing = "authorizing"

@@ -7,9 +7,9 @@
         android:shortcutShortLabel="@string/shortcut_connect_short"
         android:shortcutLongLabel="@string/shortcut_connect_long">
         <intent
-            android:action="com.easynet.android.action.CONNECT"
-            android:targetPackage="com.easynet.android"
-            android:targetClass="com.easynet.android.MainActivity"/>
+            android:action="com.easynet.app.action.CONNECT"
+            android:targetPackage="com.easynet.app"
+            android:targetClass="com.easynet.app.MainActivity"/>
     </shortcut>
     <shortcut
         android:shortcutId="disconnect"
@@ -18,8 +18,8 @@
         android:shortcutShortLabel="@string/shortcut_disconnect_short"
         android:shortcutLongLabel="@string/shortcut_disconnect_long">
         <intent
-            android:action="com.easynet.android.action.DISCONNECT"
-            android:targetPackage="com.easynet.android"
-            android:targetClass="com.easynet.android.MainActivity"/>
+            android:action="com.easynet.app.action.DISCONNECT"
+            android:targetPackage="com.easynet.app"
+            android:targetClass="com.easynet.app.MainActivity"/>
     </shortcut>
 </shortcuts>

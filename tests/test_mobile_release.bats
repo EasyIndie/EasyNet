@@ -10,18 +10,18 @@ setup_file() {
   for method in $(jq -r '.capabilities.host[]' "$REPO_ROOT/app/ui/nsh.json" | grep -E '^(cloud|cost|backup|dns)\.'); do
     grep -q "\"$method\"" "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
     if [ "$method" != "dns.oauth_login" ]; then
-      grep -q "\"$method\"" "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
+      grep -q "\"$method\"" "$REPO_ROOT/app/android/src/com/easynet/app/MainActivity.kt"
     fi
   done
   for method in subscription.server_links clipboard.write; do
     grep -q "\"$method\"" "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
-    grep -q "\"$method\"" "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
+    grep -q "\"$method\"" "$REPO_ROOT/app/android/src/com/easynet/app/MainActivity.kt"
     grep -q "\"$method\"" "$REPO_ROOT/app/macos/host/src/main.rs"
     grep -q "\"$method\"" "$REPO_ROOT/app/ui/nsh.json"
   done
   for method in profiles.list profiles.import profiles.refresh profiles.select_node profiles.test_latency profiles.delete profiles.export; do
     grep -q "\"$method\"" "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
-    grep -q "\"$method\"" "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
+    grep -q "\"$method\"" "$REPO_ROOT/app/android/src/com/easynet/app/MainActivity.kt"
     grep -q "\"$method\"" "$REPO_ROOT/app/macos/host/src/main.rs"
     grep -q "\"$method\"" "$REPO_ROOT/app/ui/nsh.json"
   done
@@ -30,22 +30,22 @@ setup_file() {
   grep -q 'dns.oauth_begin' "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
   grep -q 'dns.oauth_complete' "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
   grep -q 'dns.oauth_cancel' "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
-  grep -q 'CloudflareOAuthActivity' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
-  grep -q 'Cloudflare 登录' "$REPO_ROOT/app/android/src/com/easynet/android/CloudflareOAuthActivity.kt"
-  grep -q 'webView.goBack()' "$REPO_ROOT/app/android/src/com/easynet/android/CloudflareOAuthActivity.kt"
-  grep -q 'text = "刷新"' "$REPO_ROOT/app/android/src/com/easynet/android/CloudflareOAuthActivity.kt"
-  grep -q 'setUseWideViewPort' "$REPO_ROOT/app/android/src/com/easynet/android/CloudflareOAuthActivity.kt"
-  grep -q 'setLoadWithOverviewMode' "$REPO_ROOT/app/android/src/com/easynet/android/CloudflareOAuthActivity.kt"
-  grep -q 'setSupportZoom' "$REPO_ROOT/app/android/src/com/easynet/android/CloudflareOAuthActivity.kt"
-  ! grep -q 'webScale' "$REPO_ROOT/app/android/src/com/easynet/android/CloudflareOAuthActivity.kt"
+  grep -q 'CloudflareOAuthActivity' "$REPO_ROOT/app/android/src/com/easynet/app/MainActivity.kt"
+  grep -q 'Cloudflare 登录' "$REPO_ROOT/app/android/src/com/easynet/app/CloudflareOAuthActivity.kt"
+  grep -q 'webView.goBack()' "$REPO_ROOT/app/android/src/com/easynet/app/CloudflareOAuthActivity.kt"
+  grep -q 'text = "刷新"' "$REPO_ROOT/app/android/src/com/easynet/app/CloudflareOAuthActivity.kt"
+  grep -q 'setUseWideViewPort' "$REPO_ROOT/app/android/src/com/easynet/app/CloudflareOAuthActivity.kt"
+  grep -q 'setLoadWithOverviewMode' "$REPO_ROOT/app/android/src/com/easynet/app/CloudflareOAuthActivity.kt"
+  grep -q 'setSupportZoom' "$REPO_ROOT/app/android/src/com/easynet/app/CloudflareOAuthActivity.kt"
+  ! grep -q 'webScale' "$REPO_ROOT/app/android/src/com/easynet/app/CloudflareOAuthActivity.kt"
   [ -s "$REPO_ROOT/app/shared/cloudflare_oauth_css_compat.js" ]
   grep -q '__easynetCfCssCompat' "$REPO_ROOT/app/shared/cloudflare_oauth_css_compat.js"
   grep -q 'unwrapLayers' "$REPO_ROOT/app/shared/cloudflare_oauth_css_compat.js"
   grep -q 'oklch' "$REPO_ROOT/app/shared/cloudflare_oauth_css_compat.js"
   grep -q 'color-mix' "$REPO_ROOT/app/shared/cloudflare_oauth_css_compat.js"
   grep -q 'cloudflare_oauth_css_compat.js' "$REPO_ROOT/app/android/build-android.sh"
-  grep -q 'cloudflare_oauth_css_compat.js' "$REPO_ROOT/app/android/src/com/easynet/android/CloudflareOAuthActivity.kt"
-  grep -q 'evaluateJavascript(script' "$REPO_ROOT/app/android/src/com/easynet/android/CloudflareOAuthActivity.kt"
+  grep -q 'cloudflare_oauth_css_compat.js' "$REPO_ROOT/app/android/src/com/easynet/app/CloudflareOAuthActivity.kt"
+  grep -q 'evaluateJavascript(script' "$REPO_ROOT/app/android/src/com/easynet/app/CloudflareOAuthActivity.kt"
   grep -q 'cloudflare_oauth_css_compat' "$REPO_ROOT/app/ios/project.yml"
   grep -q 'WKUserScript' "$REPO_ROOT/app/ios/EasyNetHost/CloudflareOAuth.swift"
   grep -q 'loadCssCompatScript' "$REPO_ROOT/app/ios/EasyNetHost/CloudflareOAuth.swift"
@@ -53,35 +53,35 @@ setup_file() {
   grep -q 'WKUserScript' "$REPO_ROOT/app/macos/host/oauth_ui.m"
   grep -q 'cloudflare_oauth_css_compat.js' "$REPO_ROOT/app/macos/package.sh"
   grep -q 'cloudflare_oauth_css_compat.js' "$REPO_ROOT/app/macos/dev.sh"
-  grep -q 'cloudflare_oauth_reason' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
-  grep -q 'android_webview_legacy' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
+  grep -q 'cloudflare_oauth_reason' "$REPO_ROOT/app/android/src/com/easynet/app/MainActivity.kt"
+  grep -q 'android_webview_legacy' "$REPO_ROOT/app/android/src/com/easynet/app/MainActivity.kt"
   grep -q 'cloudflare_oauth_reason' "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
   grep -q 'ios_webkit_legacy' "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
   grep -q 'oauthUnavailableMessage' "$REPO_ROOT/app/ui/App.tsx"
   grep -q 'wizard-oauth-unavailable' "$REPO_ROOT/app/ui/App.tsx"
   grep -q 'dns-oauth-unavailable' "$REPO_ROOT/app/ui/App.tsx"
-  grep -q 'dns.oauth_begin' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
-  grep -q 'dns.oauth_complete' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
-  grep -q 'dns.oauth_cancel' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
-  grep -q '"cloudflare_oauth" to if (cloudflareOAuthSupported)' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
+  grep -q 'dns.oauth_begin' "$REPO_ROOT/app/android/src/com/easynet/app/MainActivity.kt"
+  grep -q 'dns.oauth_complete' "$REPO_ROOT/app/android/src/com/easynet/app/MainActivity.kt"
+  grep -q 'dns.oauth_cancel' "$REPO_ROOT/app/android/src/com/easynet/app/MainActivity.kt"
+  grep -q '"cloudflare_oauth" to if (cloudflareOAuthSupported)' "$REPO_ROOT/app/android/src/com/easynet/app/MainActivity.kt"
   grep -q 'oauth_ui.m' "$REPO_ROOT/app/macos/host/build.rs"
   grep -q 'easynet_oauth_present' "$REPO_ROOT/app/macos/host/src/main.rs"
   grep -q '\"qr.scan\"' "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
   grep -q 'NSCameraUsageDescription' "$REPO_ROOT/app/ios/EasyNetHost/Info.plist"
-  grep -q '\"qr.scan\"' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
-  grep -q 'QRScannerActivity' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
+  grep -q '\"qr.scan\"' "$REPO_ROOT/app/android/src/com/easynet/app/MainActivity.kt"
+  grep -q 'QRScannerActivity' "$REPO_ROOT/app/android/src/com/easynet/app/MainActivity.kt"
   grep -q 'android.permission.CAMERA' "$REPO_ROOT/app/android/AndroidManifest.xml"
-  grep -q 'com.google.zxing' "$REPO_ROOT/app/android/src/com/easynet/android/QrDecoder.kt"
-  grep -q 'decodeImage' "$REPO_ROOT/app/android/src/com/easynet/android/QrDecoder.kt"
-  grep -q 'QrImagePickerActivity' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
-  grep -q '取消选择二维码图片' "$REPO_ROOT/app/android/src/com/easynet/android/QrImagePickerActivity.kt"
+  grep -q 'com.google.zxing' "$REPO_ROOT/app/android/src/com/easynet/app/QrDecoder.kt"
+  grep -q 'decodeImage' "$REPO_ROOT/app/android/src/com/easynet/app/QrDecoder.kt"
+  grep -q 'QrImagePickerActivity' "$REPO_ROOT/app/android/src/com/easynet/app/MainActivity.kt"
+  grep -q '取消选择二维码图片' "$REPO_ROOT/app/android/src/com/easynet/app/QrImagePickerActivity.kt"
   grep -q 'READ_MEDIA_IMAGES' "$REPO_ROOT/app/android/AndroidManifest.xml"
   grep -q 'requestLegacyExternalStorage' "$REPO_ROOT/app/android/AndroidManifest.xml"
-  grep -q 'camera unavailable; using QR image picker fallback' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
-  grep -q '"qr_camera"' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
+  grep -q 'camera unavailable; using QR image picker fallback' "$REPO_ROOT/app/android/src/com/easynet/app/MainActivity.kt"
+  grep -q '"qr_camera"' "$REPO_ROOT/app/android/src/com/easynet/app/MainActivity.kt"
   grep -q 'qrCameraAvailable' "$REPO_ROOT/app/ui/state.ts"
   grep -q '选择二维码图片' "$REPO_ROOT/app/ui/App.tsx"
-  grep -q '未向应用开放摄像头' "$REPO_ROOT/app/android/src/com/easynet/android/QRScannerActivity.kt"
+  grep -q '未向应用开放摄像头' "$REPO_ROOT/app/android/src/com/easynet/app/QRScannerActivity.kt"
   grep -q 'ZXING_CORE_VERSION="3.5.3"' "$REPO_ROOT/app/android/build-android.sh"
   grep -q '8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82' "$REPO_ROOT/app/android/build-android.sh"
   grep -q '\"qr.scan\"' "$REPO_ROOT/app/macos/host/src/main.rs"
@@ -125,7 +125,7 @@ setup_file() {
   grep -q 'EASYNET_SUB_AUTOTEST' "$REPO_ROOT/app/android/build-android.sh"
   for method in ssh.generate_key deploy.quick; do
     grep -q "\"$method\"" "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
-    grep -q "\"$method\"" "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
+    grep -q "\"$method\"" "$REPO_ROOT/app/android/src/com/easynet/app/MainActivity.kt"
     grep -q "\"$method\"" "$REPO_ROOT/app/macos/host/src/main.rs"
     grep -q "\"$method\"" "$REPO_ROOT/app/ui/nsh.json"
   done
@@ -169,12 +169,12 @@ setup_file() {
 
 @test "Android refreshes cached server scripts whenever any bundled file changes" {
     run grep -nE 'serverAssetsFingerprint|server_assets.sha256' \
-        "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
+        "$REPO_ROOT/app/android/src/com/easynet/app/MainActivity.kt"
     [ "$status" -eq 0 ]
     [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" -ge 2 ]
     # 不能只比对 deploy.sh：server/exposure/edge/render_site.sh 等改动也必须刷新缓存。
     ! grep -q 'assets.open("server/deploy.sh").use { it.readBytes() }' \
-        "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
+        "$REPO_ROOT/app/android/src/com/easynet/app/MainActivity.kt"
 }
 
 @test "Android versionCode formula matches between local build and release workflow" {
@@ -202,7 +202,7 @@ setup_file() {
 }
 
 @test "Android libbox uses the physical DNS server for local DNS and rule-set bootstrap" {
-    local kt="$REPO_ROOT/app/android/src/com/easynet/android/EasyNetVpnService.kt"
+    local kt="$REPO_ROOT/app/android/src/com/easynet/app/EasyNetVpnService.kt"
     grep -q 'patchLocalDnsConfig(config, physicalDns)' "$kt"
     grep -q 'physicalDnsServers' "$kt"
     grep -q 'entry.put("type", "udp")' "$kt"
@@ -211,7 +211,7 @@ setup_file() {
 }
 
 @test "mobile DNS refreshes on network changes instead of keeping the startup snapshot" {
-    local kt="$REPO_ROOT/app/android/src/com/easynet/android/EasyNetVpnService.kt"
+    local kt="$REPO_ROOT/app/android/src/com/easynet/app/EasyNetVpnService.kt"
     grep -q 'registerNetworkCallback(request, callback)' "$kt"
     grep -q 'onLinkPropertiesChanged' "$kt"
     grep -q 'dnsSignature(servers)' "$kt"
@@ -234,9 +234,9 @@ setup_file() {
     grep -q 'sha256_hex' "$REPO_ROOT/core/src/rule_cache.rs"
     grep -q 'prepare_for_runtime(&config, &cache_dir)' "$REPO_ROOT/core/mobile-bridge/src/lib.rs"
     grep -q 'value\["rule_sets"\]' "$REPO_ROOT/core/mobile-bridge/src/lib.rs"
-    grep -q 'vpn-rules.json' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
-    grep -q 'materializeRuleSets' "$REPO_ROOT/app/android/src/com/easynet/android/EasyNetVpnService.kt"
-    grep -q 'RULE_DIR_PLACEHOLDER' "$REPO_ROOT/app/android/src/com/easynet/android/EasyNetVpnService.kt"
+    grep -q 'vpn-rules.json' "$REPO_ROOT/app/android/src/com/easynet/app/MainActivity.kt"
+    grep -q 'materializeRuleSets' "$REPO_ROOT/app/android/src/com/easynet/app/EasyNetVpnService.kt"
+    grep -q 'RULE_DIR_PLACEHOLDER' "$REPO_ROOT/app/android/src/com/easynet/app/EasyNetVpnService.kt"
     grep -q 'materializeRuleSets' "$REPO_ROOT/app/shared/apple/PacketTunnelProvider.swift"
     grep -q '"ruleSets"' "$REPO_ROOT/app/ios/EasyNetHost/SystemVPNController.swift"
     grep -q '"ruleSets"' "$REPO_ROOT/app/macos/host/ne_bridge.m"
@@ -267,11 +267,11 @@ setup_file() {
 
 @test "traffic stats are wired through libbox status and every host" {
     grep -q 'traffic.status' "$REPO_ROOT/app/ui/nsh.json"
-    grep -q 'traffic.status' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
+    grep -q 'traffic.status' "$REPO_ROOT/app/android/src/com/easynet/app/MainActivity.kt"
     grep -q 'traffic.status' "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
     grep -q 'traffic.status' "$REPO_ROOT/app/macos/host/src/main.rs"
-    grep -q 'CommandClient' "$REPO_ROOT/app/android/src/com/easynet/android/EasyNetVpnService.kt"
-    grep -q 'Libbox.CommandStatus' "$REPO_ROOT/app/android/src/com/easynet/android/EasyNetVpnService.kt"
+    grep -q 'CommandClient' "$REPO_ROOT/app/android/src/com/easynet/app/EasyNetVpnService.kt"
+    grep -q 'Libbox.CommandStatus' "$REPO_ROOT/app/android/src/com/easynet/app/EasyNetVpnService.kt"
     grep -q 'LibboxCommandClientHandlerProtocol' "$REPO_ROOT/app/shared/apple/PacketTunnelProvider.swift"
     grep -q 'LibboxCommandStatus' "$REPO_ROOT/app/shared/apple/PacketTunnelProvider.swift"
     grep -q 'sendProviderMessage' "$REPO_ROOT/app/macos/host/ne_bridge.m"
@@ -287,12 +287,12 @@ setup_file() {
     grep -q 'DeviceControls' "$REPO_ROOT/app/ui/App.tsx"
     grep -q 'setAppSplit' "$REPO_ROOT/app/ui/actions.ts"
     grep -q 'setOnDemand' "$REPO_ROOT/app/ui/actions.ts"
-    grep -q 'addAllowedApplication' "$REPO_ROOT/app/android/src/com/easynet/android/EasyNetVpnService.kt"
-    grep -q 'addDisallowedApplication' "$REPO_ROOT/app/android/src/com/easynet/android/EasyNetVpnService.kt"
-    grep -q 'applyAppSplit' "$REPO_ROOT/app/android/src/com/easynet/android/EasyNetVpnService.kt"
+    grep -q 'addAllowedApplication' "$REPO_ROOT/app/android/src/com/easynet/app/EasyNetVpnService.kt"
+    grep -q 'addDisallowedApplication' "$REPO_ROOT/app/android/src/com/easynet/app/EasyNetVpnService.kt"
+    grep -q 'applyAppSplit' "$REPO_ROOT/app/android/src/com/easynet/app/EasyNetVpnService.kt"
     grep -q 'EasyNetTileService' "$REPO_ROOT/app/android/AndroidManifest.xml"
     grep -q 'android.app.shortcuts' "$REPO_ROOT/app/android/AndroidManifest.xml"
-    grep -q 'ACTION_TOGGLE' "$REPO_ROOT/app/android/src/com/easynet/android/EasyNetTileService.kt"
+    grep -q 'ACTION_TOGGLE' "$REPO_ROOT/app/android/src/com/easynet/app/EasyNetTileService.kt"
     [ -f "$REPO_ROOT/app/android/res/xml/shortcuts.xml" ]
     grep -q 'NEOnDemandRuleConnect' "$REPO_ROOT/app/ios/EasyNetHost/SystemVPNController.swift"
     grep -q 'setOnDemand' "$REPO_ROOT/app/ios/EasyNetHost/SystemVPNController.swift"
@@ -333,7 +333,7 @@ setup_file() {
   ! grep -rq 'com.easynet.macos' "$REPO_ROOT/app" "$REPO_ROOT/.github/workflows" --exclude-dir=build-device --exclude-dir=.cache
   ! grep -rq 'com.easynet.ios' "$REPO_ROOT/app" "$REPO_ROOT/.github/workflows" --exclude-dir=build-device --exclude-dir=.cache
   grep -q 'LEGACY_SERVICES' "$REPO_ROOT/core/src/state.rs"
-  grep -q 'package="com.easynet.android"' "$REPO_ROOT/app/android/AndroidManifest.xml"
+  grep -q 'package="com.easynet.app"' "$REPO_ROOT/app/android/AndroidManifest.xml"
   grep -q '<string>com.easynet.app</string>' "$REPO_ROOT/app/macos/package.sh"
   grep -q '"id": "com.easynet.app"' "$REPO_ROOT/app/ui/nsh.json"
   local file
@@ -347,4 +347,27 @@ setup_file() {
   do
     ! grep -q 'com.joker.easynet.host' "$REPO_ROOT/$file"
   done
+}
+
+@test "Android identity matches JNI, shortcuts, VPN actions and Play uploads" {
+  local android="$REPO_ROOT/app/android" id=com.easynet.app method action
+  local src="$android/src/com/easynet/app"
+  grep -Fxq "APP_ID=$id" "$android/build-android.sh"
+  grep -Fq "package=\"$id\"" "$android/AndroidManifest.xml"
+  grep -Fq "package $id" "$android/src-debug/com/easynet/app/DebugHooks.kt"
+  grep -Fq "serviceClass = \"$id.EasyNetVpnService\"" "$src/VPNController.kt"
+  grep -Fq -- "--package_name $id" "$REPO_ROOT/.github/workflows/android-release.yml"
+  for method in nativeCall nativeCallWithEvents nativeSetSecretKey; do
+    grep -Fq "external fun $method(" "$src/CoreBridge.kt"
+    grep -Fq "Java_com_easynet_app_CoreBridge_$method(" "$REPO_ROOT/core/android-jni/src/lib.rs"
+  done
+  for action in CONNECT DISCONNECT TOGGLE; do
+    grep -Fq "android:name=\"$id.action.$action\"" "$android/AndroidManifest.xml"
+    grep -Fq "ACTION_$action = \"$id.action.$action\"" "$src/EasyNetVpnService.kt"
+  done
+  for action in CONNECT DISCONNECT; do
+    grep -Fq "android:action=\"$id.action.$action\"" "$android/res/xml/shortcuts.xml"
+  done
+  [ "$(grep -Fc "android:targetPackage=\"$id\"" "$android/res/xml/shortcuts.xml")" -eq 2 ]
+  [ "$(grep -Fc "android:targetClass=\"$id.MainActivity\"" "$android/res/xml/shortcuts.xml")" -eq 2 ]
 }

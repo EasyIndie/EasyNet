@@ -71,7 +71,7 @@ PLIST
   [ -f "$ROOT/.github/workflows/macos-appstore.yml" ]
   grep -q 'upload_appstore' "$ROOT/.github/workflows/macos-appstore.yml"
   grep -q 'easynet_call_with_events' "$ROOT/core/ios-ffi/include/easynet_core_ios.h"
-  grep -q 'nativeCallWithEvents' "$ROOT/app/android/src/com/easynet/android/CoreBridge.kt"
+  grep -q 'nativeCallWithEvents' "$ROOT/app/android/src/com/easynet/app/CoreBridge.kt"
 }
 
 

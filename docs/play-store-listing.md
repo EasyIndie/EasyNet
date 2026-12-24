@@ -1,13 +1,10 @@
-# Google Play 上架与审核材料（v0.9 / EasyNet Connect）
+# Google Play 上架与审核材料（EasyNet Connect）
 
-状态：Google Play 开发者账号验证尚未通过；仓库未配置
-`GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`，因此 `Android release` workflow 只构建并发布
-APK/AAB 到 GitHub Release，不会上传 Play。待验证通过后按本文清单在 Play Console 创建应用并上传。
+开发者账号已开通。Google Cloud 发布服务账号已创建，Play 应用记录、包名可用性和测试轨道权限仍需在 Play Console 确认。未配置 GitHub 发布凭据时，工作流跳过 Play 上传。
 
 - 应用名称：`EasyNet Connect`
-- 包名：`com.easynet.android`
-- 版本：`0.9.0` / `versionCode 900`（targetSdk 35，minSdk 26）
-- 上传产物：GitHub Release `0.9.0` 中的 `EasyNetAndroid-0.9.0.aab`（另有签名 APK 供侧载验收）
+- 包名：`com.easynet.app`
+- 首次上传使用包名迁移后构建、签名并验证的 AAB。0.13.1 及更早 GitHub Release 使用旧包名，不可作为新应用的首包。版本和 versionCode 以 AAB 清单为准。
 - 签名：上传密钥 `~/.easynet/android-release/release.keystore`（已离线备份，不入库）；
   建议在 Play Console 启用 Play App Signing
 - 默认语言：`en-US`；建议补充 `zh-CN` 本地化
@@ -107,7 +104,7 @@ and subscription features require the reviewer's own provider credentials or an 
 subscription URL. A temporary review VPS and SSH key can be provided on request.
 ```
 
-- 待开发者账号验证通过后，如 Google 审核要求可用的测试服务器，再创建一台临时 VPS（`compat`
+- 如 Google 审核要求可用的测试服务器，再创建一台临时 VPS（`compat`
   profile），部署后提供 SSH 私钥/主机信息，审核结束立即销毁并撤销密钥；不要把生产服务器或真实
   凭据写入仓库/截图。
 
@@ -189,11 +186,11 @@ subscription URL. A temporary review VPS and SSH key can be provided on request.
 
 ## 上传与审核流程
 
-1. 等待 Google Play 开发者账号验证通过；在 Play Console 创建应用：
+1. 在 Play Console 创建应用：
    - 应用名 `EasyNet Connect`，默认语言 `en-US`，类型 App，免费（或由负责人确认价格）
-   - 包名 `com.easynet.android`（首次上传 AAB 后不可更改）
+   - 包名 `com.easynet.app`（首次上传 AAB 后不可更改）
 2. 启用 Play App Signing（保留上传密钥与凭据离线备份）。
-3. 从 GitHub Release `0.9.0` 下载 `EasyNetAndroid-0.9.0.aab`，在 Internal testing track
+3. 核对新 AAB 的包名和签名，在 Internal testing track
    创建 release 并上传；添加内部测试员并安装验证（Android 8.0+，arm64-v8a）。
 4. 在 Store presence 填写商品详情、上传图标/Feature graphic/截图、填写隐私政策与支持 URL。
 5. 完成 App content 全部申报（Ads、App access、Content rating、Target audience、Data safety、
@@ -204,13 +201,13 @@ subscription URL. A temporary review VPS and SSH key can be provided on request.
 ### 配置 Play 自动上传（可选，验证通过后）
 
 ```sh
-# 在 Play Console → Setup → API access 创建服务账号并授予该应用 Release 权限
+# 在 Play Console 用户和权限中为发布服务账号授予仅限本应用的查看及测试发布权限
 # 将服务账号 JSON 保存到 GitHub Secret：
 gh secret set GOOGLE_PLAY_SERVICE_ACCOUNT_JSON --repo EasyIndie/EasyNet < service-account.json
 
 # 之后手动触发（或打 tag 时）workflow 会自动上传 internal track draft：
-gh workflow run android-release.yml --ref main -f ref=main -f version=0.9.0 \
-  -f release_tag=0.9.0
+# 确认 VERSION 对应的 versionCode 尚未上传，避免重复使用。
+gh workflow run android-release.yml --ref main -f ref=main -f version="$(cat VERSION)"
 ```
 
 上传步骤在 `.github/workflows/android-release.yml`：无 secret 时打印跳过并成功完成构建；
@@ -218,9 +215,9 @@ gh workflow run android-release.yml --ref main -f ref=main -f version=0.9.0 \
 
 ## 仍需用户/外部完成
 
-- Google Play 开发者账号验证通过后创建应用记录并上传第一个 AAB（Play Console 需人工接受协议/
+- 创建应用记录并上传第一个 AAB（Play Console 需人工接受协议/
   完成付款资料/开发者资料）。
 - 填写 Play Console 要求的开发者联系邮箱/网站（不要把个人邮箱写入仓库）。
-- 确认售价（建议免费；当前 0.9.0 无内购）与销售地区（中国大陆区是否分发需按合规要求决定）。
+- 确认售价（建议免费；当前无内购）与销售地区（中国大陆区是否分发需按合规要求决定）。
 - 如需在审核说明中提供测试 VPS，请临时创建一台 `compat` 测试实例并在审核后销毁。
 - 更新 gh-pages 隐私政策页面，使 Android 相机/VPN 说明与仓库 `PRIVACY.md` 一致。

@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+### 变更
+
+- Android 包名从 `com.easynet.android` 改为 `com.easynet.app`，同步更新 JNI、VPN、快捷方式和 Google Play 上传目标。旧版不能原地升级，请先保留旧应用并按[迁移说明](docs/mobile-release.md#包名迁移与互操作)重新配置。
+
 ### 修复
 
 - 修复 `easynet-controller logs` 等待远端持续跟踪结束而没有输出的问题。默认返回最近 40 条核心服务日志，指定服务或 `deploy` 时返回最近 120 条，脱敏后退出。服务器上的 `easynet logs` 仍可实时跟踪。

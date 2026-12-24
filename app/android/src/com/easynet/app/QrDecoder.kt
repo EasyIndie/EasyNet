@@ -1,4 +1,4 @@
-package com.easynet.android
+package com.easynet.app
 
 import android.graphics.BitmapFactory
 import com.google.zxing.BarcodeFormat

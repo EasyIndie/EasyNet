@@ -116,7 +116,7 @@ preparation) runs in the Rust core through `core/android-jni`
 # artifacts (defaults to tools/spikes/nsh-embed/.vendor; override with env vars).
 app/android/build-android.sh
 adb install -r app/android/EasyNetAndroid.apk
-adb shell cmd appops set com.easynet.android ACTIVATE_VPN allow  # test devices
+adb shell cmd appops set com.easynet.app ACTIVATE_VPN allow  # test devices
 
 # Release build (non-debuggable, release keystore, defaults to
 # EasyNetAndroid-${VERSION_NAME}.apk; VERSION_NAME defaults to 0.4.0)

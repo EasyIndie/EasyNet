@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.easynet.android">
+    package="com.easynet.app">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.INTERNET"/>
@@ -29,9 +29,9 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
             <intent-filter>
-                <action android:name="com.easynet.android.action.CONNECT"/>
-                <action android:name="com.easynet.android.action.DISCONNECT"/>
-                <action android:name="com.easynet.android.action.TOGGLE"/>
+                <action android:name="com.easynet.app.action.CONNECT"/>
+                <action android:name="com.easynet.app.action.DISCONNECT"/>
+                <action android:name="com.easynet.app.action.TOGGLE"/>
                 <category android:name="android.intent.category.DEFAULT"/>
             </intent-filter>
             <meta-data

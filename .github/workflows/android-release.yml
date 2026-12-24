@@ -250,7 +250,7 @@ jobs:
           fastlane supply \
             --aab "dist/EasyNetAndroid-${VERSION_NAME}.aab" \
             --json_key "$PLAY_JSON" \
-            --package_name com.easynet.android \
+            --package_name com.easynet.app \
             --track internal \
             --release_status draft \
             --skip_upload_metadata \

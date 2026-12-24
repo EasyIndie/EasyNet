@@ -31,7 +31,7 @@ setup() {
         rg -q "\"${method//./\\.}\"" "$PROJECT_ROOT/app/ios/EasyNetHost/EmbedViewController.swift" || {
             echo "iOS host missing $method" >&3; return 1;
         }
-        rg -q "\"${method//./\\.}\"" "$PROJECT_ROOT/app/android/src/com/easynet/android/MainActivity.kt" || {
+        rg -q "\"${method//./\\.}\"" "$PROJECT_ROOT/app/android/src/com/easynet/app/MainActivity.kt" || {
             echo "Android host missing $method" >&3; return 1;
         }
     done < <(jq -r '.capabilities.host[]' "$CAPS")

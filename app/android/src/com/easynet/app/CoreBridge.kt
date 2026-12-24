@@ -1,4 +1,4 @@
-package com.easynet.android
+package com.easynet.app
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec

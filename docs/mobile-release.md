@@ -92,6 +92,17 @@ gh secret set APPLE_DISTRIBUTION_P12_PASSWORD --repo EasyIndie/EasyNet
 
 ## Android：APK / AAB → Google Play
 
+### 包名迁移与互操作
+
+Android 主应用改用 `com.easynet.app`。0.13.1 及更早的 GitHub 正式包为 `com.easynet.android`。同一签名也不能跨包名原地升级。新旧应用可以共存，图标相同，可在系统应用信息中核对包名。
+
+1. 保留旧应用，先确认订阅地址、服务器资料、SSH 密钥和备份恢复途径可用。不要先清除旧数据。服务器备份不能代替手机本地凭据。
+2. 从可信来源安装新应用，重新导入订阅、配置服务器与授权。Android Keystore、偏好设置、按 App 分流列表和 VPN 授权不会随新包自动迁移。
+3. 先断开旧 VPN，检查始终开启 VPN 和阻止无 VPN 流量设置，再授权新应用。重加快捷磁贴、桌面快捷方式，外部自动化改用 `com.easynet.app.action.CONNECT`、`DISCONNECT`、`TOGGLE`（后两项使用同一前缀）。验证连接与断开后再考虑卸载旧应用。
+4. Play App Signing 的应用签名证书可能不同于本地上传证书。包名相同但证书不兼容时不能覆盖安装。正式内测请优先从 Play 安装，避免在有数据的设备上直接卸载。
+
+Apple 主应用 ID 不变，扩展继续用 `com.easynet.app.tunnel`。同名不共享账号、密钥、权限或沙盒。跨端传递配置仍需显式导入。若以后启用 App Links、OAuth 或推送，按平台分别登记包名与签名证书、Apple Team ID 与 Bundle ID，后台按平台、环境和应用 ID 区分客户端。
+
 ### 本地构建
 
 要求：Android SDK platform 35、build-tools 36.0.0、NDK `28.1.13356709`、JDK 17、Rust
@@ -103,7 +114,6 @@ set -a
 source "$HOME/.easynet/android-release/credentials.env"
 set +a
 BUNDLETOOL_JAR=/path/to/bundletool-all-1.18.3.jar \
-  VERSION_NAME=0.10.0 VERSION_CODE=1000 \
   app/android/build-android.sh --release --aab
 ```
 
@@ -119,8 +129,8 @@ workflow：`.github/workflows/android-release.yml`
 - 构建并上传签名 APK + AAB + SHA-256；tag 构建自动附加到 GitHub Release。
 - 若配置了 `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` secret，会使用 fastlane supply 上传 AAB
   到 Google Play `internal` track，并创建 draft release（不自动提交审核）。
-- Play Console 前置：创建应用（包名 `com.easynet.android`）、启用 Play App Signing、
-  创建服务账号并授予该应用 Release 权限，将 JSON Key 保存到 GitHub secret。
+- Play Console 前置：创建应用（包名 `com.easynet.app`）、启用 Play App Signing、
+  为服务账号授予该应用只读和测试发布权限，将 JSON Key 保存到 GitHub secret。
 - 商店资料：512×512 高分辨率图标、1024×500 Feature Graphic、手机截图、Data safety、
   隐私政策 URL（可发布 `PRIVACY.md`）。
 - **务必离线备份上传 keystore**：`~/.easynet/android-release/release.keystore` 与
@@ -136,7 +146,7 @@ Debug 构建包含设备冒烟入口；Release 构建会通过字符串断言拒
   - 订阅导入/连接/清理：`--easynet-subscription-url <https-subscription-url>`
   - 日志关键字：`EASYNET_AUTOTEST`、`EASYNET_SUB_AUTOTEST`
 - Android（`build-android.sh` 默认 debug APK；自动化 Kotlin 位于 `src-debug`）：
-  - 基础连接：`am start -n com.easynet.android/.MainActivity --ez easynet_autotest true --es easynet_server <id> --es easynet_host <host> [--es easynet_ssh_key_base64 <b64>]`
+  - 基础连接：`am start -n com.easynet.app/.MainActivity --ez easynet_autotest true --es easynet_server <id> --es easynet_host <host> [--es easynet_ssh_key_base64 <b64>]`
   - 订阅导入/连接/清理：追加 `--ez easynet_profile_autotest true --es easynet_subscription_url <url>`
   - 日志关键字：`adb logcat -s EasyNetAndroid`（`EASYNET_AUTOTEST` / `EASYNET_SUB_AUTOTEST`）
 

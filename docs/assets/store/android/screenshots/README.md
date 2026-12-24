@@ -15,11 +15,11 @@
 emulator -avd <avd> -no-window -no-audio -gpu swiftshader_indirect &
 adb wait-for-device
 adb install -r EasyNetAndroid-0.9.0.apk
-adb shell pm clear com.easynet.android
-adb shell am start -n com.easynet.android/.MainActivity
+adb shell pm clear com.easynet.app
+adb shell am start -n com.easynet.app/.MainActivity
 adb exec-out screencap -p > 01-connect.png
 # 需要先清除相机权限以展示运行时权限请求时：
-# adb shell pm revoke com.easynet.android android.permission.CAMERA
+# adb shell pm revoke com.easynet.app android.permission.CAMERA
 ```
 
 如果模拟器 headless 截图空白，请使用带窗口的模拟器、真机或 Play Console 的

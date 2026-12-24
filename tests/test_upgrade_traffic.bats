@@ -93,7 +93,7 @@ SCRIPT
     grep -q 'logs-export' "$REPO_ROOT/app/ui/App.tsx"
     grep -q 'redact_logs' "$REPO_ROOT/core/mobile-bridge/src/lib.rs"
     grep -q 'upgrade NAME --tag TAG --sha256 SHA' "$REPO_ROOT/core/src/bin/easynet-controller.rs"
-    grep -q 'server.traffic' "$REPO_ROOT/app/android/src/com/easynet/android/MainActivity.kt"
+    grep -q 'server.traffic' "$REPO_ROOT/app/android/src/com/easynet/app/MainActivity.kt"
     grep -q 'server.traffic' "$REPO_ROOT/app/ios/EasyNetHost/EmbedViewController.swift"
     grep -q 'server.traffic' "$REPO_ROOT/app/macos/host/src/main.rs"
 }

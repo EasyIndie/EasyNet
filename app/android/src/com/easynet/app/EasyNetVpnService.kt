@@ -1,4 +1,4 @@
-package com.easynet.android
+package com.easynet.app
 
 import android.app.Notification as AndroidNotification
 import android.app.NotificationChannel
@@ -747,11 +747,11 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
         private const val RULE_DIR_PLACEHOLDER = "__EASYNET_RULES_DIR__"
         private const val CHANNEL_ID = "easynet_vpn"
         private const val NOTIFICATION_ID = 4201
-        const val ACTION_START = "com.easynet.android.action.START"
-        const val ACTION_STOP = "com.easynet.android.action.STOP"
-        const val ACTION_CONNECT = "com.easynet.android.action.CONNECT"
-        const val ACTION_DISCONNECT = "com.easynet.android.action.DISCONNECT"
-        const val ACTION_TOGGLE = "com.easynet.android.action.TOGGLE"
+        const val ACTION_START = "com.easynet.app.action.START"
+        const val ACTION_STOP = "com.easynet.app.action.STOP"
+        const val ACTION_CONNECT = "com.easynet.app.action.CONNECT"
+        const val ACTION_DISCONNECT = "com.easynet.app.action.DISCONNECT"
+        const val ACTION_TOGGLE = "com.easynet.app.action.TOGGLE"
         const val PREFS_NAME = "easynet"
         const val KEY_LAST_SERVER = "last_server"
         const val KEY_APP_SPLIT_MODE = "app_split_mode"

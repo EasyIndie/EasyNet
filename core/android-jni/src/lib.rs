@@ -16,7 +16,7 @@ fn guarded_call<F: FnOnce() -> String>(f: F) -> String {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_easynet_android_CoreBridge_nativeCall(
+pub extern "system" fn Java_com_easynet_app_CoreBridge_nativeCall(
     mut env: JNIEnv,
     _class: JClass,
     method: JString,
@@ -44,7 +44,7 @@ pub extern "system" fn Java_com_easynet_android_CoreBridge_nativeCall(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_easynet_android_CoreBridge_nativeCallWithEvents(
+pub extern "system" fn Java_com_easynet_app_CoreBridge_nativeCallWithEvents(
     mut env: JNIEnv,
     _class: JClass,
     method: JString,
@@ -93,7 +93,7 @@ pub extern "system" fn Java_com_easynet_android_CoreBridge_nativeCallWithEvents(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_easynet_android_CoreBridge_nativeSetSecretKey(
+pub extern "system" fn Java_com_easynet_app_CoreBridge_nativeSetSecretKey(
     env: JNIEnv,
     _class: JClass,
     key: JByteArray,

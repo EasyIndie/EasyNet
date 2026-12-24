@@ -54,6 +54,7 @@ NDK="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/28.1.13356709}"
 BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
 ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
 OUT="$ROOT/build"
+APP_ID=com.easynet.app
 VERSION_NAME="${VERSION_NAME:-$(cat "$REPO_ROOT/VERSION" 2>/dev/null || echo 0.13.1)}"
 if [[ -z "${VERSION_CODE:-}" ]]; then
   if [[ "$VERSION_NAME" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
@@ -180,11 +181,11 @@ else
   }
 fi
 KOTLIN_SRC="$OUT/kt-src"
-mkdir -p "$KOTLIN_SRC/com/easynet/android"
-cp "$ROOT"/src/com/easynet/android/*.kt "$KOTLIN_SRC/com/easynet/android/"
+mkdir -p "$KOTLIN_SRC/com/easynet/app"
+cp "$ROOT"/src/com/easynet/app/*.kt "$KOTLIN_SRC/com/easynet/app/"
 if [[ "$RELEASE" == true ]]; then
-  cat > "$KOTLIN_SRC/com/easynet/android/DebugHooks.kt" <<'KOTLIN'
-package com.easynet.android
+  cat > "$KOTLIN_SRC/com/easynet/app/DebugHooks.kt" <<'KOTLIN'
+package com.easynet.app
 
 /** Release stub: no device-automation entry points are compiled into release builds. */
 object DebugHooks {
@@ -192,7 +193,7 @@ object DebugHooks {
 }
 KOTLIN
 else
-  cp "$ROOT"/src-debug/com/easynet/android/*.kt "$KOTLIN_SRC/com/easynet/android/"
+  cp "$ROOT"/src-debug/com/easynet/app/*.kt "$KOTLIN_SRC/com/easynet/app/"
 fi
 "$BUILD_TOOLS/aapt2" link \
   -o "$OUT/base.apk" \
@@ -298,13 +299,17 @@ if [[ "$BUILD_AAB" == true ]]; then
     -signedjar "$AAB_OUT" "$OUT/unsigned.aab" "$ANDROID_KEY_ALIAS"
   "$JAVA_HOME/bin/jarsigner" -verify "$AAB_OUT"
   "$JAVA_HOME/bin/java" -jar "$BUNDLETOOL_JAR" validate --bundle="$AAB_OUT"
+  bundle_id="$("$JAVA_HOME/bin/java" -jar "$BUNDLETOOL_JAR" dump manifest --bundle="$AAB_OUT" --xpath=/manifest/@package)"
+  [[ "$bundle_id" == "$APP_ID" ]] || { echo "unexpected AAB package: $bundle_id" >&2; exit 1; }
   echo "built $AAB_OUT"
 fi
 
 echo "==> 9/9 verify APK"
 "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK_OUT"
+"$BUILD_TOOLS/aapt2" dump badging "$APK_OUT" > "$OUT/badging.txt"
+grep -Fq "package: name='$APP_ID'" "$OUT/badging.txt" || { echo "unexpected APK package" >&2; exit 1; }
 if [[ "$RELEASE" == true ]]; then
-  if "$BUILD_TOOLS/aapt2" dump badging "$APK_OUT" | grep -q '^application-debuggable'; then
+  if grep -q '^application-debuggable' "$OUT/badging.txt"; then
     echo "release APK is still debuggable" >&2
     exit 1
   fi
