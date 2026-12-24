@@ -18,6 +18,8 @@
 
 ### 2026-12-24 验收补充
 
+- Android 0.13.6（1306）已替代 1305，Play 内测轨道回读为 `completed`。本地 APK、AAB 和 Play 签名通用 APK 均无相册或存储读取权限。Play APK 的签名、targetSdk 36 与 16 KB 对齐检查通过。PICO 4 能解析系统选图请求，尚待实测选择、解码与取消。未提交正式审核。
+
 - Android 新构建统一为 `com.easynet.app`。API 35 ARM64 只读模拟器验证旧版 0.13.1 和迁移后签名 APK 可并存，UID 不同。新包冷启动、桥接就绪、VPN 服务与磁贴注册、快捷指令目标解析通过。Play 已接受新包名，仍待验证真机隧道与 Play 商店安装升级。见[迁移说明](mobile-release.md#包名迁移与互操作)。
 - Play App Signing 已切换为导入现有应用签名密钥，独立 AAB 上传密钥证书已登记；内部测试 0.13.3 (1303) 已发布，Play 签名通用 APK 证书与本地应用签名证书一致。0.13.5 / 1305 已发布至 Play 内部测试轨道。[Android 发布工作流](https://github.com/EasyIndie/EasyNet/actions/runs/51509134367) 已验证签名构建和重复上传跳过逻辑。GitHub 最新正式版仍为 0.13.1。Android 15 API 35 Google Play 模拟器验证 GitHub 0.13.2 (1302) → Play 签名 0.13.3 (1303) → GitHub 0.13.5 (1305) 覆盖升级：简体中文设置保留，`firstInstallTime` 与 UID 不变；相机运行时权限、扫码 Activity、CONNECT/DISCONNECT/TOGGLE intent 与快捷方式注册通过。Play 通用 APK 含 PairIP 许可证保护，侧载不能替代 Play 商店安装；真实 Play 商店更新和 VPN 真机重连仍待带 Play 账号设备或远程真机额度恢复。Windows 上 Android 17 / API 37 模拟器存在系统服务不稳定问题。
 

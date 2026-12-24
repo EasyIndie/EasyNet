@@ -1,6 +1,6 @@
 # Google Play 上架与审核材料（EasyNet Connect）
 
-开发者账号已开通。Google Cloud 发布服务账号已创建并授予本应用权限，GitHub Secret `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` 已配置。Play 应用已创建，应用签名与独立上传密钥已登记，首次内部测试上传及签名核对已完成；新候选版本为 `0.13.6`（1306）。`0.13.5` 已发布到 Play 内部测试轨道（versionCode `1305`）。
+开发者账号已开通。Google Cloud 发布服务账号已创建并授予本应用权限，GitHub Secret `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` 已配置。Play 应用已创建，应用签名与独立上传密钥已登记，首次内部测试上传及签名核对已完成；候选版本 `0.13.6`（1306）已发布到 Play 内部测试轨道（`completed`），替代 1305。
 
 - 应用名称：`EasyNet Connect`
 - 包名：`com.easynet.app`
