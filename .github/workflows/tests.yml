@@ -36,6 +36,7 @@ jobs:
         run: python3 -m unittest discover -s tools -p 'test_*.py'
 
       - name: Cache shellcheck
+        if: matrix.os == 'ubuntu-24.04'
         id: cache-shellcheck
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
@@ -48,7 +49,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends jq ripgrep bats parallel
 
       - name: Install shellcheck
-        if: steps.cache-shellcheck.outputs.cache-hit != 'true'
+        if: matrix.os == 'ubuntu-24.04' && steps.cache-shellcheck.outputs.cache-hit != 'true'
         run: |
           SC_VERSION="v0.11.0"
           wget -q "https://github.com/koalaman/shellcheck/releases/download/$SC_VERSION/shellcheck-$SC_VERSION.linux.x86_64.tar.xz"
@@ -57,11 +58,13 @@ jobs:
           rm -rf "shellcheck-$SC_VERSION" "shellcheck-$SC_VERSION.linux.x86_64.tar.xz"
 
       - name: Run shellcheck
+        if: matrix.os == 'ubuntu-24.04'
         run: |
-          find scripts tests -type f \( -name "*.sh" -o -name "*.bash" \) \
+          find server tests -type f \( -name "*.sh" -o -name "*.bash" \) \
             -exec shellcheck --rcfile=.shellcheckrc --shell=bash --severity=style {} +
 
       - name: Check script file permissions
+        if: matrix.os == 'ubuntu-24.04'
         run: |
           # Fail if any .sh file with an entrypoint guard (BASH_SOURCE[0] == $0)
           # is not tracked as executable. Library files without this guard
@@ -75,7 +78,7 @@ jobs:
               echo "FAIL: $file has entrypoint guard but is not executable (mode=$mode)"
               fail=1
             fi
-          done < <(find scripts tests -name '*.sh' -type f | sort)
+          done < <(find server tests -name '*.sh' -type f | sort)
           exit $fail
 
       - name: Run all tests
@@ -87,6 +90,26 @@ jobs:
           --jobs "$(nproc)" --no-parallelize-within-files
           --filter-tags '!client'
           tests/*.bats
+
+      - name: Validate config generation (dry-run)
+        run: |
+          mkdir -p /tmp/easynet-test/modules/xray-reality
+          cat > /tmp/easynet-test/modules/xray-reality/metadata.json <<'JSON'
+          {"schemaVersion":1,"module":"xray-reality","enabled":true,"protocol":"vless","port":8443,"client":{"uri":"vless://example","clash":{"server":"10.0.0.1","port":8443}}}
+          JSON
+          mkdir -p /tmp/easynet-test/exposure/edge
+          echo "test.example.com" > /tmp/easynet-test/exposure/edge/domain.txt
+          echo "https" > /tmp/easynet-test/exposure/edge/scheme.txt
+          echo "/s/test" > /tmp/easynet-test/exposure/edge/subscription_path_prefix.txt
+          EASYNET_STATE_DIR=/tmp/easynet-test EASYNET_WEB_ROOT=/tmp/easynet-web \
+            bash server/generate_subscription.sh
+          [ -s /tmp/easynet-web/sub ]
+          echo "OK: subscription generated"
+          [ -s /tmp/easynet-web/clash ]
+          echo "OK: clash generated"
+          [ -s /tmp/easynet-web/singbox ]
+          echo "OK: singbox generated"
+          rm -rf /tmp/easynet-test /tmp/easynet-web
 
   secret-scan:
     name: Secret history scan
@@ -111,38 +134,6 @@ jobs:
           echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
       - name: Scan git history for committed secrets
         run: gitleaks detect --source . --config .gitleaks.toml --redact --no-banner --exit-code 1
-
-  integration-test:
-    name: Integration test (config generation)
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        os: [ubuntu-24.04, ubuntu-26.04]
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install test dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends jq ripgrep
-
-      - name: Validate config generation (dry-run)
-        run: |
-          mkdir -p /tmp/easynet-test/modules/xray-reality
-          cat > /tmp/easynet-test/modules/xray-reality/metadata.json <<'JSON'
-          {"schemaVersion":1,"module":"xray-reality","enabled":true,"protocol":"vless","port":8443,"client":{"uri":"vless://example","clash":{"server":"10.0.0.1","port":8443}}}
-          JSON
-          mkdir -p /tmp/easynet-test/exposure/edge
-          echo "test.example.com" > /tmp/easynet-test/exposure/edge/domain.txt
-          echo "https" > /tmp/easynet-test/exposure/edge/scheme.txt
-          echo "/s/test" > /tmp/easynet-test/exposure/edge/subscription_path_prefix.txt
-          EASYNET_STATE_DIR=/tmp/easynet-test EASYNET_WEB_ROOT=/tmp/easynet-web \
-            bash server/generate_subscription.sh
-          [ -s /tmp/easynet-web/sub ] && echo "OK: subscription generated"
-          [ -s /tmp/easynet-web/clash ] && echo "OK: clash generated"
-          [ -s /tmp/easynet-web/singbox ] && echo "OK: singbox generated"
-          rm -rf /tmp/easynet-test /tmp/easynet-web
 
   client-config-validation:
     name: Client config validation (real binaries)
@@ -173,7 +164,7 @@ jobs:
 
   release:
     name: Create GitHub Release
-    needs: [automated-tests, integration-test, client-config-validation, secret-scan]
+    needs: [automated-tests, client-config-validation, secret-scan]
     if: startsWith(github.ref, 'refs/tags/')
     permissions:
       contents: write

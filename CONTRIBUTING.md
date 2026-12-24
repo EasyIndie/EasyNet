@@ -374,3 +374,21 @@ Android 和 macOS 显式指定其他库路径时，由调用方校验自定义�
 2. 执行 `gh workflow run libbox.yml --ref <分支>`。下载成功任务的产物到空目录，使用 `gh run download <运行编号> --pattern 'libbox-*' --merge`。工作流只有读权限，不会发布应用。
 3. 核对三份文件的 SHA-256 与构建日志，检查 AAR 中的 classes.jar 和 arm64 库、两个框架的架构与符号链接。在空目录分别解压 Apple 包，用仓库根目录下的命令 `PYTHONPATH=tools python3 -c 'from libbox import fingerprint, Path; import sys; print(fingerprint(Path(sys.argv[1])))' /path/to/Libbox.xcframework` 获取目录指纹。
 4. 将三份依赖、相应源码和校验清单放入单独的 GitHub 预发布，使用新的 libbox-vX.Y.Z-rN 标签，保留旧版本，关闭 Latest。更新 tools/libbox.py 的 TAG、SHA 和 INSTALLED，测试干净安装和重复安装后再合入。回滚时恢复之前的固定值。
+
+## 按变更运行 CI
+
+Core 的范围由 `tools/ci_scope.py` 计算。PR 对比共同祖先与分支最新提交，main 对比整次推送的前后版本。重命名同时计入原路径和新路径。取不到基线、修改 Core 工作流、范围规则或 VERSION 时执行全量检查。PR 更新会取消旧检查，main 的不同推送独立完成。
+
+| 改动 | Core 检查 |
+| --- | --- |
+| app/ui | NSH 检查、测试、发布模式打包 |
+| Android 或 iOS 宿主 | 对应平台编译 |
+| macOS 宿主 | Mac 上的 Rust 宿主检查 |
+| app/shared/apple | iOS 模拟器与 macOS Rust 宿主 |
+| Android JNI 或 iOS FFI | 两个系统的 Rust 测试和对应移动端编译 |
+| 共享核心或移动桥 | 两个系统的 Rust 测试、macOS 宿主、两个移动端 |
+| Cargo.toml 或 Cargo.lock | 另外审计相应工作区，每周复查两个工作区 |
+
+按需执行 `gh workflow run core.yml --ref main -f scope=linux`。scope 可选 all（默认）、linux、macos、android、ios、ui、audit。macos 仅运行宿主 cargo check，签名、扩展打包和真机验收仍需单独验证。Rust 依赖缓存按任务、目标和工具链区分，仅 main 的可信运行写入。用 `python3 tools/ci_timing.py <运行编号>` 对比排队和执行耗时。
+
+Tests 仍检查两个 Ubuntu 版本，配置生成集成测试在各自的测试环境中执行。ShellCheck 和脚本权限只检查一次。真实客户端校验和密钥历史扫描仍是发布前置条件。

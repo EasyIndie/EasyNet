@@ -17,7 +17,8 @@ setup() {
     rg -q "id-token: write" "$workflow"
     rg -q "easynet-install\.sh\.sigstore\.json" "$workflow"
     rg -q "easynet\.tar\.gz\.sigstore\.json" "$workflow"
-    rg -q "needs: \[automated-tests, integration-test, client-config-validation, secret-scan\]" "$workflow"
+    rg -q "Validate config generation" "$workflow"
+    rg -q "needs: \[automated-tests, client-config-validation, secret-scan\]" "$workflow"
 }
 
 @test "setup installer supports independent pinned tarball checksum" {
