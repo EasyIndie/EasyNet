@@ -146,6 +146,8 @@ jobs:
         env:
           RUNNER_TEMP: ${{ runner.temp }}
           INPUTS_VERSION: ${{ inputs.version }}
+          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -168,10 +170,17 @@ jobs:
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
 
           umask 077
+          if [[ -z "${ANDROID_UPLOAD_KEYSTORE_BASE64:-}" || -z "${ANDROID_UPLOAD_STORE_PASSWORD:-}" ]]; then
+            echo "missing repository Play upload secrets" >&2
+            exit 1
+          fi
           KEYSTORE="$RUNNER_TEMP/release.keystore"
-          trap 'rm -f "$KEYSTORE"' EXIT
+          export ANDROID_UPLOAD_KEYSTORE="$RUNNER_TEMP/play-upload.p12"
+          trap 'rm -f "$KEYSTORE" "$ANDROID_UPLOAD_KEYSTORE"' EXIT
+          printf '%s' "$ANDROID_UPLOAD_KEYSTORE_BASE64" | base64 -d > "$ANDROID_UPLOAD_KEYSTORE"
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
-          chmod 600 "$KEYSTORE"
+          chmod 600 "$KEYSTORE" "$ANDROID_UPLOAD_KEYSTORE"
+          unset ANDROID_UPLOAD_KEYSTORE_BASE64 ANDROID_KEYSTORE_BASE64
 
           export ANDROID_KEYSTORE="$KEYSTORE"
           export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"

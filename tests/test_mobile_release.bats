@@ -371,3 +371,21 @@ setup_file() {
   [ "$(grep -Fc "android:targetPackage=\"$id\"" "$android/res/xml/shortcuts.xml")" -eq 2 ]
   [ "$(grep -Fc "android:targetClass=\"$id.MainActivity\"" "$android/res/xml/shortcuts.xml")" -eq 2 ]
 }
+
+@test "Android bundles fail closed without an independent Play keystore" {
+  local script="$REPO_ROOT/app/android/build-android.sh"
+  export ANDROID_KEYSTORE="$BATS_TEST_TMPDIR/app.keystore"
+  export ANDROID_KEYSTORE_PASSWORD=fixture ANDROID_KEY_ALIAS=fixture ANDROID_KEY_PASSWORD=fixture
+  touch "$ANDROID_KEYSTORE"
+  unset ANDROID_UPLOAD_KEYSTORE ANDROID_UPLOAD_STORE_PASSWORD
+  run bash "$script" --release --aab
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"--aab requires ANDROID_UPLOAD_KEYSTORE"* ]]
+
+  export ANDROID_UPLOAD_STORE_PASSWORD=fixture
+  export ANDROID_UPLOAD_KEYSTORE="$BATS_TEST_TMPDIR/alias.p12"
+  ln -s "$ANDROID_KEYSTORE" "$ANDROID_UPLOAD_KEYSTORE"
+  run bash "$script" --release --aab
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"keystores must be distinct"* ]]
+}

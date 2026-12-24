@@ -14,7 +14,8 @@ set -euo pipefail
 #              ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD.
 #              Defaults to EasyNetAndroid-${VERSION_NAME}.apk.
 #   --aab      also build a signed Android App Bundle (.aab) for Google Play;
-#              requires --release and BUNDLETOOL_JAR (bundletool-all jar).
+#              requires --release, BUNDLETOOL_JAR, ANDROID_UPLOAD_KEYSTORE
+#              and ANDROID_UPLOAD_STORE_PASSWORD (PKCS12, alias easynet-upload).
 #   (no flag)  debug-signed APK using ~/.android/debug.keystore.
 # VERSION_NAME / VERSION_CODE / APK_OUT / AAB_OUT override the defaults.
 
@@ -91,6 +92,25 @@ if [[ "$RELEASE" == true ]]; then
     echo "--release requires ANDROID_KEY_PASSWORD" >&2
     exit 1
   }
+fi
+
+# Public certificate pins. A Play upload key reset must never change the APK signer.
+APK_CERT_SHA256=78d8d10273a985cc6a101ba149efe969707c6a25a3b20c6a9b24436d9fa1b0f4
+UPLOAD_CERT_SHA256=cf72b7a478459f323667cd3f840ce90fc4c3ff33e5250c2cdecdf905c16842f0
+if [[ "$BUILD_AAB" == true ]]; then
+  [[ -f "${ANDROID_UPLOAD_KEYSTORE:-}" && -n "${ANDROID_UPLOAD_STORE_PASSWORD:-}" ]] || {
+    echo "--aab requires ANDROID_UPLOAD_KEYSTORE and ANDROID_UPLOAD_STORE_PASSWORD" >&2
+    exit 1
+  }
+  if [[ "$ANDROID_UPLOAD_KEYSTORE" -ef "$ANDROID_KEYSTORE" ]]; then
+    echo "Play upload and APK keystores must be distinct" >&2
+    exit 1
+  fi
+  export ANDROID_UPLOAD_STORE_PASSWORD
+  upload_cert=$("$JAVA_HOME/bin/keytool" -exportcert -alias easynet-upload \
+    -keystore "$ANDROID_UPLOAD_KEYSTORE" -storepass:env ANDROID_UPLOAD_STORE_PASSWORD |
+    shasum -a 256 | awk '{print $1}')
+  [[ "$upload_cert" == "$UPLOAD_CERT_SHA256" ]] || { echo "unexpected Play upload certificate" >&2; exit 1; }
 fi
 
 export JAVA_HOME
@@ -293,11 +313,14 @@ if [[ "$BUILD_AAB" == true ]]; then
     --modules="$OUT/base.zip" \
     --output="$OUT/unsigned.aab"
   "$JAVA_HOME/bin/jarsigner" -sigalg SHA256withRSA -digestalg SHA-256 \
-    -keystore "$ANDROID_KEYSTORE" \
-    -storepass:env ANDROID_KEYSTORE_PASSWORD \
-    -keypass:env ANDROID_KEY_PASSWORD \
-    -signedjar "$AAB_OUT" "$OUT/unsigned.aab" "$ANDROID_KEY_ALIAS"
+    -keystore "$ANDROID_UPLOAD_KEYSTORE" \
+    -storepass:env ANDROID_UPLOAD_STORE_PASSWORD \
+    -signedjar "$AAB_OUT" "$OUT/unsigned.aab" easynet-upload
   "$JAVA_HOME/bin/jarsigner" -verify "$AAB_OUT"
+  aab_cert=$("$JAVA_HOME/bin/keytool" -J-Duser.language=en -printcert -jarfile "$AAB_OUT" |
+    awk '/SHA256:/ {gsub(/:/, "", $2); print tolower($2)}')
+  [[ "$aab_cert" == "$UPLOAD_CERT_SHA256" ]] || { echo "unexpected AAB signer" >&2; exit 1; }
+  echo "Verified Play upload certificate: $aab_cert"
   "$JAVA_HOME/bin/java" -jar "$BUNDLETOOL_JAR" validate --bundle="$AAB_OUT"
   bundle_id="$("$JAVA_HOME/bin/java" -jar "$BUNDLETOOL_JAR" dump manifest --bundle="$AAB_OUT" --xpath=/manifest/@package)"
   [[ "$bundle_id" == "$APP_ID" ]] || { echo "unexpected AAB package: $bundle_id" >&2; exit 1; }
@@ -305,7 +328,11 @@ if [[ "$BUILD_AAB" == true ]]; then
 fi
 
 echo "==> 9/9 verify APK"
-"$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK_OUT"
+"$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK_OUT" | tee "$OUT/apk-signing.txt"
+if [[ "$RELEASE" == true ]]; then
+  apk_cert=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' "$OUT/apk-signing.txt")
+  [[ "$apk_cert" == "$APK_CERT_SHA256" ]] || { echo "unexpected release APK signer" >&2; exit 1; }
+fi
 "$BUILD_TOOLS/aapt2" dump badging "$APK_OUT" > "$OUT/badging.txt"
 grep -Fq "package: name='$APP_ID'" "$OUT/badging.txt" || { echo "unexpected APK package" >&2; exit 1; }
 if [[ "$RELEASE" == true ]]; then
