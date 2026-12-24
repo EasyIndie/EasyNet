@@ -77,7 +77,7 @@ EasyNet Connect 不提供托管服务器、网络节点或有偿网络服务，�
 |---|---|---|
 | 应用图标 | 512×512 PNG，32-bit | `docs/assets/store/android/icon-512.png`（已生成） |
 | Feature graphic | 1024×500 PNG/JPG，无 alpha | `docs/assets/store/android/feature-graphic-1024x500.png`（已生成） |
-| 手机截图 | 2–8 张（建议 4 张），16:9 或 9:16，最短边 ≥320px、最长边 ≤3840px；展示真实应用界面 | 待采集：`docs/assets/store/android/screenshots/`（见该目录 README） |
+| 手机截图 | 2–8 张（建议 4 张），最短边 ≥320px、最长边 ≤3840px；展示真实应用界面 | 已采集 4 张（1080×2400）：`docs/assets/store/android/screenshots/01-connect.png`、`02-profiles.png`、`03-servers.png`、`04-settings.png` |
 | 平板截图（可选） | 7"/10" 横竖屏 | 可暂不提供 |
 | Promo video | 可选 YouTube 链接 | 无 |
 | 商店文案 | 英文/中文 | 见本文 |
@@ -215,7 +215,7 @@ gh workflow run android-release.yml --ref main -f ref=main -f version="$(cat VER
 ## 仍需用户/外部完成
 
 - 填写 Play Console 要求的开发者联系邮箱/网站（不要把个人邮箱写入仓库）。
-- 采集商店手机截图，上传商店素材，完成应用内容与 VPN/权限申报，再提交正式审核。
+- 上传商店素材（图标、Feature Graphic、已采集的 4 张手机截图），完成应用内容与 VPN/权限申报，再提交正式审核。
 - 确认售价（建议免费；当前无内购）与销售地区（中国大陆区是否分发需按合规要求决定）。
 - 如需在审核说明中提供测试 VPS，请临时创建一台 `compat` 测试实例并在审核后销毁。
 - 更新 gh-pages 隐私政策页面，使 Android 相机/VPN 说明与仓库 `PRIVACY.md` 一致。
