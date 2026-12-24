@@ -204,6 +204,16 @@ setup_file() {
   grep -Fq 'Android SDK platform 36' "$REPO_ROOT/docs/mobile-release.md"
 }
 
+@test "Android release workflow skips Play upload for existing version codes" {
+  local workflow="$REPO_ROOT/.github/workflows/android-release.yml"
+  local checker="$REPO_ROOT/tools/play_version_exists.rb"
+  [ -x "$checker" ]
+  ruby -c "$checker" >/dev/null
+  grep -Fq "ruby tools/play_version_exists.rb com.easynet.app" "$workflow"
+  grep -Fq "steps.play_version.outputs.exists != 'true'" "$workflow"
+  grep -Fq 'Version code $VERSION_CODE already exists in Google Play; skipping duplicate upload' "$workflow"
+}
+
 @test "mobile release scripts pass shell syntax checks" {
   bash -n "$REPO_ROOT/app/ios/build-ios.sh" \
     "$REPO_ROOT/app/ios/release-ios.sh" \

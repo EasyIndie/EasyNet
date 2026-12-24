@@ -241,7 +241,31 @@ jobs:
             "dist/EasyNetAndroid-${VERSION_NAME}.aab.sha256" \
             --clobber
 
+      - name: Check whether Play version code already exists
+        id: play_version
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          VERSION_CODE: ${{ steps.build.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${GOOGLE_PLAY_SERVICE_ACCOUNT_JSON:-}" ]]; then
+            echo "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON not configured; skipping Google Play upload"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          umask 077
+          PLAY_JSON="$RUNNER_TEMP/play-service-account-check.json"
+          printf '%s' "$GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" > "$PLAY_JSON"
+          trap 'rm -f "$PLAY_JSON"' EXIT
+          result=$(ruby tools/play_version_exists.rb com.easynet.app "$VERSION_CODE" "$PLAY_JSON")
+          echo "Play version check: $result"
+          echo "$result" >> "$GITHUB_OUTPUT"
+          if [[ "$result" == "exists=true" ]]; then
+            echo "Version code $VERSION_CODE already exists in Google Play; skipping duplicate upload"
+          fi
+
       - name: Upload AAB to Google Play internal track (optional)
+        if: steps.play_version.outputs.exists != 'true'
         env:
           GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
           VERSION_NAME: ${{ steps.build.outputs.version_name }}
