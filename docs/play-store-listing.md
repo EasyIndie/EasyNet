@@ -224,13 +224,13 @@ gh workflow run android-release.yml --ref main -f ref=main -f version="$(cat VER
 ## 2026-12-24 上架核查
 
 - 隐私政策已发布，线上 HTML 与 gh-pages 提交 `cf634ab` 一致。
-- Play API 回读仅 internal 有版本（1306），其余轨道为空。英文仅有标题，中文尚未创建，联系信息、描述及图片待填写。
+- Play API 回读仅 internal 有版本（1306），其余轨道为空。随后在 Console 保存了中英文文案、图标、置顶大图及各 4 张手机截图草稿。已保存隐私政策、工具分类、无广告、非政府、无金融及健康功能声明。未送审。
 
 ## 仍需用户/外部完成
 
 - 填写 Play Console 要求的开发者联系邮箱/网站（不要把个人邮箱写入仓库）。
-- 在 Play Console 上传商店素材（图标、Feature Graphic、英文/中文各 4 张手机截图）并保存商品详情；API 提交会自动送审，需人工确认。
+- 优先核实 VPN 组织账号资格。该账号信息中心显示封闭测试至少 12 人连续 14 天，内部测试不能替代。
 - 完成 App content 全部申报：App access、Ads、Content rating、Target audience、Data safety、VPN service、前台服务 `specialUse` 说明、其他类别声明。
-- 确认售价（建议免费；当前无内购）与销售地区（中国大陆区是否分发需按合规要求决定）。
+- 确认[免费基础版与 Pro 永久买断方案](store-pro.md)的定价（当前无内购）与销售地区（中国大陆区是否分发需按合规要求决定）。
 - 如需在审核说明中提供测试 VPS，请临时创建一台 `compat` 测试实例并在审核后销毁。
 - 真机 Play 商店更新与 VPN 连接/重连验收：需等待远程真机额度恢复，或使用已登录测试账号的设备。
