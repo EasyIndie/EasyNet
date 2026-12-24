@@ -92,7 +92,11 @@ jobs:
           security set-keychain-settings -lut 21600 "$KEYCHAIN"
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
           security default-keychain -d user -s "$KEYCHAIN"
-          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          keychains=("$KEYCHAIN")
+          while IFS= read -r path; do
+            [[ -z "$path" ]] || keychains+=("$path")
+          done < <(security list-keychains -d user | sed -E 's/^[[:space:]]*"//; s/"$//')
+          security list-keychains -d user -s "${keychains[@]}"
 
           umask 077
           printf '%s' "$APPLE_CERTIFICATE_P12_BASE64" | base64 -D > "$RUNNER_TEMP/signing.p12"

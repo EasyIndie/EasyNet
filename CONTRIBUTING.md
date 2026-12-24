@@ -158,9 +158,25 @@ CI 中会检查所有 `.sh` 文件的 git mode 是否为 `100755`。
 
 ## 运行测试
 
+### 日常迭代
+
+1. 从更新后的 `main` 创建短期分支。先写能复现问题的最小测试。共享 UI 在修改前后都运行 `python3 tools/iterate.py ui`，布局变动还要验证多视口和实际设备。
+2. 用 `python3 tools/iterate.py --plan` 预览，去掉 `--plan` 执行。默认从当前分支与本地 main 的共同祖先算起，包含未提交和未忽略的新文件。需要对比远端时先 fetch，再传 `--base origin/main`。已经合并的提交用显式范围或 `--base HEAD~1`。
+3. 开发中按需运行 `python3 tools/iterate.py ci release`、`python3 tools/iterate.py core` 或 `EASYNET_TEST_JOBS=4 python3 tools/iterate.py server`。迭代命令默认最多并行 4 个 Bats 文件，设置 `EASYNET_TEST_JOBS=1` 可串行排查。每步打印耗时并在失败时停止。纯文档默认只查差异和版本。平台编译、真客户端、设备和 VPS 验收要按变更风险另做，不能从快速检查推断通过。
+4. 提交前检查 diff、测试和用户可见变更日志。合并后按提交 SHA 查询 `gh run list --commit "$(git rev-parse HEAD)"`。运行 `python3 tools/ci_timing.py RUN_ID` 对比排队、执行与最慢步骤。无已完成步骤时检查 runner 注释，避免把排队失败算作编译时间。并行任务以最后完成的任务为准。
+5. 只删除确认已合并且不被 worktree 占用的功能分支。日常检查不打标签、不上传、不送审。需要分发时另走[三端内测流程](docs/mobile-release.md)。
+
+### 服务端测试
+
 ```bash
-# 运行完整测试套件（28 个 bats 测试文件、366 个测试用例 + shell 语法检查）
+# 默认快速模式，排除 network 和 client 标签
 bash tests/run_all_tests.bash
+
+# 无 GNU parallel 或 rush 时，指定并发数可启用 Python 3 按文件并行
+EASYNET_TEST_JOBS=4 bash tests/run_all_tests.bash
+
+# 包含网络与真实客户端检查，需准备相应依赖
+bash tests/run_all_tests.bash --full
 
 # 运行单个测试文件（开发时更快）
 bats tests/test_env_vars.bats

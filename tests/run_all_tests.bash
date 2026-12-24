@@ -43,4 +43,10 @@ else
 fi
 echo "======================================"
 
+# Explicit opt-in on machines without a Bats parallel backend. Keep cases
+# inside each file serial and preserve the fast/full tag filter.
+if [ "${#JOBS[@]}" -eq 0 ] && [ "${EASYNET_TEST_JOBS:-1}" -gt 1 ] && command -v python3 >/dev/null; then
+    exec python3 "$DIR/../tools/bats_files.py" "$EASYNET_TEST_JOBS" "${FILTER[@]}"
+fi
+
 bats --timing --pretty "${JOBS[@]}" "${FILTER[@]}" "$DIR"/*.bats
