@@ -44,15 +44,21 @@ class RunnerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             sdk = Path(tmp)
             env = dict(os.environ, ANDROID_HOME=tmp, RUNNER_TEMP=tmp)
+            env.pop('ANDROID_NDK_HOME', None)
             def check():
                 return subprocess.check_output(['bash', '-c', script + """
-sdkmanager() { printf '%s\\n' "$@"; }
+sdkmanager() {
+  printf '%s\\n' "$@"
+  if [[ " $* " == *" ndk;28.1.13356709 "* ]]; then
+    bin="$ANDROID_HOME/ndk/28.1.13356709/toolchains/llvm/prebuilt/linux-x86_64/bin"
+    mkdir -p "$bin"
+    touch "$bin/aarch64-linux-android24-clang"
+    chmod +x "$bin/aarch64-linux-android24-clang"
+  fi
+}
 ensure_sdk
+printf 'NDK=%s\\n' "$NDK_HOME"
 """], env=env, text=True)
-            clang = sdk / 'ndk/28.1.13356709/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang'
-            clang.parent.mkdir(parents=True)
-            clang.touch(mode=0o755)
-            self.assertEqual(check().splitlines()[-2:], ['platforms;android-36', 'build-tools;36.0.0'])
             jar = sdk / 'platforms/android-36/android.jar'
             jar.parent.mkdir(parents=True)
             jar.write_bytes(b'jar')
@@ -60,4 +66,13 @@ ensure_sdk
             tools.mkdir(parents=True)
             for binary in ['aapt2', 'd8', 'zipalign', 'apksigner']:
                 (tools / binary).touch(mode=0o755)
-            self.assertEqual(check(), '')
+            pinned = sdk / 'ndk/28.1.13356709'
+            legacy = sdk / 'ndk/27.3.13750724'
+            self.assertEqual(check().splitlines(), [
+                'Installing ndk;28.1.13356709', '--install', 'ndk;28.1.13356709', f'NDK={pinned}'])
+            legacy_clang = legacy / 'toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang'
+            legacy_clang.parent.mkdir(parents=True)
+            legacy_clang.touch(mode=0o755)
+            self.assertEqual(check(), f'NDK={pinned}\n')
+            (pinned / 'toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang').unlink()
+            self.assertEqual(check(), f'NDK={legacy}\n')

@@ -5,18 +5,32 @@ export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?missing Android SDK}}"
 vendor="${RUNNER_TEMP:?}/easynet-android-vendor"
 mkdir -p "$vendor"/{android,kotlin,nsh-cli,zxing}
 
+find_ndk() {
+  local candidate
+  for candidate in \
+    "$ANDROID_HOME/ndk/28.1.13356709" \
+    "${ANDROID_NDK_HOME:-}" \
+    "$ANDROID_HOME/ndk/27.3.13750724"; do
+    [[ -n "$candidate" && -x "$candidate/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" ]] || continue
+    printf '%s\n' "$candidate"
+    return 0
+  done
+  return 1
+}
+
 ensure_sdk() {
-  local ndk="$ANDROID_HOME/ndk/28.1.13356709"
   local tools="$ANDROID_HOME/build-tools/36.0.0"
   local -a missing=()
+  NDK_HOME="$(find_ndk || true)"
   [[ -s "$ANDROID_HOME/platforms/android-36/android.jar" ]] || missing+=('platforms;android-36')
   [[ -x "$tools/aapt2" && -x "$tools/d8" && -x "$tools/zipalign" && -x "$tools/apksigner" ]] || missing+=('build-tools;36.0.0')
-  [[ -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" ]] || missing+=('ndk;28.1.13356709')
+  [[ -n "$NDK_HOME" ]] || missing+=('ndk;28.1.13356709')
   if (( ${#missing[@]} )); then
     echo "Installing ${missing[*]}"
     sdkmanager --install "${missing[@]}"
+    NDK_HOME="$(find_ndk || true)"
   fi
-  test -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+  test -n "$NDK_HOME" && test -x "$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
 }
 
 ensure_packages() {
@@ -62,4 +76,8 @@ for pid in "${pids[@]}"; do
 done
 (( failed == 0 )) || exit 1
 test -x "$vendor/nsh-cli/nsh/bin/nsh"
-echo "ZXING_CORE_JAR=$vendor/zxing/core-3.5.3.jar" >> "${GITHUB_ENV:?}"
+{
+  echo "ANDROID_NDK_HOME=$NDK_HOME"
+  echo "ANDROID_NDK_ROOT=$NDK_HOME"
+  echo "ZXING_CORE_JAR=$vendor/zxing/core-3.5.3.jar"
+} >> "${GITHUB_ENV:?}"

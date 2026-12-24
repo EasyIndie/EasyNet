@@ -201,8 +201,6 @@ jobs:
           set -euo pipefail
           VENDOR="$RUNNER_TEMP/easynet-android-vendor"
           export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.1.13356709"
-          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
           export NSH="$VENDOR/nsh-cli/nsh/bin/nsh"
           export NSH_EMBED_AAR="$VENDOR/android/nsh-embed-android/nsh.aar"
           export LIBBOX_AAR="$VENDOR/android/libbox.aar"
