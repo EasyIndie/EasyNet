@@ -1,0 +1,31 @@
+name: Verify precompiled libbox
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['tools/libbox.py', '.github/workflows/libbox-check.yml']
+  pull_request:
+    paths: ['tools/libbox.py', '.github/workflows/libbox-check.yml']
+
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check clean downloads and offline reuse without Apple runners
+        run: |
+          set -euo pipefail
+          for platform in android ios macos; do
+            python3 tools/libbox.py "$platform"
+            HTTPS_PROXY=http://127.0.0.1:1 python3 tools/libbox.py "$platform"
+          done
+          cd tools/spikes/nsh-embed/.vendor
+          unzip -t android/libbox.aar classes.jar jni/arm64-v8a/libbox.so
+          test -s ios/Libbox.xcframework/ios-arm64/Libbox.framework/Libbox
+          test -s ios/Libbox.xcframework/ios-arm64_x86_64-simulator/Libbox.framework/Libbox
+          test -s macos/Libbox.xcframework/macos-arm64_x86_64/Libbox.framework/Libbox

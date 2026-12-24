@@ -21,8 +21,7 @@ app/
 ## Build and test
 
 Requires macOS 14+ (NSH `0.10.0`'s macOS backend uses `NSView.displayLink`),
-NSH `0.10.0`, Xcode/Swift command-line tools, Rust 1.98+, Go 1.26.10 (for
-Libbox), and macOS Libbox (`tools/spikes/nsh-embed/.vendor/macos/Libbox.xcframework`).
+NSH `0.10.0`, Xcode/Swift command-line tools, Rust 1.98+, Python 3.9+, and macOS Libbox (`tools/spikes/nsh-embed/.vendor/macos/Libbox.xcframework`).
 
 ```sh
 # TSX app
@@ -32,7 +31,8 @@ nsh test
 nsh build App.tsx --release --out bundle
 
 # macOS Libbox (first build / sing-box update)
-bash tools/spikes/nsh-embed/macos/build-libbox-macos.sh
+cd ../..
+python3 tools/libbox.py macos
 
 # Rust host
 cd app

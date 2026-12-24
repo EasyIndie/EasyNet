@@ -4,7 +4,7 @@ set -euo pipefail
 # Builds the macOS Network Extension system extension bundle:
 #   com.easynet.app.tunnel.systemextension
 # It shares PacketTunnelProvider.swift with the iOS Packet Tunnel extension and
-# embeds LibboxMac.xcframework (sing-box libbox).
+# embeds Libbox.xcframework (sing-box libbox).
 #
 # Usage:
 #   ./build-extension.sh --out DIR [--libbox PATH] [--version VERSION]
@@ -40,8 +40,11 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ "$LIBBOX" == "$REPO_ROOT/tools/spikes/nsh-embed/.vendor/macos/Libbox.xcframework" ]]; then
+  python3 "$REPO_ROOT/tools/libbox.py" macos
+fi
 [[ -d "$LIBBOX" ]] || {
-  echo "missing macOS Libbox.xcframework at $LIBBOX (run tools/spikes/nsh-embed/macos/build-libbox-macos.sh)" >&2
+  echo "missing macOS Libbox.xcframework at $LIBBOX (run python3 tools/libbox.py macos)" >&2
   exit 1
 }
 SHARED_PROVIDER="$APP_ROOT/shared/apple/PacketTunnelProvider.swift"

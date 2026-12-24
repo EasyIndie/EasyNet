@@ -340,7 +340,7 @@ setup_file() {
   grep -q 'packet-tunnel-provider-systemextension' "$REPO_ROOT/app/macos/ne/Extension.entitlements.in"
   grep -q 'com.apple.developer.system-extension.install' "$REPO_ROOT/app/macos/ne/Host.entitlements.in"
   grep -q 'Libbox.xcframework' "$REPO_ROOT/app/macos/package.sh"
-  grep -q 'LibboxMac.xcframework' "$REPO_ROOT/.github/workflows/macos-release.yml"
+  grep -q 'python3 tools/libbox.py macos' "$REPO_ROOT/.github/workflows/macos-release.yml"
   ! grep -rq 'easynet-tunnel-helper' "$REPO_ROOT/app/macos/package.sh" "$REPO_ROOT/.github/workflows/macos-release.yml"
 }
 

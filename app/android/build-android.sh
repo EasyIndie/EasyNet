@@ -119,6 +119,9 @@ export PATH="$JAVA_HOME/bin:/opt/homebrew/bin:$PATH"
 [[ -f "$ANDROID_JAR" ]] || { echo "missing $ANDROID_JAR"; exit 1; }
 [[ -x "$BUILD_TOOLS/aapt2" ]] || { echo "missing build-tools 36.0.0"; exit 1; }
 [[ -f "$AAR" ]] || { echo "missing $AAR"; exit 1; }
+if [[ "$LIBBOX_AAR" == "$VENDOR/android/libbox.aar" ]]; then
+  python3 "$REPO_ROOT/tools/libbox.py" android --dest "$VENDOR/android"
+fi
 [[ -f "$LIBBOX_AAR" ]] || { echo "missing $LIBBOX_AAR"; exit 1; }
 [[ -x "$KOTLINC" ]] || { echo "missing kotlinc at $KOTLINC"; exit 1; }
 [[ -f "$KOTLIN_STDLIB" ]] || { echo "missing kotlin-stdlib at $KOTLIN_STDLIB"; exit 1; }

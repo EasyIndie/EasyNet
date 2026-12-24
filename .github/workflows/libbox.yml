@@ -1,0 +1,64 @@
+name: Build libbox dependencies
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [android, ios, macos]
+    runs-on: ${{ matrix.platform == 'android' && 'ubuntu-24.04' || 'macos-15' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: SagerNet/sing-box
+          ref: af6e64c3b69e6132ebaee0e1a3d24e93903f6709
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.26.10'
+          cache: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        if: matrix.platform == 'android'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        if: matrix.platform == 'android'
+      - if: matrix.platform == 'android'
+        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "ndk;28.1.13356709"
+      - name: Compile and package
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          SING_BOX_SRC: ${{ github.workspace }}/upstream
+        run: |
+          set -euo pipefail
+          source server/core/pins.sh
+          test "$EASYNET_PIN_SINGBOX_VERSION" = 1.14.2
+          export SING_BOX_VERSION="v$EASYNET_PIN_SINGBOX_VERSION"
+          mkdir out
+          scripts=tools/spikes/nsh-embed
+          if [[ "$PLATFORM" == android ]]; then
+            export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.1.13356709"
+            LIBBOX_AAR="$PWD/out/libbox.aar" bash "$scripts/android/build-libbox.sh"
+          else
+            script=build-libbox.sh
+            if [[ "$PLATFORM" == macos ]]; then script=build-libbox-macos.sh; fi
+            LIBBOX_XCFRAMEWORK="$RUNNER_TEMP/Libbox.xcframework" bash "$scripts/$PLATFORM/$script"
+            COPYFILE_DISABLE=1 tar czf "out/$PLATFORM.tar.gz" -C "$RUNNER_TEMP" Libbox.xcframework
+          fi
+          shasum -a 256 out/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: libbox-${{ matrix.platform }}
+          path: out/
+          if-no-files-found: error

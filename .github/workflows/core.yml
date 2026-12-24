@@ -128,17 +128,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config unzip zip curl ca-certificates perl make
-      - name: Cache libbox.aar
-        id: cache-libbox
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ~/.cache/easynet/libbox.aar
-          key: libbox-arm64-v8a-singbox-v1.14.2
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: steps.cache-libbox.outputs.cache-hit != 'true'
-        with:
-          go-version: '1.26.10'
-          cache: false
       - name: Prepare Android vendor artifacts
         env:
           RUNNER_TEMP: ${{ runner.temp }}
@@ -158,11 +147,7 @@ jobs:
           export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.1.13356709"
           export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
-          if [[ ! -f "$HOME/.cache/easynet/libbox.aar" ]]; then
-            mkdir -p "$HOME/.cache/easynet"
-            SING_BOX_SRC="$RUNNER_TEMP/sing-box" LIBBOX_AAR="$HOME/.cache/easynet/libbox.aar" bash tools/spikes/nsh-embed/android/build-libbox.sh
-          fi
-          cp "$HOME/.cache/easynet/libbox.aar" "$VENDOR/android/libbox.aar"
+          python3 tools/libbox.py android --dest "$VENDOR/android"
       - name: Build debug APK
         env:
           RUNNER_TEMP: ${{ runner.temp }}
@@ -199,17 +184,6 @@ jobs:
           brew install xcodegen
           brew install longbridge/tap/nsh
           nsh --version
-      - name: Cache Libbox.xcframework
-        id: cache-libbox
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ~/.cache/easynet/Libbox.xcframework
-          key: libbox-ios-singbox-v1.14.2-gomobile-v0.1.12-minimal-v1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: steps.cache-libbox.outputs.cache-hit != 'true'
-        with:
-          go-version: '1.26.10'
-          cache: false
       - name: Prepare iOS vendor artifacts
         env:
           RUNNER_TEMP: ${{ runner.temp }}
@@ -220,12 +194,7 @@ jobs:
           curl -fsSL --retry 3 https://github.com/longbridge/nsh/releases/download/v0.10.0/nsh-embed-ios.zip -o "$RUNNER_TEMP/nsh-embed-ios.zip"
           printf '%s  %s\n' c28876a0d99f7387cf5bbe9baaabc5879d39aa6a7f75b6affff727d2e5b04416 "$RUNNER_TEMP/nsh-embed-ios.zip" | shasum -a 256 -c --strict
           unzip -q "$RUNNER_TEMP/nsh-embed-ios.zip" -d "$VENDOR"
-          if [[ ! -d "$HOME/.cache/easynet/Libbox.xcframework" ]]; then
-            mkdir -p "$HOME/.cache/easynet"
-            SING_BOX_SRC="$RUNNER_TEMP/sing-box" LIBBOX_XCFRAMEWORK="$HOME/.cache/easynet/Libbox.xcframework" bash tools/spikes/nsh-embed/ios/build-libbox.sh
-          fi
-          rm -rf "$VENDOR/Libbox.xcframework"
-          cp -R "$HOME/.cache/easynet/Libbox.xcframework" "$VENDOR/Libbox.xcframework"
+          python3 tools/libbox.py ios
       - name: Build simulator Debug app (unsigned)
         run: app/ios/build-ios.sh --simulator --debug
 

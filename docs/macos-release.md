@@ -69,15 +69,15 @@ Mac App Store 渠道：
 
 ## 本地构建
 
-要求：macOS + Xcode、Rust、NSH 0.10.0、Go 1.26.10、macOS 版
+要求：macOS + Xcode、Rust、NSH 0.10.0、Python 3.9+、macOS 版
 Libbox（`tools/spikes/nsh-embed/.vendor/macos/Libbox.xcframework`）。
 Developer ID 渠道需要 Developer ID Application/Installer 证书与两个 `MAC_APP_DIRECT`
 profile；App Store 渠道需要 Apple Distribution + Mac Installer Distribution 证书与
 两个 `MAC_APP_STORE` profile。
 
 ```sh
-# 构建 macOS Libbox（首次或升级 sing-box 时）
-bash tools/spikes/nsh-embed/macos/build-libbox-macos.sh
+# 下载并校验 macOS Libbox（首次或升级 sing-box 时）
+python3 tools/libbox.py macos
 
 export EASYNET_MACOS_PROFILE=/path/to/EasyNet-macos-app.provisionprofile
 export EASYNET_MACOS_TUNNEL_PROFILE=/path/to/EasyNet-macos-tunnel.provisionprofile

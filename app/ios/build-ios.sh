@@ -58,6 +58,7 @@ if [[ ! -d "$VENDOR_NSH/NativeShell.xcframework" ]]; then
     exit 1
   fi
 fi
+python3 "$REPO_ROOT/tools/libbox.py" ios
 [[ -d "$VENDOR_LIBBOX" ]] || { echo "missing Libbox.xcframework at $VENDOR_LIBBOX" >&2; exit 1; }
 
 echo "==> 1/4 build shared NSH UI bundle"

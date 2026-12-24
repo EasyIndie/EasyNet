@@ -359,3 +359,18 @@ git tag -f X.Y.Z && git push origin X.Y.Z
 ## 有疑问？
 
 如果你对贡献有疑问，欢迎发起 Discussion 或打上 `question` 标签的 Issue。
+
+## 更新三端 libbox
+
+日常构建使用仓库固定的预编译版本。可在仓库根目录提前执行
+`python3 tools/libbox.py android`、`python3 tools/libbox.py ios` 或
+`python3 tools/libbox.py macos`。校验通过后可离线复用，下载或校验失败时停止。
+旧包保存在对应 vendor 目录下的 `.previous-*`，确认新包可用后可以移除。
+Android 和 macOS 显式指定其他库路径时，由调用方校验自定义产物。
+
+仅升级引擎或修改编译参数时需要运行独立工作流。
+
+1. 核对 server/core/pins.sh 中的版本、libbox.yml 中的上游提交和工具链、tools/spikes/nsh-embed 下三端的构建参数。确保上游提交对应目标版本。
+2. 执行 `gh workflow run libbox.yml --ref <分支>`。下载成功任务的产物到空目录，使用 `gh run download <运行编号> --pattern 'libbox-*' --merge`。工作流只有读权限，不会发布应用。
+3. 核对三份文件的 SHA-256 与构建日志，检查 AAR 中的 classes.jar 和 arm64 库、两个框架的架构与符号链接。在空目录分别解压 Apple 包，用仓库根目录下的命令 `PYTHONPATH=tools python3 -c 'from libbox import fingerprint, Path; import sys; print(fingerprint(Path(sys.argv[1])))' /path/to/Libbox.xcframework` 获取目录指纹。
+4. 将三份依赖、相应源码和校验清单放入单独的 GitHub 预发布，使用新的 libbox-vX.Y.Z-rN 标签，保留旧版本，关闭 Latest。更新 tools/libbox.py 的 TAG、SHA 和 INSTALLED，测试干净安装和重复安装后再合入。回滚时恢复之前的固定值。

@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+- Android、iOS 和 macOS 默认下载并校验预编译 libbox，常规构建无需安装 Go。
+
 ## [0.13.6] - 候选版（Play 内部测试）
 
 ### 变更
@@ -1022,6 +1024,8 @@ libbox 建立连接，HTTPS 出口切换为测试 VPS 地址，断开后恢复 `
 - 测试 362 → 386。
 
 ## [Unreleased]
+
+- Android、iOS 和 macOS 默认下载并校验预编译 libbox，常规构建无需安装 Go。
 
 ## [0.10.1] - 2026-12-22
 
