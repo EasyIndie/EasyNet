@@ -10,7 +10,7 @@ on:
       version:
         description: "Version name for non-tag builds"
         type: string
-        default: "0.13.5"
+        default: "0.13.6"
       build_number:
         description: "Build number (defaults to workflow run number)"
         type: string

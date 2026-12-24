@@ -73,10 +73,15 @@ setup_file() {
   grep -q 'android.permission.CAMERA' "$REPO_ROOT/app/android/AndroidManifest.xml"
   grep -q 'com.google.zxing' "$REPO_ROOT/app/android/src/com/easynet/app/QrDecoder.kt"
   grep -q 'decodeImage' "$REPO_ROOT/app/android/src/com/easynet/app/QrDecoder.kt"
-  grep -q 'QrImagePickerActivity' "$REPO_ROOT/app/android/src/com/easynet/app/MainActivity.kt"
-  grep -q '取消选择二维码图片' "$REPO_ROOT/app/android/src/com/easynet/app/QrImagePickerActivity.kt"
-  grep -q 'READ_MEDIA_IMAGES' "$REPO_ROOT/app/android/AndroidManifest.xml"
-  grep -q 'requestLegacyExternalStorage' "$REPO_ROOT/app/android/AndroidManifest.xml"
+  local host="$REPO_ROOT/app/android/src/com/easynet/app/MainActivity.kt"
+  grep -q 'Intent.ACTION_OPEN_DOCUMENT' "$host"
+  grep -q 'Intent.CATEGORY_OPENABLE' "$host"
+  grep -Fq 'type = "image/*"' "$host"
+  grep -Fq 'uri.scheme != "content"' "$host"
+  grep -q '已取消选择二维码图片' "$host"
+  if grep -Eq 'READ_MEDIA_|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE|requestLegacyExternalStorage|QrImagePickerActivity' "$REPO_ROOT/app/android/AndroidManifest.xml"; then
+    return 1
+  fi
   grep -q 'camera unavailable; using QR image picker fallback' "$REPO_ROOT/app/android/src/com/easynet/app/MainActivity.kt"
   grep -q '"qr_camera"' "$REPO_ROOT/app/android/src/com/easynet/app/MainActivity.kt"
   grep -q 'qrCameraAvailable' "$REPO_ROOT/app/ui/state.ts"

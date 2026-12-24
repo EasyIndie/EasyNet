@@ -415,7 +415,10 @@ class MainActivity : Activity() {
     private fun openQrImagePicker() {
         try {
             startActivityForResult(
-                Intent(this, QrImagePickerActivity::class.java),
+                Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                },
                 QR_IMAGE_REQUEST,
             )
         } catch (error: Throwable) {
@@ -425,11 +428,7 @@ class MainActivity : Activity() {
     }
 
     private fun readUriBytes(uri: Uri): ByteArray {
-        val stream = if (uri.scheme == "file") {
-            uri.path?.let { File(it).inputStream() }
-        } else {
-            contentResolver.openInputStream(uri)
-        } ?: throw IllegalStateException("无法读取所选图片")
+        val stream = contentResolver.openInputStream(uri) ?: throw IllegalStateException("无法读取所选图片")
         stream.use { input ->
             val output = java.io.ByteArrayOutputStream()
             val buffer = ByteArray(8192)
@@ -685,13 +684,15 @@ class MainActivity : Activity() {
             val reply = qrReply
             qrReply = null
             if (reply == null) return
-            val uriText = data?.getStringExtra(QrImagePickerActivity.EXTRA_URI).orEmpty()
-            if (resultCode != RESULT_OK || uriText.isEmpty()) {
-                val error = data?.getStringExtra(QrImagePickerActivity.EXTRA_ERROR)?.trim().orEmpty()
-                reply.reject(error.ifEmpty { "已取消选择二维码图片；也可以改用订阅链接导入" })
+            if (resultCode != RESULT_OK) {
+                reply.reject("已取消选择二维码图片；也可以改用订阅链接导入")
                 return
             }
-            val uri = Uri.parse(uriText)
+            val uri = data?.data
+            if (uri == null || uri.scheme != "content") {
+                reply.reject("无法读取所选图片，请重新选择或改用订阅链接导入")
+                return
+            }
             coreExecutor.execute {
                 try {
                     val bytes = readUriBytes(uri)
