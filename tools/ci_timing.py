@@ -19,16 +19,23 @@ def summarize(job):
     longest = max(steps, key=lambda s: seconds(s['started_at'], s['completed_at']))
     start = job['started_at']
     duration = seconds(start, job['completed_at']) if job.get('completed_at') else '-'
-    return [job['name'], status, seconds(job['created_at'], start), duration,
+    # GitHub carries forward previous successes with the retry's creation time.
+    queued = seconds(job['created_at'], start)
+    return [job['name'], status, queued if queued >= 0 else 'reused', duration,
             f"{seconds(longest['started_at'], longest['completed_at'])}s {longest['name']}"]
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('runs', nargs='+', type=int)
-    for run in parser.parse_args().runs:
+    parser.add_argument('--attempt', type=int, help='Inspect one run attempt, e.g. 1 before retry')
+    args = parser.parse_args()
+    if args.attempt is not None and args.attempt < 1:
+        parser.error('Attempt must be positive')
+    attempt = f'/attempts/{args.attempt}' if args.attempt else ''
+    for run in args.runs:
         data = subprocess.check_output(['gh', 'api', '--paginate', '--slurp',
-            f'repos/{{owner}}/{{repo}}/actions/runs/{run}/jobs?per_page=100'])
+            f'repos/{{owner}}/{{repo}}/actions/runs/{run}{attempt}/jobs?per_page=100'])
         print(f'Run {run}: job\tstatus\tqueue(s)\trun(s)\tlongest step')
         for page in json.loads(data):
             for job in page['jobs']:
