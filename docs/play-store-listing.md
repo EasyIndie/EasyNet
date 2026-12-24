@@ -136,13 +136,13 @@ subscription URL. A temporary review VPS and SSH key can be provided on request.
 - 数据收集/共享明细：全部数据类别 `Not collected` / `Not shared`
 - 需要说明的权限：
   - `CAMERA`：仅在用户主动扫描订阅二维码时使用；相机帧与二维码内容仅在本机处理，不上传、不保存照片
-  - `READ_MEDIA_IMAGES` / `READ_EXTERNAL_STORAGE`（仅 Android 12 及以下，`maxSdkVersion=32`）：仅在用户选择本地二维码图片时读取图片，用于本机解码，不上传、不保存副本
+  - `READ_MEDIA_IMAGES` / `READ_EXTERNAL_STORAGE`（后者仅限 API 32 及以下）：用户打开选图器后读取可访问的图片，显示最多 60 张缩略图，在本机解码选中图片中的二维码，不上传、不保存副本
   - `INTERNET` / `ACCESS_NETWORK_STATE`：SSH/HTTPS 管理连接、订阅拉取、用户自己的云/DNS API、
     VPN 隧道到用户自己的服务器
   - `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE`：用户点击连接后维持 VPN 隧道前台服务
   - `BIND_VPN_SERVICE`：仅用于 Android `VpnService` 建立到用户自有服务器的隧道
 - 不申请：位置、通讯录、麦克风、短信、`AD_ID`、后台定位；不申请写入外部存储。
-- `READ_MEDIA_IMAGES` 属于 Play 受限权限，需在 Play Console 的 App content 中完成照片和视频权限声明，说明仅用于用户主动选择二维码图片。若审核要求，后续可改用系统 Photo Picker 以移除该权限。
+- `READ_MEDIA_IMAGES` 属于 Play 受限权限，需在 Play Console 的 App content 中完成照片和视频权限声明，说明仅用于用户主动选择二维码图片。根据 [Google Play 受限权限说明](https://support.google.com/googleplay/android-developer/answer/16935362)，单次二维码导入建议在送审前改用系统选图器，移除广泛读取权限。另测 PICO 4 上选图、取消与粘贴链接的可用性。若修改已上传的 1305，需使用新版本码重新构建并内测。
 - 无账号系统、无第三方登录、无数据经纪商/广告用途。
 
 ### VPN service（Google Play VPN 政策申报）
@@ -230,5 +230,5 @@ gh workflow run android-release.yml --ref main -f ref=main -f version="$(cat VER
 - 完成 App content 全部申报：App access、Ads、Content rating、Target audience、Data safety、VPN service、照片/媒体权限声明、前台服务 `specialUse` 说明、其他类别声明。
 - 确认售价（建议免费；当前无内购）与销售地区（中国大陆区是否分发需按合规要求决定）。
 - 如需在审核说明中提供测试 VPS，请临时创建一台 `compat` 测试实例并在审核后销毁。
-- 更新 gh-pages 隐私政策页面，使 Android 相机、照片读取和 VPN 说明与仓库 `PRIVACY.md` 一致。
+- 发布并复核 gh-pages 隐私政策。2026-12-24 核查时，线上页面仍称不请求相册权限，需改为说明 Android 选图器读取图片、生成缩略图和本机解码的行为。
 - 真机 Play 商店更新与 VPN 连接/重连验收：需等待远程真机额度恢复，或使用已登录测试账号的设备。

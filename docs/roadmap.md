@@ -18,8 +18,8 @@
 
 ### 2026-12-24 验收补充
 
-- Android 新构建统一为 `com.easynet.app`。API 35 ARM64 只读模拟器验证旧版 0.13.1 和迁移后签名 APK 可并存，UID 不同。新包冷启动、桥接就绪、VPN 服务与磁贴注册、快捷指令目标解析通过。尚未验证 Play 包名可用性、真机隧道或 Play 安装升级。见[迁移说明](mobile-release.md#包名迁移与互操作)。
-- Play App Signing 已切换为导入现有应用签名密钥，独立 AAB 上传密钥证书已登记；内部测试 0.13.3 (1303) 已发布，Play 签名通用 APK 证书与本地应用签名证书一致。0.13.5 / 1305 已作为正式候选版本准备。Android 15 API 35 Google Play 模拟器验证 GitHub 0.13.2 (1302) → Play 签名 0.13.3 (1303) → GitHub 0.13.5 (1305) 覆盖升级：简体中文设置保留，`firstInstallTime` 与 UID 不变；相机运行时权限、扫码 Activity、CONNECT/DISCONNECT/TOGGLE intent 与快捷方式注册通过。Play 通用 APK 含 PairIP 许可证保护，侧载不能替代 Play 商店安装；真实 Play 商店更新和 VPN 真机重连仍待带 Play 账号设备或远程真机额度恢复。Windows 上 Android 17 / API 37 模拟器存在系统服务不稳定问题。
+- Android 新构建统一为 `com.easynet.app`。API 35 ARM64 只读模拟器验证旧版 0.13.1 和迁移后签名 APK 可并存，UID 不同。新包冷启动、桥接就绪、VPN 服务与磁贴注册、快捷指令目标解析通过。Play 已接受新包名，仍待验证真机隧道与 Play 商店安装升级。见[迁移说明](mobile-release.md#包名迁移与互操作)。
+- Play App Signing 已切换为导入现有应用签名密钥，独立 AAB 上传密钥证书已登记；内部测试 0.13.3 (1303) 已发布，Play 签名通用 APK 证书与本地应用签名证书一致。0.13.5 / 1305 已发布至 Play 内部测试轨道。[Android 发布工作流](https://github.com/EasyIndie/EasyNet/actions/runs/51509134367) 已验证签名构建和重复上传跳过逻辑。GitHub 最新正式版仍为 0.13.1。Android 15 API 35 Google Play 模拟器验证 GitHub 0.13.2 (1302) → Play 签名 0.13.3 (1303) → GitHub 0.13.5 (1305) 覆盖升级：简体中文设置保留，`firstInstallTime` 与 UID 不变；相机运行时权限、扫码 Activity、CONNECT/DISCONNECT/TOGGLE intent 与快捷方式注册通过。Play 通用 APK 含 PairIP 许可证保护，侧载不能替代 Play 商店安装；真实 Play 商店更新和 VPN 真机重连仍待带 Play 账号设备或远程真机额度恢复。Windows 上 Android 17 / API 37 模拟器存在系统服务不稳定问题。
 
 - 自建订阅的 `Proxy → Auto` 组合使用固定版本 sing-box 1.14.2 做本地回环测试。两个模拟 HTTP 节点使用 2 秒探测间隔，较快的 A 停用后新请求切到 B。正式配置间隔为 5 分钟。导入订阅的「测速并自动选择」是手动触发的 TCP 测速。
 - 临时 Ubuntu 24.04 VPS（compat）从 0.13.0 开始，错误 SHA-256 回滚至 0.13.0，正确摘要升级至 0.13.1。三次检查均为 6 个服务 active、配置哈希一致、权限 600、快照无残留。两次流量读取收发均增长。实例和临时 SSH 密钥已销毁。

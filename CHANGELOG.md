@@ -7,10 +7,11 @@
 
 ## [Unreleased]
 
+## [0.13.5] - 候选版（Play 内部测试）
+
 ### 变更
 
-- Android 发布构建保留 APK 原签名，AAB 使用独立的 Play 上传密钥。构建时核对两种产物的证书指纹。
-
+- Android 发布构建保留 APK 原签名，AAB 使用独立的 Play 上传密钥。构建时核对两种产物的证书指纹。发布流程检测到 Play 已有相同版本码时会跳过重复上传。
 - Android 包名从 `com.easynet.android` 改为 `com.easynet.app`，同步更新 JNI、VPN、快捷方式和 Google Play 上传目标。旧版不能原地升级，请先保留旧应用并按[迁移说明](docs/mobile-release.md#包名迁移与互操作)重新配置。
 
 ### 修复
