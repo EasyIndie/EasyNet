@@ -342,7 +342,6 @@ mod tests {
         use std::time::{Duration, Instant};
         use std::{
             fs,
-            os::unix::fs::PermissionsExt,
             process::{Command, Stdio},
         };
         let dir = tempfile::tempdir().unwrap();
@@ -375,6 +374,7 @@ exec sleep 30
         .unwrap();
         #[cfg(target_os = "macos")]
         {
+            use std::os::unix::fs::PermissionsExt;
             let checksum = root.join("sha256sum");
             fs::write(&checksum, "#!/bin/sh\nexec /usr/bin/shasum -a 256 \"$@\"\n").unwrap();
             fs::set_permissions(checksum, fs::Permissions::from_mode(0o755)).unwrap();
