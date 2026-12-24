@@ -31,6 +31,12 @@ ensure_sdk() {
     NDK_HOME="$(find_ndk || true)"
   fi
   test -n "$NDK_HOME" && test -x "$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+  if [[ -n "${GITHUB_ENV:-}" ]]; then
+    {
+      echo "ANDROID_NDK_HOME=$NDK_HOME"
+      echo "ANDROID_NDK_ROOT=$NDK_HOME"
+    } >> "$GITHUB_ENV"
+  fi
 }
 
 ensure_packages() {
@@ -76,8 +82,4 @@ for pid in "${pids[@]}"; do
 done
 (( failed == 0 )) || exit 1
 test -x "$vendor/nsh-cli/nsh/bin/nsh"
-{
-  echo "ANDROID_NDK_HOME=$NDK_HOME"
-  echo "ANDROID_NDK_ROOT=$NDK_HOME"
-  echo "ZXING_CORE_JAR=$vendor/zxing/core-3.5.3.jar"
-} >> "${GITHUB_ENV:?}"
+echo "ZXING_CORE_JAR=$vendor/zxing/core-3.5.3.jar" >> "${GITHUB_ENV:?}"
