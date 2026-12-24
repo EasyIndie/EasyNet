@@ -220,7 +220,6 @@ def sync(client: Client, app_id: str, version: str):
             "promotionalText": PROMO,
             "supportUrl": SUPPORT_URL,
             "marketingUrl": MARKETING_URL,
-            "whatsNew": WHATS_NEW,
         }
         if existing:
             client.request(
@@ -374,6 +373,29 @@ def prepare_release(client: Client, app_id: str, version: str, build_number: str
             versions.append(item)
         attach_build(client, app_id, platform, version, build_number)
     sync(client, app_id, version)
+    for platform in ("IOS", "MAC_OS"):
+        item = version_for(client, app_id, platform, version)
+        locs = client.get_all(
+            f"/appStoreVersions/{item['id']}/appStoreVersionLocalizations", {"limit": 50}
+        )
+        loc = next((x for x in locs if x.get("attributes", {}).get("locale") == "en-US"), None)
+        if loc:
+            try:
+                client.request(
+                    "PATCH",
+                    f"/appStoreVersionLocalizations/{loc['id']}",
+                    body={
+                        "data": {
+                            "type": "appStoreVersionLocalizations",
+                            "id": loc["id"],
+                            "attributes": {"whatsNew": WHATS_NEW},
+                        }
+                    },
+                )
+                print(f"{platform}: updated What's New")
+            except SystemExit as error:
+                message = str(error).splitlines()[0][:180]
+                print(f"{platform}: What's New not editable yet ({message})")
 
     versions = client.get_all(f"/apps/{app_id}/appStoreVersions", {"limit": 50})
     platform_versions = {}
