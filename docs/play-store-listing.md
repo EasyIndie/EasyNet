@@ -12,8 +12,7 @@
 - 支持页面：https://easynet.jokerhub.cn/support.html
 - 营销页面：https://easynet.jokerhub.cn/
 - 源代码：https://github.com/EasyIndie/EasyNet
-- 商店素材目录：`docs/assets/store/android/`（已生成 512 图标与 1024×500 Feature Graphic；
-  手机截图待从真机/模拟器采集，见 `screenshots/README.md`）
+- 商店素材目录：`docs/assets/store/android/`（已有 512 图标、1024×500 Feature Graphic，以及英文/中文各 4 张 1080×2400 手机截图，见 `screenshots/README.md`）
 
 ## 商店文案（英文，en-US）
 
@@ -137,11 +136,13 @@ subscription URL. A temporary review VPS and SSH key can be provided on request.
 - 数据收集/共享明细：全部数据类别 `Not collected` / `Not shared`
 - 需要说明的权限：
   - `CAMERA`：仅在用户主动扫描订阅二维码时使用；相机帧与二维码内容仅在本机处理，不上传、不保存照片
+  - `READ_MEDIA_IMAGES` / `READ_EXTERNAL_STORAGE`（仅 Android 12 及以下，`maxSdkVersion=32`）：仅在用户选择本地二维码图片时读取图片，用于本机解码，不上传、不保存副本
   - `INTERNET` / `ACCESS_NETWORK_STATE`：SSH/HTTPS 管理连接、订阅拉取、用户自己的云/DNS API、
     VPN 隧道到用户自己的服务器
   - `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE`：用户点击连接后维持 VPN 隧道前台服务
   - `BIND_VPN_SERVICE`：仅用于 Android `VpnService` 建立到用户自有服务器的隧道
-- 不申请：位置、通讯录、麦克风、短信、存储/照片读取、`AD_ID`、后台定位。
+- 不申请：位置、通讯录、麦克风、短信、`AD_ID`、后台定位；不申请写入外部存储。
+- `READ_MEDIA_IMAGES` 属于 Play 受限权限，需在 Play Console 的 App content 中完成照片和视频权限声明，说明仅用于用户主动选择二维码图片。若审核要求，后续可改用系统 Photo Picker 以移除该权限。
 - 无账号系统、无第三方登录、无数据经纪商/广告用途。
 
 ### VPN service（Google Play VPN 政策申报）
@@ -155,7 +156,9 @@ subscription URL. A temporary review VPS and SSH key can be provided on request.
 - Play Console 的 **App content → VPN service** 需按上述内容填报并提交；如审核要求，提供
   审核测试服务器/说明（见 App access）。
 - 隐私政策已说明 VPN 权限仅用于用户操作的隧道；请确保 gh-pages 隐私政策同步更新 Android
-  相机/VPN 说明。
+  相机、照片读取和 VPN 说明。
+- 还需完成 Play Console 的前台服务类型（`specialUse`）和照片/媒体权限说明；如审核要求，提供
+  VPN 用途说明及临时测试服务器。
 
 ### 其他 App content 申报
 
@@ -170,6 +173,8 @@ subscription URL. A temporary review VPS and SSH key can be provided on request.
 - Target audience：18+
 - TV/Chromebook/ Wear：仅手机/平板；非 Android TV、非 Wear
 - Advertising ID：否
+- 照片和视频权限：仅二维码图片选择，仅本机解码，不收集/共享
+- 前台服务特殊用途：用户主动连接后维持 VPN 隧道
 - Play App Signing：已配置为导入现有应用签名密钥，应用签名证书与上传密钥证书均已核对
 
 ## 权限与隐私对应表
@@ -181,6 +186,8 @@ subscription URL. A temporary review VPS and SSH key can be provided on request.
 | `android.permission.FOREGROUND_SERVICE` | VPN 隧道前台服务 | 是 | 连接时 |
 | `android.permission.FOREGROUND_SERVICE_SPECIAL_USE` | Android 14+ VPN 类型前台服务 | 是 | 连接时 |
 | `android.permission.CAMERA` | 扫描订阅二维码 | 否（仅扫码时） | 首次点“扫描二维码”时运行时请求 |
+| `android.permission.READ_MEDIA_IMAGES` | 选择本地二维码图片（Android 13+） | 否（仅选图时） | 首次点“从图片选择”时运行时请求 |
+| `android.permission.READ_EXTERNAL_STORAGE`（`maxSdkVersion=32`） | 选择本地二维码图片（Android 12 及以下） | 否（仅选图时） | 首次选图时运行时请求 |
 | `android.permission.BIND_VPN_SERVICE`（service 权限） | 系统 VPN 授权 | 是 | 首次连接时系统确认 |
 
 ## 上传与审核流程
@@ -212,10 +219,16 @@ gh workflow run android-release.yml --ref main -f ref=main -f version="$(cat VER
 上传步骤在 `.github/workflows/android-release.yml`：无 secret 时打印跳过并成功完成构建；
 配置后使用 `fastlane supply --aab ... --track internal --release_status draft`，不会自动提交审核。
 
+商店详情与图片的 Play API 提交会自动送审（当前应用不允许 `changesNotSentForReview`），
+因此在应用内容申报未完成前不要通过 API 提交 store listing；可先在 Play Console 保存草稿，
+待所有 App content 项齐全后再由负责人确认送审。
+
 ## 仍需用户/外部完成
 
 - 填写 Play Console 要求的开发者联系邮箱/网站（不要把个人邮箱写入仓库）。
-- 上传商店素材（图标、Feature Graphic、已采集的 4 张手机截图），完成应用内容与 VPN/权限申报，再提交正式审核。
+- 在 Play Console 上传商店素材（图标、Feature Graphic、英文/中文各 4 张手机截图）并保存商品详情；API 提交会自动送审，需人工确认。
+- 完成 App content 全部申报：App access、Ads、Content rating、Target audience、Data safety、VPN service、照片/媒体权限声明、前台服务 `specialUse` 说明、其他类别声明。
 - 确认售价（建议免费；当前无内购）与销售地区（中国大陆区是否分发需按合规要求决定）。
 - 如需在审核说明中提供测试 VPS，请临时创建一台 `compat` 测试实例并在审核后销毁。
-- 更新 gh-pages 隐私政策页面，使 Android 相机/VPN 说明与仓库 `PRIVACY.md` 一致。
+- 更新 gh-pages 隐私政策页面，使 Android 相机、照片读取和 VPN 说明与仓库 `PRIVACY.md` 一致。
+- 真机 Play 商店更新与 VPN 连接/重连验收：需等待远程真机额度恢复，或使用已登录测试账号的设备。
