@@ -174,7 +174,10 @@ jobs:
       - name: Detect Android command-line tools
         id: sdk
         run: |
-          if ! command -v sdkmanager >/dev/null; then
+          sdk_bin="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}/cmdline-tools/latest/bin"
+          if [[ -x "$sdk_bin/sdkmanager" ]]; then
+            echo "$sdk_bin" >> "$GITHUB_PATH"
+          elif ! command -v sdkmanager >/dev/null; then
             echo "missing=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
