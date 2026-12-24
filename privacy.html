@@ -47,7 +47,8 @@
 <li>VPN / Network Extension permission is used only to establish the secure connection tunnel you request (iOS Network Extension, Android VpnService, macOS privileged helper);</li>
 <li>Network access is used for SSH management, profile retrieval, provider APIs, and connection tunnels;</li>
 <li>Camera access is requested only when you choose to scan a subscription QR code (iOS, Android and macOS); camera frames and QR contents are processed only on your device, are not saved as photos and are not uploaded;</li>
-<li>On Android, when you open the QR image picker, the app requests permission to read images (storage access on Android 12 and earlier). It reads accessible images to display up to 60 thumbnails and decodes the QR code in the image you select. This happens on your device. The app does not upload the images or save copies. You can decline access and paste a subscription link instead.</li>
+<li>Starting with Android app version 0.13.6, the system file picker lets you choose a single QR image. The app reads only that image, decodes it on your device and does not upload or save a copy. It does not request photo library or storage permissions.</li>
+<li>In Android app version 0.13.5, when you open the QR image picker, the app requests permission to read images (storage access on Android 12 and earlier). It reads accessible images to display up to 60 thumbnails and decodes the QR code in the image you select. This happens on your device. The app does not upload the images or save copies. You can decline access and paste a subscription link instead.</li>
 <li>Foreground service permission on Android is used only to keep the VPN tunnel active while connected;</li>
 <li>EasyNet Connect does not request contacts, location, microphone, or advertising identifier access.</li>
 </ul>
