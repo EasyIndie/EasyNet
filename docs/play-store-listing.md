@@ -1,6 +1,6 @@
 # Google Play 上架与审核材料（EasyNet Connect）
 
-开发者账号已开通。Google Cloud 发布服务账号已创建，用户已创建 Play 应用。首次上传前仍需核对包名、签名及测试轨道权限。未配置 GitHub 发布凭据时，工作流跳过 Play 上传。
+开发者账号已开通。Google Cloud 发布服务账号已创建并授予本应用权限，GitHub Secret `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` 已配置。Play 应用已创建，应用签名与独立上传密钥已登记，首次内部测试上传及签名核对已完成；正式候选版本为 `0.13.5`。
 
 - 应用名称：`EasyNet Connect`
 - 包名：`com.easynet.app`
@@ -170,7 +170,7 @@ subscription URL. A temporary review VPS and SSH key can be provided on request.
 - Target audience：18+
 - TV/Chromebook/ Wear：仅手机/平板；非 Android TV、非 Wear
 - Advertising ID：否
-- Play App Signing：待配置并核对应用签名证书
+- Play App Signing：已配置为导入现有应用签名密钥，应用签名证书与上传密钥证书均已核对
 
 ## 权限与隐私对应表
 
@@ -214,9 +214,8 @@ gh workflow run android-release.yml --ref main -f ref=main -f version="$(cat VER
 
 ## 仍需用户/外部完成
 
-- 核对应用记录并上传第一个 AAB（Play Console 需人工接受协议/
-  完成付款资料/开发者资料）。
 - 填写 Play Console 要求的开发者联系邮箱/网站（不要把个人邮箱写入仓库）。
+- 采集商店手机截图，上传商店素材，完成应用内容与 VPN/权限申报，再提交正式审核。
 - 确认售价（建议免费；当前无内购）与销售地区（中国大陆区是否分发需按合规要求决定）。
 - 如需在审核说明中提供测试 VPS，请临时创建一台 `compat` 测试实例并在审核后销毁。
 - 更新 gh-pages 隐私政策页面，使 Android 相机/VPN 说明与仓库 `PRIVACY.md` 一致。

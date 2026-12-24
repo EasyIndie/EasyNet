@@ -10,7 +10,7 @@ on:
       version:
         description: "Version name for non-tag builds"
         type: string
-        default: "0.13.2"
+        default: "0.13.5"
       release_tag:
         description: "Existing GitHub Release tag to attach the APK to (optional)"
         type: string

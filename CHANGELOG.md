@@ -15,7 +15,7 @@
 
 ### 修复
 
-- Android 目标 API 级别提升至 36，修复 Google Play 上传 AAB 时因目标 API 低于 36 被拒绝的问题；版本号更新为 0.13.2。
+- Android 目标 API 级别提升至 36，修复 Google Play 上传 AAB 时因目标 API 低于 36 被拒绝的问题。
 - 修复 `easynet-controller logs` 等待远端持续跟踪结束而没有输出的问题。默认返回最近 40 条核心服务日志，指定服务或 `deploy` 时返回最近 120 条，脱敏后退出。服务器上的 `easynet logs` 仍可实时跟踪。
 
 ## [0.13.1] - 2026-12-23
