@@ -73,20 +73,13 @@ jobs:
           cargo fmt -- --check
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo test --workspace --locked
-
-  macos-host:
-    name: macOS host checks
-    runs-on: macos-15
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: stable
+      # Reuse the allocated Mac and compatible core dependencies.
       - name: Check macOS host crate
-        run: |
-          cd app
-          cargo check --workspace --locked
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        working-directory: app
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/core/target
+        run: cargo check --workspace --locked
 
   ui:
     name: Shared UI checks

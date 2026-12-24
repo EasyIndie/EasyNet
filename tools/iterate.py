@@ -33,7 +33,7 @@ def select(paths):
             scopes.add('ui')
         if path.startswith('core/'):
             scopes.add('core')
-        if path.startswith(('app/macos/', 'app/Cargo.', 'app/shared/')) and sys.platform == 'darwin':
+        if path.startswith(('core/', 'app/macos/', 'app/Cargo.', 'app/shared/')) and sys.platform == 'darwin':
             scopes.add('macos')
         if path.startswith(('server/', 'tests/')) and not path.startswith(
                 ('tests/test_mobile_release.', 'tests/test_macos_pkg.', 'tests/test_release_signing.')):
