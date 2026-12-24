@@ -18,11 +18,11 @@
 
 - **App name**（≤30）：`EasyNet Connect`
 - **Short description**（≤80）：
-  `Local-first manager for your own VPS and server.`（49 字符）
+  `Connect to your own VPN, import subscriptions and manage your VPS.`
 - **Full description**（≤4000）：
 
 ```text
-EasyNet Connect is a local-first manager for your own VPS and self-hosted server.
+EasyNet Connect is a VPN client and server manager. Import a compatible HTTPS subscription or connect to your own server. Android uses VpnService to route traffic through the tunnel you start.
 
 Features:
 - Add your own server with SSH key authentication and host-key verification
@@ -36,20 +36,20 @@ Features:
 - Keys and sensitive local data are encrypted with Keychain/Keystore-backed keys
 
 Requirements:
-- A VPS or server that you control and run the EasyNet server on
-- SSH access to that server
-- Optional cloud/DNS features require your own Vultr/Cloudflare API credentials or an HTTPS subscription URL
+- For subscription import, use a compatible HTTPS link. No SSH access is needed.
+- For server management, use a VPS you control with SSH access.
+- Optional cloud and DNS features require your own Vultr or Cloudflare API credentials.
 
 EasyNet Connect does not provide hosted servers, network nodes or a managed network service. It does not collect analytics, advertising data or account information.
 ```
 
 - **中文文案（zh-CN，可选但建议）**：
   - 应用名称：`EasyNet Connect`
-  - 简短说明：`本地优先的自有 VPS 与服务器管理工具`
+  - 简短说明：`连接自有 VPN，导入订阅，管理自己的 VPS。`
   - 完整说明：
 
 ```text
-EasyNet Connect 是本地优先的自有 VPS 与自托管服务器管理工具。
+EasyNet Connect 是一款 VPN 客户端和服务器管理工具。你可以导入兼容的 HTTPS 订阅，也可以连接自己的服务器。Android 通过 VpnService 将流量转发到你主动开启的 VPN 隧道。
 
 功能：
 - 使用 SSH 密钥认证与主机指纹校验添加自己的服务器
@@ -63,9 +63,9 @@ EasyNet Connect 是本地优先的自有 VPS 与自托管服务器管理工具�
 - SSH 密钥与敏感本地数据使用系统密钥库（Keychain/Keystore）保护的密钥加密
 
 使用要求：
-- 一台由你控制并运行 EasyNet 服务端的 VPS 或服务器
-- 该服务器的 SSH 访问权限
-- 可选云/DNS 功能需要你自己的 Vultr / Cloudflare API 凭据或 HTTPS 订阅地址
+- 导入订阅只需兼容的 HTTPS 订阅链接，无需 SSH 权限。
+- 管理服务器需要你控制的 VPS 及其 SSH 访问权限。
+- 可选云管理和 DNS 功能需要你自己的 Vultr 或 Cloudflare API 凭据。
 
 EasyNet Connect 不提供托管服务器、网络节点或有偿网络服务，不收集分析、广告或账号信息。
 ```
@@ -221,6 +221,11 @@ gh workflow run android-release.yml --ref main -f ref=main -f version="$(cat VER
 因此在应用内容申报未完成前不要通过 API 提交 store listing；可先在 Play Console 保存草稿，
 待所有 App content 项齐全后再由负责人确认送审。
 
+## 2026-12-24 上架核查
+
+- 隐私政策已发布，线上 HTML 与 gh-pages 提交 `cf634ab` 一致。
+- Play API 回读仅 internal 有版本（1306），其余轨道为空。英文仅有标题，中文尚未创建，联系信息、描述及图片待填写。
+
 ## 仍需用户/外部完成
 
 - 填写 Play Console 要求的开发者联系邮箱/网站（不要把个人邮箱写入仓库）。
@@ -228,5 +233,4 @@ gh workflow run android-release.yml --ref main -f ref=main -f version="$(cat VER
 - 完成 App content 全部申报：App access、Ads、Content rating、Target audience、Data safety、VPN service、前台服务 `specialUse` 说明、其他类别声明。
 - 确认售价（建议免费；当前无内购）与销售地区（中国大陆区是否分发需按合规要求决定）。
 - 如需在审核说明中提供测试 VPS，请临时创建一台 `compat` 测试实例并在审核后销毁。
-- 发布并复核 gh-pages 隐私政策。2026-12-24 核查时，线上页面仍称不请求相册权限，需区分 1305 的相册访问与 1306 的系统单图选择。
 - 真机 Play 商店更新与 VPN 连接/重连验收：需等待远程真机额度恢复，或使用已登录测试账号的设备。
