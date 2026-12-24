@@ -56,8 +56,13 @@ def install(platform, dest):
         return
     with tempfile.TemporaryDirectory(dir=dest) as tmp:
         archive = Path(tmp) / asset
-        subprocess.run(['curl', '-fsSL', '--proto', '=https', '--retry', '3',
-                        '-o', archive, f'{BASE}/{asset}'], check=True)
+        url = f'{BASE}/{asset}'
+        command = ['curl', '-fsSL', '--proto', '=https', '--retry', '5', '--retry-delay', '3']
+        token = os.environ.get('GH_TOKEN')
+        if token:
+            command += ['-H', f'Authorization: Bearer {token}']
+        command += ['-o', archive, url]
+        subprocess.run(command, check=True)
         if digest(archive) != SHA[platform]:
             raise ValueError(f'SHA-256 mismatch for {asset}')
         if not android:
