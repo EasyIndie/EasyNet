@@ -60,6 +60,7 @@ SCRIPT
     [ "$(cat "$root/project/VERSION")" = "1.2.3" ]
     [ "$(cat "$root/project/.env")" = "KEEP=1" ]
     grep -q 'restart all' "$root/restart.log"
+    [ -z "$(find "$root/backups" -mindepth 1 -print -quit)" ]
 
     # Rollback path: install changes .env -> verification fails -> snapshot restored.
     rm -f "$root/restart.log"
@@ -161,4 +162,63 @@ SCRIPT
     [ "$(cat "$root/project/.env")" = "KEEP=1" ]
     grep -q 'restart all' "$root/restart.log"
     [ -z "$(find "$root/backups" -mindepth 1 -print -quit)" ]
+}
+
+@test "failed rollback keeps the upgrade snapshot and reports its path" {
+    local root="$BATS_TEST_TMPDIR/upgrade-retain"
+    mkdir -p "$root/project/scripts" "$root/backups" "$root/bin"
+    cp -R "$REPO_ROOT/server/core" "$root/project/scripts/core"
+    cat > "$root/project/scripts/easynet" <<'SCRIPT'
+#!/usr/bin/env bash
+set -euo pipefail
+if [ "${1:-}" = "restart" ]; then
+    printf '%s\n' "$*" >> "${EASYNET_RESTART_MARKER:?}"
+    exit 0
+fi
+SCRIPT
+    local source="$root/project/scripts/easynet-upgrader"
+    sed '/^main "\$@"$/d' "$REPO_ROOT/server/easynet" > "$source"
+    cat >> "$source" <<'APPEND'
+cmd_upgrade "$@"
+APPEND
+    printf '1.0.0\n' > "$root/project/VERSION"
+    printf 'KEEP=1\n' > "$root/project/.env"
+    chmod 600 "$root/project/.env"
+    cat > "$root/project/scripts/install.sh" <<'SCRIPT'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "${EASYNET_VERSION:-unknown}" > "${EASYNET_PROJECT_DIR:?}/VERSION"
+printf 'KEEP=changed\n' > "${EASYNET_PROJECT_DIR:?}/.env"
+SCRIPT
+    chmod 755 "$root/project/scripts/install.sh"
+    cat > "$root/bin/systemctl" <<'SCRIPT'
+#!/usr/bin/env bash
+if [ "${1:-}" = "show" ]; then echo "not-found"; exit 0; fi
+if [ "${1:-}" = "is-active" ]; then echo "active"; exit 0; fi
+exit 0
+SCRIPT
+    chmod 755 "$root/bin/systemctl"
+    cat > "$root/bin/cp" <<'SCRIPT'
+#!/usr/bin/env bash
+set -euo pipefail
+if [ "${1:-}" = "-a" ] && [[ "${2:-}" == */backups/* ]]; then
+    exit 1
+fi
+exec /bin/cp "$@"
+SCRIPT
+    chmod 755 "$root/bin/cp"
+
+    export PATH="$root/bin:$PATH"
+    export EASYNET_PROJECT_DIR="$root/project"
+    export EASYNET_UPGRADE_BACKUP_ROOT="$root/backups"
+    export EASYNET_RESTART_MARKER="$root/restart.log"
+    run bash "$source" 1.2.3
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"自动回滚失败，升级前快照保留在:"* ]]
+    local snapshots
+    snapshots="$(find "$root/backups" -mindepth 1 -maxdepth 1 -type d)"
+    [ "$(printf '%s\n' "$snapshots" | grep -c .)" -eq 1 ]
+    [ "$(cat "$snapshots/VERSION")" = "1.0.0" ]
+    [ "$(cat "$snapshots/.env")" = "KEEP=1" ]
+    [ ! -e "$root/project" ]
 }
