@@ -215,9 +215,10 @@ setup_file() {
   local checker="$REPO_ROOT/tools/play_version_exists.rb"
   [ -x "$checker" ]
   ruby -c "$checker" >/dev/null
-  grep -Fq "ruby tools/play_version_exists.rb com.easynet.app" "$workflow"
+  grep -Fq "EasyIndie/EasyRelease/play-version@android-v0.5.0" "$workflow"
+  grep -Fq "package_name: com.easynet.app" "$workflow"
+  grep -Fq "steps.play_credentials.outputs.configured == 'true'" "$workflow"
   grep -Fq "steps.play_version.outputs.exists != 'true'" "$workflow"
-  grep -Fq 'Version code $VERSION_CODE already exists in Google Play; skipping duplicate upload' "$workflow"
 }
 
 @test "mobile release scripts pass shell syntax checks" {

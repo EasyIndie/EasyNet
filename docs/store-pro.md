@@ -23,8 +23,8 @@
 
 ## 不送审时的自动化
 
-- Play 用 ruby tools/play_version_exists.rb com.easynet.app 1306 "$PLAY_JSON" 查询版本。一次性商品用 [list](https://developers.google.com/android-publisher/api-ref/rest/v3/monetization.onetimeproducts/list) 读取。HTTP 204 记录为无返回内容。禁止将错误视为不存在。
-- ASC 可用 gh workflow run asc-metadata.yml --ref main -f task=check-store。检查每一项输出，脚本容许部分命令失败。避免用公开 CI 输出含私人审核资料的原始响应。
+- Play 用 ruby tools/play_version_exists.rb com.easynet.app 1306 "$PLAY_JSON" 查询版本（CI 的 `store-readiness.yml` 使用 EasyRelease `play-version@android-v0.5.0` 同一只读逻辑）。一次性商品用 [list](https://developers.google.com/android-publisher/api-ref/rest/v3/monetization.onetimeproducts/list) 读取。HTTP 204 记录为无返回内容。禁止将错误视为不存在。
+- ASC 可用 gh workflow run asc-metadata.yml --ref main -f task=check-store。检查每一项输出，脚本容许部分命令失败。避免用公开 CI 输出含私人审核资料的原始响应。只读草稿检查工作流 `store-readiness.yml` 使用 EasyRelease `apple-store@apple-v0.9.0`（只输出缺项字段名）。
 - 商店素材在本地校验。Play 的 [edits.commit](https://developers.google.com/android-publisher/api-ref/rest/v3/edits/commit) 不能保证只存草稿。不要在有人编辑 Console 时并发创建 edit。当前禁止提交、发布、激活商品、创建标签或运行上传工作流。
 
 ### 只读检查与本地导出

@@ -157,7 +157,8 @@ workflow：`.github/workflows/android-release.yml`
 
 - 构建并上传签名 APK + AAB + SHA-256；tag 构建自动附加到 GitHub Release。
 - 构建后调用 EasyRelease `android@android-v0.4.0` 复核包名、版本、ABI、targetSdk、debug 钩子及 APK/AAB 两把证书指纹，并上传 `android-manifest.json`。
-- 若配置了 `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` secret，会使用 fastlane supply 上传 AAB
+- 若配置了 `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` secret，会先用 EasyRelease
+  `play-version@android-v0.5.0` 只读查询 versionCode，再用 fastlane supply 上传 AAB
   到 Google Play `internal` track，并创建 draft release（不自动提交审核）。
 - Play Console 前置：核对已创建应用的包名 `com.easynet.app` 和 Play App Signing 配置、
   为服务账号授予该应用只读和测试发布权限，将 JSON Key 保存到 GitHub secret。
