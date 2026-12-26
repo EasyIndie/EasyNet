@@ -1,0 +1,34 @@
+{
+  "bundles": [
+    {
+      "identifier": "com.easynet.app",
+      "name": "EasyNet App",
+      "capabilities": ["SYSTEM_EXTENSION_INSTALL", "NETWORK_EXTENSIONS"],
+      "profile_names": {
+        "developer-id": "EasyNet App Developer ID",
+        "appstore": "EasyNet App App Store",
+        "ios": "EasyNet App iOS App Store"
+      },
+      "file_names": {
+        "developer-id": "EasyNet-macos-app.provisionprofile",
+        "appstore": "EasyNet-macos-app-appstore.provisionprofile",
+        "ios": "EasyNet-ios-app.provisionprofile"
+      }
+    },
+    {
+      "identifier": "com.easynet.app.tunnel",
+      "name": "EasyNet Tunnel",
+      "capabilities": ["NETWORK_EXTENSIONS"],
+      "profile_names": {
+        "developer-id": "EasyNet Tunnel Developer ID",
+        "appstore": "EasyNet Tunnel App Store",
+        "ios": "EasyNet Tunnel iOS App Store"
+      },
+      "file_names": {
+        "developer-id": "EasyNet-macos-tunnel.provisionprofile",
+        "appstore": "EasyNet-macos-tunnel-appstore.provisionprofile",
+        "ios": "EasyNet-ios-tunnel.provisionprofile"
+      }
+    }
+  ]
+}
