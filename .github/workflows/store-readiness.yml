@@ -15,32 +15,29 @@ jobs:
         run: |
           python3 tools/store_readiness.py
           python3 tools/test_store_readiness.py
-      - name: Check Play generated APK availability
-        env:
-          SERVICE_KEY: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+      - name: Parse VERSION for Play versionCode
+        id: version
         run: |
-          set -eu
-          umask 077
-          PLAY_JSON="$(mktemp)"
-          export PLAY_JSON
-          trap 'rm -f "$PLAY_JSON"' EXIT
-          printf '%s' "$SERVICE_KEY" > "$PLAY_JSON"
-          python3 tools/store_readiness.py --play
+          set -euo pipefail
+          IFS=. read -r major minor patch < VERSION
+          echo "code=$((major * 10000 + minor * 100 + patch))" >> "$GITHUB_OUTPUT"
+
+      - name: Check Play generated APK availability
+        uses: EasyIndie/EasyRelease/play-version@android-v0.5.0
+        with:
+          package_name: com.easynet.app
+          version_code: ${{ steps.version.outputs.code }}
+          service_account_json: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          output_dir: dist/easyrelease
+
       - name: Check Apple drafts without printing review contacts
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
-        env:
-          KEY: ${{ secrets.APPLE_ASC_API_KEY }}
-          ASC_KEY_ID: ${{ secrets.APPLE_ASC_API_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
-        run: |
-          set -eu
-          umask 077
-          ASC_KEY_PATH="$(mktemp)"
-          export ASC_KEY_PATH
-          trap 'rm -f "$ASC_KEY_PATH"' EXIT
-          if [[ "$KEY" == *"BEGIN PRIVATE KEY"* ]]; then
-            printf '%s\n' "$KEY" > "$ASC_KEY_PATH"
-          else
-            printf '%s' "$KEY" | base64 --decode > "$ASC_KEY_PATH"
-          fi
-          python3 tools/store_readiness.py --apple
+        uses: EasyIndie/EasyRelease/apple-store@apple-v0.9.0
+        with:
+          mode: readiness
+          bundle_id: com.easynet.app
+          platforms: IOS,MAC_OS
+          asc_key_id: ${{ secrets.APPLE_ASC_API_KEY_ID }}
+          asc_issuer_id: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+          asc_key_p8: ${{ secrets.APPLE_ASC_API_KEY }}
+          output_dir: dist/easyrelease

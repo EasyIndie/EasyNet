@@ -183,32 +183,32 @@ jobs:
             "dist/EasyNetAndroid-${VERSION_NAME}.aab.sha256" \
             --clobber
 
-      - name: Check whether Play version code already exists
+      - name: Detect Google Play credentials
+        id: play_credentials
         if: inputs.build_only != true
-        id: play_version
         env:
           GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
-          VERSION_CODE: ${{ steps.build.outputs.version_code }}
         run: |
           set -euo pipefail
-          if [[ -z "${GOOGLE_PLAY_SERVICE_ACCOUNT_JSON:-}" ]]; then
+          if [[ -n "${GOOGLE_PLAY_SERVICE_ACCOUNT_JSON:-}" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
             echo "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON not configured; skipping Google Play upload"
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          umask 077
-          PLAY_JSON="$RUNNER_TEMP/play-service-account-check.json"
-          printf '%s' "$GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" > "$PLAY_JSON"
-          trap 'rm -f "$PLAY_JSON"' EXIT
-          result=$(ruby tools/play_version_exists.rb com.easynet.app "$VERSION_CODE" "$PLAY_JSON")
-          echo "Play version check: $result"
-          echo "$result" >> "$GITHUB_OUTPUT"
-          if [[ "$result" == "exists=true" ]]; then
-            echo "Version code $VERSION_CODE already exists in Google Play; skipping duplicate upload"
           fi
 
+      - name: Check whether Play version code already exists
+        id: play_version
+        if: inputs.build_only != true && steps.play_credentials.outputs.configured == 'true'
+        uses: EasyIndie/EasyRelease/play-version@android-v0.5.0
+        with:
+          package_name: com.easynet.app
+          version_code: ${{ steps.build.outputs.version_code }}
+          service_account_json: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          output_dir: easyrelease
+
       - name: Upload AAB to Google Play internal track (optional)
-        if: inputs.build_only != true && steps.play_version.outputs.exists != 'true'
+        if: inputs.build_only != true && steps.play_credentials.outputs.configured == 'true' && steps.play_version.outputs.exists != 'true'
         env:
           GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
           VERSION_NAME: ${{ steps.build.outputs.version_name }}
