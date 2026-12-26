@@ -186,7 +186,7 @@ jobs:
 
       - name: Export signed IPA with EasyRelease
         id: export
-        uses: EasyIndie/EasyRelease/apple-ios-export@apple-v0.8.0
+        uses: EasyIndie/EasyRelease/apple-ios-export@apple-v0.8.1
         with:
           archive: app/ios/build-release/EasyNet.xcarchive
           export_dir: app/ios/build-release/export
