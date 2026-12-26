@@ -81,6 +81,7 @@ app/ios/release-ios.sh --upload
 
 workflow：`.github/workflows/ios-release.yml`
 
+- 上传步骤调用 EasyRelease `apple-upload@apple-v0.7.0`（先 validate 再 upload），签名与导出仍由本仓库完成
 - `workflow_dispatch` 输入：`ref`、`version`、`build_number`、`upload_testflight`、`release_tag`
 - 推送版本 tag（如 `0.10.0`）时自动构建 IPA 并附加到 GitHub Release，默认不上传 TestFlight
 - 构建过程会下载并校验 NSH embed iOS zip，必要时从 sing-box `v1.14.2` 构建并缓存
@@ -155,6 +156,7 @@ BUNDLETOOL_JAR=/path/to/bundletool-all-1.18.3.jar \
 workflow：`.github/workflows/android-release.yml`
 
 - 构建并上传签名 APK + AAB + SHA-256；tag 构建自动附加到 GitHub Release。
+- 构建后调用 EasyRelease `android@android-v0.4.0` 复核包名、版本、ABI、targetSdk、debug 钩子及 APK/AAB 两把证书指纹，并上传 `android-manifest.json`。
 - 若配置了 `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` secret，会使用 fastlane supply 上传 AAB
   到 Google Play `internal` track，并创建 draft release（不自动提交审核）。
 - Play Console 前置：核对已创建应用的包名 `com.easynet.app` 和 Play App Signing 配置、

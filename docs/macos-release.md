@@ -184,8 +184,8 @@ SIGN_SHA1=<Apple-Distribution-SHA1> \
 - 校验 App Sandbox / Network Extension / System Extension / camera entitlements、
   embedded profiles、隐私清单，以及不存在外部 helper 可执行文件；
 - 使用 `build-appstore-pkg.sh` 生成无脚本的 App Store PKG 并上传 artifact；
-- 勾选 `upload_appstore` 时先 `altool --validate-app` 再 `altool --upload-app` 上传到
-  App Store Connect（不会自动提交审核，需在 App Store Connect 中手动选择构建并提交）。
+- 勾选 `upload_appstore` 时调用 EasyRelease `apple-upload@apple-v0.7.0`（先 validate 再
+  upload）上传到 App Store Connect（不会自动提交审核，需在 App Store Connect 中手动选择构建并提交）。
 
 需要的仓库 Secrets：
 

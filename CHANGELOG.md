@@ -7,6 +7,7 @@
 
 ## [Unreleased]
 
+- 发布工作流接入 EasyRelease：Android 产物由通用 action 复核并生成 manifest；Apple IPA/PKG 上传统一走 EasyRelease `apple-upload`。
 - Android、iOS 和 macOS 默认下载并校验预编译 libbox，常规构建无需安装 Go。
 - 服务端 `easynet upgrade` 和客户端远程升级在安装中断、SSH 断连或输出通道关闭时停止安装子进程、自动回滚并清理升级快照。
 
