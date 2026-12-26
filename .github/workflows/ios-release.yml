@@ -177,10 +177,37 @@ jobs:
           export ASC_API_KEY_PATH="$KEY_DIR/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"
           export ASC_API_KEY_ID="$APPLE_ASC_API_KEY_ID"
           export ASC_ISSUER_ID="$APPLE_ASC_ISSUER_ID"
-          app/ios/release-ios.sh --build
+          app/ios/build-ios.sh --archive
+          {
+            echo "EASYNET_APP_PROFILE_SPECIFIER=$EASYNET_APP_PROFILE_SPECIFIER"
+            echo "EASYNET_TUNNEL_PROFILE_SPECIFIER=$EASYNET_TUNNEL_PROFILE_SPECIFIER"
+            echo "TEAM_ID=$TEAM_ID"
+          } >> "$GITHUB_ENV"
 
+      - name: Export signed IPA with EasyRelease
+        id: export
+        uses: EasyIndie/EasyRelease/apple-ios-export@apple-v0.8.0
+        with:
+          archive: app/ios/build-release/EasyNet.xcarchive
+          export_dir: app/ios/build-release/export
+          method: app-store-connect
+          team_id: ${{ env.TEAM_ID }}
+          signing_style: manual
+          provisioning_profiles: |
+            com.easynet.app=${{ env.EASYNET_APP_PROFILE_SPECIFIER }}
+            com.easynet.app.tunnel=${{ env.EASYNET_TUNNEL_PROFILE_SPECIFIER }}
+          upload_symbols: "true"
+          manage_app_version_and_build_number: "false"
+          output_dir: dist/easyrelease-ios-export
+
+      - name: Collect IPA and checksum
+        env:
+          VERSION_NAME: ${{ steps.build.outputs.version_name }}
+          IPA_PATH: ${{ steps.export.outputs.ipa_path }}
+        run: |
+          set -euo pipefail
           mkdir -p dist
-          cp app/ios/build-release/export/EasyNet.ipa "dist/EasyNet-${VERSION_NAME}.ipa"
+          cp "$IPA_PATH" "dist/EasyNet-${VERSION_NAME}.ipa"
           (cd dist && shasum -a 256 "EasyNet-${VERSION_NAME}.ipa" > "EasyNet-${VERSION_NAME}.ipa.sha256")
 
       - name: Upload workflow artifact

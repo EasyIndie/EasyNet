@@ -81,7 +81,7 @@ app/ios/release-ios.sh --upload
 
 workflow：`.github/workflows/ios-release.yml`
 
-- 上传步骤调用 EasyRelease `apple-upload@apple-v0.7.0`（先 validate 再 upload），签名与导出仍由本仓库完成
+- 归档由 `app/ios/build-ios.sh --archive` 完成；IPA 导出调用 EasyRelease `apple-ios-export@apple-v0.8.0`（manual profiles）；上传调用 EasyRelease `apple-upload@apple-v0.7.0`
 - `workflow_dispatch` 输入：`ref`、`version`、`build_number`、`upload_testflight`、`release_tag`
 - 推送版本 tag（如 `0.10.0`）时自动构建 IPA 并附加到 GitHub Release，默认不上传 TestFlight
 - 构建过程会下载并校验 NSH embed iOS zip，必要时从 sing-box `v1.14.2` 构建并缓存
