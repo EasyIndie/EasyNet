@@ -57,7 +57,8 @@ GitHub Release（Developer ID）渠道：
 - `dist/EasyNet-<VERSION>.pkg`：Developer ID Installer 签名，包含
   `/Applications/EasyNet.app`（含 System Extension 与 embedded profiles）；
 - `dist/EasyNet-<VERSION>.pkg.sha256`；
-- 可选：`dist/EasyNet-<VERSION>-notarized.zip`（公证并 staple 的 app 备份）。
+- 可选：`dist/EasyNet-<VERSION>-notarized.zip`（公证并 staple 的 app 备份）；
+- `dist/EasyNet-<VERSION>-app-manifest.json` / `-pkg-manifest.json`（EasyRelease 公证与校验记录）。
 
 Mac App Store 渠道：
 
@@ -172,7 +173,7 @@ SIGN_SHA1=<Apple-Distribution-SHA1> \
 - 校验 host/extension entitlements 与 embedded profiles；
 - 先对 app 公证并 staple，再对 pkg 公证并 staple，校验 `spctl`、
   `pkgutil --check-signature`；
-- 上传 pkg、sha256、公证结果及公证后的 app zip；
+- 上传 pkg、sha256、EasyRelease manifest 及公证后的 app zip；
 - tag 触发或指定 `release_tag` 时，把 `EasyNet-<VERSION>.pkg` 与 `.pkg.sha256`
   附加到 GitHub Release。
 
