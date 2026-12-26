@@ -197,7 +197,7 @@ setup_file() {
   grep -q 'bundletool-all-1.18.3.jar' "$REPO_ROOT/.github/workflows/android-release.yml"
   [ -f "$REPO_ROOT/.github/workflows/ios-release.yml" ]
   grep -q 'build-ios.sh --archive' "$REPO_ROOT/.github/workflows/ios-release.yml"
-  grep -q 'EasyIndie/EasyRelease/apple-ios-export@apple-v0.8.0' "$REPO_ROOT/.github/workflows/ios-release.yml"
+  grep -q 'EasyIndie/EasyRelease/apple-ios-export@apple-v0.8.1' "$REPO_ROOT/.github/workflows/ios-release.yml"
 }
 
 @test "Android targets API 36 required by Google Play" {

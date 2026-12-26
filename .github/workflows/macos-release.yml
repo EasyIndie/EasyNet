@@ -144,7 +144,7 @@ jobs:
 
       - name: Notarize and verify app with EasyRelease
         id: notarize_app
-        uses: EasyIndie/EasyRelease/apple@apple-v0.8.0
+        uses: EasyIndie/EasyRelease/apple@apple-v0.8.1
         with:
           artifact: app/dist/EasyNet.app
           mode: developer-id
@@ -158,7 +158,7 @@ jobs:
 
       - name: Build unsigned PKG with EasyRelease
         id: pkg_build
-        uses: EasyIndie/EasyRelease/apple-pkg@apple-v0.8.0
+        uses: EasyIndie/EasyRelease/apple-pkg@apple-v0.8.1
         with:
           app: app/dist/EasyNet.app
           pkg_id: com.easynet.app.pkg
@@ -169,7 +169,7 @@ jobs:
 
       - name: Sign, notarize and verify PKG with EasyRelease
         id: pkg_release
-        uses: EasyIndie/EasyRelease/apple@apple-v0.8.0
+        uses: EasyIndie/EasyRelease/apple@apple-v0.8.1
         with:
           artifact: dist/EasyNet-${{ steps.build.outputs.version_name }}.pkg
           mode: developer-id
