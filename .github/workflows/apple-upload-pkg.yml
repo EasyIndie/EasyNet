@@ -36,31 +36,11 @@ jobs:
           ls -l dist
           test -f "dist/EasyNet-${VERSION_NAME}-appstore.pkg"
       - name: Validate and upload to App Store Connect
-        env:
-          VERSION_NAME: ${{ inputs.version }}
-          APPLE_ASC_API_KEY: ${{ secrets.APPLE_ASC_API_KEY }}
-          APPLE_ASC_API_KEY_ID: ${{ secrets.APPLE_ASC_API_KEY_ID }}
-          APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
-        run: |
-          set -euo pipefail
-          umask 077
-          KEY_DIR="$RUNNER_TEMP/asc"
-          mkdir -p "$KEY_DIR"
-          if [[ "$APPLE_ASC_API_KEY" == *"BEGIN PRIVATE KEY"* ]]; then
-            printf '%s\n' "$APPLE_ASC_API_KEY" > "$KEY_DIR/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"
-          else
-            printf '%s' "$APPLE_ASC_API_KEY" | base64 -D > "$KEY_DIR/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"
-          fi
-          chmod 600 "$KEY_DIR/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"
-          KEY_PATH="$KEY_DIR/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"
-          PKG="$GITHUB_WORKSPACE/dist/EasyNet-${VERSION_NAME}-appstore.pkg"
-          if xcrun altool --help 2>&1 | grep -q -- '--api-key'; then
-            xcrun altool --validate-app -f "$PKG" --api-key "$APPLE_ASC_API_KEY_ID" --api-issuer "$APPLE_ASC_ISSUER_ID" --p8-file-path "$KEY_PATH"
-            xcrun altool --upload-app -f "$PKG" --api-key "$APPLE_ASC_API_KEY_ID" --api-issuer "$APPLE_ASC_ISSUER_ID" --p8-file-path "$KEY_PATH"
-          else
-            mkdir -p "$HOME/.appstoreconnect/private_keys"
-            cp "$KEY_PATH" "$HOME/.appstoreconnect/private_keys/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"
-            chmod 600 "$HOME/.appstoreconnect/private_keys/AuthKey_${APPLE_ASC_API_KEY_ID}.p8"
-            xcrun altool --validate-app -f "$PKG" -t osx --apiKey "$APPLE_ASC_API_KEY_ID" --apiIssuer "$APPLE_ASC_ISSUER_ID"
-            xcrun altool --upload-app -f "$PKG" -t osx --apiKey "$APPLE_ASC_API_KEY_ID" --apiIssuer "$APPLE_ASC_ISSUER_ID"
-          fi
+        uses: EasyIndie/EasyRelease/apple-upload@apple-v0.7.0
+        with:
+          artifact: dist/EasyNet-${{ inputs.version }}-appstore.pkg
+          platform: osx
+          asc_key_id: ${{ secrets.APPLE_ASC_API_KEY_ID }}
+          asc_issuer_id: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+          asc_key_p8: ${{ secrets.APPLE_ASC_API_KEY }}
+          output_dir: dist/easyrelease
