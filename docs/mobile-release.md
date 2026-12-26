@@ -9,11 +9,12 @@
 
 | 平台 | 内测渠道 | 当前证据与限制 |
 | --- | --- | --- |
-| iOS、macOS | [TestFlight 内部测试](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/) | 0.13.6 的 [iOS 27](https://github.com/EasyIndie/EasyNet/actions/runs/51598501943) 和 [macOS 28](https://github.com/EasyIndie/EasyNet/actions/runs/51598512031) 已上传，[ASC 回读](https://github.com/EasyIndie/EasyNet/actions/runs/51600793392)均为 VALID。尚未核实测试组、到期状态和安装。仅限有适当权限的团队成员，最多 100 人，单个构建最多 90 天。 |
-| Android | [Google Play 内部测试](https://support.google.com/googleplay/android-developer/answer/9845334) | 已发布 0.13.6（1306），最多 100 人。维护受邀账号清单。正式版地区设置不会限制内部测试。 |
+| iOS、macOS | [TestFlight 内部测试](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/) | 0.13.6 的 [iOS 29](https://github.com/EasyIndie/EasyNet/actions/runs/52010410700) 和 [macOS 30](https://github.com/EasyIndie/EasyNet/actions/runs/52012402439) 已通过 EasyRelease `apple-ios-export` / `apple-upload` 上传，[ASC 回读](https://github.com/EasyIndie/EasyNet/actions/runs/52016569981)均为 VALID。尚未核实测试组归属和真机安装。仅限有适当权限的团队成员，最多 100 人，单个构建最多 90 天。 |
+| Android | [Google Play 内部测试](https://support.google.com/googleplay/android-developer/answer/9845334) | 已发布 0.13.6（1306）；[0.13.7（1307）](https://github.com/EasyIndie/EasyNet/actions/runs/52009831483) 已通过 EasyRelease `play-version` 查询和 fastlane 上传到 Play internal track 草稿，需在 Play Console 确认/开始发布后由测试者安装。最多 100 人。维护受邀账号清单。正式版地区设置不会限制内部测试。 |
 
 - 禁止将 TestFlight 邀请作为付费权益。按 [Apple 2.2](https://developer.apple.com/app-store/review/guidelines/#beta-testing) 保留公开发布目标，测试也需符合审核指南。不要为普通用户授予后台权限。
 - 上传新 Apple 构建前检查测试组自动分发配置。当前 iOS 上传命令是常规上传，不保证构建标记为 TestFlight Internal Only。不要将上传、分组、邀请与送审混为一步。
+- macOS Developer ID 公证/PKG 链路已通过 [run 52018693396](https://github.com/EasyIndie/EasyNet/actions/runs/52018693396) 验证（app/pkg 均 Accepted，Gatekeeper 通过）。
 - 无浏览器查询 Apple 构建可执行 `gh workflow run apple-store-metadata.yml --ref main -f action=builds`。Play 只读查询见[商店检查](store-pro.md)。不要使用版本标签触发内测。
 
 ### 三端内测命令
