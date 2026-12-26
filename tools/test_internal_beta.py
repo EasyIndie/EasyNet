@@ -38,7 +38,7 @@ class BetaTest(unittest.TestCase):
 
     def test_android_gates(self):
         workflow = (ROOT/'.github/workflows/android-release.yml').read_text()
-        for command in ('gh release upload', 'ruby tools/play_version_exists.rb', 'fastlane supply'):
+        for command in ('gh release upload', 'EasyIndie/EasyRelease/play-version@android-v0.5.0', 'fastlane supply'):
             step = workflow.split(command, 1)
             self.assertEqual(len(step), 2)
             self.assertIn('if: inputs.build_only != true', step[0].rsplit('- name:', 1)[1])
