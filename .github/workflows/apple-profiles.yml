@@ -32,35 +32,38 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Generate profiles
-        env:
-          APPLE_ASC_API_KEY: ${{ secrets.APPLE_ASC_API_KEY }}
-          APPLE_ASC_API_KEY_ID: ${{ secrets.APPLE_ASC_API_KEY_ID }}
-          APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
-          DISTRIBUTION_SHA1: ${{ inputs.distribution_sha1 }}
-          DEVELOPER_ID_SHA1: ${{ inputs.developer_id_sha1 }}
-        run: |
-          set -euo pipefail
-          umask 077
-          KEY="$RUNNER_TEMP/AuthKey.p8"
-          if [[ "$APPLE_ASC_API_KEY" == *"BEGIN PRIVATE KEY"* ]]; then
-            printf '%s\n' "$APPLE_ASC_API_KEY" > "$KEY"
-          else
-            printf '%s' "$APPLE_ASC_API_KEY" | base64 -D > "$KEY"
-          fi
-          chmod 600 "$KEY"
-          export ASC_KEY_PATH="$KEY"
-          export ASC_KEY_ID="$APPLE_ASC_API_KEY_ID"
-          export ASC_ISSUER_ID="$APPLE_ASC_ISSUER_ID"
-          rm -rf profiles
-          mkdir -p profiles
-          SIGN_SHA1="$DEVELOPER_ID_SHA1" \
-            python3 tools/apple_macos_profiles.py --distribution developer-id --out profiles
-          SIGN_SHA1="$DISTRIBUTION_SHA1" \
-            python3 tools/apple_macos_profiles.py --distribution appstore --out profiles
-          SIGN_SHA1="$DISTRIBUTION_SHA1" \
-            python3 tools/apple_macos_profiles.py --distribution ios --out profiles
-          ls -l profiles
+      - name: Generate Developer ID profiles
+        uses: EasyIndie/EasyRelease/apple-profiles@apple-v0.9.0
+        with:
+          config: release/apple-bundles.json
+          distribution: developer-id
+          sign_sha1: ${{ inputs.developer_id_sha1 }}
+          asc_key_id: ${{ secrets.APPLE_ASC_API_KEY_ID }}
+          asc_issuer_id: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+          asc_key_p8: ${{ secrets.APPLE_ASC_API_KEY }}
+          out: profiles
+
+      - name: Generate App Store profiles
+        uses: EasyIndie/EasyRelease/apple-profiles@apple-v0.9.0
+        with:
+          config: release/apple-bundles.json
+          distribution: appstore
+          sign_sha1: ${{ inputs.distribution_sha1 }}
+          asc_key_id: ${{ secrets.APPLE_ASC_API_KEY_ID }}
+          asc_issuer_id: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+          asc_key_p8: ${{ secrets.APPLE_ASC_API_KEY }}
+          out: profiles
+
+      - name: Generate iOS profiles
+        uses: EasyIndie/EasyRelease/apple-profiles@apple-v0.9.0
+        with:
+          config: release/apple-bundles.json
+          distribution: ios
+          sign_sha1: ${{ inputs.distribution_sha1 }}
+          asc_key_id: ${{ secrets.APPLE_ASC_API_KEY_ID }}
+          asc_issuer_id: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+          asc_key_p8: ${{ secrets.APPLE_ASC_API_KEY }}
+          out: profiles
 
       - name: Encrypt profiles artifact
         env:

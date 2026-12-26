@@ -94,7 +94,7 @@ workflow：`.github/workflows/ios-release.yml`
 | `APPLE_CERTIFICATE_P12_BASE64` / `APPLE_CERTIFICATE_P12_PASSWORD` | 已有 Apple 签名证书（当前仓库该证书为 Developer ID Application，**不包含** iOS 分发身份） |
 | `APPLE_DISTRIBUTION_P12_BASE64` / `APPLE_DISTRIBUTION_P12_PASSWORD` | **iOS workflow 需要**：从 Keychain Access 导出 `Apple Distribution: ... (2N62934Y28)` 证书及私钥的 p12（base64）和密码 |
 | `APPLE_ASC_API_KEY` / `APPLE_ASC_API_KEY_ID` / `APPLE_ASC_ISSUER_ID` | App Store Connect API Key（自动签名和 TestFlight 上传） |
-| `APPLE_PROFILE_APP_BASE64` / `APPLE_PROFILE_TUNNEL_BASE64` | 主 app / VPN Extension 的 `IOS_APP_STORE` provisioning profiles（用 `tools/apple_macos_profiles.py --distribution ios` 生成，base64 `.mobileprovision`；CI 自动安装后导出 IPA） |
+| `APPLE_PROFILE_APP_BASE64` / `APPLE_PROFILE_TUNNEL_BASE64` | 主 app / VPN Extension 的 `IOS_APP_STORE` provisioning profiles（由 `.github/workflows/apple-profiles.yml` 通过 EasyRelease `apple-profiles@apple-v0.9.0` 与 `release/apple-bundles.json` 生成，base64 `.provisionprofile`；CI 自动安装后导出 IPA） |
 | `APPLE_TEAM_ID` | 可选，默认 `2N62934Y28` |
 
 iOS workflow 固定使用 `xcode-27` runner（NSH 框架使用 Xcode 27 Swift 6.4 构建）；CI 需要上述

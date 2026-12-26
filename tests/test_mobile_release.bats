@@ -106,9 +106,10 @@ setup_file() {
   grep -q 'appstore' "$REPO_ROOT/.github/workflows/macos-appstore.yml"
   grep -q 'Mac Installer Distribution' "$REPO_ROOT/.github/workflows/macos-appstore.yml"
   grep -q 'build-appstore-pkg.sh' "$REPO_ROOT/.github/workflows/macos-appstore.yml"
-  grep -q 'MAC_APP_STORE' "$REPO_ROOT/tools/apple_macos_profiles.py"
-  grep -q 'IOS_APP_STORE' "$REPO_ROOT/tools/apple_macos_profiles.py"
-  grep -q '"UNIVERSAL"' "$REPO_ROOT/tools/apple_macos_profiles.py"
+  grep -q '"capabilities"' "$REPO_ROOT/release/apple-bundles.json"
+  grep -q 'EasyIndie/EasyRelease/apple-profiles@apple-v0.9.0' "$REPO_ROOT/.github/workflows/apple-profiles.yml"
+  grep -q 'distribution: ios' "$REPO_ROOT/.github/workflows/apple-profiles.yml"
+  grep -q 'distribution: appstore' "$REPO_ROOT/.github/workflows/apple-profiles.yml"
   grep -q 'cloudflare_oauth_policy.m' "$REPO_ROOT/app/shared/apple/cloudflare_oauth_policy.h" 2>/dev/null || true
   grep -q 'easynet_cloudflare_oauth_policy_is_allowed_url' "$REPO_ROOT/app/shared/apple/cloudflare_oauth_policy.h"
   grep -q 'cloudflare_oauth_policy.m' "$REPO_ROOT/app/macos/host/build.rs"

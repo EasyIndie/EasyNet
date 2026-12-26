@@ -125,7 +125,7 @@ System Extension 激活与上架需要对应渠道的正式签名和匹配 profi
 
 ## Provisioning profiles（双渠道）
 
-仓库提供 `tools/apple_macos_profiles.py`，使用 App Store Connect API 幂等创建/复用到：
+仓库通过 `release/apple-bundles.json` 配合 EasyRelease `apple-profiles@apple-v0.9.0`，使用 App Store Connect API 幂等创建/复用到：
 
 - `com.easynet.app`（capability：`SYSTEM_EXTENSION_INSTALL`、`NETWORK_EXTENSIONS`）
 - `com.easynet.app.tunnel`（capability：`NETWORK_EXTENSIONS`）
@@ -134,15 +134,20 @@ System Extension 激活与上架需要对应渠道的正式签名和匹配 profi
 `--distribution developer-id|appstore|ios` 选择 profile 类型（不同渠道使用不同证书，需分别运行）：
 
 ```sh
-# Developer ID（使用 Developer ID Application 证书的 SHA-1）
-SIGN_SHA1=<Developer-ID-Application-SHA1> \
-  python3 tools/apple_macos_profiles.py --distribution developer-id --out /tmp/macos-profiles
+# 通过 GitHub Actions 运行 .github/workflows/apple-profiles.yml，或本地在 EasyRelease checkout 中：
+EASYRELEASE_PROFILES_CONFIG=release/apple-bundles.json \
+EASYRELEASE_PROFILES_DISTRIBUTION=developer-id \
+EASYRELEASE_SIGN_SHA1=<Developer-ID-Application-SHA1> \
+EASYRELEASE_ASC_KEY_ID=... EASYRELEASE_ASC_ISSUER_ID=... EASYRELEASE_ASC_KEY_P8=... \
+EASYRELEASE_PROFILES_OUT=/tmp/macos-profiles \
+  python3 ../EasyRelease/apple-profiles/scripts/profiles.py
 
-# Mac App Store + iOS App Store（使用 Apple Distribution 证书的 SHA-1）
-SIGN_SHA1=<Apple-Distribution-SHA1> \
-  python3 tools/apple_macos_profiles.py --distribution appstore --out /tmp/macos-profiles
-SIGN_SHA1=<Apple-Distribution-SHA1> \
-  python3 tools/apple_macos_profiles.py --distribution ios --out /tmp/ios-profiles
+EASYRELEASE_PROFILES_CONFIG=release/apple-bundles.json \
+EASYRELEASE_PROFILES_DISTRIBUTION=appstore \
+EASYRELEASE_SIGN_SHA1=<Apple-Distribution-SHA1> \
+EASYRELEASE_ASC_KEY_ID=... EASYRELEASE_ASC_ISSUER_ID=... EASYRELEASE_ASC_KEY_P8=... \
+EASYRELEASE_PROFILES_OUT=/tmp/macos-profiles \
+  python3 ../EasyRelease/apple-profiles/scripts/profiles.py
 ```
 
 输出文件：
@@ -212,8 +217,8 @@ macOS profiles 和 Libbox 缓存。
 1. 在 App Store Connect 创建一个统一的 EasyNet App 记录（Bundle ID 为 `com.easynet.app`，
    同时启用 iOS 和 macOS 平台；旧 `com.easynet.ios`/`com.easynet.macos` 记录不再保留），
    并配置两平台截图、元数据、隐私政策、App Privacy（不收集数据）、出口合规；
-2. 用 `tools/apple_macos_profiles.py --distribution appstore` 和
-   `--distribution ios` 生成 `MAC_APP_STORE` 与 `IOS_APP_STORE` profiles；
+2. 运行 `.github/workflows/apple-profiles.yml`（使用 EasyRelease `apple-profiles` 与
+   `release/apple-bundles.json`）生成 `MAC_APP_STORE` 与 `IOS_APP_STORE` profiles；
 3. 更新仓库 Secrets（见上表），既包括 macOS profiles，也包括 iOS profiles；
 4. 运行 `macos-appstore.yml`，先不勾选上传，确认签名/PKG artifact；再勾选
    `upload_appstore` 上传到 App Store Connect；
