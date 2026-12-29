@@ -28,7 +28,7 @@ generate_table() {
         local rank="${MODULE_SECURITY_RANK:-99}"
         local port="${MODULE_DEFAULT_PORT:--}"
         local edge="${MODULE_EDGE_MODE:-none}"
-        local profiles="${MODULE_PROFILES:--}"
+        local profiles="${MODULE_PROFILES:--}" # 仅兼容旧 profile
 
         # Map profiles to readable names
         local profile_labels=""
@@ -59,7 +59,7 @@ generate_document() {
 <!-- EasyNet 协议支持表 — 由 docs/generate-protocol-table.sh 自动生成 -->
 <!-- 手动修改无效，请通过修改 protocols/*/manifest.sh 后重新生成 -->
 
-| 协议 | 安全等级 | 默认端口 | Edge 模式 | 部署策略 |
+| 协议 | 安全等级 | 默认端口 | Edge 模式 | 兼容旧 profile |
 |------|:--------:|:--------:|:---------:|----------|
 HEADER
     generate_table

@@ -410,7 +410,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider,
         // the system's default interface without protect().
     }
 
-    func useProcFS() -> Bool {
+    func underAppStore() -> Bool {
         false
     }
 

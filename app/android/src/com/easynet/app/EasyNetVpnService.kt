@@ -277,7 +277,7 @@ class EasyNetVpnService : VpnService(), PlatformInterface, CommandServerHandler 
         protect(fd)
     }
 
-    override fun useProcFS(): Boolean = false
+    override fun underAppStore(): Boolean = false
 
     override fun openTun(options: TunOptions): Int {
         Log.i(TAG, "openTun called mtu=${options.mtu} autoRoute=${options.autoRoute}")

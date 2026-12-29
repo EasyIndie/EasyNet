@@ -16,3 +16,6 @@ MODULE_PROFILES="balanced compat"
 # Where this protocol keeps its on-disk configuration (indexed by ~/.easynet)
 MODULE_CONFIG_DIR="/etc/hysteria"
 MODULE_SYSTEMD_SERVICES=("hysteria-server.service")
+MODULE_PIN="hysteria2"
+MODULE_BINARY="/usr/local/bin/hysteria"
+MODULE_CAPABILITIES="udp quic tls salamander port-hopping uri clash singbox"

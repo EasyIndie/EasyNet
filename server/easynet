@@ -44,6 +44,9 @@ EasyNet 统一运维命令
 
   retire <模块>       预览退役服务及防火墙变更
   migration-status    只读检查已启用的节点和已加载的 AmneziaWG 模块
+  protocols           统一列出保留协议的版本、配置与服务状态
+  protocol <协议> <操作>  状态/校验/安装/配置/启动/重启/停止/健康/导出/卸载
+  versions            显示脚本版本与已安装/运行中的协议版本
   status              总览：服务状态 / 订阅 / 证书 / SSH 加固
   where               路径总表（~/.easynet 索引）
   path <名称>         打印某条目的真实路径（可 cd "$(easynet path xray)"）
@@ -63,7 +66,8 @@ EasyNet 统一运维命令
   doctor              连通性诊断
   monitor [run|check] 运行监控：检查服务/订阅/证书，失败时推送告警
   env                 编辑部署配置 .env
-  upgrade [<tag>]     release 安装的机器升级到指定/最新版本（下载+校验+替换，保留 .env）
+  upgrade [<tag>]     release 安装的机器升级到指定/最新版本（校验快照、逐项验证、失败回滚）
+  upgrade --rollback <快照>  重试失败快照的回滚
   update              更新程序本体（**仅 git 安装**；release 安装请用 upgrade）
   version             显示版本
   help                本帮助
@@ -120,6 +124,54 @@ core_services() {
         [ "$(systemctl show -p LoadState --value "$unit" 2>/dev/null)" = "loaded" ] || continue
         printf '%s\n' "$unit"
     done
+}
+
+_source_protocol() {
+    # shellcheck source=core/protocol.sh
+    . "${EASYNET_CLI_DIR:-}/core/protocol.sh"
+}
+
+cmd_protocols() {
+    _source_protocol
+    local module
+    for module in $(protocol_modules); do
+        protocol_status "$module" || return 1
+    done
+}
+
+cmd_versions() {
+    _source_protocol
+    local module
+    printf 'scripts=%s\n' "$(cmd_version)"
+    for module in $(protocol_modules); do
+        protocol_status "$module" || return 1
+    done
+}
+
+cmd_protocol() {
+    _source_protocol
+    local module="${1:-}" action="${2:-status}"
+    if [ -z "$module" ]; then
+        log_error "用法: easynet protocol <协议> <status|validate|install|configure|start|restart|stop|health|export|uninstall>"
+        return 1
+    fi
+    if ! protocol_valid_name "$module"; then
+        log_error "未知协议: ${module}（已下线协议请查看 easynet migration-status）"
+        return 1
+    fi
+    case "$action" in
+        status) protocol_status "$module" ;;
+        validate) protocol_validate_config "$module" && printf 'config=%s ok\n' "$module" ;;
+        install) protocol_install "$module" ;;
+        configure) protocol_configure "$module" ;;
+        start) protocol_start "$module" ;;
+        restart) protocol_restart "$module" ;;
+        stop) protocol_stop "$module" ;;
+        health) protocol_health "$module" ;;
+        export) protocol_export "$module" ;;
+        uninstall) protocol_uninstall "$module" ;;
+        *) log_error "未知协议操作: $action"; return 1 ;;
+    esac
 }
 
 cmd_status() {
@@ -404,161 +456,29 @@ cmd_version() {
 # release 安装的机器没有 .git，`update`（git pull）不适用：这里复用官方安装器
 # 走 release 资产升级（下载 + SHA256 校验 + staging 替换，自动保留 .env），
 # 也就是"一键安装"用的那条路径，避免再引入一条无人验证的升级通道。
-_upgrade_stop_install() {
-    if [ -n "${_EASYNET_UPGRADE_INSTALL_PID:-}" ] && kill -0 "$_EASYNET_UPGRADE_INSTALL_PID" 2>/dev/null; then
-        kill -TERM -- "-$_EASYNET_UPGRADE_INSTALL_PID" 2>/dev/null ||
-            kill -TERM "$_EASYNET_UPGRADE_INSTALL_PID" 2>/dev/null || true
-        local tries=0
-        while kill -0 "$_EASYNET_UPGRADE_INSTALL_PID" 2>/dev/null && [ "$tries" -lt 20 ]; do
-            sleep 0.1
-            tries=$((tries + 1))
-        done
-        kill -KILL -- "-$_EASYNET_UPGRADE_INSTALL_PID" 2>/dev/null ||
-            kill -KILL "$_EASYNET_UPGRADE_INSTALL_PID" 2>/dev/null || true
-    fi
-    _EASYNET_UPGRADE_INSTALL_PID=""
-}
-
-_upgrade_rollback() {
-    local reason="$1" after
-    trap '' HUP INT TERM PIPE
-    if [ "${_EASYNET_UPGRADE_FINISHED:-1}" = 1 ]; then
-        return 0
-    fi
-    _EASYNET_UPGRADE_FINISHED=1
-    _upgrade_stop_install
-    log_error "升级失败（${reason}），回滚到升级前快照 ..." || true
-    if rm -rf "$_EASYNET_UPGRADE_PROJECT" &&
-        cp -a "$_EASYNET_UPGRADE_BACKUP" "$_EASYNET_UPGRADE_PROJECT"; then
-        bash "$_EASYNET_UPGRADE_PROJECT/scripts/easynet" restart all >/dev/null 2>&1 || true
-        after="$(cat "$_EASYNET_UPGRADE_PROJECT/VERSION" 2>/dev/null || printf '未知')"
-        printf '已回滚: %s\n' "$after" || true
-        rm -rf "$_EASYNET_UPGRADE_BACKUP"
-        _EASYNET_UPGRADE_BACKUP=""
-    else
-        log_error "自动回滚失败，升级前快照保留在: $_EASYNET_UPGRADE_BACKUP" || true
-    fi
-}
-
-_upgrade_exit() {
-    local status=$?
-    trap '' HUP INT TERM
-    if [ "$status" -ne 0 ] && [ "${_EASYNET_UPGRADE_FINISHED:-1}" = 0 ]; then
-        _upgrade_stop_install
-        if [ "${_EASYNET_UPGRADE_SNAPSHOT_READY:-0}" = 1 ]; then
-            _upgrade_rollback interrupted
-        elif [ -n "${_EASYNET_UPGRADE_BACKUP:-}" ]; then
-            rm -rf "$_EASYNET_UPGRADE_BACKUP"
-            _EASYNET_UPGRADE_BACKUP=""
-        fi
-        _EASYNET_UPGRADE_FINISHED=1
-    fi
-    if [ -n "${_EASYNET_UPGRADE_TMP:-}" ]; then
-        rm -rf "$_EASYNET_UPGRADE_TMP"
-        _EASYNET_UPGRADE_TMP=""
-    fi
-}
-
 cmd_upgrade() {
-    local tag="${1:-latest}" tmp_dir before after expected env_before env_after backup_root backup failed_reason unit project_dir
-    trap '' PIPE
-    project_dir="${EASYNET_PROJECT_DIR:-}"
-
-    [ -f "$project_dir/scripts/install.sh" ] || {
-        log_error "找不到安装器: $project_dir/scripts/install.sh"
+    local project_dir="${EASYNET_PROJECT_DIR:-}"
+    local script="$project_dir/scripts/core/upgrade.sh"
+    [ -f "$script" ] || {
+        log_error "找不到升级脚本: $script"
         return 1
     }
-    before="$(cmd_version 2>/dev/null || printf '未知')"
-    printf '当前版本: %s → 目标: %s\n' "$before" "$tag"
-
-    backup_root="${EASYNET_UPGRADE_BACKUP_ROOT:-/root/.easynet/upgrade-rollback}"
-    mkdir -p "$backup_root" || {
-        log_error "无法创建升级回滚目录: $backup_root"
-        return 1
-    }
-    backup="$backup_root/$(date +%Y%m%d-%H%M%S)-$$"
-    _EASYNET_UPGRADE_PROJECT="$project_dir"
-    _EASYNET_UPGRADE_BACKUP="$backup"
-    _EASYNET_UPGRADE_SNAPSHOT_READY=0
-    _EASYNET_UPGRADE_FINISHED=0
-    _EASYNET_UPGRADE_INSTALL_PID=""
-    _EASYNET_UPGRADE_TMP=""
-    trap '_upgrade_exit' EXIT
-    trap 'exit 129' HUP
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
-    if ! cp -a "$project_dir" "$backup"; then
-        rm -rf "$backup"
-        _EASYNET_UPGRADE_BACKUP=""
-        _EASYNET_UPGRADE_FINISHED=1
-        trap - EXIT HUP INT TERM
-        log_error "无法创建升级快照，拒绝升级"
-        return 1
-    fi
-    _EASYNET_UPGRADE_SNAPSHOT_READY=1
-    env_before=""
-    if [ -f "$project_dir/.env" ]; then
-        env_before="$(sha256sum "$project_dir/.env" | awk '{print $1}')"
-    fi
-
-    # 从临时目录执行：install.sh 会 rm -rf 安装目录，若从被删除的目录里读取脚本
-    # 自身，bash 可能在后半段读到已被替换/删除的文件。
-    tmp_dir="$(mktemp -d)"
-    _EASYNET_UPGRADE_TMP="$tmp_dir"
-    cp "$project_dir/scripts/install.sh" "$tmp_dir/install.sh"
-    failed_reason=""
-    if command -v setsid >/dev/null 2>&1; then
-        EASYNET_VERSION="$tag" EASYNET_INSTALL_ONLY=true setsid bash "$tmp_dir/install.sh" &
-    else
-        EASYNET_VERSION="$tag" EASYNET_INSTALL_ONLY=true bash "$tmp_dir/install.sh" &
-    fi
-    _EASYNET_UPGRADE_INSTALL_PID=$!
-    if ! wait "$_EASYNET_UPGRADE_INSTALL_PID"; then failed_reason="install"; fi
-    _EASYNET_UPGRADE_INSTALL_PID=""
-    rm -rf "$tmp_dir"
-    _EASYNET_UPGRADE_TMP=""
-
-    if [ -z "$failed_reason" ]; then
-        after="$(cat "$project_dir/VERSION" 2>/dev/null || printf '未知')"
-        expected="$tag"
-        if [ "$tag" = "latest" ]; then
-            expected="$after"
+    if [ "${1:-}" = "--rollback" ]; then
+        if [ -z "${2:-}" ]; then
+            log_error "用法: easynet upgrade --rollback <快照目录>"
+            return 1
         fi
-        if [ "$after" = "未知" ] || [ "$after" != "$expected" ]; then
-            failed_reason="version_mismatch"
-        fi
+        exec env EASYNET_UPGRADE_PROJECT="$project_dir" EASYNET_UPGRADE_ROLLBACK="$2" \
+            bash "$script"
     fi
-    if [ -z "$failed_reason" ] && [ -n "$env_before" ] && [ ! -f "$project_dir/.env" ]; then
-        failed_reason="env_missing"
-    elif [ -z "$failed_reason" ] && [ -f "$project_dir/.env" ]; then
-        env_after="$(sha256sum "$project_dir/.env" | awk '{print $1}')"
-        [ "$env_after" = "$env_before" ] || failed_reason="env_changed"
-    fi
-    if [ -z "$failed_reason" ]; then
-        bash "$project_dir/scripts/easynet" restart all >/dev/null 2>&1 || failed_reason="restart_failed"
-    fi
-    if [ -z "$failed_reason" ]; then
-        for unit in $(core_services); do
-            if [ "$(systemctl is-active "$unit" 2>/dev/null || true)" != "active" ]; then
-                failed_reason="service_inactive:$unit"
-                break
-            fi
-        done
-    fi
-
-    if [ -n "$failed_reason" ]; then
-        _upgrade_rollback "$failed_reason"
-        _EASYNET_UPGRADE_FINISHED=1
-        trap - EXIT HUP INT TERM
+    if [ "$#" -gt 1 ]; then
+        log_error "用法: easynet upgrade [<tag>] | --rollback <快照目录>"
         return 1
     fi
-    _EASYNET_UPGRADE_FINISHED=1
-    trap '' HUP INT TERM
-    rm -rf "$backup"
-    _EASYNET_UPGRADE_BACKUP=""
-    trap - EXIT HUP INT TERM
-    after="$(cat "$project_dir/VERSION" 2>/dev/null || printf '未知')"
-    printf '升级完成: %s → %s（服务已重启并验证 active，配置保持一致）\n' "$before" "$after" || true
+    local tag="${1:-latest}"
+    exec env EASYNET_UPGRADE_PROJECT="$project_dir" EASYNET_UPGRADE_TAG="$tag" \
+        EASYNET_UPGRADE_BACKUP_ROOT="${EASYNET_UPGRADE_BACKUP_ROOT:-/root/.easynet/upgrade-rollback}" \
+        bash "$script"
 }
 
 cmd_traffic() {
@@ -598,6 +518,9 @@ main() {
             migration_inventory
             migration_awg_status /sys/module/amneziawg
             ;;
+        protocols) cmd_protocols ;;
+        protocol) cmd_protocol "$@" ;;
+        versions) cmd_versions ;;
         status) cmd_status ;;
         where) cmd_where ;;
         ls) cmd_ls ;;

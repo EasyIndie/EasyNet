@@ -85,6 +85,7 @@ JSON
 @test "Clash vless proxy retains reality-opts for anti-DPI" {
     grep -q "public-key:" "$WEB_ROOT/clash"
     grep -q "short-id:" "$WEB_ROOT/clash"
+    grep -q "support-x25519mlkem768: true" "$WEB_ROOT/clash"
 }
 
 @test "Clash hysteria2 proxy has obfs fields" {

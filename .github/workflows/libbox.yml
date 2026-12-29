@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: SagerNet/sing-box
-          ref: af6e64c3b69e6132ebaee0e1a3d24e93903f6709
+          ref: 68c269c0f816ab3740a29f8531ba544e56694506
           path: upstream
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
@@ -43,7 +43,7 @@ jobs:
         run: |
           set -euo pipefail
           source server/core/pins.sh
-          test "$EASYNET_PIN_SINGBOX_VERSION" = 1.14.2
+          test "$EASYNET_PIN_SINGBOX_VERSION" = 1.14.12
           export SING_BOX_VERSION="v$EASYNET_PIN_SINGBOX_VERSION"
           mkdir out
           scripts=tools/spikes/nsh-embed

@@ -20,8 +20,12 @@ app/ui (shared NSH TSX)  -> host.call bridge -> app/macos | app/ios | app/androi
    plugins, Edge/Nginx, certificates, subscriptions and the `easynet` ops CLI.
    It must keep running if any management client disappears. `scripts` is only a
    compatibility symlink to `server/` (remote path `/opt/easynet/scripts` stays
-   fixed for upgrades). Add protocol = new `server/protocols/<name>/` with the
-   manifest + deploy/export/uninstall/render scripts; test with Bats.
+   fixed for upgrades). Retained protocols share `server/core/protocol.sh` for
+   pins, version/capability metadata, install/configure/start/restart/stop,
+   validation, health, export and uninstall dispatch. Add protocol = new
+   `server/protocols/<name>/` with the manifest + `lifecycle.sh` + `health.sh`
+   + deploy/export/uninstall/render scripts; test with the lifecycle contract in
+   `tests/test_protocol_lifecycle.bats`.
 2. **core/** — single Rust management core and `easynet-controller` CLI. It owns
    local state, SSH/trust, deploy orchestration, profile storage, engine
    preparation/run, backup/restore, cost ledger, cloud providers and DNS.

@@ -2,13 +2,13 @@
 set -euo pipefail
 
 # Builds Libbox.xcframework for the iOS Packet Tunnel extension from
-# sing-box v1.14.2 (matching scripts/core/pins.sh). Requires Go 1.26.10
+# sing-box v1.14.12 (matching scripts/core/pins.sh). Requires Go 1.26.10
 # (Go 1.27 rejects the cross-compiled `-l:libcronet.a` cgo flag), gomobile /
 # gobind v0.1.12 and Xcode. Output is stored under ../.vendor/ios (gitignored).
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 EMBED_ROOT="$(cd "$ROOT/.." && pwd)"
-SING_BOX_VERSION="${SING_BOX_VERSION:-v1.14.2}"
+SING_BOX_VERSION="${SING_BOX_VERSION:-v1.14.12}"
 SRC="${SING_BOX_SRC:-/tmp/sing-box}"
 OUT="${LIBBOX_XCFRAMEWORK:-$EMBED_ROOT/.vendor/ios/Libbox.xcframework}"
 

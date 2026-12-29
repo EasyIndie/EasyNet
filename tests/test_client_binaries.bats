@@ -41,16 +41,16 @@ lib() { bash -c "source '$PROJECT_ROOT/scripts/core/logging.sh'; source '$PROJEC
     [[ "$output" != *darwin* ]]
 }
 
-@test "校验工具覆盖三平台，但发布只取 Linux 两个" {
+@test "校验工具覆盖四平台，但发布只取 Linux 两个" {
     run pins 'easynet_client_platforms'
-    [ "$(printf '%s\n' "$output" | grep -c .)" -eq 3 ]
+    [ "$(printf '%s\n' "$output" | grep -c .)" -eq 4 ]
     run pins 'easynet_client_binary_platforms'
     [ "$(printf '%s\n' "$output" | grep -c .)" -eq 2 ]
 }
 
 @test "按平台解析 sing-box 资产名、SHA256 与 URL" {
     local platform asset sha url
-    for platform in linux_amd64 linux_arm64 darwin_amd64; do
+    for platform in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do
         asset="$(pins "easynet_client_pin_asset_for singbox $platform")"
         sha="$(pins "easynet_client_pin_sha256_for singbox $platform")"
         url="$(pins "easynet_client_pin_url_for singbox $platform")"

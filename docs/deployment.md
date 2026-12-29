@@ -32,7 +32,7 @@
 
 结论：
 
-- **日常优先**：`Xray+Reality`，需要 UDP/QUIC 补充时加 `Hysteria2`（即 `balanced` 策略）
+- **标准部署**：自动启用 `Xray+Reality` 与 `Hysteria2`，无需选择策略或协议组合
 - **订阅承载与协议部署解耦**：配置 `EASYNET_DOMAIN` 或 `EASYNET_SUBSCRIPTION_DOMAIN` 后会自动启用 Edge Gateway 并打印订阅链接和二维码
 
 ### 协议元数据对比（来自各模块 manifest）
@@ -45,7 +45,7 @@
 | 默认端口 | 8443 | 443 |
 | Edge 模式 | `none` | `shared_tls` |
 | systemd 服务名 | `xray` | `hysteria-server.service` |
-| 所属策略 | strict, balanced, compat | balanced, compat |
+| 新装默认 | 标准部署包含 | 标准部署包含 |
 
 ### 域名要求
 
@@ -66,14 +66,14 @@
 
 **方案 A — 仅部署 Xray+Reality（最简）**
 ```bash
-EASYNET_PROFILE=strict ./server/deploy.sh
+EASYNET_MODULE=xray-reality ./server/deploy.sh
 ```
 Xray+Reality 是抗 DPI 能力最强的协议，无域名时首选。
 
 **方案 C — 先无域名部署，后续补充域名**
 ```bash
 # 第一次：无域名部署
-EASYNET_PROFILE=strict ./server/deploy.sh
+EASYNET_MODULE=xray-reality ./server/deploy.sh
 
 # 后续有了域名：补充部署 Edge Gateway + Hysteria2
 EASYNET_DOMAIN=world.example.com EASYNET_MODULE=hysteria2 ./server/deploy.sh
@@ -123,6 +123,20 @@ EASYNET_HYSTERIA2_PORT_HOPPING=20000-30000
 > 借用同机房邻居域名因此失效。自偷即把 `SNI` 设为**解析到本机的自有域名**、`dest` 指向本机 Edge 站点，
 > 使 SNI 与 DNS 一致。`auto`（默认）会在检测到本机 Edge 证书时自动启用。
 
+
+## 协议生命周期与版本查看
+
+所有保留协议通过同一套核心接口管理，`server/protocols/<name>/` 只保留协议差异（配置生成、生命周期钩子和真实连通性探针）：
+
+```bash
+easynet protocols                         # 列出 pin / 已安装 / 运行版本、配置、服务和能力
+easynet versions                          # 脚本版本 + 各协议状态
+easynet protocol xray-reality status
+easynet protocol hysteria2 validate       # 协议配置校验
+easynet protocol hysteria2 health         # 用已安装二进制做真实握手与转发探测
+```
+
+协议 manifest 声明 `MODULE_PIN`（对应 `server/core/pins.sh` 的组件）、`MODULE_BINARY`、`MODULE_CAPABILITIES`、`MODULE_CONFIG_DIR` 和 systemd 服务。健康检查只输出状态与 HTTP 探测结果，不打印密钥、订阅路径或配置内容。服务端仍可脱离 App 独立运行。
 
 ## 运维工作目录（~/.easynet）
 
@@ -212,7 +226,7 @@ sudo bash install.sh
 自动化部署（`EASYNET_*` 变量原样透传给 `deploy.sh`）：
 
 ```bash
-sudo EASYNET_PROFILE=balanced EASYNET_DOMAIN=world.example.com bash install.sh
+sudo EASYNET_DOMAIN=world.example.com bash install.sh
 ```
 
 指定版本：`sudo EASYNET_VERSION=<版本 tag> bash install.sh`。
@@ -222,7 +236,6 @@ sudo EASYNET_PROFILE=balanced EASYNET_DOMAIN=world.example.com bash install.sh
 ```bash
 sudo EASYNET_VERSION=<版本 tag> EASYNET_INSTALL_ONLY=true bash install.sh
 sudo install -m 600 /dev/stdin /opt/easynet/.env <<'ENV'
-EASYNET_PROFILE=balanced
 EASYNET_DOMAIN=example.com
 ENV
 cd /opt/easynet && bash server/deploy.sh
@@ -274,21 +287,13 @@ EASYNET_MODULE=xray-reality ./server/deploy.sh
 EASYNET_MODULE=hysteria2 EASYNET_DOMAIN=world.example.com ./server/deploy.sh
 ```
 
-方式四：按策略部署
+方式四：使用默认标准部署（只需域名）
 
 ```bash
-EASYNET_PROFILE=strict ./server/deploy.sh
-EASYNET_PROFILE=balanced EASYNET_DOMAIN=world.example.com ./server/deploy.sh
-EASYNET_PROFILE=compat ./server/deploy.sh
+EASYNET_DOMAIN=world.example.com ./server/deploy.sh
 ```
 
-策略说明：
-
-| 策略 | 包含模块 | 适用场景 |
-|------|----------|----------|
-| `strict` | 仅 `xray-reality` | 最高反 DPI，最小攻击面 |
-| `balanced` | `xray-reality` + `hysteria2` | 强安全 + 良好性能，推荐默认 |
-| `compat` | 同 balanced | 兼容旧调用 |
+兼容调用仍接受旧 `EASYNET_PROFILE`：`balanced` / `compat` 与标准部署相同，`strict` 仅部署 `xray-reality`。这些是旧自动化兼容入口，不是新用户选项。
 
 旧节点请先阅读[迁移说明](runbooks/recovery.md)。
 
@@ -480,17 +485,22 @@ openssl x509 -in /etc/ssl/easynet-edge/fullchain.crt -noout -enddate
 
 ## 安装模式与配置项参照表
 
-### 部署选择机制（三层优先级）
+### 标准部署与旧配置兼容
 
-部署入口支持 **三层选择机制**，优先级从高到低，任一设置后不再读取下一级：
+新装默认使用唯一的**标准部署**：Xray+Reality（TCP）+ Hysteria2（UDP）。App 向导、设置页和 `.env.example` 不再提供策略、协议组合或退役协议选择，只需填写域名等必要资源信息。
 
-| 优先级 | 变量 | 说明 | 可选值 | 默认行为 |
-|--------|------|------|--------|---------|
-| **最高** | `EASYNET_PROFILE` | 按策略选择协议组合 | `strict` / `balanced` / `compat` | 未设置时退至下一级 |
-| **中** | `EASYNET_MODULE` | 按名称部署单个模块 | `xray-reality` / `hysteria2` | 未设置时退至下一级 |
-| **最低** | `EASYNET_SERVICE_CHOICE` | 按编号选择（按安全等级排列） | `0`（全部）/ `1`–`N`（单个）/ `N+1`（退出） | 三者均未设置 → 弹出交互式菜单 |
+旧变量只做迁移兼容，不能用于新装向导或 UI：
 
-> 菜单编号由 `server/core/discovery.sh` 自动发现协议模块并按 `MODULE_SECURITY_RANK`（安全等级）升序排列。新增模块后编号会按安全等级插入，因此编号不固定。
+| 旧变量/值 | 处理规则 | 保留到何时 |
+|---|---|---|
+| `EASYNET_PROFILE=balanced` / `compat` | 与标准部署相同（Xray+Reality + Hysteria2） | 保留解析兼容；重部署不改写已有 `.env` |
+| `EASYNET_PROFILE=strict` | 保留为仅 Xray+Reality 的兼容入口；App 不再生成该字段 | 保留解析兼容，避免升存量机器多开端口 |
+| `EASYNET_MODULE=xray-reality` / `hysteria2`、`EASYNET_SERVICE_CHOICE=1/2/0` | 旧自动化和单模块维护仍可用；`0` 等价标准部署 | 保留 CLI 兼容 |
+| `EASYNET_SERVICE_CHOICE=3/4`、`EASYNET_MODULE=wireguard/shadowsocks` | 拒绝执行并提示 `easynet migration-status` | 不迁移，按恢复文档清理旧节点 |
+| `EASYNET_SERVICE_CHOICE`、`EASYNET_PROFILE` 以外的旧协议专属变量（如退役协议端口、密钥、内核参数） | 不读取、不删除；保留在 `.env` 中不丢失 | 随用户按恢复文档清理 |
+| 未知变量、注释和非 EasyNet 字段 | 控制器合并上传时原样保留 | 不自动丢弃 |
+
+部署入口仍支持 `EASYNET_PROFILE`、`EASYNET_MODULE`、`EASYNET_SERVICE_CHOICE` 的旧调用：优先级为 `EASYNET_PROFILE` → `EASYNET_MODULE` → `EASYNET_SERVICE_CHOICE` → 根据已部署 metadata / 标准部署推断。
 
 ### 卸载选择机制（独立变量空间）
 
@@ -526,7 +536,7 @@ openssl x509 -in /etc/ssl/easynet-edge/fullchain.crt -noout -enddate
 |------|------|--------|
 | `EASYNET_SERVICE_CHOICE` | 交互菜单编号选择（`0`=全部 / `1`–`N`=单个 / `N+1`=退出） | 未设置（交互菜单） |
 | `EASYNET_MODULE` | 按名称部署单个模块 | 未设置 |
-| `EASYNET_PROFILE` | 按策略部署（strict / balanced / compat） | 未设置 |
+| `EASYNET_PROFILE` | 旧兼容字段；standard 等价于 `balanced`/`compat`，`strict` 仅 Xray | 未设置（标准部署） |
 | `EASYNET_AUTO_ROLLBACK` | 部署前备份 `state/`，失败时自动回滚 | `false` |
 | `EASYNET_STRICT_PRECHECK` | 预检失败直接中止，不降级继续 | `false`（预检警告仅提示，不中断） |
 

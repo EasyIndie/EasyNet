@@ -7,7 +7,14 @@
 #   detect_arch          -> "x86_64" | "aarch64" | "armv7l"
 
 generate_uuid() {
-    cat /proc/sys/kernel/random/uuid
+    if [ -r /proc/sys/kernel/random/uuid ]; then
+        cat /proc/sys/kernel/random/uuid
+        return 0
+    fi
+    local hex
+    hex="$(openssl rand -hex 16)"
+    printf '%s-%s-4%s-8%s-%s\n' \
+        "${hex:0:8}" "${hex:8:4}" "${hex:13:3}" "${hex:17:3}" "${hex:20:12}"
 }
 
 random_secret() {

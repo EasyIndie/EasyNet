@@ -34,6 +34,8 @@ install_xray() {
     fi
     if [ "$installed" = "$version" ]; then
         log_info "Xray v${version} 已是最新，跳过安装。"
+        mkdir -p "$XRAY_DIR"
+        write_xray_systemd_unit
         return 0
     fi
 
@@ -571,4 +573,6 @@ main() {
     show_config
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi

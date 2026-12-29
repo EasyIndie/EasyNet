@@ -7,6 +7,7 @@ source "$PROJECT_ROOT/scripts/core/env.sh"
 source "$PROJECT_ROOT/scripts/core/env_file.sh"
 source "$PROJECT_ROOT/scripts/core/cron.sh"
 source "$PROJECT_ROOT/scripts/core/discovery.sh"
+source "$PROJECT_ROOT/scripts/core/protocol.sh"
 # shellcheck source=core/uninstall.sh
 # refresh_after_uninstall() calls helpers defined here; without this source the
 # orchestration aborts with "command not found" (exit 127) under set -e.
@@ -131,7 +132,11 @@ uninstall_module() {
     }
 
     log_info "开始卸载 $(module_display_name "$module")..."
-    bash "$entrypoint"
+    if protocol_valid_name "$module"; then
+        protocol_uninstall "$module"
+    else
+        bash "$entrypoint"
+    fi
 }
 
 refresh_after_uninstall() {
