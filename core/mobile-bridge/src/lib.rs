@@ -1351,14 +1351,8 @@ fn deploy_quick(
     on_event: &mut (dyn FnMut(&str) + Send),
 ) -> Result<Value, String> {
     let domain = string_field(data, "domain")?;
-    let profile_name =
-        optional_string(data, "profile").unwrap_or_else(|| deploy::DEFAULT_PROFILE.into());
-    let env = deploy::quick_env(&domain, &profile_name).map_err(|e| e.to_string())?;
-    let env = if optional_string(data, "profile").is_none() {
-        deploy::parse_env(format!("EASYNET_DOMAIN={}\n", env.get("EASYNET_DOMAIN")).as_bytes())
-    } else {
-        env
-    };
+    let requested = optional_string(data, "profile");
+    let env = deploy::guided_env(&domain, requested.as_deref()).map_err(|e| e.to_string())?;
     deploy_with_env(dirs, data, env, on_event)
 }
 

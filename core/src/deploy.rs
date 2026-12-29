@@ -225,6 +225,10 @@ pub fn parse_env(data: &[u8]) -> Env {
 
 /// Builds the minimal environment used by guided/quick deployments.
 pub fn quick_env(domain: &str, profile: &str) -> Result<Env, DeployError> {
+    guided_env(domain, Some(profile))
+}
+
+pub fn guided_env(domain: &str, profile: Option<&str>) -> Result<Env, DeployError> {
     let domain = domain.trim();
     let valid_domain = !domain.is_empty()
         && domain.len() <= 253
@@ -243,12 +247,15 @@ pub fn quick_env(domain: &str, profile: &str) -> Result<Env, DeployError> {
             "请输入有效的服务器域名（例如 edge.example.com）",
         ));
     }
-    if !valid_profile(profile) {
+    if profile.is_some_and(|name| !valid_profile(name)) {
         return Err(DeployError::new(
             "profile must be compat, balanced or strict",
         ));
     }
-    let text = format!("EASYNET_DOMAIN={domain}\nEASYNET_PROFILE={profile}\n");
+    let mut text = format!("EASYNET_DOMAIN={domain}\n");
+    if let Some(name) = profile {
+        text.push_str(&format!("EASYNET_PROFILE={name}\n"));
+    }
     Ok(parse_env(text.as_bytes()))
 }
 
@@ -750,6 +757,10 @@ mod tests {
 
     #[test]
     fn quick_env_validates_domain_and_profile() {
+        assert_eq!(
+            guided_env("edge.example.com", None).unwrap().keys(),
+            ["EASYNET_DOMAIN"]
+        );
         let env = quick_env("edge.example.com", "balanced").unwrap();
         assert_eq!(env.get("EASYNET_DOMAIN"), "edge.example.com");
         assert_eq!(env.get("EASYNET_PROFILE"), "balanced");

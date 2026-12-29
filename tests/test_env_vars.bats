@@ -136,10 +136,10 @@ ENV
     touch "$(easynet_module_metadata_path wireguard)"
     run select_deployment
     [ "$status" -ne 0 ]
-    touch "$(easynet_module_metadata_path xray-reality)"
+    echo '{"module": "xray-reality", "enabled": true}' >"$(easynet_module_metadata_path xray-reality)"
     select_deployment
     [ "$choice" = xray-reality ]
-    touch "$(easynet_module_metadata_path hysteria2)"
+    echo '{"module": "hysteria2", "enabled": true}' >"$(easynet_module_metadata_path hysteria2)"
     select_deployment
     [ "$choice" = profile:balanced ]
 }

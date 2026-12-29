@@ -217,6 +217,10 @@ select_deployment() {
     choice=""
     for module in "${ALL_MODULES[@]}"; do
         if [ -f "$(easynet_module_metadata_path "$module")" ]; then
+            if ! jq -e --arg name "$module" '.["module"] == $name and .enabled == true' "$(easynet_module_metadata_path "$module")" >/dev/null 2>&1; then
+                log_error "存量模块未启用或记录异常，请先核对部署配置"
+                return 1
+            fi
             if [ -n "$choice" ]; then choice=profile:balanced; else choice="$module"; fi
         fi
     done
@@ -485,7 +489,6 @@ main() {
     bootstrap_system
     bootstrap_security
     mark_system_bootstrapped
-
 
     if [ "${EASYNET_AUTO_ROLLBACK:-false}" = "true" ]; then
         trap 'rollback' ERR

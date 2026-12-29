@@ -40,7 +40,7 @@ docs/          roadmap, ADRs, deployment/client docs, runbooks
   over it. The old Go `controller/` implementation has been removed.
 - `core/mobile-bridge` is the shared JSON bridge for mobile hosts; put shared
   management behavior there rather than duplicating it in platform hosts.
-- `server/protocols/wireguard/` deploys **AmneziaWG**, not native WireGuard.
+- Legacy `wireguard` metadata refers to AmneziaWG. Preserve shared WireGuard configuration during migration.
 
 ## How we work
 
@@ -80,7 +80,7 @@ docs/          roadmap, ADRs, deployment/client docs, runbooks
 
 - No real deployment domains, IPs, subscription paths or secrets in the repo;
   use `example.com`. Keep `.env` mode 600 locally and on servers.
-- Test VPS uses profile `compat`; production uses `balanced`. No production
+- Test VPS uses `compat`, an alias of the standard production profile `balanced`. No production
   change before the test VPS accepts it.
 - Never run deploy, uninstall, firewall, SSH-hardening or VPS acceptance scripts
   on the development machine. The management core may run them **remotely** over
