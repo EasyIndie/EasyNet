@@ -8,6 +8,7 @@
 ## [Unreleased]
 
 - 客户端内核 pin 升级到 sing-box/libbox 1.14.12 和 Mihomo 1.19.36，发布预编译 `libbox-v1.14.12-r1`（Android arm64、iOS 设备/模拟器、macOS universal）并同步构建校验值。
+- 内测已上传 libbox 1.14.12 候选：iOS/macOS 0.13.6 (31) 与 Android 0.13.8 (1308)；未做真机安装，旧内测构建保留回退。
 - 服务端保留协议收敛到统一的 `server/core/protocol.sh` 生命周期接口，manifest 声明 pin、二进制和能力；新增 `easynet protocols`、`easynet protocol <协议> ...`、`easynet versions`。两个协议都有真实握手与转发健康检查和统一契约测试。
 - 服务端与客户端远程升级改用统一的升级脚本：预检配置/摘要/快照，逐协议更新与健康验证，快照包含协议二进制、配置和 unit，失败恢复并支持 `easynet upgrade --rollback <快照>` 重试，日志不输出密钥。
 - Hysteria2 服务端升级到 2.14.1，并在临时测试 VPS 完成新旧客户端、TCP/UDP、重启和回滚验证。

@@ -41,4 +41,4 @@
 - 配置检查与真实连接分开记录：`sing-box check`、`mihomo -t` 和生成的三种订阅解析通过；
   真实连接在临时 VPS 上验证旧版和新版 sing-box、Mihomo，TCP HTTP 请求均返回 200，
   sing-box 1.14.2 与 1.14.12 的 UDP DNS 转发通过；服务重启/回滚后新客户端重新连接通过。
-- 客户端分发仅在 TestFlight 内测与 Google Play internal 范围内验证，未做正式上架。
+- 客户端分发仅在 TestFlight 内测与 Google Play internal 范围内验证，未做正式上架；内测上传版本与限制见[移动端发布记录](../mobile-release.md)。
