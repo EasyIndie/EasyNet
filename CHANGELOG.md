@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+- Hysteria2 服务端升级到 2.14.1，并在临时测试 VPS 完成新旧客户端、TCP/UDP、重启和回滚验证。
+- REALITY 服务端暂保持 Xray 26.3.27：实测 26.12.22 会让 sing-box 1.14.2 与默认 Mihomo 握手失败，新版客户端 1.14.12 及显式启用 `support-x25519mlkem768` 的 Mihomo 已通过；Clash 订阅开始输出该兼容选项。
+- 客户端校验工具补齐 macOS arm64 的 mihomo/sing-box pin，便于在 Apple Silicon 上执行真二进制校验。
+
 - 标准新装只需域名，App 不再强制覆盖部署策略。控制器保留未指定的远端配置，旧版 strict 仍仅部署 Xray。
 
 - 移除两个退役模块的安装、下载和订阅输出。新增 `easynet retire` 预览停用范围，旧卸载编号 3、4 不再对应任何服务。

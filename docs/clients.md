@@ -112,6 +112,7 @@ sudo bash easynet-singbox-client.sh doctor
 |----------|--------------|
 | Xray XHTTP 传输 | Clash Verge Rev ≥1.7（Xray 系客户端）；**sing-box 不支持 XHTTP，故 XHTTP 模式的 Reality 节点不会出现在 sing-box 订阅中**（需要 sing-box 时请用默认的 `EASYNET_REALITY_TRANSPORT=tcp`） |
 | Hysteria2 Port Hopping | 需客户端支持 `port_hopping` 参数 |
+| REALITY（将来服务端升至 Xray 26.12.22 时） | sing-box/libbox ≥1.14.12；Mihomo ≥1.19.36 且启用 `support-x25519mlkem768: true`（EasyNet 生成的 Clash 订阅已包含）；旧版 sing-box 1.14.2 与默认 Mihomo 会握手失败，Shadowrocket 等第三方客户端尚未完成真机验证 |
 
 ## 常见问题
 
@@ -312,7 +313,7 @@ bin/manifest.json                             （版本 + 各平台 SHA256/大�
 ```
 
 设备侧地址即 `${订阅前缀}/bin/<asset>`，例如
-`https://<域名>/s/<前缀>/bin/sing-box-1.14.2-linux-arm64.tar.gz`。
+`https://<域名>/s/<前缀>/bin/sing-box-1.14.12-linux-arm64.tar.gz`。
 
 ### 设备端：正常恢复（推荐）
 
@@ -331,8 +332,8 @@ sudo bash /tmp/isb.sh --config-url "https://<域名>/s/<前缀>/singbox"
 
 ```bash
 # 在能上网的机器上下载官方包，核对 pin 哈希后 scp 到设备
-sha256sum sing-box-1.14.2-linux-arm64.tar.gz     # 见 server/core/pins.sh 的 EASYNET_PIN_SINGBOX_*
-sudo EASYNET_SINGBOX_DOWNLOAD_URL=file:///tmp/sing-box-1.14.2-linux-arm64.tar.gz \
+sha256sum sing-box-1.14.12-linux-arm64.tar.gz     # 见 server/core/pins.sh 的 EASYNET_PIN_SINGBOX_*
+sudo EASYNET_SINGBOX_DOWNLOAD_URL=file:///tmp/sing-box-1.14.12-linux-arm64.tar.gz \
      EASYNET_SINGBOX_INSTALL_SHA256=<pin 哈希> \
   bash /tmp/isb.sh --config-url "https://<域名>/s/<前缀>/singbox"
 ```

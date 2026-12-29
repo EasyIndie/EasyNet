@@ -39,9 +39,9 @@ EASYNET_PIN_XRAY_VERSION="26.3.27"
 EASYNET_PIN_XRAY_SHA256_X86_64="23cd9af937744d97776ee35ecad4972cf4b2109d1e0fe6be9930467608f7c8ae"
 EASYNET_PIN_XRAY_SHA256_AARCH64="4d30283ae614e3057f730f67cd088a42be6fdf91f8639d82cb69e48cde80413c"
 
-EASYNET_PIN_HYSTERIA2_VERSION="2.12.3"
-EASYNET_PIN_HYSTERIA2_SHA256_X86_64="8c7a68a906998b747a0db87586e364f995fbfddb95693ae6e2fdb68a6e920d3e"
-EASYNET_PIN_HYSTERIA2_SHA256_AARCH64="c8dc653c3ba0a28d29a26b8fa52d2086f27c0927afddce95c09965e7174e78b0"
+EASYNET_PIN_HYSTERIA2_VERSION="2.14.1"
+EASYNET_PIN_HYSTERIA2_SHA256_X86_64="365d2ad2c8c3c5318930ed85f9ed2c204154af4159da327d44253f66fc200115"
+EASYNET_PIN_HYSTERIA2_SHA256_AARCH64="01dc94b66fbe0b59e8ccfcc9884bf86436f705aa85d5ad91b41e4392edc2ac18"
 
 EASYNET_PIN_ACME_VERSION="3.1.6"
 EASYNET_PIN_ACME_SHA256="8681df828f7765a351a4fc708a46fc3f7f383c0155fe4b19002d20e5c4ee5431"
@@ -73,7 +73,7 @@ EASYNET_PIN_SINGBOX_SHA256_DARWIN_AMD64="e98badddfa0b9fb19dd877dcf2c880cdd8c4597
 
 # 我们 pin 的客户端平台（用于校验工具；与运行机器无关）。
 easynet_client_platforms() {
-    printf 'linux_amd64\nlinux_arm64\ndarwin_amd64\n'
+    printf 'linux_amd64\nlinux_arm64\ndarwin_amd64\ndarwin_arm64\n'
 }
 
 # 需要**发布到 Edge** 供设备下载的平台。只含 Linux：客户端安装器本身只支持
@@ -82,7 +82,7 @@ easynet_client_binary_platforms() {
     printf 'linux_amd64\nlinux_arm64\n'
 }
 
-# 当前平台标识：linux_amd64 / linux_arm64 / darwin_amd64（不支持则无输出）
+# 当前平台标识：linux_amd64 / linux_arm64 / darwin_amd64 / darwin_arm64（不支持则无输出）
 easynet_client_platform() {
     local os arch
     case "$(uname -s)" in
@@ -105,9 +105,11 @@ easynet_client_pin_sha256_for() {
         mihomo:linux_amd64)   printf '%s' "$EASYNET_PIN_MIHOMO_SHA256_LINUX_AMD64" ;;
         mihomo:linux_arm64)   printf '%s' "$EASYNET_PIN_MIHOMO_SHA256_LINUX_ARM64" ;;
         mihomo:darwin_amd64)  printf '%s' "$EASYNET_PIN_MIHOMO_SHA256_DARWIN_AMD64" ;;
+        mihomo:darwin_arm64)  printf '%s' "$EASYNET_PIN_MIHOMO_SHA256_DARWIN_ARM64" ;;
         singbox:linux_amd64)  printf '%s' "$EASYNET_PIN_SINGBOX_SHA256_LINUX_AMD64" ;;
         singbox:linux_arm64)  printf '%s' "$EASYNET_PIN_SINGBOX_SHA256_LINUX_ARM64" ;;
         singbox:darwin_amd64) printf '%s' "$EASYNET_PIN_SINGBOX_SHA256_DARWIN_AMD64" ;;
+        singbox:darwin_arm64) printf '%s' "$EASYNET_PIN_SINGBOX_SHA256_DARWIN_ARM64" ;;
         *)                    return 0 ;;
     esac
 }
@@ -121,6 +123,7 @@ easynet_client_pin_asset_for() {
                 linux_amd64)  printf 'mihomo-linux-amd64-v%s.gz' "$EASYNET_PIN_MIHOMO_VERSION" ;;
                 linux_arm64)  printf 'mihomo-linux-arm64-v%s.gz' "$EASYNET_PIN_MIHOMO_VERSION" ;;
                 darwin_amd64) printf 'mihomo-darwin-amd64-v%s.gz' "$EASYNET_PIN_MIHOMO_VERSION" ;;
+                darwin_arm64) printf 'mihomo-darwin-arm64-v%s.gz' "$EASYNET_PIN_MIHOMO_VERSION" ;;
             esac
             ;;
         singbox)
@@ -128,6 +131,7 @@ easynet_client_pin_asset_for() {
                 linux_amd64)  printf 'sing-box-%s-linux-amd64.tar.gz' "$EASYNET_PIN_SINGBOX_VERSION" ;;
                 linux_arm64)  printf 'sing-box-%s-linux-arm64.tar.gz' "$EASYNET_PIN_SINGBOX_VERSION" ;;
                 darwin_amd64) printf 'sing-box-%s-darwin-amd64.tar.gz' "$EASYNET_PIN_SINGBOX_VERSION" ;;
+                darwin_arm64) printf 'sing-box-%s-darwin-arm64.tar.gz' "$EASYNET_PIN_SINGBOX_VERSION" ;;
             esac
             ;;
     esac

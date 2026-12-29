@@ -35,6 +35,7 @@ cat << EOF
     servername: "$(yaml_escape "$servername")"
     client-fingerprint: "$(yaml_escape "$client_fingerprint")"
     reality-opts:
+      support-x25519mlkem768: true
       public-key: "$(yaml_escape "$public_key")"
       short-id: "$(yaml_escape "$short_id")"
 EOF
