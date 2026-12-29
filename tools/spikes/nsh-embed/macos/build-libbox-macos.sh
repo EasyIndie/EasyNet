@@ -16,9 +16,9 @@ export PATH="$HOME/go/bin:/opt/homebrew/bin:$PATH"
 
 if [[ ! -d "$SRC/experimental/libbox" ]]; then
   TARBALL="$(mktemp "${TMPDIR:-/tmp}/sing-box-${SING_BOX_VERSION}.XXXXXX.tar.gz")"
-  curl -fsSL "https://codeload.github.com/SagerNet/sing-box/tar.gz/refs/tags/${SING_BOX_VERSION}" -o "$TARBALL"
+  curl -fsSL "https://codeload.github.com/SagerNet/sing-box/tar.gz/68c269c0f816ab3740a29f8531ba544e56694506" -o "$TARBALL"
   printf '%s  %s\n' \
-    67dd8f8c37ecaaadcfcafad1f0827eed4b034c963b86fd3aa5c0d7a36876845d \
+    2684f51119544bca7a5a71d3b9aff12eca1b776b4681a18626d24557a8cd14b1 \
     "$TARBALL" | shasum -a 256 -c - >/dev/null
   rm -rf "$SRC"
   mkdir -p "$SRC"
