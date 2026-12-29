@@ -13,6 +13,7 @@ source "$PROJECT_ROOT/scripts/core/maintenance.sh"
 source "$PROJECT_ROOT/scripts/core/monitor.sh"
 source "$PROJECT_ROOT/scripts/core/discovery.sh"
 source "$PROJECT_ROOT/scripts/core/profiles.sh"
+source "$PROJECT_ROOT/scripts/core/protocol.sh"
 source "$PROJECT_ROOT/scripts/core/validate.sh"
 source "$PROJECT_ROOT/scripts/core/bootstrap.sh"
 source "$PROJECT_ROOT/scripts/exposure/edge/routes.sh"
@@ -398,12 +399,6 @@ rollback() {
 
 deploy_module() {
     local module="$1"
-    local entrypoint
-
-    entrypoint=$(module_entrypoint "$module") || {
-        log_error "未知模块: $module"
-        return 1
-    }
 
     if ! validate_module_manifest "$module"; then
         return 1
@@ -411,14 +406,7 @@ deploy_module() {
 
     log_info "开始部署 $(module_display_name "$module")..."
     prepare_module_dependencies "$module"
-    bash "$entrypoint"
-
-    # Export metadata after deployment (orchestrator responsibility)
-    local export_script
-    export_script=$(module_export_script "$module") || true
-    if [ -n "$export_script" ]; then
-        bash "$export_script"
-    fi
+    protocol_deploy "$module"
 }
 
 deploy_modules() {

@@ -17,6 +17,10 @@ HYSTERIA2_CONFIG_DIR="${HYSTERIA2_CONFIG_DIR:-/etc/hysteria}"
 HYSTERIA2_CONFIG_FILE="${HYSTERIA2_CONFIG_FILE:-${HYSTERIA2_CONFIG_DIR:-}/config.yaml}"
 HYSTERIA2_ENV_FILE="${HYSTERIA2_ENV_FILE:-${HYSTERIA2_CONFIG_DIR:-}/easynet.env}"
 HYSTERIA2_SERVICE="${HYSTERIA2_SERVICE:-hysteria-server.service}"
+HYSTERIA2_BIN="${HYSTERIA2_BIN:-/usr/local/bin/hysteria}"
+HYSTERIA2_STATE_DIR="${HYSTERIA2_STATE_DIR:-/var/lib/hysteria}"
+HYSTERIA2_SERVICE_USER="${HYSTERIA2_SERVICE_USER:-hysteria}"
+HYSTERIA2_SERVICE_GROUP="${HYSTERIA2_SERVICE_GROUP:-$HYSTERIA2_SERVICE_USER}"
 HYSTERIA2_CERT_DIR="${EASYNET_EDGE_CERT_DIR:-/etc/ssl/easynet-edge}"
 HYSTERIA2_CERT_FILE="${EASYNET_HYSTERIA2_CERT_FILE:-${HYSTERIA2_CERT_DIR:-}/fullchain.crt}"
 HYSTERIA2_KEY_FILE="${EASYNET_HYSTERIA2_KEY_FILE:-${HYSTERIA2_CERT_DIR:-}/private.key}"
@@ -32,8 +36,10 @@ install_hysteria2() {
     version="${pin%%|*}"
     want_sha256="${pin#*|}"
 
-    if command -v hysteria >/dev/null 2>&1; then
+    if [ -x "$HYSTERIA2_BIN" ]; then
         # `hysteria version` prints an ASCII banner first, so match the tag itself.
+        installed="$("$HYSTERIA2_BIN" version 2>/dev/null | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | awk 'NR==1')"
+    elif command -v hysteria >/dev/null 2>&1; then
         installed="$(hysteria version 2>/dev/null | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | awk 'NR==1')"
     fi
     if [ "$installed" = "v${version}" ]; then
@@ -70,7 +76,8 @@ install_hysteria2_binary() {
         exit 1
     fi
 
-    install -m 0755 "$tmp_dir/hysteria" /usr/local/bin/hysteria
+    mkdir -p "$(dirname "$HYSTERIA2_BIN")"
+    install -m 0755 "$tmp_dir/hysteria" "$HYSTERIA2_BIN"
     # A new binary only takes effect after a restart, so force one.
     HYSTERIA2_BINARY_CHANGED=true
     log_info "Hysteria2 v${version} 已安装（SHA256 校验通过）。"
@@ -79,12 +86,12 @@ install_hysteria2_binary() {
 # Service account + state dir. The upstream installer used to create these; now
 # that we install the binary ourselves we own them too.
 ensure_hysteria2_runtime() {
-    if ! id -u hysteria >/dev/null 2>&1; then
-        useradd --system --no-create-home --shell /usr/sbin/nologin hysteria
+    if ! id -u "$HYSTERIA2_SERVICE_USER" >/dev/null 2>&1; then
+        useradd --system --no-create-home --shell /usr/sbin/nologin "$HYSTERIA2_SERVICE_USER"
     fi
-    mkdir -p "${HYSTERIA2_CONFIG_DIR:-}" /var/lib/hysteria
-    chown hysteria:hysteria /var/lib/hysteria 2>/dev/null || true
-    chmod 700 /var/lib/hysteria 2>/dev/null || true
+    mkdir -p "${HYSTERIA2_CONFIG_DIR:-}" "$HYSTERIA2_STATE_DIR"
+    chown "$HYSTERIA2_SERVICE_USER:$HYSTERIA2_SERVICE_GROUP" "$HYSTERIA2_STATE_DIR" 2>/dev/null || true
+    chmod 700 "$HYSTERIA2_STATE_DIR" 2>/dev/null || true
 }
 
 write_hysteria2_systemd_unit() {
@@ -92,17 +99,17 @@ write_hysteria2_systemd_unit() {
     local unit_file="$unit_dir/${HYSTERIA2_SERVICE:-hysteria-server.service}"
     local new_unit
     new_unit="$(mktemp)"
-    cat > "$new_unit" << 'EOF'
+    cat > "$new_unit" << EOF
 [Unit]
 Description=Hysteria2 Server Service
 After=network.target
 
 [Service]
 Type=simple
-User=hysteria
-Group=hysteria
-ExecStart=/usr/local/bin/hysteria server --config /etc/hysteria/config.yaml
-WorkingDirectory=/var/lib/hysteria
+User=${HYSTERIA2_SERVICE_USER}
+Group=${HYSTERIA2_SERVICE_GROUP}
+ExecStart=${HYSTERIA2_BIN} server --config ${HYSTERIA2_CONFIG_FILE}
+WorkingDirectory=${HYSTERIA2_STATE_DIR}
 Environment=HYSTERIA_LOG_LEVEL=info
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_NET_RAW
 AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_NET_RAW
@@ -192,7 +199,7 @@ hysteria2_service_user() {
     local user
     user="$(systemctl cat "${HYSTERIA2_SERVICE:-}" 2>/dev/null |
         awk -F= '/^[[:space:]]*User=/{ gsub(/[[:space:]]/, "", $2); print $2; exit }' || true)"
-    printf '%s' "${user:-hysteria}"
+    printf '%s' "${user:-$HYSTERIA2_SERVICE_USER}"
 }
 
 set_hysteria2_file_permissions() {
@@ -215,13 +222,17 @@ set_hysteria2_file_permissions() {
         return
     fi
 
-    chown root:"$service_user" \
-        "${HYSTERIA2_CONFIG_FILE:-}" \
-        "${HYSTERIA2_ENV_FILE:-}" \
-        "${HYSTERIA2_CERT_FILE:-}" \
-        "${HYSTERIA2_KEY_FILE:-}"
+    if [ "$(id -u)" = "0" ]; then
+        chown root:"$service_user" \
+            "${HYSTERIA2_CONFIG_FILE:-}" \
+            "${HYSTERIA2_ENV_FILE:-}" \
+            "${HYSTERIA2_CERT_FILE:-}" \
+            "${HYSTERIA2_KEY_FILE:-}"
+    fi
     chmod 750 "${HYSTERIA2_CERT_DIR:-}"
-    chown root:"$service_user" "${HYSTERIA2_CERT_DIR:-}"
+    if [ "$(id -u)" = "0" ]; then
+        chown root:"$service_user" "${HYSTERIA2_CERT_DIR:-}"
+    fi
     chmod 640 \
         "${HYSTERIA2_CONFIG_FILE:-}" \
         "${HYSTERIA2_ENV_FILE:-}" \
@@ -363,7 +374,7 @@ restart_hysteria2() {
     # install the redirect rules, and without it the service dies at startup with
     # "Unable to initialize Netlink socket: Address family not supported by protocol".
     maintenance_apply_systemd_hardening "${HYSTERIA2_SERVICE:-}" \
-        "ReadWritePaths=/var/lib/hysteria
+        "ReadWritePaths=${HYSTERIA2_STATE_DIR}
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK"
     if [ "${HYSTERIA2_CHANGED:-true}" != "true" ] && [ "${HYSTERIA2_UNIT_CHANGED:-false}" != "true" ] &&
         [ "${HYSTERIA2_BINARY_CHANGED:-false}" != "true" ] &&

@@ -52,6 +52,7 @@ SCRIPT
     # Success path: version updated and services restarted.
     export PATH="$root/bin:$PATH"
     export EASYNET_PROJECT_DIR="$root/project"
+    export EASYNET_UPGRADE_SYSTEM_ROOT="$root/system"
     export EASYNET_UPGRADE_BACKUP_ROOT="$root/backups"
     export EASYNET_RESTART_MARKER="$root/restart.log"
     run bash "$source" 1.2.3
@@ -142,6 +143,7 @@ SCRIPT
 
     export PATH="$root/bin:$PATH"
     export EASYNET_PROJECT_DIR="$root/project"
+    export EASYNET_UPGRADE_SYSTEM_ROOT="$root/system"
     export EASYNET_UPGRADE_BACKUP_ROOT="$root/backups"
     export EASYNET_RESTART_MARKER="$root/restart.log"
     export EASYNET_HANG_MARKER="$root/hang.marker"
@@ -210,6 +212,7 @@ SCRIPT
 
     export PATH="$root/bin:$PATH"
     export EASYNET_PROJECT_DIR="$root/project"
+    export EASYNET_UPGRADE_SYSTEM_ROOT="$root/system"
     export EASYNET_UPGRADE_BACKUP_ROOT="$root/backups"
     export EASYNET_RESTART_MARKER="$root/restart.log"
     run bash "$source" 1.2.3
@@ -218,9 +221,17 @@ SCRIPT
     local snapshots
     snapshots="$(find "$root/backups" -mindepth 1 -maxdepth 1 -type d)"
     [ "$(printf '%s\n' "$snapshots" | grep -c .)" -eq 1 ]
-    [ "$(cat "$snapshots/VERSION")" = "1.0.0" ]
-    [ "$(cat "$snapshots/.env")" = "KEEP=1" ]
-    [ ! -e "$root/project" ]
+    [ "$(cat "$snapshots/project/VERSION")" = "1.0.0" ]
+    [ "$(cat "$snapshots/project/.env")" = "KEEP=1" ]
+    [ "$(cat "$root/project/VERSION")" = "1.2.3" ]
+
+    # Retry the retained snapshot once the filesystem problem is gone.
+    rm -f "$root/bin/cp"
+    run bash "$source" --rollback "$snapshots"
+    [ "$status" -eq 0 ]
+    [ "$(cat "$root/project/VERSION")" = "1.0.0" ]
+    [ "$(cat "$root/project/.env")" = "KEEP=1" ]
+    [ ! -e "$snapshots" ]
 }
 
 @test "upgrade rolls back when the SSH output pipe closes" {
@@ -262,6 +273,7 @@ SCRIPT
 
     export PATH="$root/bin:$PATH"
     export EASYNET_PROJECT_DIR="$root/project"
+    export EASYNET_UPGRADE_SYSTEM_ROOT="$root/system"
     export EASYNET_UPGRADE_BACKUP_ROOT="$root/backups"
     export EASYNET_RESTART_MARKER="$root/restart.log"
     local rc=0

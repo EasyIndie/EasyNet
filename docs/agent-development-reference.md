@@ -4,7 +4,7 @@ Read relevant sections for the current task. Canonical entry point: [AGENTS.md](
 
 ## Overview
 
-EasyNet is a Bash-based server deployment tool that installs and manages proxy protocol servers (Xray+Reality, Hysteria2, Shadowsocks 2022, WireGuard) on Ubuntu/Debian VPS. It features a plugin-based protocol architecture, Nginx-based Edge Gateway for TLS termination and subscription distribution, and a sing-box client installer for end devices.
+EasyNet is a Bash-based server deployment tool that installs and manages the retained proxy protocol servers (Xray+Reality and Hysteria2) on Ubuntu/Debian VPS. It features a plugin-based protocol architecture, Nginx-based Edge Gateway for TLS termination and subscription distribution, and a sing-box client installer for end devices.
 
 ## Key Commands
 
@@ -42,7 +42,7 @@ server/
     firewall.sh                 ←   UFW rules from metadata
     bootstrap.sh                ←   System init (apt, BBR, firewall, cron)
     cron.sh                     ←   Daily service restart from metadata
-    profiles.sh                 ←   Deployment profiles (strict/balanced/compat)
+    profiles.sh                 ←   Standard deployment + legacy profile aliases
     download.sh                 ←   Download + SHA256 verify + execute
     crypto.sh                   ←   Key generation, arch detection
     network.sh                  ←   Public IP detection
@@ -81,7 +81,10 @@ MODULE_SINGBOX_TYPE="hysteria2"   # sing-box type
 MODULE_SECURITY_RANK=20           # Lower = stronger anti-DPI
 MODULE_DEFAULT_PORT=443
 MODULE_EDGE_MODE="shared_tls"     # "shared_tls" | "backend" | "none"
-MODULE_PROFILES="balanced compat" # Which deployment profiles include this
+MODULE_PROFILES="balanced compat" # Legacy profile compatibility metadata
+MODULE_PIN="hysteria2"        # Pin component in core/pins.sh
+MODULE_BINARY="/usr/local/bin/hysteria"
+MODULE_CAPABILITIES="udp quic tls salamander port-hopping uri clash singbox"
 MODULE_SYSTEMD_SERVICES=("hysteria-server.service")
 ```
 
@@ -126,11 +129,11 @@ New protocols must declare `MODULE_CONFIG_DIR` in their manifest so the hub inde
 
 | 环境 | 域名 | 策略 | 协议 | 用途 |
 |---|---|---|---|---|
-| **测试 VPS** | 由 `.env` 决定（不写入本仓库） | `compat` | 全部 4 种（Reality / Hysteria2 / SS2022 / AmneziaWG） | 功能迭代与验收；每次发版后走一遍完整流程 |
-| **正式 VPS** | 由 `.env` 决定（不写入本仓库） | `balanced` | 仅最安全的 2 种协议 | 生产；改动必须先在测试 VPS 验收通过 |
+| **测试 VPS** | 由 `.env` 决定（不写入本仓库） | `compat`（标准部署别名） | Xray+Reality / Hysteria2 | 功能迭代与验收；每次发版后走一遍完整流程 |
+| **正式 VPS** | 由 `.env` 决定（不写入本仓库） | `balanced`（标准部署） | Xray+Reality / Hysteria2 | 生产；改动必须先在测试 VPS 验收通过 |
 
-- 测试环境**永远**用 `compat`（四种协议全开），不要为了省时间改成 `balanced`。
-- 正式环境**永远**用 `balanced`（最安全的两/三种），且域名与测试环境不同。
+- 测试环境沿用 `compat` 别名，与标准部署一致；不要改成不同协议组合。
+- 正式环境使用 `balanced`/标准部署，且域名与测试环境不同。
 - **本仓库保持公开（已评估的决策，勿再改动可见性）**：理由——服务域名本身已通过 Certificate
   Transparency 日志公开可查（Let's Encrypt / Cloudflare 签发的每张证书都必须公示），
   私有化既隐藏不了域名，又会破坏 `install.sh` 一键安装与 `easynet update`（release 资产需认证）。

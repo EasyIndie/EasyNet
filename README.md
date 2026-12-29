@@ -41,7 +41,7 @@ EasyNet 让你在 macOS、iOS 和 Android 上连接自己的 VPS，也可以直�
 
 如果你想快速决策：
 
-- 日常优先 `Xray+Reality`；需要 UDP/QUIC 补充时用 `balanced`
+- 标准部署自动启用 `Xray+Reality` 与 `Hysteria2`，无需选择策略
 - 订阅承载与协议部署解耦；配置 `EASYNET_DOMAIN` 或 `EASYNET_SUBSCRIPTION_DOMAIN` 后会自动生成订阅链接和订阅二维码
 
 简要对比：
@@ -58,7 +58,7 @@ EasyNet 让你在 macOS、iOS 和 Android 上连接自己的 VPS，也可以直�
 <!-- EasyNet 协议支持表 — 由 docs/generate-protocol-table.sh 自动生成 -->
 <!-- 手动修改无效，请通过修改 protocols/*/manifest.sh 后重新生成 -->
 
-| 协议 | 安全等级 | 默认端口 | Edge 模式 | 部署策略 |
+| 协议 | 安全等级 | 默认端口 | Edge 模式 | 兼容旧 profile |
 |------|:--------:|:--------:|:---------:|----------|
 | Xray+Reality | 10 | 8443 | — | strict, balanced, compat |
 | Hysteria2 | 20 | 443 | 共享 TLS | balanced, compat |
@@ -102,7 +102,7 @@ EasyNet/
   - 系统：`Ubuntu 22.04+` / `Debian 11+`
   - CPU 及内存：`1C1G` 起步
   - 端口：至少开放 `22/tcp`、`80/tcp`、`443/tcp`；按需增加各协议默认端口
-- 推荐协议：日常优先 `Xray+Reality`；需要 UDP/QUIC 补充时使用 `balanced` 策略
+- 标准部署：自动启用 `Xray+Reality`（TCP）与 `Hysteria2`（UDP）
 - 客户端：
   - Windows/macOS/Linux 用 `Clash Verge Rev`
   - Android 用 `Clash Meta for Android`
@@ -121,7 +121,7 @@ sudo bash install.sh
 自动化部署（`EASYNET_*` 变量原样透传给 `deploy.sh`）：
 
 ```bash
-sudo EASYNET_PROFILE=balanced EASYNET_DOMAIN=world.example.com bash install.sh
+sudo EASYNET_DOMAIN=world.example.com bash install.sh
 ```
 
 指定版本或安装目录：
@@ -163,8 +163,8 @@ cd EasyNet
 ### 自动部署
 
 ```bash
-# 按策略部署（推荐）
-EASYNET_PROFILE=balanced EASYNET_DOMAIN=world.example.com ./server/deploy.sh
+# 标准部署（推荐，只需域名）
+EASYNET_DOMAIN=world.example.com ./server/deploy.sh
 
 # 按模块名称部署
 EASYNET_MODULE=xray-reality ./server/deploy.sh
@@ -173,8 +173,7 @@ EASYNET_MODULE=xray-reality ./server/deploy.sh
 EASYNET_SERVICE_CHOICE=0 EASYNET_DOMAIN=world.example.com ./server/deploy.sh
 
 # 最强抗 DPI 配置示例（Reality 自偷 + 端口跳变；XHTTP 节点不进 sing-box 订阅）
-EASYNET_PROFILE=balanced \
-  EASYNET_DOMAIN=world.example.com \
+EASYNET_DOMAIN=world.example.com \
   EASYNET_REALITY_MODE=self \
   EASYNET_REALITY_TRANSPORT=xhttp \
   EASYNET_REALITY_XMUX_CONCURRENCY=4 \

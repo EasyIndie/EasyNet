@@ -2806,6 +2806,39 @@ test("imported profile busy animation is scoped to the targeted profile", async 
   expect(app.accessibility("id:profile-refresh-sub-b")?.busy).not.toBe(true);
 });
 
+test("standard deployment removes strategy and protocol selectors at every viewport", async () => {
+  const handlers = {
+    "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
+    "servers.list": () => ({
+      servers: [{ id: "alpha", host: "203.0.113.10", port: 22, user: "root", profile_fetched: true, domain: "edge.example.com" }],
+      vpn: { status: "disconnected", mode: "tun", server: null },
+    }),
+    "ssh.status": () => ({ configured: true, detail: "ok" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("服务器已就绪");
+  for (const [width, height] of [[390, 844], [820, 700], [1280, 720]]) {
+    await app.setViewport(width, height);
+    await app.waitFor("EasyNet");
+    await app.press("id:tab-servers");
+    await app.waitFor("服务器 alpha");
+    await app.press("id:server-alpha");
+    if (app.layout("id:deploy-server") === null) await app.press("id:deploy-toggle");
+    await app.waitFor("重新部署 alpha");
+    expect(app.layout("id:profile-balanced")).toBeNull();
+    expect(app.layout("id:profile-strict")).toBeNull();
+    expect(app.layout("id:profile-compat")).toBeNull();
+    expect(app.texts().some((text) => text.includes("部署策略"))).toBe(false);
+    expect(app.texts().some((text) => text.includes("AmneziaWG"))).toBe(false);
+    expect(app.texts().some((text) => text.includes("Shadowsocks"))).toBe(false);
+  }
+});
+
 test("wide screens use a responsive multi-column layout and phone stays single column", async () => {
   const handlers = {
     "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),

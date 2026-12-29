@@ -62,7 +62,7 @@ discovery_load_manifest() {
     unset MODULE_DEFAULT_PORT MODULE_DEFAULT_PUBLIC_PORT
     unset MODULE_EDGE_MODE MODULE_PROFILES MODULE_NGINX_ROUTE_TEMPLATE
     unset MODULE_SYSTEMD_SERVICES MODULE_FIREWALL_RULES MODULE_ENV_PREFIX
-    unset MODULE_CONFIG_DIR
+    unset MODULE_CONFIG_DIR MODULE_PIN MODULE_BINARY MODULE_CAPABILITIES
     # shellcheck source=/dev/null  # dynamic path per module; sourced at runtime
     source "$manifest_path"
 
@@ -98,6 +98,9 @@ discovery_get_manifest_value() {
         MODULE_SYSTEMD_SERVICES)    value="${MODULE_SYSTEMD_SERVICES[*]:-}" ;;
         MODULE_ENV_PREFIX)          value="${MODULE_ENV_PREFIX:-}" ;;
         MODULE_CONFIG_DIR)          value="${MODULE_CONFIG_DIR:-}" ;;
+        MODULE_PIN)                 value="${MODULE_PIN:-}" ;;
+        MODULE_BINARY)              value="${MODULE_BINARY:-}" ;;
+        MODULE_CAPABILITIES)        value="${MODULE_CAPABILITIES:-}" ;;
         MODULE_NGINX_ROUTE_TEMPLATE) value="${MODULE_NGINX_ROUTE_TEMPLATE:-}" ;;
         MODULE_TYPE)                value="${MODULE_TYPE:-}" ;;
         *)
@@ -114,7 +117,7 @@ discovery_validate_manifest() {
     local required_vars=(
         MANIFEST_VERSION MODULE_NAME MODULE_DISPLAY_NAME MODULE_CLASH_TYPE
         MODULE_SINGBOX_TYPE MODULE_SECURITY_RANK MODULE_EDGE_MODE
-        MODULE_DEFAULT_PORT
+        MODULE_DEFAULT_PORT MODULE_PIN MODULE_BINARY MODULE_CAPABILITIES
     )
     local var
     for var in "${required_vars[@]}"; do

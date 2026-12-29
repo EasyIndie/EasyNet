@@ -16,3 +16,6 @@ MODULE_PROFILES="strict balanced compat"
 # Where this protocol keeps its on-disk configuration (indexed by ~/.easynet)
 MODULE_CONFIG_DIR="/usr/local/etc/xray"
 MODULE_SYSTEMD_SERVICES=("xray")
+MODULE_PIN="xray"
+MODULE_BINARY="/usr/local/bin/xray"
+MODULE_CAPABILITIES="tcp reality xhttp uri clash"
