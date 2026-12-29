@@ -2,12 +2,12 @@
 set -euo pipefail
 
 # Builds Libbox.xcframework for the macOS Network Extension (system extension)
-# from sing-box v1.14.2 (matching scripts/core/pins.sh). Output is stored under
+# from sing-box v1.14.12 (matching scripts/core/pins.sh). Output is stored under
 # ../.vendor/macos (gitignored) unless LIBBOX_XCFRAMEWORK is provided.
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 EMBED_ROOT="$(cd "$ROOT/.." && pwd)"
-SING_BOX_VERSION="${SING_BOX_VERSION:-v1.14.2}"
+SING_BOX_VERSION="${SING_BOX_VERSION:-v1.14.12}"
 SRC="${SING_BOX_SRC:-/tmp/sing-box}"
 OUT="${LIBBOX_XCFRAMEWORK:-$EMBED_ROOT/.vendor/macos/Libbox.xcframework}"
 

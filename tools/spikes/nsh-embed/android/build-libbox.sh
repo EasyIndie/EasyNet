@@ -9,7 +9,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 EMBED_ROOT="$(cd "$ROOT/.." && pwd)"
-SING_BOX_VERSION="${SING_BOX_VERSION:-v1.14.2}"
+SING_BOX_VERSION="${SING_BOX_VERSION:-v1.14.12}"
 SRC="${SING_BOX_SRC:-/tmp/sing-box}"
 OUT_AAR="${LIBBOX_AAR:-$EMBED_ROOT/.vendor/android/libbox.aar}"
 

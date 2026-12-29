@@ -105,8 +105,8 @@ jobs:
             macOS-X64) platform=darwin-amd64; sha="$EASYNET_PIN_SINGBOX_SHA256_DARWIN_AMD64" ;;
             macOS-ARM64)
               platform=darwin-arm64
-              test "$EASYNET_PIN_SINGBOX_VERSION" = 1.14.2
-              sha=925c5382eca8492b0150f868a6db20b18290a38700e621724b3703fd453e032d
+              test "$EASYNET_PIN_SINGBOX_VERSION" = 1.14.12
+              sha="$EASYNET_PIN_SINGBOX_SHA256_DARWIN_ARM64"
               ;;
             *) exit 1 ;;
           esac
