@@ -15,6 +15,7 @@ use tar::{Builder, EntryType, Header};
 
 pub const INSTALL_DIR: &str = "/opt/easynet";
 const DEFAULT_WEB_ROOT: &str = "/var/www/html";
+pub const DEFAULT_PROFILE: &str = "balanced";
 pub const PROFILES: [&str; 3] = ["strict", "balanced", "compat"];
 pub const CLIENT_FORMATS: [&str; 3] = ["singbox", "clash", "sub"];
 
@@ -290,6 +291,19 @@ impl Env {
         self.vals.keys().cloned().collect()
     }
 
+    /// Leave the server selection intact when no profile was explicitly requested.
+    pub fn for_deploy(&self, requested: Option<&str>) -> Vec<u8> {
+        match requested {
+            Some(profile) => self.with_profile(profile),
+            None => self
+                .lines
+                .iter()
+                .map(|line| format!("{line}\n"))
+                .collect::<String>()
+                .into_bytes(),
+        }
+    }
+
     /// Renders the file with EASYNET_PROFILE forced to profile.
     pub fn with_profile(&self, profile: &str) -> Vec<u8> {
         let mut out = String::new();
@@ -333,7 +347,33 @@ pub fn upload_scripts_cmd() -> String {
 /// Writes stdin to InstallDir/.env (mode 600), keeping .env.prev.
 pub fn upload_env_cmd() -> String {
     format!(
-        "set -eu\numask 077\nd={INSTALL_DIR}\nmkdir -p \"$d\"\ncat > \"$d/.env.upload\"\nchmod 600 \"$d/.env.upload\"\nif [ -f \"$d/.env\" ]; then cp -p \"$d/.env\" \"$d/.env.prev\"; fi\nmv \"$d/.env.upload\" \"$d/.env\""
+        r#"set -eu
+umask 077
+d={INSTALL_DIR}
+mkdir -p "$d"
+t=$(mktemp -d "$d/.upload.XXXXXX")
+trap 'rm -rf "$t"' EXIT
+cat > "$t/input"
+if [ -f "$d/.env" ]; then
+    cp "$d/.env" "$t/previous"
+    mv "$t/previous" "$d/.env.prev"
+    awk '
+        function key(s) {{
+            sub(/^[[:space:]]*/, "", s)
+            sub(/^export[[:space:]]+/, "", s)
+            if (s !~ /^EASYNET_[A-Z0-9_]+[[:space:]]*=/) return ""
+            sub(/[[:space:]]*=.*/, "", s)
+            return s
+        }}
+        FILENAME == ARGV[1] {{ k=key($0); if (k != "") supplied[k]=1; next }}
+        !(key($0) in supplied) {{ print }}
+    ' "$t/input" "$d/.env" > "$t/merged"
+else
+    : > "$t/merged"
+fi
+cat "$t/input" >> "$t/merged"
+chmod 600 "$t/merged"
+mv "$t/merged" "$d/.env""#
     )
 }
 
@@ -521,6 +561,7 @@ mod tests {
             env.keys().join(","),
             "EASYNET_DOMAIN,EASYNET_PROFILE,EASYNET_WEB_ROOT"
         );
+        assert_eq!(env.for_deploy(None), src.as_bytes());
         let out = String::from_utf8(env.with_profile("compat")).unwrap();
         assert!(!out.contains("EASYNET_PROFILE=balanced"));
         assert!(out.ends_with("EASYNET_PROFILE=compat\n"));
@@ -693,6 +734,14 @@ mod tests {
             0o600
         );
         assert_eq!(fs::read(install.join(".env.prev")).unwrap(), b"old");
+        run(
+            upload_env_cmd(),
+            b"EASYNET_DOMAIN=example.com\nEASYNET_PROFILE=balanced\n",
+        );
+        assert_eq!(
+            fs::read_to_string(install.join(".env")).unwrap(),
+            "old\nEASYNET_DOMAIN=example.com\nEASYNET_PROFILE=balanced\n"
+        );
         for entry in fs::read_dir(install).unwrap() {
             let name = entry.unwrap().file_name().to_string_lossy().into_owned();
             assert!(!name.starts_with(".upload"), "upload temp left behind");

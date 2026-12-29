@@ -29,7 +29,7 @@ _easynet_error_handler() {
 ALL_MODULES=()
 while IFS= read -r mod; do
     ALL_MODULES+=("$mod")
-done < <(profile_resolve compat)
+done < <(profile_resolve balanced)
 DEPLOY_SELECTION_MODULES=()
 
 # Backup file path for auto-rollback
@@ -211,28 +211,24 @@ select_from_env() {
     return 1
 }
 
-show_menu() {
-    if select_from_env; then
-        return
-    fi
-
-    local idx=1
-    echo "========================================"
-    echo "  EasyNet 代理服务器部署"
-    echo "========================================"
-    echo "0. 全部部署"
-    for module_name in "${ALL_MODULES[@]}"; do
-        if discovery_load_manifest "$module_name" 2>/dev/null; then
-            printf "%d. 部署 %s\n" "$idx" "$MODULE_DISPLAY_NAME"
-        else
-            printf "%d. 部署 %s\n" "$idx" "$module_name"
+select_deployment() {
+    if select_from_env; then return 0; fi
+    local module
+    choice=""
+    for module in "${ALL_MODULES[@]}"; do
+        if [ -f "$(easynet_module_metadata_path "$module")" ]; then
+            if [ -n "$choice" ]; then choice=profile:balanced; else choice="$module"; fi
         fi
-        ((idx++))
     done
-    echo "5. 退出"
-    echo "========================================"
-    echo -e "${YELLOW}提示: 编号 1-${#ALL_MODULES[@]} 按抗 DPI 能力从高到低排序。完成后请选择 5 退出。${NC}"
-    read -r -p "请选择要部署的服务: " choice
+    if [ -z "$choice" ]; then
+        for module in shadowsocks wireguard; do
+            if [ -f "$(easynet_module_metadata_path "$module")" ]; then
+                log_error "仅检测到退役节点，请先执行 easynet migration-status 并预览迁移"
+                return 1
+            fi
+        done
+        choice=profile:balanced
+    fi
 }
 
 module_is_known() {
@@ -465,7 +461,7 @@ main() {
     check_root
     check_os
 
-    local resolved selector bootstrapped=false
+    local resolved selector
     for selector in "$@" "${EASYNET_PROFILE:-}" "${EASYNET_MODULE:-}" "${EASYNET_SERVICE_CHOICE:-}"; do
         case "$selector" in
             3|4|wireguard|amneziawg|shadowsocks) resolve_modules "$selector" || return 1 ;;
@@ -477,40 +473,29 @@ main() {
             *) log_error "无效的模块组合"; return 1 ;;
         esac
     fi
-    while true; do
-        if [ "$#" -eq 1 ]; then choice="$1"; else show_menu; fi
-        if ! resolved=$(resolve_modules "$choice") || [ -z "$resolved" ]; then
-            log_error "无效选择"
-            return 1
-        fi
-        mapfile -t selected_modules <<< "$resolved"
-        if [ "${selected_modules[0]}" = "__exit__" ]; then
-            return 0
-        fi
-        if [ "$bootstrapped" = false ]; then
-            bootstrap_system
-            bootstrap_security
-            mark_system_bootstrapped
-            bootstrapped=true
-        fi
+    if [ "$#" -eq 1 ]; then choice="$1"; else select_deployment; fi
+    if ! resolved=$(resolve_modules "$choice") || [ -z "$resolved" ]; then
+        log_error "无效选择"
+        return 1
+    fi
+    mapfile -t selected_modules <<< "$resolved"
+    if [ "${selected_modules[0]}" = "__exit__" ]; then
+        return 0
+    fi
+    bootstrap_system
+    bootstrap_security
+    mark_system_bootstrapped
 
-        if [ "${EASYNET_AUTO_ROLLBACK:-false}" = "true" ]; then
-            trap 'rollback' ERR
-        fi
-        deploy_modules "${selected_modules[@]}"
-        if [ "${EASYNET_AUTO_ROLLBACK:-false}" = "true" ]; then
-            trap - ERR
-            rm -f "$BACKUP_FILE" 2>/dev/null || true
-        fi
-        
-        # 如果使用环境变量进行自动化部署，执行一次后自动退出，避免死循环
-        if [ "$#" -gt 0 ] || [ -n "${EASYNET_SERVICE_CHOICE:-}" ] || [ -n "${EASYNET_MODULE:-}" ] || [ -n "${EASYNET_PROFILE:-}" ]; then
-            log_info "自动化部署完成，退出脚本。"
-            exit 0
-        fi
-        
-        echo ""
-    done
+
+    if [ "${EASYNET_AUTO_ROLLBACK:-false}" = "true" ]; then
+        trap 'rollback' ERR
+    fi
+    deploy_modules "${selected_modules[@]}"
+    if [ "${EASYNET_AUTO_ROLLBACK:-false}" = "true" ]; then
+        trap - ERR
+        rm -f "$BACKUP_FILE" 2>/dev/null || true
+    fi
+    log_info "部署完成"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

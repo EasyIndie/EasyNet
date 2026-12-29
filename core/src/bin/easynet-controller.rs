@@ -31,7 +31,7 @@ Servers
   server check NAME                 read-only preflight
 
 Deploy and operate (runs the EasyNet Bash tool on the server as root)
-  deploy NAME --env FILE --profile compat|balanced|strict [--source DIR] [--yes]
+  deploy NAME --env FILE [--profile compat|balanced|strict] [--source DIR] [--yes]
   status NAME
   logs NAME [SERVICE]              脱敏日志快照，默认 40 行，指定服务或 deploy 时 120 行
   traffic NAME                     查看服务端网卡累计流量
@@ -65,7 +65,7 @@ Cloud / BYOC (v0.6)
   cloud instances [--provider vultr]
   cloud create NAME --plan PLAN --region REGION [--os-id ID|--os-name NAME]
       [--label LABEL] [--hostname HOST] [--ssh-key-file FILE]
-      [--dns-host HOST] [--env FILE --profile compat|balanced|strict]
+      [--dns-host HOST] [--env FILE [--profile compat|balanced|strict]]
       [--source DIR] [--restore-backup SERVER[:ARCHIVE]] [--yes]
   cloud destroy NAME [--yes]
 
@@ -464,18 +464,23 @@ impl App {
             }
             index += 1;
         }
-        let (Some(env_path), Some(profile_name)) = (env_path, profile_name) else {
+        let Some(env_path) = env_path else {
             return Err(usage(
-                "deploy NAME --env FILE --profile compat|balanced|strict [--source DIR] [--yes]",
+                "deploy NAME --env FILE [--profile compat|balanced|strict] [--source DIR] [--yes]",
             ));
         };
+        let env_file = deploy::read_env(&PathBuf::from(&env_path))?;
+        let requested_profile = profile_name.clone();
+        let profile_name = profile_name.unwrap_or_else(|| match env_file.get("EASYNET_PROFILE") {
+            "" => deploy::DEFAULT_PROFILE.into(),
+            value => value.into(),
+        });
         if !deploy::valid_profile(&profile_name) {
             return Err(usage(
-                "deploy NAME --env FILE --profile compat|balanced|strict [--source DIR] [--yes]",
+                "deploy NAME --env FILE [--profile compat|balanced|strict] [--source DIR] [--yes]",
             ));
         }
         let target = self.server(&name)?;
-        let env_file = deploy::read_env(&PathBuf::from(&env_path))?;
         let root = if let Some(source) = source {
             PathBuf::from(source)
         } else {
@@ -524,7 +529,7 @@ impl App {
             Some(&archive),
             "upload scripts",
         )?;
-        let env_content = env_file.with_profile(&profile_name);
+        let env_content = env_file.for_deploy(requested_profile.as_deref());
         self.run_quiet(
             &client,
             &remote::as_root(sudo, &deploy::upload_env_cmd()),
