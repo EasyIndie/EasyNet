@@ -602,7 +602,7 @@ mod tests {
     fn import_refresh_select_export_delete_roundtrip() {
         let (dirs, root) = temp_dirs("roundtrip");
         dirs.ensure_root().unwrap();
-        let uri = "hysteria2://pass@edge.example.com:8443?sni=example.com#Hy2\nss://2022-blake3-aes-128-gcm:AAAAAAAAAAAAAAAAAAAAAA%3D%3D@edge.example.com:8388#SS2022\n";
+        let uri = "hysteria2://pass@edge.example.com:8443?sni=example.com#Hy2\nhysteria2://pass@edge.example.com:443?sni=example.com#Other\n";
         let body = Arc::new(Mutex::new(uri.to_string()));
         let status = Arc::new(Mutex::new(200u16));
         let (url, server) = serve(Arc::clone(&body), Arc::clone(&status));
@@ -641,11 +641,11 @@ mod tests {
             0o600
         );
 
-        let selected = select_node(&dirs, &profile.id, "SS2022").unwrap();
-        assert_eq!(selected.selected_node_id, "SS2022");
+        let selected = select_node(&dirs, &profile.id, "Other").unwrap();
+        assert_eq!(selected.selected_node_id, "Other");
         let rendered = rendered_config(&dirs, &profile.id).unwrap();
         let config: serde_json::Value = serde_json::from_str(&rendered).unwrap();
-        assert_eq!(config["outbounds"][0]["default"], "SS2022");
+        assert_eq!(config["outbounds"][0]["default"], "Other");
 
         let exported = export_link(&dirs, &profile.id).unwrap();
         assert_eq!(exported.url, url);
@@ -653,14 +653,14 @@ mod tests {
         assert!(
             rendered_config(&dirs, &profile.id)
                 .unwrap()
-                .contains("SS2022")
+                .contains("Other")
         );
 
         *status.lock().unwrap() = 500;
         assert!(refresh_profile(&dirs, &profile.id).is_err());
         let failed = load_profile(&dirs, &profile.id).unwrap().unwrap();
         assert!(!failed.error.is_empty());
-        assert_eq!(failed.selected_node_id, "SS2022");
+        assert_eq!(failed.selected_node_id, "Other");
         assert!(rendered_config(&dirs, &profile.id).is_ok());
 
         *status.lock().unwrap() = 200;

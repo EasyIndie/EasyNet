@@ -51,7 +51,6 @@ monitor_pin_version() {
     case "${1:-}" in
         xray)        printf '%s' "${EASYNET_PIN_XRAY_VERSION:-}" ;;
         hysteria2)   printf '%s' "${EASYNET_PIN_HYSTERIA2_VERSION:-}" ;;
-        shadowsocks) printf '%s' "${EASYNET_PIN_SHADOWSOCKS_VERSION:-}" ;;
     esac
 }
 
@@ -74,11 +73,6 @@ monitor_running_version() {
                 out="$(hysteria version 2>/dev/null | awk 'NR==1')"
             fi
             ;;
-        shadowsocks)
-            if command -v ssserver >/dev/null 2>&1; then
-                out="$(ssserver --version 2>/dev/null | awk 'NR==1')"
-            fi
-            ;;
     esac
     printf '%s' "$out" | monitor_parse_version
 }
@@ -88,7 +82,6 @@ monitor_osv_package() {
     case "${1:-}" in
         xray)        printf 'Go|github.com/XTLS/Xray-core' ;;
         hysteria2)   printf 'Go|github.com/apernet/hysteria' ;;
-        shadowsocks) printf 'crates.io|shadowsocks' ;;
     esac
 }
 
@@ -118,7 +111,7 @@ monitor_osv_vulns() {
 monitor_upstream_findings() {
     local comp running pinned vulns line
     [ "${EASYNET_MONITOR_UPSTREAM:-true}" = "false" ] && return 0
-    for comp in xray hysteria2 shadowsocks; do
+    for comp in xray hysteria2; do
         running="$(monitor_running_version "$comp")"
         [ -n "$running" ] || continue
         pinned="$(monitor_pin_version "$comp")"

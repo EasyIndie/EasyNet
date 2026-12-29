@@ -67,7 +67,7 @@ check_network() {
 # ============================================================
 
 @test "pins.sh exposes a version and SHA256 for every component" {
-    for component in xray hysteria2 shadowsocks acme; do
+    for component in xray hysteria2 acme; do
         local pin version sha
         pin="$(easynet_resolve_pin "$component")" || return 1
         version="${pin%%|*}"
@@ -154,30 +154,6 @@ check_network() {
 }
 
 # ============================================================
-# Shadowsocks
-# ============================================================
-
-@test "Shadowsocks pinned release asset URL 可达" {
-    check_network
-    local asset
-    asset="$(easynet_pin_asset shadowsocks)"
-    [ -n "$asset" ] || skip "当前架构无 pin"
-    url_ok "https://github.com/shadowsocks/shadowsocks-rust/releases/download/v${EASYNET_PIN_SHADOWSOCKS_VERSION}/${asset}"
-}
-
-@test "Shadowsocks pinned SHA256 matches the published .sha256" {
-    check_network
-    local asset expected
-    asset="$(easynet_pin_asset shadowsocks)"
-    [ -n "$asset" ] || skip "当前架构无 pin"
-    expected=$(curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 --connect-timeout "$TIMEOUT" --max-time 30 \
-        "https://github.com/shadowsocks/shadowsocks-rust/releases/download/v${EASYNET_PIN_SHADOWSOCKS_VERSION}/${asset}.sha256" 2>/dev/null |
-        awk '{print $1}')
-    [ -n "$expected" ]
-    [ "$expected" = "$(easynet_pin_sha256 shadowsocks)" ]
-}
-
-# ============================================================
 # acme.sh (Edge Gateway TLS)
 # ============================================================
 
@@ -199,7 +175,7 @@ check_network() {
 }
 
 @test "install functions use the pinned resolver and verify the hash" {
-    for f in xray-reality hysteria2 shadowsocks; do
+    for f in xray-reality hysteria2; do
         run rg -q 'easynet_resolve_pin ' "$PROJECT_ROOT/scripts/protocols/$f/deploy.sh"
         [ "$status" -eq 0 ]
         # hash passed to download_file / download helper
@@ -222,7 +198,7 @@ check_network() {
 
 @test "a replaced binary forces a service restart" {
     # Installing a new binary without restarting leaves the old image running.
-    for pair in "xray-reality:XRAY_BINARY_CHANGED" "hysteria2:HYSTERIA2_BINARY_CHANGED" "shadowsocks:SS_BINARY_CHANGED"; do
+    for pair in "xray-reality:XRAY_BINARY_CHANGED" "hysteria2:HYSTERIA2_BINARY_CHANGED"; do
         local f="${pair%%:*}" flag="${pair##*:}"
         run rg -q "$flag=true" "$PROJECT_ROOT/scripts/protocols/$f/deploy.sh"
         [ "$status" -eq 0 ]

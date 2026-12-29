@@ -10,15 +10,14 @@ source "$EASYNET_PROFILES_CORE_DIR/discovery.sh"
 # Profile Definitions
 # ============================================================
 # Format: variable naming convention profiles_<name>="<module list>"
-# Special value "__all__" means all discovered modules.
 #
 # strict    - Maximum security/anti-DPI (Xray+Reality only)
 # balanced  - Strong security + good performance
-# compat    - Maximum compatibility (all protocols)
+# compat    - Compatibility alias for supported protocols
 
 _profile_data_strict="xray-reality"
 _profile_data_balanced="xray-reality hysteria2"
-_profile_data_compat="__all__"
+_profile_data_compat="$_profile_data_balanced"
 
 # ============================================================
 # Profile Resolution Functions
@@ -28,7 +27,7 @@ _profile_data_compat="__all__"
 _profile_get() {
     local profile_name="$1"
     local var="_profile_data_${profile_name}"
-    echo "${!var}"
+    case "$profile_name" in strict|balanced|compat) echo "${!var:-}" ;; *) echo "" ;; esac
 }
 
 # List all available profile names (one per line)
@@ -57,11 +56,6 @@ profile_resolve() {
         return 1
     fi
 
-    if [ "$modules" = "__all__" ]; then
-        discovery_list_modules_by_security
-        return 0
-    fi
-
     # For specific profile lists, sort by security rank
     echo "$modules" | tr ' ' '\n' | while IFS= read -r mod; do
         [ -z "$mod" ] && continue
@@ -79,7 +73,6 @@ profile_module_belongs() {
     modules=$(_profile_get "$profile_name")
 
     [ -z "$modules" ] && return 1
-    [ "$modules" = "__all__" ] && return 0
 
     local m
     set -f

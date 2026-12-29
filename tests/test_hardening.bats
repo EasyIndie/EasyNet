@@ -44,18 +44,6 @@ setup() {
     rm -rf "$TMP_DIR"
 }
 
-@test "Shadowsocks service keeps its key out of the command line" {
-    run rg -q -- '-k \$\{PSK\}|--password' "$PROJECT_ROOT/scripts/protocols/shadowsocks/deploy.sh"
-    [ "$status" -eq 1 ]
-    run rg -q 'ssserver --config' "$PROJECT_ROOT/scripts/protocols/shadowsocks/deploy.sh"
-    [ "$status" -eq 0 ]
-    # `CapabilityBoundingSet=~` grants every capability; the empty set drops all.
-    run rg -q '^CapabilityBoundingSet=~' "$PROJECT_ROOT/scripts/protocols/shadowsocks/deploy.sh"
-    [ "$status" -eq 1 ]
-    run rg -q '^CapabilityBoundingSet=$' "$PROJECT_ROOT/scripts/protocols/shadowsocks/deploy.sh"
-    [ "$status" -eq 0 ]
-}
-
 @test "fail2ban is configured with an sshd jail and does not clobber jail.local" {
     run rg -q 'maintenance_configure_fail2ban' "$PROJECT_ROOT/scripts/core/maintenance.sh" "$PROJECT_ROOT/scripts/deploy.sh"
     [ "$status" -eq 0 ]

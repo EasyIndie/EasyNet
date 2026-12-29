@@ -173,7 +173,7 @@ elif [ -z "$failed" ] && [ -f "$project/.env" ]; then
 fi
 if [ -z "$failed" ]; then bash "$project/scripts/easynet" restart all >/dev/null 2>&1 || failed="restart_failed"; fi
 if [ -z "$failed" ]; then
-  for unit in xray.service hysteria-server.service shadowsocks-rust-server.service awg-quick@wg0.service nginx.service fail2ban.service; do
+  for unit in xray.service hysteria-server.service nginx.service fail2ban.service; do
     if [ "$(systemctl show -p LoadState --value "$unit" 2>/dev/null || true)" = "loaded" ] && [ "$(systemctl is-active "$unit" 2>/dev/null || true)" != "active" ]; then
       failed="service_inactive:$unit"
       break
@@ -242,14 +242,12 @@ pub fn parse_shell_traffic(text: &str) -> Result<ServerTraffic, String> {
 /// None selects the core journal; the app defaults to the deployment log instead.
 pub fn log_snapshot(service: Option<&str>) -> Result<String, String> {
     let Some(name) = service else {
-        return Ok("journalctl -u xray.service -u hysteria-server.service -u shadowsocks-rust-server.service -u awg-quick@wg0.service -u nginx.service -u fail2ban.service -n 40 --no-pager".into());
+        return Ok("journalctl -u xray.service -u hysteria-server.service -u nginx.service -u fail2ban.service -n 40 --no-pager".into());
     };
     let unit = match name {
         "deploy" | "deploy-log" => return Ok("tail -n 120 /root/.easynet/logs/latest.log".into()),
         "xray" | "reality" | "xray-reality" => "xray.service",
         "hysteria2" | "hysteria" | "hy2" => "hysteria-server.service",
-        "shadowsocks" | "ss" | "ss2022" => "shadowsocks-rust-server.service",
-        "wireguard" | "wg" | "amneziawg" | "awg" => "awg-quick@wg0.service",
         "nginx" | "edge" => "nginx.service",
         "fail2ban" | "f2b" => "fail2ban.service",
         "singbox" | "sing-box" | "client" => "easynet-singbox.service",
@@ -557,12 +555,10 @@ fi
     #[test]
     fn log_snapshots_are_finite_and_validate_units() {
         let all = log_snapshot(None).unwrap();
-        assert_eq!(all.matches(" -u ").count(), 6);
+        assert_eq!(all.matches(" -u ").count(), 4);
         assert!(all.ends_with("-n 40 --no-pager"));
         for (alias, unit) in [
-            ("wg", "awg-quick@wg0.service"),
             ("hy2", "hysteria-server.service"),
-            ("ss", "shadowsocks-rust-server.service"),
             ("custom@a.service", "custom@a.service"),
         ] {
             let cmd = log_snapshot(Some(alias)).unwrap();

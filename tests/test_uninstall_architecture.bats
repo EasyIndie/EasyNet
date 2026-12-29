@@ -19,16 +19,12 @@ setup() {
     [ "$output" = "hysteria2" ]
 }
 
-@test "Uninstall menu 3 resolves to Shadowsocks" {
+@test "Retired menu numbers cannot uninstall Edge" {
     source "$PROJECT_ROOT/scripts/uninstall.sh"
-    run resolve_uninstall_modules 3
-    [ "$output" = "shadowsocks" ]
-}
-
-@test "Uninstall menu 4 resolves to WireGuard" {
-    source "$PROJECT_ROOT/scripts/uninstall.sh"
-    run resolve_uninstall_modules 4
-    [ "$output" = "wireguard" ]
+    for choice in 3 4 shadowsocks wireguard; do
+        run resolve_uninstall_modules "$choice"
+        [ "$status" -ne 0 ]
+    done
 }
 
 @test "Uninstall menu 5 resolves to Edge Gateway (appended after protocols)" {
@@ -46,7 +42,7 @@ setup() {
 @test "Uninstall menu 0 removes all modules (protocols by security rank, then exposure)" {
     source "$PROJECT_ROOT/scripts/uninstall.sh"
     run resolve_uninstall_modules 0
-    [ "$(echo "$output" | xargs)" = "xray-reality hysteria2 shadowsocks wireguard edge" ]
+    [ "$(echo "$output" | xargs)" = "xray-reality hysteria2 edge" ]
 }
 
 @test "Xray Reality has isolated uninstall entrypoint" {
@@ -59,18 +55,6 @@ setup() {
     source "$PROJECT_ROOT/scripts/uninstall.sh"
     result="$(uninstall_entrypoint hysteria2)"
     [[ "$result" == */protocols/hysteria2/uninstall.sh ]]
-}
-
-@test "Shadowsocks has isolated uninstall entrypoint" {
-    source "$PROJECT_ROOT/scripts/uninstall.sh"
-    result="$(uninstall_entrypoint shadowsocks)"
-    [[ "$result" == */protocols/shadowsocks/uninstall.sh ]]
-}
-
-@test "WireGuard has isolated uninstall entrypoint" {
-    source "$PROJECT_ROOT/scripts/uninstall.sh"
-    result="$(uninstall_entrypoint wireguard)"
-    [[ "$result" == */protocols/wireguard/uninstall.sh ]]
 }
 
 @test "Edge Gateway has isolated uninstall entrypoint" {

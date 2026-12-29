@@ -262,7 +262,22 @@ pub fn read_env(path: &Path) -> Result<Env, DeployError> {
         )));
     }
     let data = fs::read(path)?;
-    Ok(parse_env(&data))
+    let env = parse_env(&data);
+    for key in [
+        "EASYNET_PROFILE",
+        "EASYNET_MODULE",
+        "EASYNET_SERVICE_CHOICE",
+    ] {
+        if matches!(
+            env.get(key),
+            "3" | "4" | "shadowsocks" | "wireguard" | "amneziawg"
+        ) {
+            return Err(DeployError::new(format!(
+                "{key} 指向退役协议，请先执行 easynet migration-status 并迁移旧节点"
+            )));
+        }
+    }
+    Ok(env)
 }
 
 impl Env {
@@ -475,6 +490,25 @@ mod tests {
     use std::io::Read;
     use std::os::unix::fs::PermissionsExt;
     use std::process::Command;
+
+    #[test]
+    fn retired_env_is_rejected_before_profile_override() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("legacy.env");
+        fs::write(
+            &file,
+            "EASYNET_PROFILE=balanced\nEASYNET_SERVICE_CHOICE=4\n",
+        )
+        .unwrap();
+        fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+        assert!(
+            read_env(&file)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("migration-status")
+        );
+    }
 
     #[test]
     fn parse_env_and_with_profile() {

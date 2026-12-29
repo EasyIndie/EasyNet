@@ -1408,8 +1408,8 @@ function App() {
                 )}
                 <Text class="text-muted-foreground" style={{ fontSize: textSize(11), lineHeight: textSize(16) }}>
                   {tr(
-                    "仅支持 VLESS+Reality（非 XHTTP）、Hysteria2、Shadowsocks 2022；SS2022 会标注风险。导入后会剥离 experimental/远程 rule_set 并移除不安全 TLS 节点。",
-                    "Supports VLESS+Reality (non-XHTTP), Hysteria2 and Shadowsocks 2022; SS2022 is flagged with a risk warning. Imported experimental/remote rule-sets are stripped and insecure-TLS nodes are rejected.",
+                    "仅支持 VLESS+Reality（非 XHTTP）和 Hysteria2。导入后会剥离 experimental/远程 rule_set 并移除不安全 TLS 节点。",
+                    "Supports VLESS+Reality (non-XHTTP) and Hysteria2. Imported experimental/remote rule-sets are stripped and insecure-TLS nodes are rejected.",
                   )}
                 </Text>
                 {importedProfiles().map((profile) => {

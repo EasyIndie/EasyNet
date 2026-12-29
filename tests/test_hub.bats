@@ -33,7 +33,7 @@ build_hub() {
 
 @test "Every protocol manifest declares a config directory" {
     local module
-    for module in xray-reality hysteria2 shadowsocks wireguard; do
+    for module in xray-reality hysteria2; do
         run rg -q '^MODULE_CONFIG_DIR="/' "$PROJECT_ROOT/scripts/protocols/$module/manifest.sh"
         [ "$status" -eq 0 ]
     done
@@ -62,10 +62,6 @@ build_hub() {
     run rg -q '/usr/local/etc/xray' "$EASYNET_HUB_DIR/README.md"
     [ "$status" -eq 0 ]
     run rg -q '/etc/hysteria' "$EASYNET_HUB_DIR/README.md"
-    [ "$status" -eq 0 ]
-    run rg -q '/etc/shadowsocks-rust' "$EASYNET_HUB_DIR/README.md"
-    [ "$status" -eq 0 ]
-    run rg -q '/etc/amnezia/amneziawg' "$EASYNET_HUB_DIR/README.md"
     [ "$status" -eq 0 ]
 }
 
@@ -150,12 +146,11 @@ build_hub() {
         . "$1/scripts/core/env.sh"; . "$1/scripts/core/discovery.sh"
         . "$1/scripts/core/hub.sh"; . "$1/scripts/core/logging.sh"
         eval "$(sed -n "/^resolve_service()/,/^}/p" "$1/scripts/easynet")"
-        resolve_service hysteria2; resolve_service ss; resolve_service wg
+        resolve_service hysteria2; resolve_service xray
     ' _ "$PROJECT_ROOT"
     [ "$status" -eq 0 ]
     [ "$output" = "hysteria-server.service
-shadowsocks-rust-server.service
-awg-quick@wg0.service" ]
+xray.service" ]
 }
 
 @test "hub prunes links it created when their target disappears" {

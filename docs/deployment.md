@@ -19,8 +19,6 @@
 | HTTPS（Edge Gateway 订阅） | `443` | TCP |
 | Xray+Reality | `8443`（可自定义） | TCP |
 | Hysteria2 | `443`（可自定义） | UDP |
-| Shadowsocks 2022 | `8388`（可自定义） | TCP+UDP |
-| AmneziaWG | `51820`（可自定义） | UDP |
 | Hysteria2 Port Hopping（可选） | `20000-30000`（可自定义） | UDP |
 
 > 基础防火墙（SSH + 80/tcp + 443/tcp）始终放行；各协议的默认端口见下表，可通过环境变量自定义。
@@ -31,26 +29,23 @@
 |------|--------|----------|----------|
 | Xray+Reality | 高 | REALITY + XHTTP | 抗封锁优先，TLS 指纹模仿 + 包分片抗 ML |
 | Hysteria2 | 高 | Salamander + Port Hopping | UDP/QUIC 场景，端口跳变抗封锁 |
-| Shadowsocks 2022 | 中 | BLAKE3-AES-256-GCM | 兼容性场景，2022 Edition 强加密 |
-| AmneziaWG | 中 | Jc/Jmin/Jmax/S1/S2/H1-H4 混淆 | 默认混淆，适合中转、低延迟、独立 VPN |
 
 结论：
 
 - **日常优先**：`Xray+Reality`，需要 UDP/QUIC 补充时加 `Hysteria2`（即 `balanced` 策略）
 - **订阅承载与协议部署解耦**：配置 `EASYNET_DOMAIN` 或 `EASYNET_SUBSCRIPTION_DOMAIN` 后会自动启用 Edge Gateway 并打印订阅链接和二维码
-- `AmneziaWG` 默认启用混淆（Jc/Jmin/Jmax/S1/S2/H1-H4，随机生成并持久化）
 
 ### 协议元数据对比（来自各模块 manifest）
 
-| 属性 | Xray+Reality | Hysteria2 | Shadowsocks 2022 | AmneziaWG |
-|------|:---:|:---:|:---:|:---:|
-| Clash 类型 | `vless` | `hysteria2` | `ss` | `wireguard` |
-| sing-box 类型 | `vless` | `hysteria2` | `shadowsocks` | —（sing-box 未支持 AmneziaWG，不在 sing-box 订阅中） |
-| 安全等级（越小越安全） | 10 | 20 | 40 | 50 |
-| 默认端口 | 8443 | 443 | 8388 | 51820 |
-| Edge 模式 | `none` | `shared_tls` | `none` | `none` |
-| systemd 服务名 | `xray` | `hysteria-server.service` | `shadowsocks-rust-server` | `awg-quick@wg0` |
-| 所属策略 | strict, balanced, compat | balanced, compat | compat | compat |
+| 属性 | Xray+Reality | Hysteria2 |
+|------|:---:|:---:|
+| Clash 类型 | `vless` | `hysteria2` |
+| sing-box 类型 | `vless` | `hysteria2` |
+| 安全等级（越小越安全） | 10 | 20 |
+| 默认端口 | 8443 | 443 |
+| Edge 模式 | `none` | `shared_tls` |
+| systemd 服务名 | `xray` | `hysteria-server.service` |
+| 所属策略 | strict, balanced, compat | balanced, compat |
 
 ### 域名要求
 
@@ -60,8 +55,6 @@
 |------|:----------:|---------------|------|
 | **Xray+Reality** | ❌ 不需要 | 正常运行；无域名时自动回退「借用外部站点」模式 | REALITY 是“无证书 TLS”；设置域名可启用「自偷」以对抗 SNI→DNS 一致性检查 |
 | **Hysteria2** | ✅ **必填** | **部署中断**，交互式部署会提示输入域名；自动化部署因 `EASYNET_DOMAIN` 未设而报错退出 | `shared_tls` 模式需要 Edge TLS 证书 |
-| **Shadowsocks 2022** | ❌ 不需要 | 正常运行，无影响 | AEAD 加密，无 TLS 依赖 |
-| **AmneziaWG** | ❌ 不需要 | 正常运行，无影响 | UDP 隧道 + AmneziaWG 混淆，无 TLS 依赖 |
 | **Edge Gateway**（订阅分发） | ✅ **必填** | 跳过部署，**不生成外部可访问的订阅链接**；`show_subscription.sh` 仍可打印本地配置 | acme.sh 需要域名签发 Let's Encrypt 证书 |
 | **Edge Gateway**（TLS 伪装站） | ✅ **必填** | 跳过部署，**Nginx 反代伪装不生效** | Nginx `server_name` 需要域名 |
 
@@ -77,18 +70,6 @@ EASYNET_PROFILE=strict ./server/deploy.sh
 ```
 Xray+Reality 是抗 DPI 能力最强的协议，无域名时首选。
 
-**方案 B — 部署多个协议，跳过 Hysteria2**
-```bash
-# 从交互菜单中选择 xray-reality、shadowsocks、wireguard（跳过 hysteria2）
-./server/deploy.sh
-```
-或通过环境变量单模块部署：
-```bash
-EASYNET_MODULE=xray-reality ./server/deploy.sh
-EASYNET_MODULE=shadowsocks ./server/deploy.sh
-EASYNET_MODULE=wireguard ./server/deploy.sh
-```
-
 **方案 C — 先无域名部署，后续补充域名**
 ```bash
 # 第一次：无域名部署
@@ -101,22 +82,21 @@ EASYNET_DOMAIN=world.example.com EASYNET_MODULE=hysteria2 ./server/deploy.sh
 
 ### 协议混淆能力速览
 
-| 能力 | Xray+Reality | Hysteria2 | Shadowsocks | AmneziaWG |
-|------|:---:|:---:|:---:|:---:|
-| TLS 指纹模仿 (REALITY) | ✅ | — | — | — |
-| REALITY 自偷（抗 SNI→DNS 检查） | ✅ | — | — | — |
-| HTTP/3 伪装 (XHTTP)¹ | ✅ | ✅ (QUIC) | — | — |
-| XMUX 多路复用 | ✅ | — | — | — |
-| QUIC 混淆 (Salamander) | — | ✅ | — | — |
+| 能力 | Xray+Reality | Hysteria2 |
+|------|:---:|:---:|
+| TLS 指纹模仿 (REALITY) | ✅ | — |
+| REALITY 自偷（抗 SNI→DNS 检查） | ✅ | — |
+| HTTP/3 伪装 (XHTTP)¹ | ✅ | ✅ (QUIC) |
+| XMUX 多路复用 | ✅ | — |
+| QUIC 混淆 (Salamander) | — | ✅ |
 
 > ¹ Xray 的 XHTTP 默认 `stream-one` 是 TCP 上的 HTTP/2（伪装形态）；这里说的是代理传输伪装，不是「转发到目标网站的 HTTP/3/QUIC」。代理转发 UDP/QUIC 流量由各协议的 UDP 转发能力决定，见 [客户端说明](./clients.md) 的《开着代理访问 HTTPS 站点变成 HTTP/2》。
-| 端口跳变 (Port Hopping) | — | ✅ | — | — |
-| AmneziaWG 混淆 (Jc/Jmin/Jmax/S1/S2/H1-H4) | — | — | — | ✅ |
-| 2022 Edition 板载加密 | — | — | ✅ | — |
+| 端口跳变 (Port Hopping) | — | ✅ |
+| 2022 Edition 板载加密 | — | — |
 
 ### 协议混淆增强
 
-协议混淆增强（AmneziaWG 默认已启用）：
+协议配置示例
 
 ```bash
 # Xray+Reality: 自偷模式（用自有域名当 SNI，抗 SNI→DNS 一致性检查；默认 auto）
@@ -136,7 +116,6 @@ EASYNET_HYSTERIA2_PORT_HOPPING=20000-30000
 # 并把 20000-30000/udp 重定向到 443（nftables 规则由 hysteria 自动创建/回收）；
 # 服务进程需要 CAP_NET_ADMIN 与 AF_NETLINK（EasyNet 已配置）。
 
-# AmneziaWG 默认启用（Jc/Jmin/Jmax/S1/S2/H1-H4 随机生成并持久化，无需配置）
 ```
 
 > **Reality 自偷（`EASYNET_REALITY_MODE=self` / `auto`）**：2026 年审查者开始做「SNI→DNS 一致性检查」——
@@ -153,8 +132,6 @@ EasyNet 涉及的路径天然分散（上游安装器与 systemd 单元硬编码
 |---|---|
 | Xray+Reality 配置 | `/usr/local/etc/xray` |
 | Hysteria2 配置 | `/etc/hysteria` |
-| Shadowsocks 配置 | `/etc/shadowsocks-rust` |
-| AmneziaWG 配置 | `/etc/amnezia/amneziawg` |
 | Edge Nginx 站点 | `/etc/nginx/sites-available/easynet-edge` |
 | TLS 证书 | `/etc/ssl/easynet-edge` |
 | acme.sh 状态 | `/root/.acme.sh` |
@@ -179,7 +156,7 @@ EasyNet 涉及的路径天然分散（上游安装器与 systemd 单元硬编码
 ├── nginx-site → /etc/nginx/sites-available/easynet-edge
 ├── acme → /root/.acme.sh
 ├── systemd → /etc/systemd/system
-├── configs/{xray-reality,hysteria2,shadowsocks,wireguard} → 各自真实配置目录
+├── configs/{xray-reality,hysteria2} → 各自真实配置目录
 └── security/{harden-ssh,sshd-hardening.conf,fail2ban.conf}
 ```
 
@@ -262,10 +239,9 @@ cd EasyNet
 部署菜单中的编号由协议自动发现生成，按 **抗 DPI 能力从高到低**（`MODULE_SECURITY_RANK` 升序）排列：
 
 - `0`=全部部署
-- `1`=`xray-reality`（安全等级 10）→ `2`=`hysteria2`（20）→ `3`=`shadowsocks`（40）→ `4`=`wireguard`（60）
-- `N+1`=退出
+- `1` 为 Xray，`2` 为 Hysteria2，旧编号 3 和 4 已停用。
+- `5` 退出。
 
-> 新增模块后按安全等级自动插入，编号随之变化。菜单仅在无自动化变量时显示；环境变量自动部署则执行一次后退出。
 
 说明：各协议模块部署后会导出标准 metadata，订阅生成器只读取 metadata。部署入口统一走 `server/protocols/*/` 与 `server/exposure/edge/`。订阅链接只在存在 Edge Gateway 域名时打印。
 
@@ -290,8 +266,6 @@ EASYNET_SERVICE_CHOICE=0 EASYNET_DOMAIN=world.example.com ./server/deploy.sh
 ```bash
 EASYNET_MODULE=xray-reality ./server/deploy.sh
 EASYNET_MODULE=hysteria2 EASYNET_DOMAIN=world.example.com ./server/deploy.sh
-EASYNET_MODULE=shadowsocks ./server/deploy.sh
-EASYNET_MODULE=wireguard ./server/deploy.sh
 ```
 
 方式四：按策略部署
@@ -308,9 +282,9 @@ EASYNET_PROFILE=compat ./server/deploy.sh
 |------|----------|----------|
 | `strict` | 仅 `xray-reality` | 最高反 DPI，最小攻击面 |
 | `balanced` | `xray-reality` + `hysteria2` | 强安全 + 良好性能，推荐默认 |
-| `compat` | 全部已发现模块 | 最大兼容性，各类客户端 |
+| `compat` | 同 balanced | 兼容旧调用 |
 
-> 注意：Shadowsocks 和 AmneziaWG 仅包含于 `compat` 策略，`balanced` 策略不含这两者。如需部署全部 4 种协议请使用 `compat` 或单独指定模块。
+旧节点请先阅读[迁移说明](runbooks/recovery.md)。
 
 订阅承载：
 
@@ -339,7 +313,7 @@ EASYNET_PROFILE=compat ./server/deploy.sh
   任意 Host 都返回对方首页），属于比 TLS 指纹更易被自动化识别的内容层特征。
   如确需反代，只能指向**你自己拥有的**站点（`EASYNET_EDGE_MASQUERADE_URL`）
 - 当前订阅输出保留 **URI、Clash/Mihomo 与 sing-box** 三类入口
-- 订阅文件中的节点顺序 **按安全性从高到低**（manifest 中 `MODULE_SECURITY_RANK`）输出：`Xray+Reality`（10）、`Hysteria2`（20）、`Shadowsocks`（40）、`AmneziaWG`（50）
+- 订阅依次列出 Xray 和 Hysteria2。
 
 环境变量：
 
@@ -366,8 +340,6 @@ EASYNET_VERSION=<版本 tag，如 0.0.11> bash install.sh
 | 订阅 URL 路径前缀 | ✅ | 随机路径不变，客户端订阅地址不变 |
 | Edge 证书 | ✅ | acme.sh 复用/续期 |
 | Xray-Reality UUID/密钥 | ✅ | 从现有 `config.json` 保留 |
-| Shadowsocks 密码 | ✅ | 从现有 `config.json` 保留 |
-| AmneziaWG 服务端密钥/客户端配置/混淆参数 | ✅ | 已存在则跳过生成（含 Jc/S1/S2/H1-H4） |
 | Hysteria2 密码/混淆密码 | ✅（0.0.10+） | 复用 `/etc/hysteria/easynet.env`；0.0.9 及更早版本会轮换 |
 
 > 升级后建议在客户端**更新一次订阅**，确保拿到最新配置。仅想更新脚本、不重新部署时，可用 `EASYNET_INSTALL_ONLY=true bash install.sh`。
@@ -385,7 +357,7 @@ EASYNET_VERSION=<版本 tag，如 0.0.11> bash install.sh
 卸载菜单中的编号按模块目录名字母序排列，当前顺序如下（新增模块后顺延）：
 
 - `0`=卸载全部（含 Edge Gateway）
-- `1`=`edge` → `2`=`hysteria2` → `3`=`shadowsocks` → `4`=`wireguard` → `5`=`xray-reality`
+- 1 为 Xray，2 为 Hysteria2，5 为 Edge，6 退出。
 - `N+1`=退出
 
 自动化卸载：
@@ -397,8 +369,6 @@ EASYNET_UNINSTALL_CHOICE=0 ./server/uninstall.sh
 # 按单个模块卸载
 EASYNET_UNINSTALL_MODULE=xray-reality ./server/uninstall.sh
 EASYNET_UNINSTALL_MODULE=hysteria2 ./server/uninstall.sh
-EASYNET_UNINSTALL_MODULE=shadowsocks ./server/uninstall.sh
-EASYNET_UNINSTALL_MODULE=wireguard ./server/uninstall.sh
 EASYNET_UNINSTALL_MODULE=edge ./server/uninstall.sh
 ```
 
@@ -460,8 +430,6 @@ EASYNET_UNINSTALL_MODULE=edge ./server/uninstall.sh
 ```bash
 systemctl status xray
 systemctl status hysteria-server.service
-systemctl status shadowsocks-rust-server
-systemctl status awg-quick@wg0
 ```
 
 ### 订阅链接
@@ -513,7 +481,7 @@ openssl x509 -in /etc/ssl/easynet-edge/fullchain.crt -noout -enddate
 | 优先级 | 变量 | 说明 | 可选值 | 默认行为 |
 |--------|------|------|--------|---------|
 | **最高** | `EASYNET_PROFILE` | 按策略选择协议组合 | `strict` / `balanced` / `compat` | 未设置时退至下一级 |
-| **中** | `EASYNET_MODULE` | 按名称部署单个模块 | `xray-reality` / `hysteria2` / `shadowsocks` / `wireguard` | 未设置时退至下一级 |
+| **中** | `EASYNET_MODULE` | 按名称部署单个模块 | `xray-reality` / `hysteria2` | 未设置时退至下一级 |
 | **最低** | `EASYNET_SERVICE_CHOICE` | 按编号选择（按安全等级排列） | `0`（全部）/ `1`–`N`（单个）/ `N+1`（退出） | 三者均未设置 → 弹出交互式菜单 |
 
 > 菜单编号由 `server/core/discovery.sh` 自动发现协议模块并按 `MODULE_SECURITY_RANK`（安全等级）升序排列。新增模块后编号会按安全等级插入，因此编号不固定。
@@ -525,7 +493,7 @@ openssl x509 -in /etc/ssl/easynet-edge/fullchain.crt -noout -enddate
 | 变量 | 作用 | 可选值 |
 |------|------|--------|
 | `EASYNET_UNINSTALL_CHOICE` | 按编号选择卸载目标 | `0`（全部）/ `1`–`N`（单个）/ `N+1`（退出）；编号含 Edge Gateway |
-| `EASYNET_UNINSTALL_MODULE` | 按名称卸载指定模块 | `xray-reality` / `hysteria2` / `shadowsocks` / `wireguard` / `edge` |
+| `EASYNET_UNINSTALL_MODULE` | 按名称卸载指定模块 | `xray-reality` / `hysteria2` / `edge` |
 | `EASYNET_UNINSTALL_KEEP_CONFIG` | 保留配置文件（迁移/排障用） | `false`（默认，清理配置） |
 | `EASYNET_UNINSTALL_PURGE_PACKAGES` | 同时卸载系统包 | `false`（默认，不卸载系统包） |
 
@@ -625,30 +593,6 @@ openssl x509 -in /etc/ssl/easynet-edge/fullchain.crt -noout -enddate
 | `EASYNET_HYSTERIA2_KEY_FILE` | TLS 私钥文件路径 | `${EASYNET_EDGE_CERT_DIR}/private.key` |
 | `EASYNET_HYSTERIA2_VERSION` | 覆盖 Hysteria2 版本（**须同时提供 `EASYNET_HYSTERIA2_SHA256`**） | pin：`2.12.3` |
 | `EASYNET_HYSTERIA2_SHA256` | 覆盖版本时的发布物 SHA256 | pin 内置，默认自动校验 |
-
-#### Shadowsocks 2022
-
-| 变量 | 作用 | 默认值 |
-|------|------|--------|
-| `EASYNET_SHADOWSOCKS_PORT` | ss-server 监听端口 | `8388` |
-| `EASYNET_SHADOWSOCKS_VERSION` | 覆盖 shadowsocks-rust 版本（**须同时提供 `EASYNET_SHADOWSOCKS_SHA256`**） | pin：`1.25.0` |
-| `EASYNET_SHADOWSOCKS_SHA256` | 覆盖版本时的发布包 SHA256 | pin 内置，默认自动校验 |
-
-#### AmneziaWG
-
-| 变量 | 作用 | 默认值 |
-|------|------|--------|
-| `EASYNET_WIREGUARD_PORT` | AmneziaWG 监听端口 | `51820` |
-| `EASYNET_WIREGUARD_JC` | 垃圾包数量 Jc（1–128） | 随机（4–12） |
-| `EASYNET_WIREGUARD_JMIN` | 最小垃圾包大小 Jmin（字节） | `8` |
-| `EASYNET_WIREGUARD_JMAX` | 最大垃圾包大小 Jmax（字节） | `80` |
-| `EASYNET_WIREGUARD_S1` / `_S2` | 填充大小 S1/S2（15–150） | 随机 |
-| `EASYNET_WIREGUARD_H1`–`_H4` | 魔数头（唯一，5–2147483647） | 随机 |
-| `EASYNET_WIREGUARD_SERVER_IP` | 服务器 AmneziaWG 子网 | `10.0.0.1/24` |
-| `EASYNET_WIREGUARD_CLIENT` | 客户端配置名称 | `client1` |
-
-> AmneziaWG 参数默认随机生成并持久化在 `/etc/amnezia/amneziawg/wg0.conf`；
-> Jc/Jmin/Jmax 可两端不同，S1/S2/H1-H4 必须两端一致（订阅会自动携带）。
 
 #### 安全校验
 

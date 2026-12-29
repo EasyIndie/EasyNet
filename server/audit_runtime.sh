@@ -88,7 +88,7 @@ info "公网 IP: ${EASYNET_PUBLIC_IP:-$(curl -s --max-time 8 https://api.ipify.o
 info "内存: $(free -h 2>/dev/null | awk 'NR==2 {print $3 " / " $2}' || echo 未知)  load: $(uptime 2>/dev/null | awk -F'load average:' '{print $2}' || echo 未知)"
 
 h1 "服务状态"
-for unit in xray.service hysteria-server.service shadowsocks-rust-server.service awg-quick@wg0.service nginx.service fail2ban.service; do
+for unit in xray.service hysteria-server.service nginx.service fail2ban.service; do
     if systemctl list-unit-files "$unit" >/dev/null 2>&1; then
         if svc_active "$unit"; then
             ok "$unit active"
@@ -142,7 +142,7 @@ done
 [ "$leak" = "0" ] && ok "各服务命令行无密钥泄漏"
 
 h1 "systemd 沙箱"
-for unit in xray.service hysteria-server.service shadowsocks-rust-server.service; do
+for unit in xray.service hysteria-server.service; do
     [ "$(systemctl show -p LoadState --value "$unit" 2>/dev/null)" = "loaded" ] || continue
     protect_sys="$(systemctl show -p ProtectSystem --value "$unit" 2>/dev/null || true)"
     no_new_priv="$(systemctl show -p NoNewPrivileges --value "$unit" 2>/dev/null || true)"

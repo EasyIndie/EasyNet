@@ -17,15 +17,7 @@ pub const FORMAT_CLASH: &str = "clash";
 pub const FORMAT_URI: &str = "uri";
 pub const ENGINE_SINGBOX: &str = "sing-box";
 
-const SS_2022_METHODS: [&str; 3] = [
-    "2022-blake3-aes-128-gcm",
-    "2022-blake3-aes-256-gcm",
-    "2022-blake3-chacha20-poly1305",
-];
-const SS_CAUTION: &str =
-    "Shadowsocks 2022 加密安全，但抗 DPI/主动探测能力弱于 TLS/QUIC，不建议在严格审查网络使用";
-const UNSUPPORTED_PROTOCOL: &str =
-    "协议暂不支持（首期仅支持 VLESS+Reality、Hysteria2、Shadowsocks 2022）";
+const UNSUPPORTED_PROTOCOL: &str = "协议暂不支持（首期仅支持 VLESS+Reality、Hysteria2）";
 const XHTTP_UNSUPPORTED: &str = "VLESS XHTTP 传输当前 sing-box 引擎不支持连接";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -379,44 +371,6 @@ fn build_hysteria2(
     supported_node(tag, "hysteria2", "recommended", "", outbound)
 }
 
-fn build_shadowsocks(
-    tag: &str,
-    server: String,
-    port: u16,
-    method: String,
-    password: String,
-    plugin: String,
-) -> ParsedNode {
-    if !plugin.trim().is_empty() {
-        return skipped_node(tag, "shadowsocks", "Shadowsocks 插件暂不支持");
-    }
-    let method = method.trim().to_ascii_lowercase();
-    if !SS_2022_METHODS.contains(&method.as_str()) {
-        return ParsedNode {
-            node: profile_node(
-                tag,
-                "shadowsocks",
-                false,
-                "unsafe",
-                "不安全：仅支持 Shadowsocks 2022 系列加密方式",
-            ),
-            outbound: None,
-        };
-    }
-    if server.trim().is_empty() || port == 0 || password.is_empty() {
-        return skipped_node(tag, "shadowsocks", "Shadowsocks 节点字段不完整");
-    }
-    let outbound = json!({
-        "type": "shadowsocks",
-        "tag": tag,
-        "server": server.trim(),
-        "server_port": port,
-        "method": method,
-        "password": password,
-    });
-    supported_node(tag, "shadowsocks", "caution", SS_CAUTION, outbound)
-}
-
 fn parse_uri_list(raw: &str, selected: Option<&str>) -> Result<ParsedProfile, ProfileError> {
     let text = decode_base64_maybe(raw).unwrap_or_else(|| raw.to_string());
     let mut used = HashSet::new();
@@ -446,7 +400,14 @@ fn parse_uri_line(
         .unwrap_or_default();
     if matches!(
         raw_scheme.as_str(),
-        "vmess" | "trojan" | "tuic" | "wireguard" | "wg" | "hysteria" | "anytls"
+        "ss" | "shadowsocks"
+            | "vmess"
+            | "trojan"
+            | "tuic"
+            | "wireguard"
+            | "wg"
+            | "hysteria"
+            | "anytls"
     ) {
         let fragment = line
             .split_once('#')
@@ -594,48 +555,10 @@ fn parse_uri_line(
                 String::new(),
             ))
         }
-        "ss" => {
-            let username = percent_decode(url.username());
-            let password_part = url.password().map(percent_decode);
-            let (method, password) = if let Some(password) = password_part {
-                (username, password)
-            } else if username.contains(':') {
-                let (method, password) = username.split_once(':').unwrap();
-                (method.to_string(), password.to_string())
-            } else {
-                let decoded = decode_base64_text(&username)
-                    .ok_or_else(|| "Shadowsocks 用户信息无法解析".to_string())?;
-                let (method, password) = decoded
-                    .split_once(':')
-                    .ok_or_else(|| "Shadowsocks 用户信息缺少 method:password".to_string())?;
-                (method.to_string(), password.to_string())
-            };
-            Ok(build_shadowsocks(
-                &tag,
-                host,
-                port,
-                method,
-                password,
-                get("plugin").to_string(),
-            ))
-        }
-        "vmess" | "trojan" | "tuic" | "wireguard" | "wg" | "hysteria" | "anytls" => {
-            Ok(skipped_node(&tag, &scheme, UNSUPPORTED_PROTOCOL))
-        }
+        "ss" | "shadowsocks" | "vmess" | "trojan" | "tuic" | "wireguard" | "wg" | "hysteria"
+        | "anytls" => Ok(skipped_node(&tag, &scheme, UNSUPPORTED_PROTOCOL)),
         other => Err(format!("暂不支持的协议：{other}")),
     }
-}
-
-fn decode_base64_text(text: &str) -> Option<String> {
-    let compact: String = text.chars().filter(|ch| !ch.is_whitespace()).collect();
-    for engine in [&STANDARD, &STANDARD_NO_PAD, &URL_SAFE, &URL_SAFE_NO_PAD] {
-        if let Ok(bytes) = engine.decode(compact.as_bytes())
-            && let Ok(decoded) = String::from_utf8(bytes)
-        {
-            return Some(decoded);
-        }
-    }
-    None
 }
 
 fn build_generated_profile(
@@ -904,7 +827,8 @@ fn parse_clash(raw: &str, selected: Option<&str>) -> Result<ParsedProfile, Profi
         .collect();
     if supported.is_empty() {
         return Err(ProfileError::InvalidData(
-            "no_supported_nodes: 没有安全且当前引擎支持的节点（仅支持 VLESS+Reality、Hysteria2、Shadowsocks 2022）".into(),
+            "no_supported_nodes: 没有安全且当前引擎支持的节点（仅支持 VLESS+Reality、Hysteria2）"
+                .into(),
         ));
     }
     let node_tags: Vec<String> = supported.iter().map(|node| node.node.id.clone()).collect();
@@ -1164,17 +1088,6 @@ fn parse_clash_proxy(map: &serde_yaml::Mapping, kind: &str, tag: &str) -> Parsed
                 String::new(),
             )
         }
-        "ss" | "shadowsocks" => build_shadowsocks(
-            tag,
-            server,
-            port,
-            ystr(map, "cipher")
-                .or_else(|| ystr(map, "method"))
-                .unwrap_or("")
-                .to_string(),
-            ystr(map, "password").unwrap_or("").to_string(),
-            ystr(map, "plugin").unwrap_or("").to_string(),
-        ),
         other => skipped_node(
             tag,
             if other.is_empty() { "unknown" } else { other },
@@ -1399,7 +1312,8 @@ fn parse_singbox(raw: &str, selected: Option<&str>) -> Result<ParsedProfile, Pro
     }
     if supported_tags.is_empty() {
         return Err(ProfileError::InvalidData(
-            "no_supported_nodes: 没有安全且当前引擎支持的节点（仅支持 VLESS+Reality、Hysteria2、Shadowsocks 2022）".into(),
+            "no_supported_nodes: 没有安全且当前引擎支持的节点（仅支持 VLESS+Reality、Hysteria2）"
+                .into(),
         ));
     }
     let available_tags: HashSet<String> = kept
@@ -1591,30 +1505,6 @@ fn classify_singbox_outbound(outbound: &Value, kind: &str, tag: &str) -> ParsedN
             }
             supported_node(tag, "hysteria2", "recommended", "", outbound.clone())
         }
-        "shadowsocks" => {
-            let plugin = outbound.get("plugin").and_then(Value::as_str).unwrap_or("");
-            if !plugin.trim().is_empty() {
-                return skipped_node(tag, "shadowsocks", "Shadowsocks 插件暂不支持");
-            }
-            let method = outbound
-                .get("method")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            if !SS_2022_METHODS.contains(&method.as_str()) {
-                return ParsedNode {
-                    node: profile_node(
-                        tag,
-                        "shadowsocks",
-                        false,
-                        "unsafe",
-                        "不安全：仅支持 Shadowsocks 2022 系列加密方式",
-                    ),
-                    outbound: None,
-                };
-            }
-            supported_node(tag, "shadowsocks", "caution", SS_CAUTION, outbound.clone())
-        }
         other => skipped_node(
             tag,
             if other.is_empty() { "unknown" } else { other },
@@ -1772,12 +1662,12 @@ mod tests {
         .join("\n");
         let profile = parse_source(&raw, None).unwrap();
         assert_eq!(profile.format, FORMAT_URI);
-        assert_eq!(profile.nodes.iter().filter(|n| n.supported).count(), 3);
+        assert_eq!(profile.nodes.iter().filter(|n| n.supported).count(), 2);
         assert!(
             profile
                 .nodes
                 .iter()
-                .any(|n| n.name == "LegacySS" && n.risk == "unsafe")
+                .any(|n| n.name == "LegacySS" && !n.supported)
         );
         assert!(
             profile
@@ -1793,11 +1683,7 @@ mod tests {
                 .iter()
                 .any(|o| o["tag"] == "Hy2" && o["server_ports"][0] == "20000:30000")
         );
-        assert!(
-            outbounds
-                .iter()
-                .any(|o| o["tag"] == "SS2022" && o["type"] == "shadowsocks")
-        );
+        assert!(outbounds.iter().all(|o| o["type"] != "shadowsocks"));
         let selector = outbounds.iter().find(|o| o["tag"] == "Proxy").unwrap();
         assert_eq!(selector["default"], "Reality");
         check_generated(&profile);
@@ -1885,7 +1771,7 @@ rules:
 "#;
         let profile = parse_source(raw, Some("SS")).unwrap();
         assert_eq!(profile.format, FORMAT_CLASH);
-        assert_eq!(profile.nodes.iter().filter(|n| n.supported).count(), 3);
+        assert_eq!(profile.nodes.iter().filter(|n| n.supported).count(), 2);
         assert!(
             profile
                 .nodes
@@ -1894,10 +1780,10 @@ rules:
         );
         assert!(profile.warnings.iter().any(|w| w.contains("GEOIP")));
         assert!(profile.warnings.iter().any(|w| w.contains("enhanced-mode")));
-        assert_eq!(profile.selected_node_id, "SS");
+        assert_eq!(profile.selected_node_id, "Reality");
         let outbounds = profile.config["outbounds"].as_array().unwrap();
         let proxy = outbounds.iter().find(|o| o["tag"] == "Proxy").unwrap();
-        assert_eq!(proxy["default"], "SS");
+        assert_eq!(proxy["default"], "Reality");
         assert!(
             !proxy["outbounds"]
                 .as_array()
@@ -1960,7 +1846,7 @@ rules:
         assert!(
             outbounds
                 .iter()
-                .any(|o| o["tag"] == "Proxy" && o["default"] == "SS")
+                .any(|o| o["tag"] == "Proxy" && o["default"] == "Reality")
         );
         assert_eq!(profile.config["route"]["final"], "Proxy");
         assert_eq!(

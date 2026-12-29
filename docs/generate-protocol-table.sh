@@ -11,7 +11,7 @@ set -eE
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." &>/dev/null && pwd)"
 source "$PROJECT_ROOT/scripts/core/logging.sh"
-source "$PROJECT_ROOT/scripts/core/discovery.sh"
+source "$PROJECT_ROOT/scripts/core/profiles.sh"
 
 generate_table() {
     local module manifest
@@ -50,7 +50,7 @@ generate_table() {
 
         printf '| %s | %s | %s | %s | %s |\n' \
             "$name" "$rank" "$port" "$edge_label" "$profile_labels"
-    done < <(discovery_list_modules_by_security)
+    done < <(profile_resolve compat)
 }
 
 generate_document() {

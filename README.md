@@ -25,11 +25,9 @@ EasyNet 让你在 macOS、iOS 和 Android 上连接自己的 VPS，也可以直�
 
 ## 核心特性
 
-- 🚀 支持 4 种代理协议，全部内置混淆对抗 DPI：
+- 🚀 新部署支持两种协议：
   - **Xray+Reality** — TLS 指纹模仿 + REALITY 自偷（对抗 SNI→DNS 一致性检查）+ XHTTP/HTTP3 + XMUX
   - **Hysteria2** — QUIC/UDP + Salamander 混淆 + Port Hopping 端口跳变
-  - **Shadowsocks 2022** — BLAKE3-AES-256-GCM 加密，完整重放保护
-  - **AmneziaWG** — WireGuard + AmneziaWG 混淆（Jc/Jmin/Jmax/S1/S2/H1-H4），默认启用，消除 UDP 指纹
 - 🔒 强安全架构：REALITY 无证书 TLS、Edge Gateway 反代伪装
 - ⚡ 性能优化：BBR 拥塞控制、XHTTP 多路复用 (XMUX)、QUIC 0-RTT
 - 🔄 自动化运维：系统更新、证书续期 hook（自动修正权限并重启服务）、日志限额与 logrotate、运行监控告警（每日心跳 + email/ntfy/telegram 推送）
@@ -45,7 +43,6 @@ EasyNet 让你在 macOS、iOS 和 Android 上连接自己的 VPS，也可以直�
 
 - 日常优先 `Xray+Reality`；需要 UDP/QUIC 补充时用 `balanced`
 - 订阅承载与协议部署解耦；配置 `EASYNET_DOMAIN` 或 `EASYNET_SUBSCRIPTION_DOMAIN` 后会自动生成订阅链接和订阅二维码
-- `AmneziaWG` 默认启用混淆（Jc/Jmin/Jmax/S1/S2/H1-H4，随机生成并持久化）
 
 简要对比：
 
@@ -53,9 +50,9 @@ EasyNet 让你在 macOS、iOS 和 Android 上连接自己的 VPS，也可以直�
 |------|-----------|------|-----------|
 | **Xray+Reality** | TCP/XHTTP + REALITY(自偷) + XMUX | 复用自有域名伪装（抗 SNI→DNS 检查），TLS 指纹模仿，多路复用 | 🥇 极高（推荐） |
 | **Hysteria2** | QUIC/UDP + Salamander + Port Hopping | 端口跳变抗封锁，HTTP/3 伪装 | 🥇 高（推荐补充） |
-| **Shadowsocks 2022** | TCP+UDP / BLAKE3-AES-256-GCM | 2022 Edition 强加密，重放保护 | 🥈 中等+ |
-| **AmneziaWG** | UDP + Jc/Jmin/Jmax/S1/S2/H1-H4 | 默认混淆消除 UDP 指纹 | 🥈 中等+ |
 
+
+新部署的全选和 `compat` 只安装下表中的协议。AmneziaWG 和 Shadowsocks 已停止新增部署，原编号 3 和 4 不再使用。存量服务器可运行 `easynet migration-status` 只读检查已启用的节点。请先备份并确认替代节点能连通，再处理旧服务。
 
 ## 支持的协议
 <!-- EasyNet 协议支持表 — 由 docs/generate-protocol-table.sh 自动生成 -->
@@ -65,8 +62,6 @@ EasyNet 让你在 macOS、iOS 和 Android 上连接自己的 VPS，也可以直�
 |------|:--------:|:--------:|:---------:|----------|
 | Xray+Reality | 10 | 8443 | — | strict, balanced, compat |
 | Hysteria2 | 20 | 443 | 共享 TLS | balanced, compat |
-| Shadowsocks 2022 | 40 | 8388 | — | compat |
-| AmneziaWG | 50 | 51820 | — | compat |
 
 ## 项目结构
 
@@ -74,7 +69,7 @@ EasyNet 让你在 macOS、iOS 和 Android 上连接自己的 VPS，也可以直�
 EasyNet/
 ├── server/              # 服务端 Bash 数据面（在 VPS 上以 root 运行）
 │   ├── core/            #   公共函数、metadata、订阅、防火墙、cron、hub
-│   ├── protocols/       #   协议插件：xray-reality / hysteria2 / shadowsocks / wireguard(AmneziaWG)
+│   ├── protocols/       #   协议插件：xray-reality / hysteria2
 │   ├── exposure/edge/   #   Edge Gateway（Nginx + acme + 订阅 + 证书续期）
 │   ├── clients/         #   终端客户端安装脚本
 │   ├── deploy.sh        #   一键部署入口
@@ -200,7 +195,7 @@ EASYNET_UNINSTALL_MODULE=xray-reality ./server/uninstall.sh
 EASYNET_UNINSTALL_MODULE=edge ./server/uninstall.sh
 ```
 
-> 交互菜单中的编号由模块发现自动生成（卸载按字母序排列），当前顺序：edge → hysteria2 → shadowsocks → wireguard → xray-reality → 退出。
+> 卸载编号 1 为 Xray，2 为 Hysteria2，5 为 Edge，6 为退出。3 和 4 已停用。旧服务请按[迁移说明](docs/runbooks/recovery.md)处理。
 
 ## 文档
 

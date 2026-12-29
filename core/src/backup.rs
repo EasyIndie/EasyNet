@@ -726,7 +726,158 @@ pub fn restore_from(
     stdout: &mut (dyn Write + Send),
     stderr: &mut (dyn Write + Send),
 ) -> Result<(), BackupError> {
-    let (_, plain) = verified_data(dirs, backup_server, archive, None)?;
+    restore_with_migration(
+        client,
+        dirs,
+        backup_server,
+        archive,
+        source_root,
+        sudo,
+        stdout,
+        stderr,
+        None,
+        None,
+    )
+}
+
+/// Preview a verified backup without opening a connection. No credential values
+/// or archive member contents are returned to the calling CLI.
+pub fn preview_restore(
+    dirs: &Dirs,
+    server: &str,
+    archive: &Path,
+    migrate_to: Option<&str>,
+) -> Result<(BackupManifest, String), BackupError> {
+    let (manifest, plain) = verified_data(dirs, server, archive, None)?;
+    let (_, summary) = prepare_restore(plain, migrate_to)?;
+    Ok((manifest, summary))
+}
+
+// Only change the selection in a transient copy. Keep every metadata entry,
+// including legacy ones, until the replacement has passed a real connection test.
+fn prepare_restore(
+    plain: Vec<u8>,
+    migrate_to: Option<&str>,
+) -> Result<(Vec<u8>, String), BackupError> {
+    use flate2::{Compression, write::GzEncoder};
+    const SELECTORS: [&str; 3] = [
+        "EASYNET_MODULE",
+        "EASYNET_SERVICE_CHOICE",
+        "EASYNET_PROFILE",
+    ];
+    if let Some(profile) = migrate_to
+        && !deploy::valid_profile(profile)
+    {
+        return Err(err("invalid migration profile"));
+    }
+    let mut legacy = false;
+    let mut supported = false;
+    let mut seen_env = false;
+    let mut builder =
+        migrate_to.map(|_| tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast())));
+    let mut archive = Archive::new(GzDecoder::new(plain.as_slice()));
+    for entry in archive.entries().map_err(err)? {
+        let mut entry = entry.map_err(err)?;
+        let name = entry.path().map_err(err)?.into_owned();
+        let mut header = entry.header().clone();
+        if name == Path::new("opt/easynet/.env") {
+            if seen_env || entry.size() > 1024 * 1024 {
+                return Err(err("duplicate or oversized .env in backup"));
+            }
+            seen_env = true;
+            let mut text = String::new();
+            entry.read_to_string(&mut text).map_err(err)?;
+            let env = deploy::parse_env(text.as_bytes());
+            if migrate_to.is_none()
+                && SELECTORS.iter().any(|key| {
+                    matches!(
+                        env.get(key),
+                        "wireguard" | "amneziawg" | "shadowsocks" | "3" | "4"
+                    )
+                })
+            {
+                return Err(err(
+                    "旧备份指定了退役协议，请用 backup restore --dry-run --migrate-to balanced 预览迁移",
+                ));
+            }
+            if let (Some(profile), Some(out)) = (migrate_to, &mut builder) {
+                let mut result = String::new();
+                for line in text.split_inclusive('\n') {
+                    let trimmed = line.trim_start();
+                    let assignment = trimmed
+                        .strip_prefix("export")
+                        .filter(|rest| rest.starts_with(char::is_whitespace))
+                        .unwrap_or(trimmed);
+                    if assignment
+                        .split_once('=')
+                        .is_some_and(|(key, _)| SELECTORS.contains(&key.trim()))
+                    {
+                        continue;
+                    }
+                    result.push_str(line);
+                }
+                if !result.is_empty() && !result.ends_with('\n') {
+                    result.push('\n');
+                }
+                result.push_str(&format!("EASYNET_PROFILE={profile}\n"));
+                header.set_mode(0o600);
+                header.set_size(result.len() as u64);
+                out.append_data(&mut header, &name, result.as_bytes())
+                    .map_err(err)?;
+            }
+            continue;
+        }
+        match name.to_str() {
+            Some(
+                "var/lib/easynet/modules/wireguard/metadata.json"
+                | "var/lib/easynet/modules/shadowsocks/metadata.json",
+            ) => legacy = true,
+            Some(
+                "var/lib/easynet/modules/hysteria2/metadata.json"
+                | "var/lib/easynet/modules/xray-reality/metadata.json",
+            ) => supported = true,
+            _ => {}
+        }
+        if let Some(out) = &mut builder {
+            out.append_data(&mut header, &name, entry).map_err(err)?;
+        }
+    }
+    if !seen_env {
+        return Err(err("missing backup .env"));
+    }
+    let summary = format!(
+        "metadata files: legacy={legacy}, supported={supported}; profile={}",
+        migrate_to.unwrap_or("unchanged")
+    );
+    if let Some(out) = builder {
+        let result = out.into_inner().map_err(err)?.finish().map_err(err)?;
+        if result.len() as u64 > MAX_ARCHIVE_BYTES {
+            return Err(err("migrated archive too large"));
+        }
+        validate_stream(result.as_slice())?;
+        return Ok((result, summary));
+    }
+    Ok((plain, summary))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn restore_with_migration(
+    client: &Client,
+    dirs: &Dirs,
+    backup_server: &str,
+    archive: &Path,
+    source_root: &Path,
+    sudo: bool,
+    stdout: &mut (dyn Write + Send),
+    stderr: &mut (dyn Write + Send),
+    migrate_to: Option<&str>,
+    expected_digest: Option<&str>,
+) -> Result<(), BackupError> {
+    let (manifest, plain) = verified_data(dirs, backup_server, archive, None)?;
+    if expected_digest.is_some_and(|digest| digest != manifest.sha256) {
+        return Err(err("backup changed after preview"));
+    }
+    let (plain, _) = prepare_restore(plain, migrate_to)?;
     if fs::metadata(source_root.join("server").join("deploy.sh")).is_err() {
         return Err(BackupError(format!(
             "{} does not contain server/deploy.sh",
@@ -817,12 +968,74 @@ mod tests {
     }
 
     #[test]
+    fn restore_migration_preserves_original_and_all_non_selector_bytes() {
+        let original = b"export EASYNET_MODULE='wireguard'\nEASYNET_SERVICE_CHOICE=4\nEASYNET_PROFILE=strict\n# keep\r\nEASYNET_DOMAIN=example.com\nEASYNET_SECRET=hidden\n";
+        let metadata = b"{\"schemaVersion\":1,\"enabled\":true}";
+        for (old, new) in [(true, false), (true, true), (false, true), (false, false)] {
+            let mut entries = vec![("opt/easynet/.env", original.as_slice(), false)];
+            if old {
+                entries.push((
+                    "var/lib/easynet/modules/wireguard/metadata.json",
+                    metadata.as_slice(),
+                    false,
+                ));
+            }
+            if new {
+                entries.push((
+                    "var/lib/easynet/modules/hysteria2/metadata.json",
+                    metadata.as_slice(),
+                    false,
+                ));
+            }
+            let (_temp, path) = make_archive(&entries);
+            let plain = fs::read(&path).unwrap();
+            assert!(prepare_restore(plain.clone(), None).is_err());
+            assert!(prepare_restore(plain.clone(), Some("wireguard")).is_err());
+            let (migrated, report) = prepare_restore(plain.clone(), Some("compat")).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), plain);
+            assert_eq!(
+                report,
+                format!("metadata files: legacy={old}, supported={new}; profile=compat")
+            );
+            let (again, _) = prepare_restore(migrated.clone(), Some("compat")).unwrap();
+            assert_eq!(again, migrated);
+            let (unchanged, _) = prepare_restore(migrated.clone(), None).unwrap();
+            assert_eq!(unchanged, migrated);
+            let mut archive = Archive::new(GzDecoder::new(migrated.as_slice()));
+            let mut count = 0;
+            for item in archive.entries().unwrap() {
+                let mut item = item.unwrap();
+                let mut buf = Vec::new();
+                item.read_to_end(&mut buf).unwrap();
+                if count == 0 {
+                    assert_eq!(item.header().mode().unwrap(), 0o600);
+                    assert_eq!(buf,b"# keep\r\nEASYNET_DOMAIN=example.com\nEASYNET_SECRET=hidden\nEASYNET_PROFILE=compat\n");
+                } else {
+                    assert_eq!(buf, metadata);
+                }
+                count += 1;
+            }
+            assert_eq!(count, entries.len());
+        }
+    }
+
+    #[test]
+    fn restore_migration_rejects_ambiguous_env() {
+        let (_temp, path) = make_archive(&[
+            ("opt/easynet/.env", b"a", false),
+            ("opt/easynet/.env", b"b", false),
+        ]);
+        assert!(prepare_restore(fs::read(path).unwrap(), Some("compat")).is_err());
+    }
+
+    #[test]
     fn portable_recovery_and_legacy_restore() {
         let temp = tempfile::tempdir().unwrap();
         let dirs = Dirs::resolve(Some(temp.path().to_str().unwrap())).unwrap();
         let dir = backups_root(&dirs, "alpha").unwrap();
         fs::create_dir_all(&dir).unwrap();
-        let (_t, path) = make_archive(&[("opt/easynet/.env", b"x", false)]);
+        let (_t, path) =
+            make_archive(&[("opt/easynet/.env", b"EASYNET_MODULE=wireguard\n", false)]);
         let plain = fs::read(path).unwrap();
         let mut m = BackupManifest {
             version: 1,
@@ -837,6 +1050,13 @@ mod tests {
         fs::write(dir.join(&m.archive), &plain).unwrap();
         fs::write(dir.join("1.json"), serde_json::to_vec(&m).unwrap()).unwrap();
         assert_eq!(latest_verified(&dirs, "alpha").unwrap(), m);
+        assert!(preview_restore(&dirs, "alpha", &dir.join(&m.archive), None).is_err());
+        assert_eq!(
+            preview_restore(&dirs, "alpha", &dir.join(&m.archive), Some("compat"))
+                .unwrap()
+                .0,
+            m
+        );
         let key = recovery_key(&dirs, "alpha", true).unwrap();
         m.version = 2;
         m.created_unix = 2;
@@ -850,6 +1070,13 @@ mod tests {
             fs::write(dir.join("2.json"), serde_json::to_vec(m).unwrap()).unwrap();
         };
         save(&mut m, &encrypted);
+        assert!(preview_restore(&dirs, "alpha", &dir.join(&m.archive), None).is_err());
+        assert_eq!(
+            preview_restore(&dirs, "alpha", &dir.join(&m.archive), Some("compat"))
+                .unwrap()
+                .0,
+            m
+        );
         let other = tempfile::tempdir().unwrap();
         let fresh = Dirs {
             root: other.path().join("state"),

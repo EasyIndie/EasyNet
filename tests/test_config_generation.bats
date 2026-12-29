@@ -27,30 +27,6 @@ setup() {
     MOCK_BIN_DIR="$TMP_DIR/mock-bin"
     mkdir -p "$MOCK_BIN_DIR"
 
-    # wg (WireGuard key generation)
-    cat > "$MOCK_BIN_DIR/wg" <<'MOCK'
-#!/bin/bash
-case "${1:-}" in
-    genkey)  echo "mOCKwGPrivateKeyBase64Encoded==" ;;
-    pubkey)  echo "mOCKwGPublicKeyBase64Encoded=="  ;;
-    genpsk)  echo "mOCKwGPresharedKeyBase64Encoded=" ;;
-    *)       echo "mock wg: unknown: $*"; exit 1 ;;
-esac
-MOCK
-    chmod +x "$MOCK_BIN_DIR/wg"
-
-    # awg (AmneziaWG key generation; WireGuard module now uses awg/awg-quick)
-    cat > "$MOCK_BIN_DIR/awg" <<'MOCK'
-#!/bin/bash
-case "${1:-}" in
-    genkey)  echo "mOCKwGPrivateKeyBase64Encoded==" ;;
-    pubkey)  echo "mOCKwGPublicKeyBase64Encoded=="  ;;
-    genpsk)  echo "mOCKwGPresharedKeyBase64Encoded=" ;;
-    *)       echo "mock awg: unknown: $*" >&2; exit 1 ;;
-esac
-MOCK
-    chmod +x "$MOCK_BIN_DIR/awg"
-
     # xray (Reality key generation via x25519)
     cat > "$MOCK_BIN_DIR/xray" <<'MOCK'
 #!/bin/bash
@@ -63,13 +39,6 @@ echo "mock xray: unknown: $*"
 exit 1
 MOCK
     chmod +x "$MOCK_BIN_DIR/xray"
-
-    # ssserver (so Shadowsocks install check passes)
-    cat > "$MOCK_BIN_DIR/ssserver" <<'MOCK'
-#!/bin/bash
-echo "ssserver mock v1.22.0"
-MOCK
-    chmod +x "$MOCK_BIN_DIR/ssserver"
 
     PATH="$MOCK_BIN_DIR:$PATH"
     export PATH
@@ -494,127 +463,6 @@ source_protocol() {
 
     local config="${XRAY_DIR:-$TMP_DIR/xray}/config.json"
     [ "$(jq '.inbounds[0].streamSettings.realitySettings.limitFallbackUpload // empty' "$config")" = "" ]
-}
-
-# -------------------------------------------------------------------------
-# Shadowsocks
-# -------------------------------------------------------------------------
-
-@test "Shadowsocks: config generation produces valid config.json" {
-    source_protocol "$PROJECT_ROOT/scripts/protocols/shadowsocks/deploy.sh"
-
-    export CONFIG_DIR="$TMP_DIR/ss-config"
-    run configure_shadowsocks
-    [ "$status" -eq 0 ] || { echo "# configure_shadowsocks failed: $output" >&3; return 1; }
-
-    local config="$CONFIG_DIR/config.json"
-    [ -f "$config" ] || { echo "# config.json not found" >&3; return 1; }
-
-    run jq empty "$config"
-    [ "$status" -eq 0 ] || { echo "# invalid JSON" >&3; return 1; }
-
-    run jq -r '.servers[0].server_port' "$config"
-    [ "$output" = "8388" ]
-    run jq -r '.servers[0].method' "$config"
-    [ "$output" = "2022-blake3-aes-256-gcm" ]
-    run jq -r '.servers[0].password' "$config"
-    [ -n "$output" ]
-    run jq -r '.servers[0].server' "$config"
-    [ "$output" = "0.0.0.0" ]
-    # UDP relay must stay on so QUIC/HTTP/3 works through Shadowsocks.
-    run jq -r '.servers[0].mode' "$config"
-    [ "$output" = "tcp_and_udp" ]
-}
-
-# -------------------------------------------------------------------------
-# WireGuard
-# -------------------------------------------------------------------------
-
-@test "WireGuard: server config produces valid wg0.conf" {
-    export WG_DIR="$TMP_DIR/wg"
-    export CLIENT_CONFIG_DIR="$WG_DIR/clients"
-
-    source_protocol "$PROJECT_ROOT/scripts/protocols/wireguard/deploy.sh"
-    source "$PROJECT_ROOT/scripts/core/url.sh"
-
-    run configure_server
-    [ "$status" -eq 0 ] || { echo "# configure_server failed: $output" >&3; return 1; }
-
-    local config="${WG_CONFIG:-$WG_DIR/wg0.conf}"
-    [ -f "$config" ] || { echo "# wg0.conf not found at $config" >&3; return 1; }
-
-    grep -q "\[Interface\]" "$config" || { echo "# missing [Interface]"; return 1; }
-    grep -q "PrivateKey" "$config"     || { echo "# missing PrivateKey"; return 1; }
-    grep -q "ListenPort" "$config"     || { echo "# missing ListenPort"; return 1; }
-    # AmneziaWG obfuscation parameters must be present
-    grep -q "^Jc = " "$config"         || { echo "# missing Jc"; return 1; }
-    grep -q "^S1 = " "$config"         || { echo "# missing S1"; return 1; }
-    grep -q "^H4 = " "$config"         || { echo "# missing H4"; return 1; }
-
-    run grep "ListenPort" "$config" | awk '{print $3}'
-    [ "$output" = "51820" ]
-
-    # server_public.key
-    [ -f "$WG_DIR/server_public.key" ] || { echo "# server_public.key missing"; return 1; }
-}
-
-@test "WireGuard: client config is generated correctly" {
-    export WG_DIR="$TMP_DIR/wg"
-    export CLIENT_CONFIG_DIR="$WG_DIR/clients"
-    export EASYNET_PUBLIC_IP="203.0.113.10"
-
-    source_protocol "$PROJECT_ROOT/scripts/protocols/wireguard/deploy.sh"
-    source "$PROJECT_ROOT/scripts/core/url.sh"
-
-    run configure_server
-    [ "$status" -eq 0 ]
-    run add_client "client1" 1
-    [ "$status" -eq 0 ] || { echo "# add_client failed: $output" >&3; return 1; }
-
-    local client_conf="$CLIENT_CONFIG_DIR/client1.conf"
-    [ -f "$client_conf" ] || { echo "# client1.conf not found"; return 1; }
-
-    grep -q "\[Interface\]" "$client_conf" && grep -q "\[Peer\]" "$client_conf" || {
-        echo "# missing Interface or Peer sections"; return 1
-    }
-    grep -q "Endpoint" "$client_conf" || { echo "# missing Endpoint"; return 1; }
-    # AmneziaWG params must be copied into the client config (server/client must match)
-    local server_jc client_jc
-    server_jc=$(grep "^Jc = " "${WG_CONFIG:-$WG_DIR/wg0.conf}" | awk '{print $3}')
-    client_jc=$(grep "^Jc = " "$client_conf" | awk '{print $3}')
-    [ -n "$client_jc" ] && [ "$server_jc" = "$client_jc" ] || { echo "# Jc mismatch ($server_jc vs $client_jc)"; return 1; }
-    run grep "Endpoint" "$client_conf" | sed 's/.*= *//'
-    [[ "$output" == *"203.0.113.10"* ]]
-}
-
-@test "AmneziaWG: generated obfuscation parameters are valid and unique" {
-    export WG_DIR="$TMP_DIR/wg-params"
-    export CLIENT_CONFIG_DIR="$WG_DIR/clients"
-    source_protocol "$PROJECT_ROOT/scripts/protocols/wireguard/deploy.sh"
-
-    run configure_server
-    [ "$status" -eq 0 ] || { echo "# configure_server failed: $output" >&3; return 1; }
-
-    local config="${WG_CONFIG:-$WG_DIR/wg0.conf}"
-    local jc jmin jmax s1 s2 values unique h
-    jc=$(awk -F' = ' '/^Jc = /{print $2}' "$config")
-    jmin=$(awk -F' = ' '/^Jmin = /{print $2}' "$config")
-    jmax=$(awk -F' = ' '/^Jmax = /{print $2}' "$config")
-    s1=$(awk -F' = ' '/^S1 = /{print $2}' "$config")
-    s2=$(awk -F' = ' '/^S2 = /{print $2}' "$config")
-
-    [ "$jc" -ge 1 ] && [ "$jc" -le 128 ] || { echo "# Jc out of range: $jc"; return 1; }
-    [ "$jmin" -lt "$jmax" ] && [ "$jmax" -le 1280 ] || { echo "# Jmin/Jmax invalid: $jmin/$jmax"; return 1; }
-    [ "$s1" -ge 15 ] && [ "$s1" -le 150 ] || { echo "# S1 out of range: $s1"; return 1; }
-    [ "$s2" -ge 15 ] && [ "$s2" -le 150 ] || { echo "# S2 out of range: $s2"; return 1; }
-    [ "$((s1 + 56))" -ne "$s2" ] || { echo "# S1+56 == S2 violates AmneziaWG"; return 1; }
-
-    values=$(awk -F' = ' '/^H[1-4] = /{print $2}' "$config")
-    unique=$(printf '%s\n' "$values" | sort -u | wc -l | tr -d ' ')
-    [ "$unique" = "4" ] || { echo "# H1-H4 not unique: $values"; return 1; }
-    while IFS= read -r h; do
-        [ "$h" -ge 5 ] && [ "$h" -le 2147483647 ] || { echo "# H out of range: $h"; return 1; }
-    done <<< "$values"
 }
 
 # -------------------------------------------------------------------------
