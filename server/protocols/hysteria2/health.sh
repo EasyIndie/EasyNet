@@ -3,12 +3,12 @@
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 HYSTERIA2_CONFIG_FILE="${HYSTERIA2_CONFIG_FILE:-${HYSTERIA2_CONFIG_DIR:-/etc/hysteria}/config.yaml}"
-HYSTERIA2_ENV_FILE="${HYSTERIA2_ENV_FILE:-$(dirname "$HYSTERIA2_CONFIG_FILE")/easynet.env}"
+HYSTERIA2_ENV_FILE="${HYSTERIA2_ENV_FILE:-$(dirname "${HYSTERIA2_CONFIG_FILE:-}")/easynet.env}"
 HYSTERIA2_BIN="${HYSTERIA2_BIN:-/usr/local/bin/hysteria}"
 HYSTERIA2_SERVICE="${HYSTERIA2_SERVICE:-hysteria-server.service}"
 PROBE_URL="${EASYNET_HEALTH_PROBE_URL:-https://www.gstatic.com/generate_204}"
 
-if ! systemctl is-active --quiet "$HYSTERIA2_SERVICE" 2>/dev/null; then
+if ! systemctl is-active --quiet "${HYSTERIA2_SERVICE:-}" 2>/dev/null; then
     echo "health=hysteria2 service=inactive config=unknown handshake=unknown forward=unknown"
     exit 1
 fi
@@ -16,18 +16,18 @@ if ! bash "$SCRIPT_DIR/lifecycle.sh" validate >/dev/null 2>&1; then
     echo "health=hysteria2 service=active config=invalid handshake=failed forward=failed"
     exit 1
 fi
-if [ ! -x "$HYSTERIA2_BIN" ] || [ ! -r "$HYSTERIA2_ENV_FILE" ]; then
+if [ ! -x "${HYSTERIA2_BIN:-}" ] || [ ! -r "${HYSTERIA2_ENV_FILE:-}" ]; then
     echo "health=hysteria2 service=active config=ok handshake=failed forward=failed"
     exit 1
 fi
 
 # shellcheck disable=SC1090
-. "$HYSTERIA2_ENV_FILE"
+. "${HYSTERIA2_ENV_FILE:-}"
 domain="${HYSTERIA2_SNI:-${HYSTERIA2_DOMAIN:-}}"
 port="${HYSTERIA2_PORT:-443}"
 password="${HYSTERIA2_PASSWORD:-}"
 obfs_password="${HYSTERIA2_OBFS_PASSWORD:-}"
-cert="$(awk -F': *' '/^[[:space:]]+cert:/{print $2; exit}' "$HYSTERIA2_CONFIG_FILE")"
+cert="$(awk -F': *' '/^[[:space:]]+cert:/{print $2; exit}' "${HYSTERIA2_CONFIG_FILE:-}")"
 if [ -z "$domain" ] || [ -z "$password" ] || [ -z "$obfs_password" ] || [ -z "$cert" ] || [ ! -r "$cert" ]; then
     echo "health=hysteria2 service=active config=invalid handshake=failed forward=failed"
     exit 1
@@ -67,7 +67,7 @@ socks5:
 YAML
 chmod 600 "$tmp/client.yaml"
 
-"$HYSTERIA2_BIN" client -c "$tmp/client.yaml" > "$tmp/client.log" 2>&1 &
+"${HYSTERIA2_BIN:-}" client -c "$tmp/client.yaml" > "$tmp/client.log" 2>&1 &
 client_pid=$!
 
 ok=0

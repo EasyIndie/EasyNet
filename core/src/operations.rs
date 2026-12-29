@@ -263,6 +263,17 @@ exec sleep 30
         }
         fs::write(project.join("VERSION"), "old").unwrap();
         fs::write(project.join(".env"), "original").unwrap();
+        let mock = root.join("systemctl");
+        fs::write(
+            &mock,
+            "#!/bin/sh\nif [ \"$1\" = show ]; then echo not-found; exit 0; fi\nif [ \"$1\" = is-active ]; then echo active; exit 0; fi\nexit 0\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&mock, fs::Permissions::from_mode(0o755)).unwrap();
+        }
         let script = upgrade_command("1.2.3", &"a".repeat(64))
             .unwrap()
             .replace(deploy::INSTALL_DIR, project.to_str().unwrap())

@@ -156,7 +156,7 @@ cmd_protocol() {
         return 1
     fi
     if ! protocol_valid_name "$module"; then
-        log_error "未知协议: $module（已下线协议请查看 easynet migration-status）"
+        log_error "未知协议: ${module}（已下线协议请查看 easynet migration-status）"
         return 1
     fi
     case "$action" in
