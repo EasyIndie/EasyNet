@@ -194,7 +194,7 @@ export const deployServer = (id: string) =>
     }
     const result = await callDeploy<ServersResult>(
       "deploy.quick",
-      { id, domain, profile: "balanced", source: sourcePath() },
+      { id, domain, source: sourcePath() },
     );
     applyServers(result);
     deployNoticeError.set(false);
@@ -857,7 +857,7 @@ export const applyDns = () =>
     try {
       const deployed = await callDeploy<ServersResult>(
         "deploy.quick",
-        { id, domain, profile: "balanced", source: sourcePath() },
+        { id, domain, source: sourcePath() },
       );
       applyServers(deployed);
       selected.set(id);
@@ -897,7 +897,7 @@ export const fallbackToTempDomain = () =>
     try {
       const deployed = await callDeploy<ServersResult>(
         "deploy.quick",
-        { id, domain: temp, profile: "balanced", source: sourcePath() },
+        { id, domain: temp, source: sourcePath() },
       );
       applyServers(deployed);
       selected.set(id);
@@ -1212,7 +1212,7 @@ export const deployWizardAction = async (id: string, domain: string) => {
     connectNotice.set(tr("正在部署服务器，请保持应用在前台和网络连接…", "Deploying the server. Keep this app open and connected…"));
     const result = await callDeploy<CloudResult>(
       "deploy.quick",
-      { id, domain, profile: "balanced", source: sourcePath() },
+      { id, domain, source: sourcePath() },
     );
     applyServers(result);
     selected.set(id);

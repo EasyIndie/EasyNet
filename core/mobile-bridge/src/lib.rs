@@ -1351,11 +1351,9 @@ fn deploy_quick(
     on_event: &mut (dyn FnMut(&str) + Send),
 ) -> Result<Value, String> {
     let domain = string_field(data, "domain")?;
-    let profile_name = optional_string(data, "profile").unwrap_or_else(|| "balanced".into());
-    let env = deploy::quick_env(&domain, &profile_name).map_err(|e| e.to_string())?;
-    let mut data = data.clone();
-    data["profile"] = json!(profile_name);
-    deploy_with_env(dirs, &data, env, on_event)
+    let requested = optional_string(data, "profile");
+    let env = deploy::guided_env(&domain, requested.as_deref()).map_err(|e| e.to_string())?;
+    deploy_with_env(dirs, data, env, on_event)
 }
 
 struct SharedLog<'a> {
@@ -1399,7 +1397,7 @@ fn deploy_with_env(
     let profile_name = data
         .get("profile")
         .and_then(Value::as_str)
-        .unwrap_or("compat")
+        .unwrap_or(deploy::DEFAULT_PROFILE)
         .to_string();
     if !deploy::valid_profile(&profile_name) {
         return Err("profile must be compat, balanced or strict".into());
@@ -1464,7 +1462,7 @@ fn deploy_with_env(
         let _ = client.close();
         return Err(error);
     }
-    let env_content = env.with_profile(&profile_name);
+    let env_content = env.for_deploy(data.get("profile").and_then(Value::as_str));
     if let Err(error) = run_quiet(
         &client,
         &remote::as_root(sudo, &deploy::upload_env_cmd()),

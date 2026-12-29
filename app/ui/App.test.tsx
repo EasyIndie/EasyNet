@@ -297,7 +297,6 @@ test("server, trust, deploy and VPN flow through the host bridge", async () => {
   expect(deployCall?.data).toMatchObject({
     id: "alpha",
     domain: "edge.example.com",
-    profile: "balanced",
     source: "/repo",
   });
 
@@ -961,7 +960,6 @@ test("first-run Vultr wizard generates SSH key, creates server and quick-deploys
   await app.waitFor("连接已就绪");
   expect(calls.find((call) => call.name === "deploy.quick")?.data).toMatchObject({
     domain: "edge.example.com",
-    profile: "balanced",
   });
   expect(calls.find((call) => call.name === "vpn.connect")?.data).toEqual({ id: createdId });
   expect(app.texts().some((text) => text.includes("已连接"))).toBe(true);
@@ -1205,7 +1203,7 @@ test("wizard auto-configures Cloudflare DNS and deploys with visible progress", 
     host: "edge.example.com", ip: "203.0.113.30", server: "beta", confirmed: true,
   });
   expect(calls.find((call) => call.name === "deploy.quick")?.data).toMatchObject({
-    id: "beta", domain: "edge.example.com", profile: "balanced",
+    id: "beta", domain: "edge.example.com",
   });
   expect(calls.find((call) => call.name === "vpn.connect")?.data).toEqual({ id: "beta" });
 });
@@ -1290,7 +1288,7 @@ test("wizard can deploy without a domain using a free sslip.io temporary domain"
   await app.press("id:wizard-temp-domain");
   await app.waitFor("连接已就绪");
   expect(calls.find((call) => call.name === "deploy.quick")?.data).toMatchObject({
-    id: "beta", domain: "203-0-113-40.sslip.io", profile: "balanced",
+    id: "beta", domain: "203-0-113-40.sslip.io",
   });
   expect(app.texts()).toContain("203-0-113-40.sslip.io");
   expect(app.texts().some((text) => text.includes("免费临时域名"))).toBe(true);
@@ -1372,7 +1370,7 @@ test("wizard signs in with Cloudflare OAuth and configures DNS without an API to
     host: "edge.example.com", ip: "203.0.113.50", server: "beta", confirmed: true,
   });
   expect(calls.find((call) => call.name === "deploy.quick")?.data).toMatchObject({
-    id: "beta", domain: "edge.example.com", profile: "balanced",
+    id: "beta", domain: "edge.example.com",
   });
 });
 
@@ -2035,7 +2033,6 @@ test("DNS setup uses zone, hostname and server choices, then redeploys with the 
   expect(calls.find((call) => call.name === "deploy.quick")?.data).toMatchObject({
     id: "beta",
     domain: "edge.alt.example.com",
-    profile: "balanced",
   });
 });
 

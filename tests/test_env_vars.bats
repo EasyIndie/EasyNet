@@ -8,7 +8,7 @@ setup() {
     source "$PROJECT_ROOT/scripts/deploy.sh"
 }
 
-@test "Without EASYNET_SERVICE_CHOICE, it should fall back to interactive prompt" {
+@test "No explicit deployment selector delegates to server defaults" {
     unset EASYNET_SERVICE_CHOICE EASYNET_MODULE EASYNET_PROFILE
     run select_from_env
     [ "$status" -eq 1 ]
@@ -125,4 +125,21 @@ ENV
     load_env_file_path "$ENV_FILE"
     [ ! -e /tmp/easynet-should-not-exist ]
     rm -rf "$TMP_DIR"
+}
+
+@test "Default deployment preserves single-service servers and stops on legacy-only state" {
+    export EASYNET_STATE_DIR="$BATS_TEST_TMPDIR/state"
+    unset EASYNET_PROFILE EASYNET_MODULE EASYNET_SERVICE_CHOICE
+    select_deployment
+    [ "$choice" = profile:balanced ]
+    mkdir -p "$EASYNET_STATE_DIR/modules/"{wireguard,xray-reality,hysteria2}
+    touch "$(easynet_module_metadata_path wireguard)"
+    run select_deployment
+    [ "$status" -ne 0 ]
+    echo '{"module": "xray-reality", "enabled": true}' >"$(easynet_module_metadata_path xray-reality)"
+    select_deployment
+    [ "$choice" = xray-reality ]
+    echo '{"module": "hysteria2", "enabled": true}' >"$(easynet_module_metadata_path hysteria2)"
+    select_deployment
+    [ "$choice" = profile:balanced ]
 }

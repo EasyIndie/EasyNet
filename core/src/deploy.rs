@@ -15,6 +15,7 @@ use tar::{Builder, EntryType, Header};
 
 pub const INSTALL_DIR: &str = "/opt/easynet";
 const DEFAULT_WEB_ROOT: &str = "/var/www/html";
+pub const DEFAULT_PROFILE: &str = "balanced";
 pub const PROFILES: [&str; 3] = ["strict", "balanced", "compat"];
 pub const CLIENT_FORMATS: [&str; 3] = ["singbox", "clash", "sub"];
 
@@ -224,6 +225,10 @@ pub fn parse_env(data: &[u8]) -> Env {
 
 /// Builds the minimal environment used by guided/quick deployments.
 pub fn quick_env(domain: &str, profile: &str) -> Result<Env, DeployError> {
+    guided_env(domain, Some(profile))
+}
+
+pub fn guided_env(domain: &str, profile: Option<&str>) -> Result<Env, DeployError> {
     let domain = domain.trim();
     let valid_domain = !domain.is_empty()
         && domain.len() <= 253
@@ -242,12 +247,15 @@ pub fn quick_env(domain: &str, profile: &str) -> Result<Env, DeployError> {
             "请输入有效的服务器域名（例如 edge.example.com）",
         ));
     }
-    if !valid_profile(profile) {
+    if profile.is_some_and(|name| !valid_profile(name)) {
         return Err(DeployError::new(
             "profile must be compat, balanced or strict",
         ));
     }
-    let text = format!("EASYNET_DOMAIN={domain}\nEASYNET_PROFILE={profile}\n");
+    let mut text = format!("EASYNET_DOMAIN={domain}\n");
+    if let Some(name) = profile {
+        text.push_str(&format!("EASYNET_PROFILE={name}\n"));
+    }
     Ok(parse_env(text.as_bytes()))
 }
 
@@ -288,6 +296,19 @@ impl Env {
     /// Sorted EASYNET_* keys (never values) for display.
     pub fn keys(&self) -> Vec<String> {
         self.vals.keys().cloned().collect()
+    }
+
+    /// Leave the server selection intact when no profile was explicitly requested.
+    pub fn for_deploy(&self, requested: Option<&str>) -> Vec<u8> {
+        match requested {
+            Some(profile) => self.with_profile(profile),
+            None => self
+                .lines
+                .iter()
+                .map(|line| format!("{line}\n"))
+                .collect::<String>()
+                .into_bytes(),
+        }
     }
 
     /// Renders the file with EASYNET_PROFILE forced to profile.
@@ -333,7 +354,33 @@ pub fn upload_scripts_cmd() -> String {
 /// Writes stdin to InstallDir/.env (mode 600), keeping .env.prev.
 pub fn upload_env_cmd() -> String {
     format!(
-        "set -eu\numask 077\nd={INSTALL_DIR}\nmkdir -p \"$d\"\ncat > \"$d/.env.upload\"\nchmod 600 \"$d/.env.upload\"\nif [ -f \"$d/.env\" ]; then cp -p \"$d/.env\" \"$d/.env.prev\"; fi\nmv \"$d/.env.upload\" \"$d/.env\""
+        r#"set -eu
+umask 077
+d={INSTALL_DIR}
+mkdir -p "$d"
+t=$(mktemp -d "$d/.upload.XXXXXX")
+trap 'rm -rf "$t"' EXIT
+cat > "$t/input"
+if [ -f "$d/.env" ]; then
+    cp "$d/.env" "$t/previous"
+    mv "$t/previous" "$d/.env.prev"
+    awk '
+        function key(s) {{
+            sub(/^[[:space:]]*/, "", s)
+            sub(/^export[[:space:]]+/, "", s)
+            if (s !~ /^EASYNET_[A-Z0-9_]+[[:space:]]*=/) return ""
+            sub(/[[:space:]]*=.*/, "", s)
+            return s
+        }}
+        FILENAME == ARGV[1] {{ k=key($0); if (k != "") supplied[k]=1; next }}
+        !(key($0) in supplied) {{ print }}
+    ' "$t/input" "$d/.env" > "$t/merged"
+else
+    : > "$t/merged"
+fi
+cat "$t/input" >> "$t/merged"
+chmod 600 "$t/merged"
+mv "$t/merged" "$d/.env""#
     )
 }
 
@@ -521,6 +568,7 @@ mod tests {
             env.keys().join(","),
             "EASYNET_DOMAIN,EASYNET_PROFILE,EASYNET_WEB_ROOT"
         );
+        assert_eq!(env.for_deploy(None), src.as_bytes());
         let out = String::from_utf8(env.with_profile("compat")).unwrap();
         assert!(!out.contains("EASYNET_PROFILE=balanced"));
         assert!(out.ends_with("EASYNET_PROFILE=compat\n"));
@@ -693,6 +741,14 @@ mod tests {
             0o600
         );
         assert_eq!(fs::read(install.join(".env.prev")).unwrap(), b"old");
+        run(
+            upload_env_cmd(),
+            b"EASYNET_DOMAIN=example.com\nEASYNET_PROFILE=balanced\n",
+        );
+        assert_eq!(
+            fs::read_to_string(install.join(".env")).unwrap(),
+            "old\nEASYNET_DOMAIN=example.com\nEASYNET_PROFILE=balanced\n"
+        );
         for entry in fs::read_dir(install).unwrap() {
             let name = entry.unwrap().file_name().to_string_lossy().into_owned();
             assert!(!name.starts_with(".upload"), "upload temp left behind");
@@ -701,6 +757,10 @@ mod tests {
 
     #[test]
     fn quick_env_validates_domain_and_profile() {
+        assert_eq!(
+            guided_env("edge.example.com", None).unwrap().keys(),
+            ["EASYNET_DOMAIN"]
+        );
         let env = quick_env("edge.example.com", "balanced").unwrap();
         assert_eq!(env.get("EASYNET_DOMAIN"), "edge.example.com");
         assert_eq!(env.get("EASYNET_PROFILE"), "balanced");
