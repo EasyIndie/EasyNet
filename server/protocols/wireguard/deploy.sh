@@ -412,12 +412,8 @@ show_config() {
 }
 
 main() {
-    install_wireguard
-    enable_ip_forward
-    configure_server
-    add_client "client1" 1
-    create_systemd_service
-    show_config
+    echo "该协议已停止新增部署，请先运行 easynet migration-status 并迁移节点。" >&2
+    return 1
 }
 
 main "$@"

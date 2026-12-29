@@ -42,6 +42,7 @@ EasyNet 统一运维命令
 
 用法: easynet <命令> [参数]
 
+  migration-status    只读检查已启用的节点和已加载的 AmneziaWG 模块
   status              总览：服务状态 / 订阅 / 证书 / SSH 加固
   where               路径总表（~/.easynet 索引）
   path <名称>         打印某条目的真实路径（可 cd "$(easynet path xray)"）
@@ -588,6 +589,12 @@ main() {
     shift || true
     case "$cmd" in
         help | -h | --help) usage ;;
+        migration-status)
+            # shellcheck source=core/migration.sh
+            . "$EASYNET_CLI_DIR/core/migration.sh"
+            migration_inventory
+            migration_awg_status /sys/module/amneziawg
+            ;;
         status) cmd_status ;;
         where) cmd_where ;;
         ls) cmd_ls ;;

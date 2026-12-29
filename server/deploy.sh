@@ -29,7 +29,7 @@ _easynet_error_handler() {
 ALL_MODULES=()
 while IFS= read -r mod; do
     ALL_MODULES+=("$mod")
-done < <(discovery_list_modules_by_security)
+done < <(profile_resolve compat)
 DEPLOY_SELECTION_MODULES=()
 
 # Backup file path for auto-rollback
@@ -229,9 +229,9 @@ show_menu() {
         fi
         ((idx++))
     done
-    printf "%d. 退出\n" "$idx"
+    echo "5. 退出"
     echo "========================================"
-    echo -e "${YELLOW}提示: 编号 1-${#ALL_MODULES[@]} 按抗 DPI 能力从高到低排序。完成后请选择 ${idx} 退出。${NC}"
+    echo -e "${YELLOW}提示: 编号 1-${#ALL_MODULES[@]} 按抗 DPI 能力从高到低排序。完成后请选择 5 退出。${NC}"
     read -r -p "请选择要部署的服务: " choice
 }
 
@@ -346,24 +346,13 @@ resolve_modules() {
     case "$selection" in
         profile:*) resolve_profile_modules "${selection#profile:}" ;;
         0) printf '%s\n' "${ALL_MODULES[@]}" ;;
-        [0-9]|[0-9][0-9])
-            local index=$((selection - 1))
-            if [ "$index" -ge 0 ] && [ "$index" -lt "${#ALL_MODULES[@]}" ]; then
-                echo "${ALL_MODULES[$index]}"
-            elif [ "$selection" = "$(( ${#ALL_MODULES[@]} + 1 ))" ]; then
-                echo "__exit__"
-            else
-                return 1
-            fi
-            ;;
-        __exit__) echo "__exit__" ;;
-        *)
-            if module_is_known "$selection"; then
-                echo "$selection"
-            else
-                return 1
-            fi
-            ;;
+        1|xray-reality) echo xray-reality ;;
+        2|hysteria2) echo hysteria2 ;;
+        5|__exit__) echo "__exit__" ;;
+        3|4|wireguard|amneziawg|shadowsocks)
+            echo "该协议已停止新增部署。请先运行 easynet migration-status 并验证替代节点，再迁移旧服务。" >&2
+            return 1 ;;
+        *) return 1 ;;
     esac
 }
 
@@ -476,20 +465,33 @@ main() {
     check_root
     check_os
 
-    bootstrap_system
-    bootstrap_security
-    mark_system_bootstrapped
-
+    local resolved selector bootstrapped=false
+    for selector in "$@" "${EASYNET_PROFILE:-}" "${EASYNET_MODULE:-}" "${EASYNET_SERVICE_CHOICE:-}"; do
+        case "$selector" in
+            3|4|wireguard|amneziawg|shadowsocks) resolve_modules "$selector" || return 1 ;;
+        esac
+    done
+    if [ "$#" -gt 1 ]; then
+        case "$*" in
+            "xray-reality hysteria2"|"hysteria2 xray-reality") set -- 0 ;;
+            *) log_error "无效的模块组合"; return 1 ;;
+        esac
+    fi
     while true; do
-        show_menu
-        mapfile -t selected_modules < <(resolve_modules "$choice") || {
+        if [ "$#" -eq 1 ]; then choice="$1"; else show_menu; fi
+        if ! resolved=$(resolve_modules "$choice") || [ -z "$resolved" ]; then
             log_error "无效选择"
-            continue
-        }
-
+            return 1
+        fi
+        mapfile -t selected_modules <<< "$resolved"
         if [ "${selected_modules[0]}" = "__exit__" ]; then
-            log_info "退出安装"
-            exit 0
+            return 0
+        fi
+        if [ "$bootstrapped" = false ]; then
+            bootstrap_system
+            bootstrap_security
+            mark_system_bootstrapped
+            bootstrapped=true
         fi
 
         if [ "${EASYNET_AUTO_ROLLBACK:-false}" = "true" ]; then
@@ -502,7 +504,7 @@ main() {
         fi
         
         # 如果使用环境变量进行自动化部署，执行一次后自动退出，避免死循环
-        if [ -n "${EASYNET_SERVICE_CHOICE:-}" ] || [ -n "${EASYNET_MODULE:-}" ] || [ -n "${EASYNET_PROFILE:-}" ]; then
+        if [ "$#" -gt 0 ] || [ -n "${EASYNET_SERVICE_CHOICE:-}" ] || [ -n "${EASYNET_MODULE:-}" ] || [ -n "${EASYNET_PROFILE:-}" ]; then
             log_info "自动化部署完成，退出脚本。"
             exit 0
         fi

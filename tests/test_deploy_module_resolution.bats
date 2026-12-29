@@ -18,14 +18,12 @@ setup() {
     [ "$output" = "hysteria2" ]
 }
 
-@test "Menu 3 resolves to Shadowsocks module" {
-    run resolve_modules 3
-    [ "$output" = "shadowsocks" ]
-}
-
-@test "Menu 4 resolves to WireGuard module (weakest anti-DPI last)" {
-    run resolve_modules 4
-    [ "$output" = "wireguard" ]
+@test "Retired numbers and names fail with migration instructions" {
+    for selector in 3 4 wireguard amneziawg shadowsocks; do
+        run resolve_modules "$selector"
+        [ "$status" -ne 0 ]
+        [[ "$output" == *migration-status* ]]
+    done
 }
 
 @test "Module name resolves directly" {
@@ -71,12 +69,12 @@ setup() {
 
 @test "Menu 0 resolves to all modules (anti-DPI security order)" {
     run resolve_modules 0
-    [ "$(echo "$output" | xargs)" = "xray-reality hysteria2 shadowsocks wireguard" ]
+    [ "$(echo "$output" | xargs)" = "xray-reality hysteria2" ]
 }
 
 @test "Compat profile resolves to all modules (anti-DPI security order)" {
     run resolve_modules profile:compat
-    [ "$(echo "$output" | xargs)" = "xray-reality hysteria2 shadowsocks wireguard" ]
+    [ "$(echo "$output" | xargs)" = "xray-reality hysteria2" ]
 }
 
 @test "Deploy entrypoint has no old exposure compatibility logic" {

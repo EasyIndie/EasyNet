@@ -3197,6 +3197,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn quick_deploy_rejects_retired_protocols_before_ssh() {
+        for profile in ["wireguard", "shadowsocks", "3", "4"] {
+            let input = json!({"domain":"example.com","profile":profile});
+            let out = call_json(
+                "deploy.quick",
+                &input.to_string(),
+                "/tmp/easynet-mobile-test",
+            );
+            let result: Value = serde_json::from_str(&out).unwrap();
+            assert_eq!(result["ok"], false);
+            assert!(result["error"].as_str().unwrap().contains("profile"));
+        }
+    }
+
+    #[test]
     fn unknown_method_returns_error_json() {
         let out = call_json("nope", "{}", "/tmp/easynet-mobile-test");
         let value: Value = serde_json::from_str(&out).unwrap();
