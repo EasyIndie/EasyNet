@@ -66,17 +66,15 @@ setup() {
     [ "$output" = "$EASYNET_PIN_XRAY_VERSION" ]
 }
 
-@test "monitor_parse_version 兼容 xray / hysteria / ssserver 输出格式" {
+@test "monitor_parse_version 兼容 xray / hysteria 输出格式" {
     [ "$(printf 'Xray 26.3.27 (go1.24.0)' | monitor_parse_version)" = "26.3.27" ]
     [ "$(printf 'Version: v2.12.3' | monitor_parse_version)" = "2.12.3" ]
-    [ "$(printf 'shadowsocks 1.25.0' | monitor_parse_version)" = "1.25.0" ]
     [ -z "$(printf 'no version here' | monitor_parse_version)" ]
 }
 
 @test "monitor_osv_package 映射到 OSV 坐标" {
     [ "$(monitor_osv_package xray)" = "Go|github.com/XTLS/Xray-core" ]
     [ "$(monitor_osv_package hysteria2)" = "Go|github.com/apernet/hysteria" ]
-    [ "$(monitor_osv_package shadowsocks)" = "crates.io|shadowsocks" ]
     [ -z "$(monitor_osv_package unknown)" ]
 }
 

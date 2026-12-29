@@ -43,51 +43,6 @@ setup_file() {
 }
 JSON
 
-    # --- Shadowsocks fixture ---
-    SS_FIXTURE_DIR="$TMP_DIR/shadowsocks"
-    mkdir -p "$SS_FIXTURE_DIR"
-    cat > "$SS_FIXTURE_DIR/config.json" <<'JSON'
-{
-    "servers": [
-        {
-            "server": "0.0.0.0",
-            "server_port": 8388,
-            "password": "ss-password-fixture",
-            "method": "2022-blake3-aes-256-gcm"
-        }
-    ]
-}
-JSON
-
-    # --- WireGuard fixture ---
-    WG_FIXTURE_DIR="$TMP_DIR/wireguard"
-    mkdir -p "$WG_FIXTURE_DIR/clients"
-    cat > "$WG_FIXTURE_DIR/config.conf" <<'CONF'
-[Interface]
-PrivateKey = eM9vX/Gf8H7yT5tQ3wR1pL6kS2nA4bC8dF0jK7lM9xV=
-Address = 10.0.0.1/24
-ListenPort = 51820
-
-[Peer]
-PublicKey = fH2jK8lM1nB4vC7xZ9qW3rT5yU6iO0pA=
-AllowedIPs = 10.0.0.2/32
-CONF
-
-    cat > "$WG_FIXTURE_DIR/clients/client1.conf" <<'CONF'
-[Interface]
-PrivateKey = client-private+key=
-Address = 10.0.0.2/32
-DNS = 1.1.1.1, 8.8.8.8
-MTU = 1360
-
-[Peer]
-PublicKey = server-public+key=
-PresharedKey = pre-shared+key=
-Endpoint = 203.0.113.10:51820
-AllowedIPs = 0.0.0.0/0
-PersistentKeepalive = 25
-CONF
-
     # --- Hysteria2 fixture ---
     HY2_FIXTURE_DIR="$TMP_DIR/hysteria2"
     mkdir -p "$HY2_FIXTURE_DIR"
@@ -161,61 +116,6 @@ teardown_file() {
     local short_id
     short_id=$(jq -r '.inbounds[0].streamSettings.realitySettings.shortIds[0] // empty' "$XRAY_FIXTURE_DIR/config.json")
     [ -n "$short_id" ]
-}
-
-# ============================================================
-# Shadowsocks config validation
-# ============================================================
-
-@test "Shadowsocks config.json is valid JSON" {
-    jq . "$SS_FIXTURE_DIR/config.json" >/dev/null
-}
-
-@test "Shadowsocks config has required server port" {
-    local port
-    port=$(jq -r '.servers[0].server_port // 0' "$SS_FIXTURE_DIR/config.json")
-    [ "$port" -ge 1 ] && [ "$port" -le 65535 ]
-}
-
-@test "Shadowsocks config has a password" {
-    local pwd
-    pwd=$(jq -r '.servers[0].password // empty' "$SS_FIXTURE_DIR/config.json")
-    [ -n "$pwd" ]
-}
-
-@test "Shadowsocks config has valid encryption method" {
-    local method
-    method=$(jq -r '.servers[0].method // empty' "$SS_FIXTURE_DIR/config.json")
-    [ -n "$method" ]
-}
-
-# ============================================================
-# WireGuard config validation
-# ============================================================
-
-@test "WireGuard server config has [Interface] section" {
-    grep -q '^\[Interface\]' "$WG_FIXTURE_DIR/config.conf"
-}
-
-@test "WireGuard server config has PrivateKey" {
-    grep -qE '^PrivateKey\s*=\s*[A-Za-z0-9+/]{40,}={0,2}$' "$WG_FIXTURE_DIR/config.conf"
-}
-
-@test "WireGuard server config has ListenPort" {
-    grep -qE '^ListenPort\s*=\s*[0-9]+$' "$WG_FIXTURE_DIR/config.conf"
-}
-
-@test "WireGuard client config has [Peer] section with Endpoint" {
-    grep -q '^\[Peer\]' "$WG_FIXTURE_DIR/clients/client1.conf"
-    grep -qE '^Endpoint\s*=\s*[0-9.]+:[0-9]+$' "$WG_FIXTURE_DIR/clients/client1.conf"
-}
-
-@test "WireGuard client config has AllowedIPs for full tunnel" {
-    grep -qE '^AllowedIPs\s*=\s*0\.0\.0\.0/0' "$WG_FIXTURE_DIR/clients/client1.conf"
-}
-
-@test "WireGuard client config has valid DNS servers" {
-    grep -qE '^DNS\s*=\s*[0-9.]+,\s*[0-9.]+' "$WG_FIXTURE_DIR/clients/client1.conf"
 }
 
 # ============================================================

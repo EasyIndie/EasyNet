@@ -42,6 +42,7 @@ EasyNet 统一运维命令
 
 用法: easynet <命令> [参数]
 
+  retire <模块>       预览退役服务及防火墙变更
   migration-status    只读检查已启用的节点和已加载的 AmneziaWG 模块
   status              总览：服务状态 / 订阅 / 证书 / SSH 加固
   where               路径总表（~/.easynet 索引）
@@ -67,7 +68,7 @@ EasyNet 统一运维命令
   version             显示版本
   help                本帮助
 
-服务名可用简写: xray | hysteria2 | shadowsocks | wireguard | nginx | fail2ban
+服务名可用简写: xray | hysteria2 | nginx | fail2ban
 EOF
 }
 
@@ -83,8 +84,6 @@ resolve_service() {
     case "$alias" in
         xray|reality|xray-reality) printf 'xray.service\n' ;;
         hysteria2|hysteria|hy2) printf 'hysteria-server.service\n' ;;
-        shadowsocks|ss|ss2022) printf 'shadowsocks-rust-server.service\n' ;;
-        wireguard|wg|amneziawg|awg) printf 'awg-quick@wg0.service\n' ;;
         nginx|edge) printf 'nginx.service\n' ;;
         fail2ban|f2b) printf 'fail2ban.service\n' ;;
         singbox|sing-box|client) printf 'easynet-singbox.service\n' ;;
@@ -101,8 +100,6 @@ module_from_alias() {
     case "${1:-}" in
         xray|reality|xray-reality) printf 'xray-reality' ;;
         hysteria2|hysteria|hy2) printf 'hysteria2' ;;
-        shadowsocks|ss|ss2022) printf 'shadowsocks' ;;
-        wireguard|wg|amneziawg|awg) printf 'wireguard' ;;
         *) printf '%s' "${1:-}" ;;
     esac
 }
@@ -117,8 +114,7 @@ module_config_files() {
 
 core_services() {
     local unit
-    for unit in xray.service hysteria-server.service shadowsocks-rust-server.service \
-        awg-quick@wg0.service nginx.service fail2ban.service; do
+    for unit in xray.service hysteria-server.service nginx.service fail2ban.service; do
         # `systemctl list-unit-files <short-name>` matches nothing, so ask for
         # the unit's LoadState instead.
         [ "$(systemctl show -p LoadState --value "$unit" 2>/dev/null)" = "loaded" ] || continue
@@ -589,6 +585,13 @@ main() {
     shift || true
     case "$cmd" in
         help | -h | --help) usage ;;
+        retire)
+            # shellcheck source=core/migration.sh
+            . "${EASYNET_CLI_DIR:-}/core/migration.sh"
+            # shellcheck source=core/uninstall.sh
+            . "${EASYNET_CLI_DIR:-}/core/uninstall.sh"
+            migration_retire "$@"
+            ;;
         migration-status)
             # shellcheck source=core/migration.sh
             . "${EASYNET_CLI_DIR:-}/core/migration.sh"

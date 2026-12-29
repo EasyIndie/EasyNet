@@ -43,10 +43,6 @@ EASYNET_PIN_HYSTERIA2_VERSION="2.12.3"
 EASYNET_PIN_HYSTERIA2_SHA256_X86_64="8c7a68a906998b747a0db87586e364f995fbfddb95693ae6e2fdb68a6e920d3e"
 EASYNET_PIN_HYSTERIA2_SHA256_AARCH64="c8dc653c3ba0a28d29a26b8fa52d2086f27c0927afddce95c09965e7174e78b0"
 
-EASYNET_PIN_SHADOWSOCKS_VERSION="1.25.0"
-EASYNET_PIN_SHADOWSOCKS_SHA256_X86_64="874f817fcf3e6d7681ec715a1c13c686c6eaae936524d102639b38364f3966ae"
-EASYNET_PIN_SHADOWSOCKS_SHA256_AARCH64="9c3b7fd2df1b7fd12cd80bb3b57d9de98a0fb526921669c3ac40587b88be3009"
-
 EASYNET_PIN_ACME_VERSION="3.1.6"
 EASYNET_PIN_ACME_SHA256="8681df828f7765a351a4fc708a46fc3f7f383c0155fe4b19002d20e5c4ee5431"
 
@@ -171,8 +167,6 @@ easynet_pin_sha256() {
         xray:aarch64)          printf '%s' "$EASYNET_PIN_XRAY_SHA256_AARCH64" ;;
         hysteria2:x86_64)      printf '%s' "$EASYNET_PIN_HYSTERIA2_SHA256_X86_64" ;;
         hysteria2:aarch64)     printf '%s' "$EASYNET_PIN_HYSTERIA2_SHA256_AARCH64" ;;
-        shadowsocks:x86_64)    printf '%s' "$EASYNET_PIN_SHADOWSOCKS_SHA256_X86_64" ;;
-        shadowsocks:aarch64)   printf '%s' "$EASYNET_PIN_SHADOWSOCKS_SHA256_AARCH64" ;;
         acme:*)                printf '%s' "$EASYNET_PIN_ACME_SHA256" ;;
         *)                     return 0 ;;
     esac
@@ -197,16 +191,10 @@ easynet_pin_asset() {
                 aarch64) printf 'hysteria-linux-arm64' ;;
             esac
             ;;
-        shadowsocks)
-            case "$arch" in
-                x86_64)  printf 'shadowsocks-v%s.x86_64-unknown-linux-gnu.tar.xz' "$EASYNET_PIN_SHADOWSOCKS_VERSION" ;;
-                aarch64) printf 'shadowsocks-v%s.aarch64-unknown-linux-gnu.tar.xz' "$EASYNET_PIN_SHADOWSOCKS_VERSION" ;;
-            esac
-            ;;
     esac
 }
 
-# easynet_resolve_pin <xray|hysteria2|shadowsocks|acme>
+# easynet_resolve_pin <xray|hysteria2|acme>
 # Resolves the effective "<version>|<sha256>" for a component, honouring user
 # overrides, and refuses to continue when a version was overridden without a
 # checksum (unless EASYNET_ALLOW_UNPINNED=1).
@@ -231,14 +219,6 @@ easynet_resolve_pin() {
                 sha256="${EASYNET_HYSTERIA2_SHA256:-}"
             fi
             ;;
-        shadowsocks)
-            version="${EASYNET_SHADOWSOCKS_VERSION:-$EASYNET_PIN_SHADOWSOCKS_VERSION}"
-            if [ "$version" = "$EASYNET_PIN_SHADOWSOCKS_VERSION" ]; then
-                sha256="$(easynet_pin_sha256 shadowsocks)"
-            else
-                sha256="${EASYNET_SHADOWSOCKS_SHA256:-}"
-            fi
-            ;;
         acme)
             version="${EASYNET_ACME_VERSION:-$EASYNET_PIN_ACME_VERSION}"
             if [ "$version" = "$EASYNET_PIN_ACME_VERSION" ]; then
@@ -260,7 +240,6 @@ easynet_resolve_pin() {
         case "$component" in
             xray)        hint="请同时设置 EASYNET_XRAY_SHA256=<sha256>；$hint" ;;
             hysteria2)   hint="请同时设置 EASYNET_HYSTERIA2_SHA256=<sha256>；$hint" ;;
-            shadowsocks) hint="请同时设置 EASYNET_SHADOWSOCKS_SHA256=<sha256>；$hint" ;;
             acme)        hint="请同时设置 EASYNET_ACME_SHA256=<sha256>；$hint" ;;
         esac
         local message="无法校验 ${component} ${version} 的完整性（未提供 SHA256）。${hint}"
@@ -283,7 +262,6 @@ easynet_resolve_pin() {
 easynet_pin_table() {
     printf 'xray|%s|%s\n'        "$EASYNET_PIN_XRAY_VERSION" "${EASYNET_PIN_XRAY_SHA256_X86_64:0:12}"
     printf 'hysteria2|%s|%s\n'   "$EASYNET_PIN_HYSTERIA2_VERSION" "${EASYNET_PIN_HYSTERIA2_SHA256_X86_64:0:12}"
-    printf 'shadowsocks|%s|%s\n' "$EASYNET_PIN_SHADOWSOCKS_VERSION" "${EASYNET_PIN_SHADOWSOCKS_SHA256_X86_64:0:12}"
     printf 'acme|%s|%s\n'        "$EASYNET_PIN_ACME_VERSION" "${EASYNET_PIN_ACME_SHA256:0:12}"
     printf 'mihomo|%s|%s\n'      "$EASYNET_PIN_MIHOMO_VERSION" "${EASYNET_PIN_MIHOMO_SHA256_LINUX_AMD64:0:12}"
     printf 'sing-box|%s|%s\n'    "$EASYNET_PIN_SINGBOX_VERSION" "${EASYNET_PIN_SINGBOX_SHA256_LINUX_AMD64:0:12}"

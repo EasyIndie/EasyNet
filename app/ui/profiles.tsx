@@ -120,12 +120,6 @@ export function profileRiskTone(risk: string): "success" | "info" | "danger" | "
 }
 
 export function profileRiskReason(node: ProfileNode): string {
-  if (node.risk === "caution" && node.protocol === "shadowsocks") {
-    return tr(
-      "Shadowsocks 2022 加密安全，但抗 DPI/主动探测能力弱于 TLS/QUIC，不建议在严格审查网络使用",
-      "Shadowsocks 2022 is cryptographically sound, but its anti-DPI/active-probing resistance is weaker than TLS/QUIC; avoid on heavily filtered networks.",
-    );
-  }
   return node.risk_reason;
 }
 

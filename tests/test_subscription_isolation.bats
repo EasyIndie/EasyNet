@@ -125,6 +125,7 @@ JSON
     env EASYNET_STATE_DIR="$STATE_DIR" EASYNET_WEB_ROOT="$WEB_ROOT" \
         bash "$PROJECT_ROOT/scripts/generate_subscription.sh" >/dev/null 2>&1 || true
     ordered_links="$(openssl base64 -d -A -in "$WEB_ROOT/sub" 2>/dev/null || base64 -D -i "$WEB_ROOT/sub" 2>/dev/null)"
+    [[ "$ordered_links" != *wireguard* && "$ordered_links" != *shadowsocks* ]]
     echo "$ordered_links" | head -1 | rg -q "xray-reality"
     rm -rf "$TMP_DIR"
 }
@@ -317,7 +318,7 @@ JSON
 }
 
 @test "Protocol deploy scripts suppress client config and QR codes in quiet mode" {
-    for script in xray-reality hysteria2 shadowsocks wireguard; do
+    for script in xray-reality hysteria2; do
         file="$PROJECT_ROOT/scripts/protocols/$script/deploy.sh"
         rg -q 'EASYNET_SUBSCRIPTION_QUIET' "$file"
         rg -q '已隐藏' "$file"

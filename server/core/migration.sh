@@ -47,3 +47,47 @@ migration_awg_status() {
     fi
     printf 'amneziawg=%s (GHSA-xw5v-mhq7-h2w7)\n' "$status"
 }
+
+# Only retire an explicitly selected EasyNet service. The operator confirms the
+# backup and a real client connection; service liveness alone is insufficient.
+migration_retire() {
+    local module="${1:-}" mode="${2:---preview}" file unit state snapshot rule inventory
+    case "$module" in
+        shadowsocks) unit=shadowsocks-rust-server ;;
+        wireguard) unit=awg-quick@wg0 ;;
+        *) echo "请选择 shadowsocks 或 wireguard" >&2; return 1 ;;
+    esac
+    file=$(easynet_module_metadata_path "$module")
+    [ -e "$file" ] || { echo "没有该模块的受管记录，无需处理"; return 0; }
+    inventory=$(migration_inventory) || return 1
+    metadata_validate_file "$file" || return 1
+    jq -e --arg unit "$unit" '.schemaVersion == 1 and .systemd.services == [$unit]
+        and (.port | type == "number") and .port > 0 and .port <= 65535
+        and (.port == (.port | floor))
+        and (.port as $port | all(.firewall[]?; .port == $port and (.proto == "tcp" or .proto == "udp")))' "$file" >/dev/null || return 1
+    printf '停用 %s，归档节点记录，保留软件包及配置。候选 UFW 规则如下，请确认没有外部服务共用。\n' "$unit"
+    uninstall_firewall_rules_to_delete "$module"
+    [ "$mode" != --preview ] || return 0
+    if [ "$mode" != --verified-backup-and-connection ] || [[ "$inventory" != *"inventory=mixed" ]]; then
+        echo "需要已验证的备份和可用替代连接" >&2
+        return 1
+    fi
+    if ! { [[ "$inventory" == *"enabled=xray-reality"* ]] && systemctl is-active --quiet xray; } &&
+       ! { [[ "$inventory" == *"enabled=hysteria2"* ]] && systemctl is-active --quiet hysteria-server; }; then
+        echo "替代服务未运行" >&2
+        return 1
+    fi
+    state=$(easynet_state_dir)
+    mkdir -p "$state/backups" || return 1
+    snapshot=$(mktemp -d "$state/backups/retired-$module.XXXXXXXX") || return 1
+    cp -p "$file" "$snapshot/metadata.json" || return 1
+    systemctl disable --now "$unit" || return 1
+    if command -v ufw >/dev/null; then
+        while IFS= read -r rule; do
+            [ -n "$rule" ] || continue
+            ufw delete allow "$rule" || return 1
+        done < <(uninstall_firewall_rules_to_delete "$module")
+    fi
+    mv "$file" "$snapshot/retired.json" || return 1
+    cron_install_restart_job
+}

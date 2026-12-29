@@ -81,6 +81,7 @@ show_menu() {
     echo "========================================"
     echo "0. 卸载全部"
     for module_name in "${ALL_MODULES[@]}"; do
+        if [ "$module_name" = edge ]; then idx=5; fi
         if discovery_load_any_manifest "$module_name" 2>/dev/null; then
             printf "%d. 卸载 %s\n" "$idx" "$MODULE_DISPLAY_NAME"
         else
@@ -96,20 +97,15 @@ show_menu() {
 
 resolve_uninstall_modules() {
     local selection="$1"
-    local exit_index=$(( ${#ALL_MODULES[@]} + 1 ))
+
 
     case "$selection" in
+        1) echo xray-reality ;;
+        2) echo hysteria2 ;;
+        3|4|wireguard|shadowsocks) echo "旧模块请按迁移文档清理" >&2; return 1 ;;
+        5) echo edge ;;
+        6) echo __exit__ ;;
         0) printf '%s\n' "${ALL_MODULES[@]}" ;;
-        [0-9]|[0-9][0-9])
-            local index=$((selection - 1))
-            if [ "$index" -ge 0 ] && [ "$index" -lt "${#ALL_MODULES[@]}" ]; then
-                echo "${ALL_MODULES[$index]}"
-            elif [ "$selection" = "$exit_index" ]; then
-                echo "__exit__"
-            else
-                return 1
-            fi
-            ;;
         *)
             if module_is_known "$selection"; then
                 echo "$selection"
@@ -155,11 +151,13 @@ main() {
     check_root
 
     show_menu
-    mapfile -t selected_modules < <(resolve_uninstall_modules "$choice") || {
+    local resolved
+    resolved=$(resolve_uninstall_modules "$choice") || {
         log_error "无效选择"
         exit 1
     }
 
+    mapfile -t selected_modules <<< "$resolved"
     if [ "${selected_modules[0]}" = "__exit__" ]; then
         log_info "退出卸载"
         exit 0

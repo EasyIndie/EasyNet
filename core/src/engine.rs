@@ -688,14 +688,7 @@ pub fn validate_imported_outbounds(config: &serde_json::Value) -> Result<(), Eng
             .unwrap_or("");
         if !matches!(
             kind,
-            "selector"
-                | "urltest"
-                | "direct"
-                | "block"
-                | "dns"
-                | "vless"
-                | "hysteria2"
-                | "shadowsocks"
+            "selector" | "urltest" | "direct" | "block" | "dns" | "vless" | "hysteria2"
         ) {
             return Err(EngineError::new(format!("不支持的出站类型：{kind}")));
         }

@@ -504,7 +504,7 @@ test("imported subscription URL flow selects nodes, connects, exports and delete
     created_at: 1,
     updated_at: 2,
     selected_node_id: profiles[0]?.selected_node_id ?? "Hy2",
-    selected_node_name: profiles[0]?.selected_node_id === "SS2022" ? "SS2022" : "Hy2",
+    selected_node_name: profiles[0]?.selected_node_id === "Hy2-2" ? "Hy2-2" : "Hy2",
     node_count: 3,
     supported_node_count: 2,
     error: "",
@@ -512,7 +512,7 @@ test("imported subscription URL flow selects nodes, connects, exports and delete
     source_masked: "https://subscription.example.com/…",
     nodes: [
       { id: "Hy2", name: "Hy2", protocol: "hysteria2", supported: true, risk: "recommended", risk_reason: "" },
-      { id: "SS2022", name: "SS2022", protocol: "shadowsocks", supported: true, risk: "caution", risk_reason: "Shadowsocks 2022 抗 DPI 能力弱于 TLS/QUIC" },
+      { id: "Hy2-2", name: "Hy2-2", protocol: "hysteria2", supported: true, risk: "recommended", risk_reason: "" },
       { id: "Bad", name: "Bad", protocol: "vmess", supported: false, risk: "unsupported", risk_reason: "协议暂不支持" },
     ],
     skipped_nodes: [
@@ -549,7 +549,7 @@ test("imported subscription URL flow selects nodes, connects, exports and delete
       calls.push({ name: "profiles.test_latency", data });
       const latencies = [
         { id: "Hy2", latency_ms: 35, error: "" },
-        { id: "SS2022", latency_ms: 120, error: "" },
+        { id: "Hy2-2", latency_ms: 120, error: "" },
       ];
       profiles = [{ ...demoProfile(), selected_node_id: "Hy2" }];
       return {
@@ -622,14 +622,13 @@ test("imported subscription URL flow selects nodes, connects, exports and delete
   });
 
   await app.press("id:profile-node-select-sub-demo");
-  await app.waitFor("SS2022");
-  await app.press("text:SS2022");
-  await app.waitFor("id:profile-risk-sub-demo");
+  await app.waitFor("Hy2-2");
+  await app.press("text:Hy2-2");
   expect(calls.find((call) => call.name === "profiles.select_node")?.data).toEqual({
     id: "sub-demo",
-    node_id: "SS2022",
+    node_id: "Hy2-2",
   });
-  expect(app.texts().some((text) => text.includes("Shadowsocks 2022 加密安全"))).toBe(true);
+  expect(app.layout("id:profile-risk-sub-demo")).toBeNull();
 
   await app.press("id:profile-latency-sub-demo");
   await app.waitFor("已选择最快节点：Hy2（35 ms）");
@@ -1813,6 +1812,8 @@ test("terminal log output strips ANSI and control sequences and renders readable
   expect(app.layout("id:log-service")).toBeNull();
   await app.press("id:log-service-select");
   await app.waitFor("Nginx");
+  expect(app.texts()).not.toContain("Shadowsocks");
+  expect(app.texts()).not.toContain("AmneziaWG");
   await app.press("text:Nginx");
   await app.waitFor("配置二维码:");
   expect(logServiceChoice).toBe("nginx");

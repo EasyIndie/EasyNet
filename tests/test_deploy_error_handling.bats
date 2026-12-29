@@ -35,13 +35,13 @@ teardown() {
     [ "$status" -eq 1 ]
 }
 
-@test "discovery_list_modules discovers all 4 protocol modules" {
+@test "discovery_list_modules discovers both supported protocol modules" {
     source "$PROJECT_ROOT/scripts/core/discovery.sh"
 
     run discovery_list_modules
     local count
     count=$(echo "$output" | grep -c '^')
-    [ "$count" -eq 4 ] || {
+    [ "$count" -eq 2 ] || {
         echo "# discovery_list_modules found $count modules:" >&3
         echo "$output" >&3
         return 1

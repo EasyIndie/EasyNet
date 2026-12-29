@@ -110,10 +110,8 @@ sudo bash easynet-singbox-client.sh doctor
 
 | 协议特性 | 最低客户端要求 |
 |----------|--------------|
-| Shadowsocks 2022 (BLAKE3) | Clash Verge Rev ≥1.6, Shadowrocket ≥2.2.38, sing-box ≥1.8 |
 | Xray XHTTP 传输 | Clash Verge Rev ≥1.7（Xray 系客户端）；**sing-box 不支持 XHTTP，故 XHTTP 模式的 Reality 节点不会出现在 sing-box 订阅中**（需要 sing-box 时请用默认的 `EASYNET_REALITY_TRANSPORT=tcp`） |
 | Hysteria2 Port Hopping | 需客户端支持 `port_hopping` 参数 |
-| AmneziaWG | Clash Verge Rev (mihomo ≥1.19，支持 jc/jmin/jmax/s1/s2/h1-h4)、Shadowrocket；**sing-box 未支持 AmneziaWG，故不会出现在 sing-box 订阅中** |
 
 ## 常见问题
 
@@ -132,7 +130,6 @@ sudo bash easynet-singbox-client.sh doctor
 
 - 先运行 `/usr/local/bin/sing-box check -c /etc/sing-box/config.json`
 - 确认使用的是 `singbox` 配置链接；要求 sing-box **≥1.14**（订阅使用 `http_clients`）
-- Shadowsocks 2022 节点需 sing-box ≥1.8
 - 如报 `initial rule-set: ... unexpected status: 404`，说明服务端还没发布规则集：在服务器运行 `./server/generate_singbox_rules.sh`（远端规则集拉不到会让 sing-box 直接启动失败）
 - 如看到 `legacy inbound fields are deprecated`，先在服务端重新运行 `./server/generate_subscription.sh`，再在树莓派执行 `/usr/local/bin/easynet-singbox-update`
 
@@ -156,13 +153,6 @@ sudo bash easynet-singbox-client.sh doctor
 
 - 确认使用的是当前部署输出或 `./server/show_subscription.sh` 显示的订阅入口
 - 确认服务器已成功运行 `./server/generate_subscription.sh`
-
-### AmneziaWG 节点无法连接
-
-- 服务端固定使用 AmneziaWG（`awg-quick@wg0`），混淆参数（Jc/Jmin/Jmax/S1/S2/H1-H4）在部署时随机生成并写入订阅
-- 客户端需支持 AmneziaWG：Clash Verge Rev (mihomo ≥1.19) 或 Shadowrocket；**sing-box 未支持 AmneziaWG**（其 WireGuard endpoint 不认 `jc/jmin/...`），因此该节点**不会出现在 `singbox` 订阅里**（selector/urltest 也不包含）
-- 确订订阅已更新（参数必须与服务端一致）并重新导入节点；手动配置时需与服务端 `/etc/amnezia/amneziawg/wg0.conf` 对齐
-- 如客户端不支持 AmneziaWG，请改用其他节点（Reality / Hysteria2 / Shadowsocks）
 
 ### Hysteria2 端口跳变后无法连接
 
@@ -236,18 +226,16 @@ EasyNet 服务端四个协议都支持转发 UDP：
 |------|----------|------------------------|
 | Xray+Reality | TCP/8443（`tcp` 或 `xhttp`） | VLESS 载荷内转发 UDP，服务端 `freedom` 出站直接发出，**不需要额外放行 UDP/443 入站** |
 | Hysteria2 | UDP/443（QUIC） | 原生 UDP 转发 |
-| Shadowsocks 2022 | TCP+UDP/8388（`mode: tcp_and_udp`） | 原生 UDP 转发 |
-| AmneziaWG | UDP/51820 | 整机 IP 隧道，天然转发 UDP |
 
-`clash` 订阅里的 VLESS / SS / WireGuard 节点都带 `udp: true`，Hysteria2 本身是 UDP 协议；
-`singbox` 订阅的 `vless` / `hysteria2` / `shadowsocks` 出站也都保留 UDP，路由规则中**没有**拒绝 UDP/443（QUIC）的条目。
+`clash` 订阅里的 VLESS 节点都带 `udp: true`，Hysteria2 本身是 UDP 协议；
+`singbox` 订阅的 `vless` / `hysteria2` 出站也都保留 UDP，路由规则中**没有**拒绝 UDP/443（QUIC）的条目。
 `Xray` 的 `EASYNET_REALITY_TRANSPORT=xhttp` 是代理传输层的伪装形态（`stream-one` 默认是 TCP 上的 HTTP/2），
 与「转发到目标网站的 HTTP/3 流量」是两件事，不影响上面的 UDP 转发。
 
 因此，「开代理后 `https://cloudflare-quic.com` 显示 HTTP/2」通常是客户端侧把 QUIC 丢掉或降级了：
 
 - **Shadowrocket**：确认当前节点的 UDP 转发可用，且没有在规则里拒绝 UDP/443 或开启阻断 QUIC 的选项；
-  不同版本开关名称可能不同。可以换到 `EasyNet-Hysteria2` 或 `EasyNet-WG` 节点再试（Hysteria2/AmneziaWG 对 UDP 最直接），
+  不同版本开关名称可能不同。可以换到 `EasyNet-Hysteria2` 节点再试，
   并刷新页面或重开浏览器标签（浏览器首次往往先用 HTTP/2，看到 `Alt-Svc` 后才升级到 HTTP/3）。
 - **HTTP 代理 / system proxy**：`http://127.0.0.1:7890` 这类 HTTP 代理本身不承载 QUIC；需要客户端开 TUN/透明代理
   （Clash TUN、sing-box TUN、EasyNet app 的 TUN 模式），或使用支持 UDP associate 的 SOCKS5。
@@ -258,8 +246,6 @@ EasyNet 服务端四个协议都支持转发 UDP：
 确认服务端配置未被误改（在 VPS 上执行）：
 
 ```bash
-# Shadowsocks 必须同时监听 TCP+UDP
-jq -r '.servers[0].mode' /etc/shadowsocks-rust/config.json          # 期望 tcp_and_udp
 
 # Xray 的 freedom 出站负责把代理内的 TCP/UDP 发往目标
 jq -e '.outbounds[] | select(.protocol == "freedom")' /usr/local/etc/xray/config.json

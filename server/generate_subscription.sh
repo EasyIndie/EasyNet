@@ -35,7 +35,6 @@ LINKS_FILE_SAFE="$SUBSCRIPTION_TMP_DIR/links_safe.txt"
 CLASH_PROXIES_SAFE="$SUBSCRIPTION_TMP_DIR/clash_proxies_safe.yaml"
 CLASH_NAMES_SAFE="$SUBSCRIPTION_TMP_DIR/clash_names_safe.txt"
 SB_OUTBOUNDS_SAFE="$SUBSCRIPTION_TMP_DIR/singbox_outbounds_safe.jsonl"
-SB_ENDPOINTS_SAFE="$SUBSCRIPTION_TMP_DIR/singbox_endpoints_safe.jsonl"
 SB_NAMES_SAFE="$SUBSCRIPTION_TMP_DIR/singbox_names_safe.txt"
 
 for file in \
@@ -43,7 +42,6 @@ for file in \
     "$CLASH_PROXIES_SAFE" \
     "$CLASH_NAMES_SAFE" \
     "$SB_OUTBOUNDS_SAFE" \
-    "$SB_ENDPOINTS_SAFE" \
     "$SB_NAMES_SAFE"; do
     : > "$file"
 done
@@ -65,8 +63,7 @@ base64_no_wrap() {
 generate_singbox_config() {
     local output_file="$1"
     local outbounds_file="$2"
-    local endpoints_file="$3"
-    local names_file="$4"
+    local names_file="$3"
 
     [ ! -s "$names_file" ] && return 0
 
@@ -85,7 +82,6 @@ generate_singbox_config() {
         --argjson http_clients "$http_clients" \
         --arg default_http_client "$default_http_client" \
         --slurpfile node_outbounds "$outbounds_file" \
-        --slurpfile node_endpoints "$endpoints_file" \
         --rawfile names_raw "$names_file" \
         '
         ($names_raw | split("\n") | map(select(length > 0))) as $names
@@ -152,7 +148,6 @@ generate_singbox_config() {
                    else {} end)
             )
         }
-        + (if ($node_endpoints | length) > 0 then { endpoints: $node_endpoints } else {} end)
         + (if ($rule_sets | length) > 0 then { http_clients: $http_clients } else {} end))' > "$output_file"
 
     secure_subscription_file "$output_file"
@@ -179,22 +174,14 @@ publish_singbox_client_installer() {
 append_metadata_singbox_outbound() {
     local metadata_file="$1"
     local output_file="$2"
-    local endpoint_file="$3"
-    local module render_jq type target_file rendered
+    local module render_jq rendered
 
     module=$(jq -r '.module // empty' "$metadata_file")
     [ -z "$module" ] && return 1
 
     render_jq=$(discovery_module_render_script "$module" "singbox") || return 1
 
-    type=$(jq -r '.client.clash.type // empty' "$metadata_file")
-    if [ "$type" = "wireguard" ]; then
-        target_file="$endpoint_file"
-    else
-        target_file="$output_file"
-    fi
-
-    # A node that sing-box cannot represent (AmneziaWG, Reality over XHTTP)
+    # A node that sing-box cannot represent (Reality over XHTTP)
     # renders nothing; skip it entirely so it is not referenced by the
     # selector/urltest either, and say so — it is still in URI/Clash.
     rendered="$(jq -c -f "$render_jq" "$metadata_file")" || return 1
@@ -210,7 +197,7 @@ append_metadata_singbox_outbound() {
         log_warn "sing-box 订阅已省略节点 ${name}（${reason}）；该节点仍在 URI / Clash 订阅中" >&2
         return 1
     fi
-    printf '%s\n' "$rendered" >> "$target_file"
+    printf '%s\n' "$rendered" >> "$output_file"
 }
 
 metadata_files_by_security() {
@@ -223,6 +210,7 @@ metadata_files_by_security() {
             continue
         fi
         module=$(jq -r '.module' "$metadata_file")
+        case "$module" in shadowsocks|wireguard) continue ;; esac
         rank=$(discovery_get_manifest_value "$module" "MODULE_SECURITY_RANK") || rank=99
         printf '%s\t%s\n' "$rank" "$metadata_file"
     done < <(metadata_list_files) | sort -n -k1,1 | cut -f2-
@@ -244,7 +232,7 @@ load_metadata_nodes() {
         if append_metadata_clash_proxy "$metadata_file" "$CLASH_PROXIES_SAFE"; then
             append_proxy_name "$CLASH_NAMES_SAFE" "$name"
         fi
-        if append_metadata_singbox_outbound "$metadata_file" "$SB_OUTBOUNDS_SAFE" "$SB_ENDPOINTS_SAFE"; then
+        if append_metadata_singbox_outbound "$metadata_file" "$SB_OUTBOUNDS_SAFE"; then
             append_proxy_name "$SB_NAMES_SAFE" "$name"
         fi
 
@@ -326,7 +314,7 @@ if [ -s "$LINKS_FILE_SAFE" ]; then
 fi
 
 generate_clash_config "$CLASH_FILE" "$CLASH_PROXIES_SAFE" "$CLASH_NAMES_SAFE"
-generate_singbox_config "$SB_FILE" "$SB_OUTBOUNDS_SAFE" "$SB_ENDPOINTS_SAFE" "$SB_NAMES_SAFE"
+generate_singbox_config "$SB_FILE" "$SB_OUTBOUNDS_SAFE" "$SB_NAMES_SAFE"
 
 # The sing-box subscription references remote rule sets served from the Edge web
 # root. They are a manual build step; if they were never published, sing-box

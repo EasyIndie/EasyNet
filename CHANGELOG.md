@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+- 移除两个退役模块的安装、下载和订阅输出。新增 `easynet retire` 预览停用范围，旧卸载编号 3、4 不再对应任何服务。
+
 - 控制器支持 `backup restore --dry-run` 离线预览旧备份和 `--migrate-to` 显式转换部署选择。迁移已有安装前先备份并校验目标状态。
 
 - 新部署停止提供 AmneziaWG 和 Shadowsocks。全选和 compat 仅安装 REALITY 和 Hysteria2，旧编号 3、4 拒绝执行。可用 `easynet migration-status` 只读检查存量节点，现有服务不会自动卸载。

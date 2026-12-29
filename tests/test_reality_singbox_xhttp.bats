@@ -108,9 +108,9 @@ generate_mixed_subscription() {
     ! jq -e '.outbounds[] | select(.type == "vless")' "$sb" >/dev/null
     ! jq -e '.. | objects | select(has("xmux"))' "$sb" >/dev/null
     # selector / urltest must not reference the omitted node
-    [ "$(jq -c '.outbounds[] | select(.tag == "Proxy") | .outbounds' "$sb")" = '["Auto","DIRECT","EasyNet-Hysteria2","EasyNet-SS"]' ]
-    [ "$(jq -c '.outbounds[] | select(.tag == "Auto") | .outbounds' "$sb")" = '["EasyNet-Hysteria2","EasyNet-SS"]' ]
-    jq -e '.outbounds[] | select(.type == "shadowsocks")' "$sb" >/dev/null
+    [ "$(jq -c '.outbounds[] | select(.tag == "Proxy") | .outbounds' "$sb")" = '["Auto","DIRECT","EasyNet-Hysteria2"]' ]
+    [ "$(jq -c '.outbounds[] | select(.tag == "Auto") | .outbounds' "$sb")" = '["EasyNet-Hysteria2"]' ]
+    ! jq -e '.outbounds[] | select(.type == "shadowsocks")' "$sb" >/dev/null
     jq -e '.outbounds[] | select(.type == "hysteria2")' "$sb" >/dev/null
 }
 

@@ -66,12 +66,12 @@ JSON
     grep -q "EasyNet-Reality" "$WEB_ROOT/clash"
 }
 
-@test "Clash proxy includes EasyNet-Shadowsocks" {
-    grep -q "EasyNet-SS" "$WEB_ROOT/clash"
+@test "Clash proxy excludes EasyNet-Shadowsocks" {
+    ! grep -q "EasyNet-SS" "$WEB_ROOT/clash"
 }
 
-@test "Clash proxy includes EasyNet-WireGuard" {
-    grep -q "EasyNet-WG" "$WEB_ROOT/clash"
+@test "Clash proxy excludes EasyNet-WireGuard" {
+    ! grep -q "EasyNet-WG" "$WEB_ROOT/clash"
 }
 
 @test "Clash proxy includes EasyNet-Hysteria2" {
@@ -85,10 +85,6 @@ JSON
 @test "Clash vless proxy retains reality-opts for anti-DPI" {
     grep -q "public-key:" "$WEB_ROOT/clash"
     grep -q "short-id:" "$WEB_ROOT/clash"
-}
-
-@test "Clash wireguard proxy has DNS entries" {
-    grep -q "dns:" "$WEB_ROOT/clash"
 }
 
 @test "Clash hysteria2 proxy has obfs fields" {
@@ -109,8 +105,8 @@ JSON
     jq -e '.outbounds[] | select(.type == "vless")' "$WEB_ROOT/singbox" >/dev/null
 }
 
-@test "sing-box config has shadowsocks outbound" {
-    jq -e '.outbounds[] | select(.type == "shadowsocks")' "$WEB_ROOT/singbox" >/dev/null
+@test "sing-box config excludes shadowsocks outbound" {
+    ! jq -e '.outbounds[] | select(.type == "shadowsocks")' "$WEB_ROOT/singbox" >/dev/null
 }
 
 @test "sing-box config has hysteria2 outbound" {

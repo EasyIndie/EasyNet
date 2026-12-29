@@ -200,8 +200,6 @@ export const LOG_SERVICE_OPTIONS = computed(() => [
   ["", tr("部署日志", "Deploy log")],
   ["xray", "Xray"],
   ["hysteria2", "Hysteria2"],
-  ["shadowsocks", "Shadowsocks"],
-  ["wireguard", "AmneziaWG"],
   ["nginx", "Nginx"],
   ["fail2ban", "fail2ban"],
 ] as const);

@@ -43,3 +43,35 @@ fixture() {
     run migration_awg_status "$BATS_TEST_TMPDIR"
     [[ "$output" == *patched* ]]
 }
+
+@test "retirement requires explicit confirmation, a live replacement and an owned unit" {
+    source "$root/core/uninstall.sh"
+    fixture wireguard true
+    local file
+    file=$(easynet_module_metadata_path wireguard)
+    cat >"$file" <<'JSON'
+{"schemaVersion":1,"module":"wireguard","enabled":true,"protocol":"wireguard","port":51820,"client":{"uri":"wg://example.com","clash":{}},"systemd":{"services":["awg-quick@wg0"]},"firewall":[{"port":51820,"proto":"udp"}]}
+JSON
+    systemctl() {
+        if [ "$1" = is-active ]; then return 0; fi
+        echo "$*" >>"$BATS_TEST_TMPDIR/changes"
+    }
+    ufw() { echo "$*" >>"$BATS_TEST_TMPDIR/changes"; }
+    cron_install_restart_job() { :; }
+    firewall_detect_ssh_ports() { :; }
+    run migration_retire wireguard
+    [ "$status" = 0 ]
+    [[ "$output" == *51820/udp* ]]
+    run migration_retire wireguard --verified-backup-and-connection
+    [ "$status" != 0 ]
+    [ ! -e "$BATS_TEST_TMPDIR/changes" ]
+    fixture hysteria2 true
+    run migration_retire wireguard --verified-backup-and-connection
+    [ "$status" = 0 ]
+    [ ! -e "$file" ]
+    grep -q '^disable --now awg-quick@wg0$' "$BATS_TEST_TMPDIR/changes"
+    grep -q '^delete allow 51820/udp$' "$BATS_TEST_TMPDIR/changes"
+    run migration_retire wireguard --verified-backup-and-connection
+    [ "$status" = 0 ]
+    [ "$(wc -l < "$BATS_TEST_TMPDIR/changes")" -eq 2 ]
+}

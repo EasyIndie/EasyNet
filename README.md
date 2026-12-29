@@ -69,7 +69,7 @@ EasyNet 让你在 macOS、iOS 和 Android 上连接自己的 VPS，也可以直�
 EasyNet/
 ├── server/              # 服务端 Bash 数据面（在 VPS 上以 root 运行）
 │   ├── core/            #   公共函数、metadata、订阅、防火墙、cron、hub
-│   ├── protocols/       #   协议插件：xray-reality / hysteria2 / shadowsocks / wireguard(AmneziaWG)
+│   ├── protocols/       #   协议插件：xray-reality / hysteria2
 │   ├── exposure/edge/   #   Edge Gateway（Nginx + acme + 订阅 + 证书续期）
 │   ├── clients/         #   终端客户端安装脚本
 │   ├── deploy.sh        #   一键部署入口
@@ -195,7 +195,7 @@ EASYNET_UNINSTALL_MODULE=xray-reality ./server/uninstall.sh
 EASYNET_UNINSTALL_MODULE=edge ./server/uninstall.sh
 ```
 
-> 交互菜单中的编号由模块发现自动生成（卸载按字母序排列），当前顺序：edge → hysteria2 → shadowsocks → wireguard → xray-reality → 退出。
+> 卸载编号 1 为 Xray，2 为 Hysteria2，5 为 Edge，6 为退出。3 和 4 已停用。旧服务请按[迁移说明](docs/runbooks/recovery.md)处理。
 
 ## 文档
 
