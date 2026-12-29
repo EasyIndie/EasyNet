@@ -32,3 +32,13 @@
   将来升级 Xray 前，必须先把 sing-box/libbox 1.14.12 发布到三端并完成内测，
   Mihomo 用户需要 1.19.36 或兼容版本；Shadowrocket 等第三方客户端仍待真机验证。
   旧版 sing-box 1.14.2 和未启用兼容选项的 Mihomo 不会进入自动升级，需先给出迁移路径。
+
+## 客户端内核候选（#25）
+
+- 候选版本：sing-box / libbox 1.14.12（上游提交 `68c269c0f816ab3740a29f8531ba544e56694506`），
+  Mihomo 1.19.36；预编译 libbox 发布为 `libbox-v1.14.12-r1`，三平台归档 SHA-256 已固定到
+  `tools/libbox.py`。
+- 配置检查与真实连接分开记录：`sing-box check`、`mihomo -t` 和生成的三种订阅解析通过；
+  真实连接在临时 VPS 上验证旧版和新版 sing-box、Mihomo，TCP HTTP 请求均返回 200，
+  sing-box 1.14.2 与 1.14.12 的 UDP DNS 转发通过；服务重启/回滚后新客户端重新连接通过。
+- 客户端分发仅在 TestFlight 内测与 Google Play internal 范围内验证，未做正式上架。
