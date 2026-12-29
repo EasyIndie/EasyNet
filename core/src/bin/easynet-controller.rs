@@ -49,7 +49,7 @@ Operations (v0.4)
   backup export-key NAME NEW_FILE
   backup import-key NAME FILE
   backup list NAME
-  backup restore NAME [ARCHIVE|latest] [--source DIR] [--yes]
+  backup restore NAME [ARCHIVE|latest] [--source DIR] [--dry-run] [--migrate-to PROFILE] [--yes]
   cost add --server NAME --amount N --currency USD [--date YYYY-MM-DD] [--note TEXT]
   cost list [--server NAME]
   cost remove ID
@@ -797,6 +797,8 @@ impl App {
         let mut source: Option<String> = None;
         let mut backup_server = name.clone();
         let mut yes = false;
+        let mut dry_run = false;
+        let mut migrate_to = None;
         let mut index = 1;
         while index < args.len() {
             match args[index].as_str() {
@@ -805,13 +807,15 @@ impl App {
                     backup_server = next_value(args, &mut index, "--backup-server")?
                 }
                 "--yes" => yes = true,
+                "--dry-run" => dry_run = true,
+                "--migrate-to" => migrate_to = Some(next_value(args, &mut index, "--migrate-to")?),
                 other if other.starts_with('-') => {
                     return Err(usage(format!("backup restore: unknown argument {other}")));
                 }
                 other => {
                     if archive_arg.is_some() {
                         return Err(usage(
-                            "backup restore NAME [ARCHIVE|latest] [--source DIR] [--yes]",
+                            "backup restore NAME [ARCHIVE|latest] [--source DIR] [--dry-run] [--migrate-to PROFILE] [--yes]",
                         ));
                     }
                     archive_arg = Some(other.to_string());
@@ -851,8 +855,17 @@ impl App {
                 }
             }
         };
+        let (manifest, summary) = backup::preview_restore(
+            &self.dirs,
+            &backup_server,
+            &archive_path,
+            migrate_to.as_deref(),
+        )?;
+        println!("restore preview: {summary}");
+        if dry_run {
+            return Ok(());
+        }
         let target = self.server(&name)?;
-        let manifest = backup::verify_backup_for(&self.dirs, &backup_server, &archive_path)?;
         let root = if let Some(source) = source {
             PathBuf::from(source)
         } else {
@@ -886,7 +899,32 @@ impl App {
         let sudo = target.privilege.mode == "sudo";
         let mut stdout = io::stdout();
         let mut stderr = io::stderr();
-        let result = backup::restore_from(
+        if migrate_to.is_some() {
+            // Snapshot an existing installation before any upload or extraction.
+            let installed = client.output(&remote::as_root(sudo,
+                "if [ -f /opt/easynet/.env ]; then echo installed; elif [ ! -e /var/lib/easynet ] && [ ! -e /opt/easynet ]; then echo empty; else exit 1; fi"))?;
+            match installed.as_slice() {
+                b"installed\n" => {
+                    let snapshot =
+                        backup::create(&client, &self.dirs, &name, &target.ssh.host, sudo)?;
+                    let location = self
+                        .dirs
+                        .root
+                        .join("backups")
+                        .join(&name)
+                        .join(&snapshot.archive);
+                    backup::verify_backup_for(&self.dirs, &name, &location)?;
+                    println!("rollback backup: {}", snapshot.archive);
+                }
+                b"empty\n" => (),
+                _ => {
+                    return Err(AppError::message(
+                        "cannot verify target state before migration",
+                    ));
+                }
+            }
+        }
+        let result = backup::restore_with_migration(
             &client,
             &self.dirs,
             &backup_server,
@@ -895,6 +933,8 @@ impl App {
             sudo,
             &mut stdout,
             &mut stderr,
+            migrate_to.as_deref(),
+            Some(&manifest.sha256),
         );
         if let Err(error) = result {
             let _ = client.close();

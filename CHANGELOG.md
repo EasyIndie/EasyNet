@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+- 控制器支持 `backup restore --dry-run` 离线预览旧备份和 `--migrate-to` 显式转换部署选择。迁移已有安装前先备份并校验目标状态。
+
 - 新部署停止提供 AmneziaWG 和 Shadowsocks。全选和 compat 仅安装 REALITY 和 Hysteria2，旧编号 3、4 拒绝执行。可用 `easynet migration-status` 只读检查存量节点，现有服务不会自动卸载。
 
 - 发布工作流接入 EasyRelease：Android 产物由通用 action 复核并生成 manifest；Apple IPA/PKG 上传统一走 EasyRelease `apple-upload`；macOS Developer ID 公证/PKG 构建与校验改用 EasyRelease `apple` / `apple-pkg`；Play versionCode 与 ASC 草稿只读检查改用 EasyRelease `play-version` / `apple-store`。
