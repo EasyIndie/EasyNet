@@ -5,6 +5,10 @@ from pathlib import Path
 import subprocess
 
 ALL = {'rust', 'macos', 'android', 'ios', 'ui', 'core_audit', 'app_audit'}
+# Explicit labels: macOS 26 is the current stable arm64 image; macOS 26 Intel
+# is the independent Intel pool used for daily PR checks.
+MACOS_INTEL = 'macos-26-intel'
+MACOS_ARM64 = 'macos-26'
 
 
 def select(paths):
@@ -60,11 +64,15 @@ def changed(event, payload):
 
 
 def plan(event, payload):
-    if event in ('schedule', 'workflow_dispatch'):
-        scope = 'audit' if event == 'schedule' else payload.get('inputs', {}).get('scope', 'all')
+    if event == 'schedule':
+        # Weekly full regression: Linux + macOS 26 ARM64 Rust checks, macOS
+        # host check, shared UI checks, and both dependency audits.
+        return {'rust', 'macos', 'arm64', 'ui', 'core_audit', 'app_audit'}
+    if event == 'workflow_dispatch':
+        scope = payload.get('inputs', {}).get('scope', 'all')
         return {
             'all': ALL, 'linux': {'rust', 'linux_only'}, 'macos': {'macos'},
-            'macos-arm64': {'macos', 'arm64'},
+            'macos-arm64': {'rust', 'macos', 'arm64', 'macos_only'},
             'ui': {'ui'}, 'ios': {'ios'}, 'android': {'android'},
             'audit': {'core_audit', 'app_audit'},
         }[scope]
@@ -74,9 +82,14 @@ def plan(event, payload):
 
 def outputs(jobs):
     result = {job: str(job in jobs).lower() for job in sorted(ALL)}
-    mac = 'macos-15' if 'arm64' in jobs else 'macos-26-intel'
-    systems = ['ubuntu-24.04', mac] if 'rust' in jobs else [mac]
-    result['systems'] = json.dumps(['ubuntu-24.04'] if 'linux_only' in jobs else systems)
+    mac = MACOS_ARM64 if 'arm64' in jobs else MACOS_INTEL
+    if 'linux_only' in jobs:
+        systems = ['ubuntu-24.04']
+    elif 'macos_only' in jobs:
+        systems = [mac]
+    else:
+        systems = ['ubuntu-24.04', mac] if 'rust' in jobs else [mac]
+    result['systems'] = json.dumps(systems)
     return result
 
 

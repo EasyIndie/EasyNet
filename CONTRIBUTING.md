@@ -371,7 +371,7 @@ Android 和 macOS 显式指定其他库路径时，由调用方校验自定义�
 仅升级引擎或修改编译参数时需要运行独立工作流。
 
 1. 核对 server/core/pins.sh 中的版本、libbox.yml 中的上游提交和工具链、tools/spikes/nsh-embed 下三端的构建参数。确保上游提交对应目标版本。
-2. 执行 `gh workflow run libbox.yml --ref <分支>`。下载成功任务的产物到空目录，使用 `gh run download <运行编号> --pattern 'libbox-*' --merge`。工作流只有读权限，不会发布应用。
+2. 执行 `gh workflow run libbox.yml --ref <分支>`（默认 `macos-26-intel` 构建 universal iOS/macOS 产物；可用 `-f macos_runner=...` 覆盖）。下载成功任务的产物到空目录，使用 `gh run download <运行编号> --pattern 'libbox-*' --merge`。工作流只有读权限，不会发布应用。
 3. 核对三份文件的 SHA-256 与构建日志，检查 AAR 中的 classes.jar 和 arm64 库、两个框架的架构与符号链接。在空目录分别解压 Apple 包，用仓库根目录下的命令 `PYTHONPATH=tools python3 -c 'from libbox import fingerprint, Path; import sys; print(fingerprint(Path(sys.argv[1])))' /path/to/Libbox.xcframework` 获取目录指纹。
 4. 将三份依赖、相应源码和校验清单放入单独的 GitHub 预发布，使用新的 libbox-vX.Y.Z-rN 标签，保留旧版本，关闭 Latest。更新 tools/libbox.py 的 TAG、SHA 和 INSTALLED，测试干净安装和重复安装后再合入。回滚时恢复之前的固定值。
 
@@ -389,9 +389,24 @@ Core 的范围由 `tools/ci_scope.py` 计算。PR 对比共同祖先与分支最
 | 共享核心或移动桥 | 两个系统的 Rust 测试、macOS 宿主、两个移动端 |
 | Cargo.toml 或 Cargo.lock | 另外审计相应工作区，每周复查两个工作区 |
 
-按需执行 `gh workflow run core.yml --ref main -f scope=linux`。scope 可选 all（默认）、linux、macos、android、ios、ui、audit。macos 仅运行宿主 cargo check，签名、扩展打包和真机验收仍需单独验证。Rust 依赖缓存按任务、目标和工具链区分，仅 main 的可信运行写入。用 `python3 tools/ci_timing.py <运行编号>` 对比排队和执行耗时。
+按需执行 `gh workflow run core.yml --ref main -f scope=linux`。scope 可选 all（默认）、linux、macos、macos-arm64、android、ios、ui、audit。macos 仅在 `macos-26-intel` 运行宿主 cargo check；macos-arm64 在 `macos-26` 运行完整 Rust core 回归（fmt/clippy/tests）与宿主检查。签名、扩展打包和真机验收仍需单独验证。Rust 依赖缓存按任务、目标和工具链区分，仅 main 的可信运行写入。用 `python3 tools/ci_timing.py <运行编号>` 对比排队和执行耗时。
 
 Tests 仍检查两个 Ubuntu 版本，配置生成集成测试在各自的测试环境中执行。ShellCheck 和脚本权限只检查一次。真实客户端校验和密钥历史扫描仍是发布前置条件。
+
+### macOS runner 策略
+
+| 标签 | 架构 / 镜像 | 用途 |
+| --- | --- | --- |
+| `macos-26-intel` | Intel x64，macOS 26 | 日常 PR/push 的 Rust Core 检查和 macOS 宿主 `cargo check`；独立 Intel 池，避免 arm64 排队 |
+| `xcode-27` | arm64，macOS 27 + Xcode 27 | iOS 模拟器编译和 iOS 发布默认值；NSH 0.10.0 iOS 框架由 Swift 6.4 编译，不能降级到 Xcode 26 |
+| `macos-26` | arm64，macOS 26 | 每周 schedule / 手动 `scope=macos-arm64` 的完整 ARM64 回归；macOS 发布、App Store、notarize preview 默认值 |
+| `macos-26-intel`（覆盖） | Intel x64 | 手动 `libbox.yml` universal 构建默认值；macOS 发布可在确认并记录架构变化时通过 `runner` 输入切换 |
+
+- Core 的 PR 范围不变；`macos` 手动 scope 只跑 `macos-26-intel` 宿主检查，`macos-arm64` 在 `macos-26` 上跑完整 Rust workspace 回归（fmt/clippy/tests）和宿主检查。每周一 schedule 同时运行 Linux、`macos-26` ARM64、UI 和两个依赖审计。
+- iOS 模拟器编译（`ios-compile`）和 iOS 发布保留 `xcode-27`；`workflow_dispatch` 可覆盖 `ios_runner` / `runner`，但必须提供 Xcode 27 / Swift 6.4。
+- macOS 发布、App Store、notarize preview 的 `workflow_dispatch` 支持 `runner` 输入，默认 `macos-26`（arm64）；切换 Intel 会改变签名产物架构，日志会记录 runner、架构与 Xcode 版本。
+- macOS 15 镜像计划 2027-08-02 开始弃用、2027-11-29 退役；工作流已迁移到显式 `macos-26` / `macos-26-intel`，不使用 `macos-latest`。容量判断与回退见 [ADR-010](docs/adr/ADR-010-ci-macos-runners.md)。
+- 如果 `macos-26-intel` 出现工具链故障，把 `tools/ci_scope.py` 的日常 Intel 标签改回 `macos-26` 并保留 ARM64 回归同时修复；不要跳过 macOS 检查。
 
 iOS 模拟器保留 Xcode 27。main 的 Core 推送或手动运行发生失败时，只有所有未通过且未跳过的任务均为 Apple 任务、没有获得运行器且 GitHub 注明分配失败，才自动重试失败任务一次。编译失败、用户取消、PR 和签名发布不参与自动重试。
 

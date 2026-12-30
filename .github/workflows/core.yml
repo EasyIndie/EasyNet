@@ -8,6 +8,10 @@ on:
         description: Checks to run
         options: [all, linux, android, ios, macos, macos-arm64, ui, audit]
         default: all
+      ios_runner:
+        description: "iOS simulator runner label (must provide Xcode 27 / Swift 6.4)"
+        type: string
+        default: "xcode-27"
   schedule:
     - cron: '37 4 * * 1'
   push:
@@ -215,10 +219,18 @@ jobs:
     needs: scope
     if: needs.scope.outputs.ios == 'true'
     name: iOS simulator compile check
-    runs-on: xcode-27
+    # NSH 0.10.0's iOS framework is compiled with Swift 6.4 / Xcode 27, so
+    # this check cannot move to the Xcode 26 Intel pool without changing the
+    # supported client toolchain. Keep the label overridable for future
+    # capacity-compatible Xcode 27 runners.
+    runs-on: ${{ inputs.ios_runner || 'xcode-27' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Record runner
+        run: |
+          echo "runner=${{ inputs.ios_runner || 'xcode-27' }} arch=$(uname -m)"
+          xcodebuild -version
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable

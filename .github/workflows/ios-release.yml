@@ -3,6 +3,10 @@ name: iOS release
 on:
   workflow_dispatch:
     inputs:
+      runner:
+        description: "Runner label (must provide Xcode 27 / Swift 6.4; default xcode-27)"
+        type: string
+        default: "xcode-27"
       ref:
         description: "Branch or commit to build"
         type: string
@@ -36,7 +40,7 @@ env:
 jobs:
   ios:
     name: Build signed iOS archive and IPA
-    runs-on: xcode-27
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 120
     steps:
       - name: Checkout repository
@@ -44,6 +48,12 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.ref }}
           persist-credentials: false
+
+      - name: Record runner
+        run: |
+          echo "runner=${{ inputs.runner || 'xcode-27' }} arch=$(uname -m)"
+          sw_vers
+          xcodebuild -version
 
       - name: Set up Rust iOS target
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1

@@ -30,7 +30,7 @@ permissions:
 jobs:
   maintain:
     name: Apple account cleanup and certificate creation
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout repository

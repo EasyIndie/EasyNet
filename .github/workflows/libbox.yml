@@ -1,6 +1,11 @@
 name: Build libbox dependencies
 on:
   workflow_dispatch:
+    inputs:
+      macos_runner:
+        description: "Runner label for universal iOS/macOS libbox builds"
+        type: string
+        default: "macos-26-intel"
 
 permissions:
   contents: read
@@ -11,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         platform: [android, ios, macos]
-    runs-on: ${{ matrix.platform == 'android' && 'ubuntu-24.04' || 'macos-15' }}
+    runs-on: ${{ matrix.platform == 'android' && 'ubuntu-24.04' || inputs.macos_runner || 'macos-26-intel' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

@@ -33,6 +33,8 @@ class RunnerTests(unittest.TestCase):
             return subprocess.check_output(['bash', '-c', mock + script], env=env, text=True).strip()
 
         self.assertEqual(retry([job]), 'RETRY')
+        for label in ('macos-26', 'macos-26-intel'):
+            self.assertEqual(retry([dict(job, labels=[label])]), 'RETRY', label)
         self.assertFalse(retry([job], message='cancelled by user'))
         self.assertFalse(retry([job], attempt='2'))
         for change in [dict(steps=[{}]), dict(runner_id=3), dict(conclusion='failure'),
