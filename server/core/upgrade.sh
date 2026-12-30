@@ -11,6 +11,7 @@
 #   EASYNET_UPGRADE_SYSTEM_ROOT   test hook for managed system paths (default /)
 
 set -eu
+cd /
 trap '' PIPE 2>/dev/null || true
 
 project="${EASYNET_UPGRADE_PROJECT:-/opt/easynet}"

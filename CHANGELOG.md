@@ -12,6 +12,7 @@
 - 服务端保留协议收敛到统一的 `server/core/protocol.sh` 生命周期接口，manifest 声明 pin、二进制和能力；新增 `easynet protocols`、`easynet protocol <协议> ...`、`easynet versions`。两个协议都有真实握手与转发健康检查和统一契约测试。
 - 服务端与客户端远程升级改用统一的升级脚本：预检配置/摘要/快照，逐协议更新与健康验证，快照包含协议二进制、配置和 unit，失败恢复并支持 `easynet upgrade --rollback <快照>` 重试，日志不输出密钥。
 - Hysteria2 服务端升级到 2.14.1，并在临时测试 VPS 完成新旧客户端、TCP/UDP、重启和回滚验证。
+- Xray 26.12.22 测试 VPS 验收通过：修正健康检查客户端为 Xray 26 的扁平 VLESS outbound 配置，并让 sing-box Reality 出站允许 TCP/UDP；旧 sing-box 订阅此前只允许 TCP。
 - Xray 服务端升级到 26.12.22；REALITY 新握手要求 sing-box/libbox ≥1.14.12 或启用 `support-x25519mlkem768: true` 的 Mihomo（Clash 订阅已输出该选项）。旧 sing-box 1.14.2 与默认 Mihomo 不兼容，但客户端尚未对外发布，因此同步完成升级。
 - 客户端校验工具补齐 macOS arm64 的 mihomo/sing-box pin，便于在 Apple Silicon 上执行真二进制校验。
 

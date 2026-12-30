@@ -24,7 +24,9 @@
         server_port: $c.port,
         uuid: $c.uuid,
         flow: ($c.flow // ""),
-        network: "tcp",
+        # sing-box network is the allowed network list, not the transport.
+        # Include UDP so VLESS/Reality can carry DNS and other UDP traffic.
+        network: ["tcp", "udp"],
         tls: {
             enabled: true,
             server_name: $c.servername,

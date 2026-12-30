@@ -42,3 +42,11 @@
   真实连接在临时 VPS 上验证旧版和新版 sing-box、Mihomo，TCP HTTP 请求均返回 200，
   sing-box 1.14.2 与 1.14.12 的 UDP DNS 转发通过；服务重启/回滚后新客户端重新连接通过。
 - 客户端分发仅在 TestFlight 内测与 Google Play internal 范围内验证，未做正式上架；内测上传版本与限制见[移动端发布记录](../mobile-release.md)。
+
+## Xray 26.12.22 实机验收复核（2026-12-30）
+
+- 在全新临时 Vultr Debian 13 VPS 上部署当前 main（Xray 26.12.22、Hysteria2 2.14.1），部署退出码 0，`.env` 权限 600，仅启用 xray-reality 与 hysteria2，四个核心服务 active。
+- `easynet versions` 显示脚本 0.13.6、两个协议 pin/installed/running 一致；`easynet protocol <protocol> health` 两个协议均为 `handshake=ok forward=ok probe_http=204`。
+- pinned sing-box 1.14.12 与 Mihomo 1.19.36 对三项订阅解析/配置校验通过；sing-box 两个节点 TCP HTTP 200 且 SOCKS5 UDP DNS 通过，Mihomo 两个节点 TCP HTTP 200 且 UDP DNS 通过。
+- 发现并修复：Xray 26 已移除 VLESS outbound `settings.vnext`，健康检查改用扁平 `settings`（address/port/id/flow/encryption）；sing-box VLESS 出站的 `network` 是允许网络列表，改为 `["tcp","udp"]`（此前仅 `"tcp"` 导致 Reality 不支持 UDP）。
+- 使用当前脚本执行 `easynet upgrade 0.13.6` 成功（真实健康检查通过），再以不可达探测地址强制健康失败，自动回滚成功且回滚后版本/健康恢复、快照清理。临时实例与临时密钥已销毁，原实例未触碰。

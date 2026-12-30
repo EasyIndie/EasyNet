@@ -73,13 +73,12 @@ jq -n \
         }],
         outbounds: [{
             protocol: "vless",
-            settings: {
-                vnext: [{
-                    address: "127.0.0.1",
-                    port: $port,
-                    users: [({ id: $uuid, encryption: "none" } + (if $flow != "" then { flow: $flow } else {} end))]
-                }]
-            },
+            settings: ({
+                address: "127.0.0.1",
+                port: $port,
+                id: $uuid,
+                encryption: "none"
+            } + (if $flow != "" then { flow: $flow } else {} end)),
             streamSettings: ({
                 network: $network,
                 security: "reality",
