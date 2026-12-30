@@ -602,11 +602,21 @@ effect(() => {
   }
 });
 
+let mainScroll: ScrollRef | null = null;
+let pendingScrollReset = false;
+
+function scrollMainToTop() {
+  pendingScrollReset = false;
+  mainScroll?.scrollTo({ x: 0, y: 0, animated: false });
+}
+
 function App() {
-  let mainScroll: ScrollRef | null = null;
   effect(() => {
     scrollResetTick();
-    setTimeout(() => mainScroll?.scrollTo({ y: 0, animated: false }), 0);
+    pendingScrollReset = true;
+    setTimeout(() => {
+      if (pendingScrollReset) scrollMainToTop();
+    }, 0);
   });
   return (
     <Window
@@ -629,7 +639,10 @@ function App() {
       {adaptiveLayout().shell === "sidebar" ? <Sidebar /> : adaptiveLayout().shell === "watch" ? <WatchBar /> : (adaptiveLayout().shell === "top-tabs" || adaptiveLayout().shell === "tv-tabs") ? <LandscapeBar /> : null}
 
       <Scroll
-        ref={(node) => { mainScroll = node; }}
+        ref={(node) => {
+          mainScroll = node;
+          if (node && pendingScrollReset) scrollMainToTop();
+        }}
         testID="main-scroll"
         class="flex-1"
         style={{ flex: 1, minWidth: 0, width: "100%", maxWidth: "100%" }}
@@ -637,6 +650,9 @@ function App() {
         contentClass=""
       >
         <View
+          onLayout={() => {
+            if (pendingScrollReset) scrollMainToTop();
+          }}
           style={{
             width: "100%",
             maxWidth: adaptiveLayout().contentMaxWidth,

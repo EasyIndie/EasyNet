@@ -2839,6 +2839,30 @@ test("standard deployment removes strategy and protocol selectors at every viewp
   }
 });
 
+test("first visit to Servers starts at the top after switching tabs", async () => {
+  const handlers = {
+    "servers.list": () => ({ servers: [], vpn: { status: "disconnected", mode: "tun", server: null } }),
+    "ssh.status": () => ({ configured: false, detail: "未配置" }),
+    "cloud.status": () => ({ provider: "vultr", configured: false }),
+    "dns.status": () => ({ configured: false, provider: "cloudflare", zones: [] }),
+    "bridge.ready": null,
+  };
+  const app = await open("./App.tsx", {
+    width: 375,
+    height: 667,
+    safeArea: { top: 44, bottom: 34, left: 0, right: 0 },
+    host: { params: { host: "ios-swift", mode: "tun", source_dir: "/repo" }, handlers },
+  });
+  await app.waitFor("开始使用");
+  await app.scroll("id:main-scroll", 300);
+  expect((app.layout("id:main-content")?.y ?? 99)).toBeLessThan(52);
+  await app.press("id:tab-servers");
+  await app.waitFor("使用 Vultr 创建新服务器");
+  await app.waitUntil(() => app.layout("id:main-content")?.y === 52);
+  expect(app.layout("id:main-content")?.y).toBe(52);
+  expect((app.layout("id:add-server-toggle")?.y ?? 0)).toBeGreaterThan(52);
+});
+
 test("wide screens use a responsive multi-column layout and phone stays single column", async () => {
   const handlers = {
     "server.verify": (data: unknown) => ({ id: (data as { id?: string })?.id ?? "alpha", reachable: true }),
