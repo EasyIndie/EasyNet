@@ -196,7 +196,7 @@ jobs:
 
       - name: Export signed IPA with EasyRelease
         id: export
-        uses: EasyIndie/EasyRelease/apple-ios-export@apple-v0.8.1
+        uses: EasyIndie/EasyRelease/apple-ios-export@apple-v0.10.0
         with:
           archive: app/ios/build-release/EasyNet.xcarchive
           export_dir: app/ios/build-release/export
@@ -232,7 +232,7 @@ jobs:
 
       - name: Upload to TestFlight (optional)
         if: ${{ inputs.upload_testflight == true }}
-        uses: EasyIndie/EasyRelease/apple-upload@apple-v0.7.0
+        uses: EasyIndie/EasyRelease/apple-upload@apple-v0.10.0
         with:
           artifact: dist/EasyNet-${{ steps.build.outputs.version_name }}.ipa
           platform: ios

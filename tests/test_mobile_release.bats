@@ -107,7 +107,7 @@ setup_file() {
   grep -q 'Mac Installer Distribution' "$REPO_ROOT/.github/workflows/macos-appstore.yml"
   grep -q 'build-appstore-pkg.sh' "$REPO_ROOT/.github/workflows/macos-appstore.yml"
   grep -q '"capabilities"' "$REPO_ROOT/release/apple-bundles.json"
-  grep -q 'EasyIndie/EasyRelease/apple-profiles@apple-v0.9.0' "$REPO_ROOT/.github/workflows/apple-profiles.yml"
+  grep -q 'EasyIndie/EasyRelease/apple-profiles@apple-v0.10.0' "$REPO_ROOT/.github/workflows/apple-profiles.yml"
   grep -q 'distribution: ios' "$REPO_ROOT/.github/workflows/apple-profiles.yml"
   grep -q 'distribution: appstore' "$REPO_ROOT/.github/workflows/apple-profiles.yml"
   grep -q 'cloudflare_oauth_policy.m' "$REPO_ROOT/app/shared/apple/cloudflare_oauth_policy.h" 2>/dev/null || true
@@ -197,7 +197,7 @@ setup_file() {
   grep -q 'bundletool-all-1.18.3.jar' "$REPO_ROOT/.github/workflows/android-release.yml"
   [ -f "$REPO_ROOT/.github/workflows/ios-release.yml" ]
   grep -q 'build-ios.sh --archive' "$REPO_ROOT/.github/workflows/ios-release.yml"
-  grep -q 'EasyIndie/EasyRelease/apple-ios-export@apple-v0.8.1' "$REPO_ROOT/.github/workflows/ios-release.yml"
+  grep -q 'EasyIndie/EasyRelease/apple-ios-export@apple-v0.10.0' "$REPO_ROOT/.github/workflows/ios-release.yml"
 }
 
 @test "Android targets API 36 required by Google Play" {
@@ -217,7 +217,7 @@ setup_file() {
   local checker="$REPO_ROOT/tools/play_version_exists.rb"
   [ -x "$checker" ]
   ruby -c "$checker" >/dev/null
-  grep -Fq "EasyIndie/EasyRelease/play-version@android-v0.5.0" "$workflow"
+  grep -Fq "EasyIndie/EasyRelease/play-version@android-v0.6.0" "$workflow"
   grep -Fq "package_name: com.easynet.app" "$workflow"
   grep -Fq "steps.play_credentials.outputs.configured == 'true'" "$workflow"
   grep -Fq "steps.play_version.outputs.exists != 'true'" "$workflow"
@@ -388,7 +388,7 @@ setup_file() {
   grep -Fq "package=\"$id\"" "$android/AndroidManifest.xml"
   grep -Fq "package $id" "$android/src-debug/com/easynet/app/DebugHooks.kt"
   grep -Fq "serviceClass = \"$id.EasyNetVpnService\"" "$src/VPNController.kt"
-  grep -Fq -- "--package_name $id" "$REPO_ROOT/.github/workflows/android-release.yml"
+  grep -Fq "package_name: $id" "$REPO_ROOT/.github/workflows/android-release.yml"
   for method in nativeCall nativeCallWithEvents nativeSetSecretKey; do
     grep -Fq "external fun $method(" "$src/CoreBridge.kt"
     grep -Fq "Java_com_easynet_app_CoreBridge_$method(" "$REPO_ROOT/core/android-jni/src/lib.rs"
