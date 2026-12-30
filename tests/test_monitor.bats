@@ -67,7 +67,7 @@ setup() {
 }
 
 @test "monitor_parse_version 兼容 xray / hysteria 输出格式" {
-    [ "$(printf 'Xray 26.3.27 (go1.24.0)' | monitor_parse_version)" = "26.3.27" ]
+    [ "$(printf 'Xray 26.12.22 (go1.24.0)' | monitor_parse_version)" = "26.12.22" ]
     [ "$(printf 'Version: v2.12.3' | monitor_parse_version)" = "2.12.3" ]
     [ -z "$(printf 'no version here' | monitor_parse_version)" ]
 }

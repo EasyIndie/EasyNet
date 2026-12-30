@@ -82,7 +82,7 @@ if [ "${1:-}" = "protocol" ]; then
             fi
             ;;
         status)
-            echo "module=$module pin=26.3.27 installed=26.3.27 running=26.3.27 config=ok services=xray.service:active capabilities=tcp reality"
+            echo "module=$module pin=26.12.22 installed=26.12.22 running=26.12.22 config=ok services=xray.service:active capabilities=tcp reality"
             ;;
     esac
     exit 0
