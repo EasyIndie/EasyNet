@@ -53,7 +53,13 @@ case "${1:-}" in
   version) echo "Xray ${EASYNET_TEST_XRAY_VERSION:-26.12.22} (test)" ;;
   x25519) printf 'PrivateKey: test-private-key-value\nPublicKey: test-public-key-value\n' ;;
   run)
-    if [ "${2:-}" = "-c" ]; then sleep 30; exit 0; fi
+    if [ "${2:-}" = "-c" ]; then
+      jq -e '.outbounds[0].settings.address == "127.0.0.1" and
+             .outbounds[0].settings.id != null and
+             .outbounds[0].settings.vnext == null' "${3:-}" >/dev/null
+      sleep 30
+      exit 0
+    fi
     exit 0 ;;
   
   *) exit 0 ;;

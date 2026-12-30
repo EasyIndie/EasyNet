@@ -9,7 +9,7 @@
 
 - **M1 下线**（#22、#23、#27）：停止新增 AmneziaWG/Shadowsocks，提供只读盘点、备份预览/选择迁移与显式停用；移除退役模块和订阅输出。临时测试 VPS 验证了旧备份迁移、回滚和保留节点连接。
 - **M2 统一部署**（#24、#28）：新装使用唯一标准部署（Xray+Reality + Hysteria2），旧 CLI/profile 保持解析兼容；App 向导/设置移除策略和协议选择，控制器合并 `.env` 保留未管理字段，UI 完成多视口断言。
-- **M3 客户端先行升级**（#25、#29、#30）：sing-box/libbox 1.14.12、Mihomo 1.19.36 候选与预编译 `libbox-v1.14.12-r1` 发布；内测上传 iOS 0.13.6 (31)、macOS 0.13.6 (31) 至 TestFlight/App Store Connect，Android 0.13.8 (1308) 至 Play internal（真机安装未验证，见[移动端发布记录](mobile-release.md)）；Hysteria2 服务端升级 2.14.1 完成真实连接、UDP/DNS、重启和回滚验证；REALITY 服务端升级 Xray 26.12.22（客户端尚未对外发布；最低要求 sing-box/libbox 1.14.12 或启用兼容选项的 Mihomo 1.19.36，旧 1.14.2 与默认 Mihomo 不再支持），详见[协议升级兼容性验证](research/2026-12-protocol-upgrade-validation.md)。
+- **M3 客户端先行升级**（#25、#29、#30）：sing-box/libbox 1.14.12、Mihomo 1.19.36 候选与预编译 `libbox-v1.14.12-r1` 发布；内测上传 iOS 0.13.6 (31)、macOS 0.13.6 (31) 至 TestFlight/App Store Connect，Android 0.13.8 (1308) 至 Play internal（真机安装未验证，见[移动端发布记录](mobile-release.md)）；Hysteria2 服务端升级 2.14.1 完成真实连接、UDP/DNS、重启和回滚验证；REALITY 服务端升级 Xray 26.12.22（客户端尚未对外发布；最低要求 sing-box/libbox 1.14.12 或启用兼容选项的 Mihomo 1.19.36，旧 1.14.2 与默认 Mihomo 不再支持）；临时 VPS 实测两个协议健康检查、sing-box/Mihomo TCP+UDP、升级成功与强制健康失败回滚通过，详见[协议升级兼容性验证](research/2026-12-protocol-upgrade-validation.md)。
 - **M4 统一生命周期**（#26、#31）：`server/core/protocol.sh` 统一 manifest pin/能力、配置校验、安装/启停/重启/状态/卸载与真实握手健康探测；`server/core/upgrade.sh`（服务端与 Rust 控制器共用）执行预检、项目/二进制/配置快照、逐协议更新与验证、失败恢复及 `--rollback` 重试。临时测试 VPS 完成标准部署、真实健康探测、升级成功、强制健康失败自动回滚；测试实例和临时密钥已销毁，生产实例未触碰。
 
 ## 当前状态（2026-12-24）

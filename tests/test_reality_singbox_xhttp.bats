@@ -47,7 +47,7 @@ generate_mixed_subscription() {
         bash "$PROJECT_ROOT/scripts/generate_subscription.sh"
 }
 
-@test "Reality TCP node renders the same sing-box outbound as before" {
+@test "Reality TCP node renders sing-box outbound with TCP and UDP" {
     local meta="$BATS_TEST_TMPDIR/tcp.json"
     write_meta "$meta" "$REALITY_TCP_JSON"
     run jq -cS -f "$RENDER_JQ" "$meta"
@@ -55,19 +55,19 @@ generate_mixed_subscription() {
     local expected
     expected=$(jq -cS -n '{
         type: "vless", tag: "EasyNet-Reality", server: "example.com", server_port: 8443,
-        uuid: "11111111-1111-1111-1111-111111111111", flow: "xtls-rprx-vision", network: "tcp",
+        uuid: "11111111-1111-1111-1111-111111111111", flow: "xtls-rprx-vision", network: ["tcp", "udp"],
         tls: { enabled: true, server_name: "example.com",
                utls: { enabled: true, fingerprint: "chrome" },
                reality: { enabled: true, public_key: "pk", short_id: "sid" } } }')
     [ "$output" = "$expected" ]
 }
 
-@test "Reality TCP node without network field still renders as tcp" {
+@test "Reality TCP node without metadata network still allows TCP and UDP in sing-box" {
     local meta="$BATS_TEST_TMPDIR/tcp-nonet.json"
     write_meta "$meta" "$(jq -c 'del(.client.clash.network)' <<< "$REALITY_TCP_JSON")"
     run jq -r -f "$RENDER_JQ" "$meta"
     [ "$status" -eq 0 ]
-    [ "$(jq -r '.network' <<< "$output")" = "tcp" ]
+    [ "$(jq -c '.network' <<< "$output")" = '["tcp","udp"]' ]
 }
 
 @test "Reality XHTTP node (with xmux) renders nothing for sing-box" {
