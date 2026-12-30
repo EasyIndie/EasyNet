@@ -68,7 +68,7 @@ PLIST
   grep -q 'com.apple.security.app-sandbox' "$ROOT/app/macos/ne/Extension.entitlements.appstore.in"
   grep -q 'NSPrivacyTracking' "$ROOT/app/shared/apple/PrivacyInfo.xcprivacy"
   grep -q '"capabilities"' "$ROOT/release/apple-bundles.json"
-  grep -q 'EasyIndie/EasyRelease/apple-profiles@apple-v0.9.0' "$ROOT/.github/workflows/apple-profiles.yml"
+  grep -q 'EasyIndie/EasyRelease/apple-profiles@apple-v0.10.0' "$ROOT/.github/workflows/apple-profiles.yml"
   [ -f "$ROOT/.github/workflows/macos-appstore.yml" ]
   grep -q 'upload_appstore' "$ROOT/.github/workflows/macos-appstore.yml"
   grep -q 'easynet_call_with_events' "$ROOT/core/ios-ffi/include/easynet_core_ios.h"
