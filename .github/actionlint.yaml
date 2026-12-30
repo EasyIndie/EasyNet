@@ -1,3 +1,3 @@
 self-hosted-runner:
   # Hosted labels newer than the local actionlint catalog.
-  labels: [xcode-27, ubuntu-26.04]
+  labels: [xcode-27, macos-26, macos-26-intel, ubuntu-26.04]

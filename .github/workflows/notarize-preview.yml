@@ -10,18 +10,28 @@ on:
         description: "Branch or commit to preview"
         type: string
         default: main
+      runner:
+        description: "Runner label (default main-arch arm64 macos-26)"
+        type: string
+        default: "macos-26"
 
 permissions:
   contents: read
 
 jobs:
   preview:
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
+
+      - name: Record runner
+        run: |
+          echo "runner=${{ inputs.runner || 'macos-26' }} arch=$(uname -m)"
+          sw_vers
+          xcodebuild -version
 
       - name: Install pinned macOS Libbox
         run: python3 tools/libbox.py macos

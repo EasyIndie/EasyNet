@@ -91,7 +91,7 @@ app/ios/release-ios.sh --upload
 workflow：`.github/workflows/ios-release.yml`
 
 - 归档由 `app/ios/build-ios.sh --archive` 完成；IPA 导出调用 EasyRelease `apple-ios-export@apple-v0.8.1`（manual profiles）；上传调用 EasyRelease `apple-upload@apple-v0.7.0`
-- `workflow_dispatch` 输入：`ref`、`version`、`build_number`、`upload_testflight`、`release_tag`
+- `workflow_dispatch` 输入：`ref`、`version`、`build_number`、`upload_testflight`、`release_tag`、`runner`（默认 `xcode-27`，必须提供 Xcode 27 / Swift 6.4）
 - 推送版本 tag（如 `0.10.0`）时自动构建 IPA 并附加到 GitHub Release，默认不上传 TestFlight
 - 构建过程会下载并校验 NSH embed iOS zip，必要时从 sing-box `v1.14.12` 构建并缓存
   `Libbox.xcframework`；导入 Apple Distribution 证书与预生成的描述文件，使用 manual signing 导出，不会触发 Xcode 自动创建证书。
@@ -106,7 +106,7 @@ workflow：`.github/workflows/ios-release.yml`
 | `APPLE_PROFILE_APP_BASE64` / `APPLE_PROFILE_TUNNEL_BASE64` | 主 app / VPN Extension 的 `IOS_APP_STORE` provisioning profiles（由 `.github/workflows/apple-profiles.yml` 通过 EasyRelease `apple-profiles@apple-v0.9.0` 与 `release/apple-bundles.json` 生成，base64 `.provisionprofile`；CI 自动安装后导出 IPA） |
 | `APPLE_TEAM_ID` | 可选，默认 `2N62934Y28` |
 
-iOS workflow 固定使用 `xcode-27` runner（NSH 框架使用 Xcode 27 Swift 6.4 构建）；CI 需要上述
+iOS workflow 默认使用 `xcode-27` runner（NSH 框架使用 Xcode 27 Swift 6.4 构建；可在手动触发时通过 `runner` 覆盖为等价的 Xcode 27 标签）；CI 需要上述
 App Store profiles 才能自动导出 Distribution IPA，否则 Xcode 会尝试申请云端分发证书并报权限错误。
 
 导出 Apple Distribution 证书并写入仓库 Secrets：

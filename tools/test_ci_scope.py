@@ -27,13 +27,18 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(outputs({'macos'})['systems'], '["macos-26-intel"]')
 
     def test_manual_and_weekly(self):
-        self.assertEqual(plan('schedule', {}), {'app_audit', 'core_audit'})
+        weekly = plan('schedule', {})
+        self.assertEqual(weekly, {'rust', 'macos', 'arm64', 'ui', 'core_audit', 'app_audit'})
+        self.assertEqual(outputs(weekly)['systems'], '["ubuntu-24.04", "macos-26"]')
+        self.assertEqual(outputs(weekly)['rust'], 'true')
         self.assertEqual(plan('workflow_dispatch', {}), ALL)
         jobs = plan('workflow_dispatch', {'inputs': {'scope': 'linux'}})
         self.assertEqual(outputs(jobs)['systems'], '["ubuntu-24.04"]')
         self.assertEqual(outputs(jobs)['rust'], 'true')
         arm = plan('workflow_dispatch', {'inputs': {'scope': 'macos-arm64'}})
-        self.assertEqual(outputs(arm)['systems'], '["macos-15"]')
+        self.assertEqual(outputs(arm)['systems'], '["macos-26"]')
+        self.assertEqual(outputs(arm)['rust'], 'true')
+        self.assertEqual(outputs(arm)['macos'], 'true')
         self.assertEqual(select(['tools/prepare_android_ci.sh']), {'android'})
 
     @patch('ci_scope.subprocess.run')

@@ -171,7 +171,7 @@ EASYRELEASE_PROFILES_OUT=/tmp/macos-profiles \
 
 ### `macos-release.yml`（GitHub Release / Developer ID）
 
-- 支持 `workflow_dispatch`（`ref`、`version`、`build_number`、`release_tag`）和版本 tag 触发。
+- 支持 `workflow_dispatch`（`ref`、`version`、`build_number`、`release_tag`、`runner`，默认 `macos-26` arm64）和版本 tag 触发。切换 `runner` 到 Intel 会改变产物的 CPU 架构，日志会记录 runner/架构/Xcode 版本。
 - 准备/缓存 `LibboxMac.xcframework`。
 - 导入 Developer ID Application、Developer ID Installer 证书与两个 `MAC_APP_DIRECT` profile；
 - 构建并签名 app（含 System Extension）与 Developer ID pkg；
@@ -184,7 +184,7 @@ EASYRELEASE_PROFILES_OUT=/tmp/macos-profiles \
 
 ### `macos-appstore.yml`（Mac App Store）
 
-- 支持 `workflow_dispatch`（`ref`、`version`、`build_number`、`upload_appstore`）和版本 tag 触发。
+- 支持 `workflow_dispatch`（`ref`、`version`、`build_number`、`upload_appstore`、`runner`，默认 `macos-26` arm64）和版本 tag 触发。
 - 导入 Apple Distribution 与 Mac Installer Distribution 证书；
 - 使用两个 `MAC_APP_STORE` profile 执行 `package.sh --distribution appstore`；
 - 校验 App Sandbox / Network Extension / System Extension / camera entitlements、
