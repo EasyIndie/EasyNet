@@ -93,7 +93,7 @@ workflow：`.github/workflows/ios-release.yml`
 - 归档由 `app/ios/build-ios.sh --archive` 完成；IPA 导出调用 EasyRelease `apple-ios-export@apple-v0.8.1`（manual profiles）；上传调用 EasyRelease `apple-upload@apple-v0.7.0`
 - `workflow_dispatch` 输入：`ref`、`version`、`build_number`、`upload_testflight`、`release_tag`
 - 推送版本 tag（如 `0.10.0`）时自动构建 IPA 并附加到 GitHub Release，默认不上传 TestFlight
-- 构建过程会下载并校验 NSH embed iOS zip，必要时从 sing-box `v1.14.2` 构建并缓存
+- 构建过程会下载并校验 NSH embed iOS zip，必要时从 sing-box `v1.14.12` 构建并缓存
   `Libbox.xcframework`；导入 Apple Distribution 证书与预生成的描述文件，使用 manual signing 导出，不会触发 Xcode 自动创建证书。
 
 需要的仓库 Secrets（已复用的 Apple secrets 可直接使用）：

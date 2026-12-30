@@ -590,7 +590,7 @@ openssl x509 -in /etc/ssl/easynet-edge/fullchain.crt -noout -enddate
 | `EASYNET_REALITY_XMUX_CONN_IDLE` | XMUX 空闲连接超时（秒） | `60` |
 | `EASYNET_REALITY_LIMIT_FALLBACK_UPLOAD` | 回退上传限速 `afterBytes:bytesPerSec:burstBytesPerSec` | 未设置（禁用） |
 | `EASYNET_REALITY_LIMIT_FALLBACK_DOWNLOAD` | 回退下载限速（同上） | 未设置（禁用） |
-| `EASYNET_XRAY_VERSION` | 覆盖 Xray 版本（**须同时提供 `EASYNET_XRAY_SHA256`**） | pin 见 `server/core/pins.sh`：`26.3.27` |
+| `EASYNET_XRAY_VERSION` | 覆盖 Xray 版本（**须同时提供 `EASYNET_XRAY_SHA256`**） | pin 见 `server/core/pins.sh`：`26.12.22` |
 | `EASYNET_XRAY_SHA256` | 覆盖版本时的发布包 SHA256 | pin 内置，默认自动校验 |
 | `EASYNET_ALLOW_UNPINNED` | 设为 `1` 时允许无校验安装未 pin 的版本（不建议） | 未设置（拒绝） |
 

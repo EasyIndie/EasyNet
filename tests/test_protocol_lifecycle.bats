@@ -50,7 +50,7 @@ SCRIPT
     cat > "$TMP/bin/xray" <<'SCRIPT'
 #!/bin/bash
 case "${1:-}" in
-  version) echo "Xray ${EASYNET_TEST_XRAY_VERSION:-26.3.27} (test)" ;;
+  version) echo "Xray ${EASYNET_TEST_XRAY_VERSION:-26.12.22} (test)" ;;
   x25519) printf 'PrivateKey: test-private-key-value\nPublicKey: test-public-key-value\n' ;;
   run)
     if [ "${2:-}" = "-c" ]; then sleep 30; exit 0; fi
@@ -127,7 +127,7 @@ lib() {
 
     run lib 'protocol_pin_version xray-reality'
     [ "$status" -eq 0 ]
-    [ "$output" = "26.3.27" ]
+    [ "$output" = "26.12.22" ]
     run lib 'protocol_pin_version hysteria2'
     [ "$status" -eq 0 ]
     [ "$output" = "2.14.1" ]
@@ -178,8 +178,8 @@ lib() {
     run lib 'protocol_status xray-reality'
     [ "$status" -eq 0 ]
     [[ "$output" == *"module=xray-reality"* ]]
-    [[ "$output" == *"pin=26.3.27"* ]]
-    [[ "$output" == *"installed=26.3.27"* ]]
+    [[ "$output" == *"pin=26.12.22"* ]]
+    [[ "$output" == *"installed=26.12.22"* ]]
     [[ "$output" == *"config=ok"* ]]
     [[ "$output" == *"reality"* ]]
 

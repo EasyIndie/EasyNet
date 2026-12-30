@@ -112,7 +112,7 @@ sudo bash easynet-singbox-client.sh doctor
 |----------|--------------|
 | Xray XHTTP 传输 | Clash Verge Rev ≥1.7（Xray 系客户端）；**sing-box 不支持 XHTTP，故 XHTTP 模式的 Reality 节点不会出现在 sing-box 订阅中**（需要 sing-box 时请用默认的 `EASYNET_REALITY_TRANSPORT=tcp`） |
 | Hysteria2 Port Hopping | 需客户端支持 `port_hopping` 参数 |
-| REALITY（将来服务端升至 Xray 26.12.22 时） | sing-box/libbox ≥1.14.12；Mihomo ≥1.19.36 且启用 `support-x25519mlkem768: true`（EasyNet 生成的 Clash 订阅已包含）；旧版 sing-box 1.14.2 与默认 Mihomo 会握手失败，Shadowrocket 等第三方客户端尚未完成真机验证 |
+| REALITY（服务端 Xray 26.12.22） | sing-box/libbox ≥1.14.12；Mihomo ≥1.19.36 且启用 `support-x25519mlkem768: true`（EasyNet 生成的 Clash 订阅已包含）；旧版 sing-box 1.14.2 与默认 Mihomo 会握手失败，Shadowrocket 等第三方客户端尚未完成真机验证 |
 
 ## 常见问题
 
