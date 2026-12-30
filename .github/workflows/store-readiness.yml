@@ -23,7 +23,7 @@ jobs:
           echo "code=$((major * 10000 + minor * 100 + patch))" >> "$GITHUB_OUTPUT"
 
       - name: Check Play generated APK availability
-        uses: EasyIndie/EasyRelease/play-version@android-v0.5.0
+        uses: EasyIndie/EasyRelease/play-version@android-v0.6.0
         with:
           package_name: com.easynet.app
           version_code: ${{ steps.version.outputs.code }}
@@ -32,7 +32,7 @@ jobs:
 
       - name: Check Apple drafts without printing review contacts
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
-        uses: EasyIndie/EasyRelease/apple-store@apple-v0.9.0
+        uses: EasyIndie/EasyRelease/apple-store@apple-v0.10.0
         with:
           mode: readiness
           bundle_id: com.easynet.app

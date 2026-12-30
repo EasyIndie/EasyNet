@@ -33,7 +33,7 @@ jobs:
           persist-credentials: false
 
       - name: Generate Developer ID profiles
-        uses: EasyIndie/EasyRelease/apple-profiles@apple-v0.9.0
+        uses: EasyIndie/EasyRelease/apple-profiles@apple-v0.10.0
         with:
           config: release/apple-bundles.json
           distribution: developer-id
@@ -44,7 +44,7 @@ jobs:
           out: profiles
 
       - name: Generate App Store profiles
-        uses: EasyIndie/EasyRelease/apple-profiles@apple-v0.9.0
+        uses: EasyIndie/EasyRelease/apple-profiles@apple-v0.10.0
         with:
           config: release/apple-bundles.json
           distribution: appstore
@@ -55,7 +55,7 @@ jobs:
           out: profiles
 
       - name: Generate iOS profiles
-        uses: EasyIndie/EasyRelease/apple-profiles@apple-v0.9.0
+        uses: EasyIndie/EasyRelease/apple-profiles@apple-v0.10.0
         with:
           config: release/apple-bundles.json
           distribution: ios

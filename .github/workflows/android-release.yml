@@ -133,7 +133,7 @@ jobs:
 
       - name: Verify release artifacts with EasyRelease
         id: verify
-        uses: EasyIndie/EasyRelease/android@android-v0.4.0
+        uses: EasyIndie/EasyRelease/android@android-v0.6.0
         with:
           apk: dist/EasyNetAndroid-${{ steps.build.outputs.version_name }}.apk
           aab: dist/EasyNetAndroid-${{ steps.build.outputs.version_name }}.aab

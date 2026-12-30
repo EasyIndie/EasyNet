@@ -40,7 +40,7 @@ jobs:
           ls -l dist
           test -f "dist/EasyNet-${VERSION_NAME}-appstore.pkg"
       - name: Validate and upload to App Store Connect
-        uses: EasyIndie/EasyRelease/apple-upload@apple-v0.7.0
+        uses: EasyIndie/EasyRelease/apple-upload@apple-v0.10.0
         with:
           artifact: dist/EasyNet-${{ inputs.version }}-appstore.pkg
           platform: osx
