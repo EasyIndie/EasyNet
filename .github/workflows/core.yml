@@ -265,19 +265,25 @@ jobs:
     if: needs.scope.outputs.core_audit == 'true' || needs.scope.outputs.app_audit == 'true'
     permissions:
       contents: read
-      checks: write
     name: Dependency audit
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2.0.0
+      - name: Install cargo-audit
+        uses: rustsec/actions/cargo-audit-install@1d0b89e904527e962e0423d2add11ea2208817bc # main
+        with:
+          version: '0.23.0'
+      - name: Audit core dependencies
         if: needs.scope.outputs.core_audit == 'true'
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          working-directory: core
-      - uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2.0.0
+        # RUSTSEC-2024-0449: informational unmaintained notice for serde_yaml's
+        # unsafe-libyaml; no known vulnerability. Keep failing on all real advisories.
+        run: cargo audit --file core/Cargo.lock --ignore RUSTSEC-2024-0449
+      - name: Audit app dependencies
         if: needs.scope.outputs.app_audit == 'true'
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          working-directory: app
+        # RUSTSEC-2024-0449: serde_yaml/unsafe-libyaml (transitive).
+        # RUSTSEC-2026-0543: informational unmaintained notice for chrono via nsh-base 0.10.0.
+        run: >
+          cargo audit --file app/Cargo.lock
+          --ignore RUSTSEC-2024-0449
+          --ignore RUSTSEC-2026-0543

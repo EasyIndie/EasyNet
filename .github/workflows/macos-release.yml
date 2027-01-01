@@ -161,6 +161,7 @@ jobs:
           sign: "false"
           notarize: "true"
           staple: "true"
+          team_id: ${{ secrets.APPLE_TEAM_ID || '2N62934Y28' }}
           asc_key_id: ${{ secrets.APPLE_ASC_API_KEY_ID }}
           asc_issuer_id: ${{ secrets.APPLE_ASC_ISSUER_ID }}
           asc_key_p8: ${{ secrets.APPLE_ASC_API_KEY }}
@@ -187,6 +188,7 @@ jobs:
           staple: "true"
           p12_base64: ${{ secrets.APPLE_INSTALLER_CERTIFICATE_P12_BASE64 }}
           p12_password: ${{ secrets.APPLE_INSTALLER_CERTIFICATE_P12_PASSWORD }}
+          team_id: ${{ secrets.APPLE_TEAM_ID || '2N62934Y28' }}
           asc_key_id: ${{ secrets.APPLE_ASC_API_KEY_ID }}
           asc_issuer_id: ${{ secrets.APPLE_ASC_ISSUER_ID }}
           asc_key_p8: ${{ secrets.APPLE_ASC_API_KEY }}
