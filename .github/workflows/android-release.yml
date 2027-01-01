@@ -133,7 +133,7 @@ jobs:
 
       - name: Verify release artifacts with EasyRelease
         id: verify
-        uses: EasyIndie/EasyRelease/android@android-v0.6.0
+        uses: EasyIndie/EasyRelease/android@android-v0.5.0
         with:
           apk: dist/EasyNetAndroid-${{ steps.build.outputs.version_name }}.apk
           aab: dist/EasyNetAndroid-${{ steps.build.outputs.version_name }}.aab
@@ -200,7 +200,7 @@ jobs:
       - name: Check whether Play version code already exists
         id: play_version
         if: inputs.build_only != true && steps.play_credentials.outputs.configured == 'true'
-        uses: EasyIndie/EasyRelease/play-version@android-v0.6.0
+        uses: EasyIndie/EasyRelease/play-version@android-v0.5.0
         with:
           package_name: com.easynet.app
           version_code: ${{ steps.build.outputs.version_code }}
@@ -209,7 +209,7 @@ jobs:
 
       - name: Upload AAB to Google Play internal track (optional)
         if: inputs.build_only != true && steps.play_credentials.outputs.configured == 'true' && steps.play_version.outputs.exists != 'true'
-        uses: EasyIndie/EasyRelease/play-publish@android-v0.6.0
+        uses: EasyIndie/EasyRelease/play-publish@android-v0.5.0
         with:
           package_name: com.easynet.app
           aab: dist/EasyNetAndroid-${{ steps.build.outputs.version_name }}.aab
