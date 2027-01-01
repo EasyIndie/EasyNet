@@ -208,7 +208,7 @@ jobs:
 
       - name: Upload to App Store Connect (optional)
         if: ${{ inputs.upload_appstore == true }}
-        uses: EasyIndie/EasyRelease/apple-upload@apple-v0.10.0
+        uses: EasyIndie/EasyRelease/apple-upload@android-v0.5.0
         with:
           artifact: dist/EasyNet-${{ steps.build.outputs.version_name }}-appstore.pkg
           platform: osx
